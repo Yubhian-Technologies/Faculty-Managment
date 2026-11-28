@@ -2,7 +2,7 @@ import http from "http";
 import type { AddressInfo } from "net";
 import { afterEach, describe, expect, it } from "vitest";
 import { ccavEncrypt } from "./ccavenue";
-import { CcavApiRefused, callApi, readApiAnswer, statusAsResponse, statusOutcome } from "./ccavenueApi";
+import { CcavApiRefused, CcavOrderNotFound, callApi, readApiAnswer, statusAsResponse, statusOutcome } from "./ccavenueApi";
 import { proxyPostForm } from "./proxyPost";
 
 const KEY = "ABCDEF0123456789ABCDEF0123456789";
@@ -29,6 +29,8 @@ describe("CCAvenue API answers", () => {
     expect(r).toMatchObject({ orderId: "FMS1", outcome: "SUCCESS", amount: 150, trackingId: "3100", bankRefNo: "BR", currency: "INR" });
     expect(statusAsResponse("FMS1", { order_status: "Awaited" })).toBeNull();
     expect(() => statusAsResponse("FMS1", { status: 1, error_desc: "No records found" })).toThrow(/No records/);
+    // A separate error, so a status check can close an order that never reached CCAvenue instead of failing.
+    expect(() => statusAsResponse("FMS1", { Order_Status_Result: { status: "1", error_desc: "No records found" } })).toThrow(CcavOrderNotFound);
   });
 });
 
