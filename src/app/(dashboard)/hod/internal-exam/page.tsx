@@ -245,8 +245,8 @@ export default function HodInternalExamPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Internal Marks"
-        description="Submitted internal examination marks of your department (read only)."
+        title="Internal Examination Marks"
+        description="View the internal examination marks submitted by your department. This section is only for viewing."
       />
 
       {isLoading ? (

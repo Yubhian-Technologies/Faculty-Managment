@@ -3,7 +3,12 @@
 import { useAppliedFilters } from "@/hooks/useAppliedFilters";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { useEffect, useState, useCallback } from "react";
-import { CalendarDays, Info, LogIn, ScanFace } from "lucide-react";
+import { CalendarDays, Download, Info, LogIn, ScanFace } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { downloadTablePdf, downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
+import { dailyTimes } from "@/lib/attendance/dailyRecordTimes";
+import { istDateKey } from "@/lib/attendance/istTime";
+import { fetchCollegeLogoUrl } from "@/lib/pdf/logo";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -64,6 +69,7 @@ export default function HODAttendancePage() {
   const [todayStatus, setTodayStatus] = useState<{ isSunday: boolean; isHoliday: boolean; holidayName: string | null; isOnLeave: boolean } | null>(null);
   const [dialogMode, setDialogMode] = useState<"check-in" | "check-out" | "register" | null>(null);
   const [earlyReason, setEarlyReason] = useState<string | undefined>(undefined);
+  const [exporting, setExporting] = useState(false);
 
   const loadFaceRegistration = useCallback(async () => {
     try {
@@ -129,6 +135,45 @@ export default function HODAttendancePage() {
     : [];
 
   const noData = !isLoading && summary === null && records.length === 0;
+
+  // Daily records as table rows (screen and exports read the same values).
+  const todayKey = istDateKey();
+  const rows = records.map((rec, i) => {
+    const d = toDate(rec.date);
+    const key = d ? istDateKey(d) : "";
+    const late = rec.status === "PRESENT" && isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter);
+    return {
+      rec, sno: i + 1, key, late,
+      day: d ? d.toLocaleDateString("en-IN", { weekday: "short", timeZone: "Asia/Kolkata" }) : "",
+      status: `${ATTENDANCE_STATUS_LABELS[rec.status]}${late ? " (Late)" : ""}`,
+      ...dailyTimes(rec, key !== "" && key < todayKey),
+    };
+  });
+  const recordsLabel = `${MONTH_NAMES[applied.month - 1]} ${applied.year}`;
+
+  const exportRecords = async (kind: "xlsx" | "pdf") => {
+    setExporting(true);
+    try {
+      const [info, logoUrl] = await Promise.all([
+        fetch("/api/college/info").then((r) => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<{ name?: string }>,
+        fetchCollegeLogoUrl(),
+      ]);
+      const first = records[0];
+      const data: TableExport = {
+        title: `My Attendance - ${recordsLabel}`,
+        subtitle: [first?.facultyName, first?.department].filter(Boolean).join(" · ") || undefined,
+        headers: ["S.No", "Date", "Day", "Check In", "Check Out", "Status", "Remarks"],
+        rows: rows.map((r) => [r.sno, r.key, r.day, r.checkIn, r.checkOut, r.status, r.rec.remarks ?? ""]),
+        college: { name: info.name || "College", logoUrl },
+      };
+      const file = `My_Attendance_${applied.year}_${String(applied.month).padStart(2, "0")}`;
+      await (kind === "xlsx" ? downloadTableXlsx(data, file) : downloadTablePdf(data, file));
+    } catch {
+      toast({ variant: "destructive", title: "Unable to export attendance" });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -252,62 +297,64 @@ export default function HODAttendancePage() {
       {/* Daily records */}
       {!isLoading && records.length > 0 && (
         <Card>
-          <CardHeader className="pb-3">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
               <CalendarDays className="h-4 w-4 text-muted-foreground" />
-              Daily Records - {MONTH_NAMES[month - 1]} {year}
+              Daily Records - {recordsLabel}
             </CardTitle>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" disabled={exporting}>
+                  <Download className="h-4 w-4 mr-1.5" /> {exporting ? "Exporting..." : "Export"}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => void exportRecords("xlsx")}>Excel sheet (.xlsx)</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void exportRecords("pdf")}>PDF</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </CardHeader>
           <CardContent className="p-0">
-            <div className="divide-y">
-              {records.map((rec) => {
-                const d = toDate(rec.date);
-
-                const dayName = d
-                  ? d.toLocaleDateString("en-IN", { weekday: "short" })
-                  : "";
-
-                return (
-                  <div
-                    key={rec.id}
-                    className="flex items-center justify-between gap-3 px-4 py-3"
-                  >
-                    {/* Date */}
-                    <div className="w-32 shrink-0">
-                      <p className="text-sm font-medium">{formatDate(rec.date)}</p>
-                      <p className="text-xs text-muted-foreground">{dayName}</p>
-                    </div>
-
-                    {/* Status badge */}
-                    <div className="flex-1 flex items-center gap-1.5">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(rec.status)}`}
-                      >
-                        {ATTENDANCE_STATUS_LABELS[rec.status]}
-                      </span>
-                      {rec.status === "PRESENT" && isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter) && (
-                        <span className="inline-flex items-center rounded-full border border-red-200 bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">
-                          Late
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-y bg-muted/40 text-left text-xs font-semibold text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2.5 w-14">S.No</th>
+                    <th className="px-4 py-2.5">Date</th>
+                    <th className="px-4 py-2.5">Check In</th>
+                    <th className="px-4 py-2.5">Check Out</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {rows.map((r) => (
+                    <tr key={r.rec.id}>
+                      <td className="px-4 py-2.5 tabular-nums text-muted-foreground">{r.sno}</td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        <span className="font-medium">{formatDate(r.rec.date)}</span>
+                        <span className="ml-1.5 text-xs text-muted-foreground">{r.day}</span>
+                      </td>
+                      <td className="px-4 py-2.5 tabular-nums">{r.checkIn}</td>
+                      <td className={`px-4 py-2.5 tabular-nums ${r.missedCheckOut ? "font-bold text-red-600" : ""}`}
+                        title={r.missedCheckOut ? "Checked in but did not check out" : undefined}>
+                        {r.checkOut}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(r.rec.status)}`}>
+                            {ATTENDANCE_STATUS_LABELS[r.rec.status]}
+                          </span>
+                          {r.late && (
+                            <span className="inline-flex items-center rounded-full border border-red-200 bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">Late</span>
+                          )}
                         </span>
-                      )}
-                    </div>
-
-                    {/* Check-in / check-out */}
-                    <div className="text-right shrink-0">
-                      {rec.checkIn || rec.checkOut ? (
-                        <p className="text-xs text-muted-foreground">
-                          {rec.checkIn ?? "-"} – {rec.checkOut ?? "-"}
-                        </p>
-                      ) : null}
-                      {rec.remarks ? (
-                        <p className="text-xs text-muted-foreground italic mt-0.5">
-                          {rec.remarks}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
+                      </td>
+                      <td className="px-4 py-2.5 text-xs text-muted-foreground">{r.rec.remarks || "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </CardContent>
         </Card>

@@ -9,7 +9,7 @@ export default function HodLeaveHistoryPage() {
     <div className="space-y-6">
       <PageHeader
         title="Leave Register"
-        description="Monthly leave register of your department. Select a faculty member to view their complete history."
+        description="Monthly department-wise leave records. Select a faculty member to view their complete leave history and details."
       />
       <ActiveLeaveNowCard />
       <LeaveHistoryReport

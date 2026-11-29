@@ -144,10 +144,10 @@ export function SectionLabBatchModes({ sectionId }: { sectionId: string }) {
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle className="text-base">Labs of this section</CardTitle>
+        <CardTitle className="text-base">Labs of This Section</CardTitle>
         <CardDescription>
-          Once the batches are assigned, decide for each lab: <strong>Batch-wise</strong> (each batch&apos;s faculty marks only their own students) or{" "}
-          <strong>No batch</strong> (the whole section attends together). Press <strong>Edit</strong> on a lab, make your choice, then <strong>Save</strong>.
+          After assigning lab batches, configure each lab as <strong>Batch-wise</strong>, where faculty assess only their assigned batch, or{" "}
+          <strong>No Batch</strong>, where the entire section attends together. Click <strong>Edit</strong>, select the required mode, and click <strong>Save</strong> to apply the changes.
         </CardDescription>
       </CardHeader>
       <CardContent>

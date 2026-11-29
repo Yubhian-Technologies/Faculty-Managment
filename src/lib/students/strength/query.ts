@@ -421,10 +421,7 @@ export function describeFilters(f: StrengthFilters, meta: StrengthMeta): string 
 }
 
 export function describeStatus(status: StrengthFilters["status"], meta: StrengthMeta): string {
-  if (status === "ENROLLED") {
-    const counted = meta.statuses.filter((s) => s.countsInStrength).map((s) => s.label);
-    return `Enrolled students (${counted.join(" + ")})`;
-  }
+  if (status === "ENROLLED") return "Enrolled students";
   if (status === "ALL") return "All students, every status";
   return `${meta.statuses.find((s) => s.key === status)?.label ?? status} students`;
 }

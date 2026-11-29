@@ -20,7 +20,7 @@ export interface OverviewStudentRef { id: string; sectionId: string | null; date
 export interface OverviewAttendance {
   pct: Record<string, number>;
   today: Record<string, "P" | "A" | "OD">;
-  section: Record<string, { pct: number | null; below: number; todayPct: number | null }>;
+  section: Record<string, { pct: number | null; below: number; below65: number; todayPct: number | null; semester: number | null }>;
 }
 
 export async function overviewAttendance(db: Db, collegeId: string, sections: OverviewSectionRef[], students: OverviewStudentRef[], short = 75): Promise<OverviewAttendance> {
@@ -52,7 +52,7 @@ export async function overviewAttendance(db: Db, collegeId: string, sections: Ov
       .filter((r) => matchesCurrentSemester(r.semester, current) && sessionInAcademicYear(r, window ?? null));
     todaySessions.push(...list.filter((r) => r.date === today));
     const indexed = indexSessions(list);
-    let held = 0, attended = 0, below = 0;
+    let held = 0, attended = 0, below = 0, below65 = 0;
     for (const stu of bySection.get(sec.id) ?? []) {
       const tally = tallyStudent(indexed, stu.id, effectiveJoiningDate(stu));
       const p = calcPercent(tally.attended, tally.held);
@@ -60,8 +60,9 @@ export async function overviewAttendance(db: Db, collegeId: string, sections: Ov
       out.pct[stu.id] = p;
       held += tally.held; attended += tally.attended;
       if (p < short) below += 1;
+      if (p < 65) below65 += 1;
     }
-    out.section[sec.id] = { pct: calcPercent(attended, held), below, todayPct: null };
+    out.section[sec.id] = { pct: calcPercent(attended, held), below, below65, todayPct: null, semester: typeof current === "number" ? current : null };
   }));
 
   // Today: P if present in any period, OD if only on duty, A if absent in every period marked so far.

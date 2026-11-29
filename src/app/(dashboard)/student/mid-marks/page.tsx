@@ -26,7 +26,7 @@ export default function StudentMidMarksPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <PageHeader title="Mid Marks" description="Your Mid exam marks, subject by subject. They appear once the Exam Cell finalizes them." />
+      <PageHeader title="Mid-Examination Marks" description="View your subject-wise mid-examination marks once they are finalised and published by the Examination Cell." />
       {error ? <p className="text-sm text-destructive">{error}</p> : !d ? <div className="h-40 animate-pulse rounded-2xl bg-muted/40" /> : d.length === 0 ? (
         <p className="text-sm text-muted-foreground">No Mid marks yet.</p>
       ) : mids.map((mid) => (

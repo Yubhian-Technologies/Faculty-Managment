@@ -260,7 +260,7 @@ export default function TeachingLoadPage() {
       <div className="space-y-6">
         <PageHeader
           title="My Timetable"
-          description="Assigned courses, weekly teaching hours and period-wise timetable."
+          description="Displays the faculty member's assigned courses, total weekly teaching hours, and detailed period-wise timetable."
         />
         <div className="h-96 rounded-lg border bg-muted/30 animate-pulse" />
       </div>
@@ -271,7 +271,7 @@ export default function TeachingLoadPage() {
     <div className="space-y-6">
       <PageHeader
         title="My Timetable"
-        description="Assigned courses, weekly teaching hours and period-wise timetable."
+        description="Displays the faculty member's assigned courses, total weekly teaching hours, and detailed period-wise timetable."
       />
 
       {filteredSlots.length === 0 ? (

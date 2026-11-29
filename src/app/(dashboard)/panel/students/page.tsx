@@ -244,7 +244,7 @@ export default function StudentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Students"
-        description="Student list of your assigned sections."
+        description="Student details and class lists for all sections assigned to you."
       />
 
       {!isLoading && !sectionsLoading && sections.length === 0 ? (

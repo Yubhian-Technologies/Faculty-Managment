@@ -169,8 +169,8 @@ export default function HODCandidatesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Candidates"
-        description="Manage candidate profiles and link applicants to their recruitment requests."
+        title="Candidate Management"
+        description="Manage candidate profiles and associate applicants with the relevant recruitment requests to track their progress throughout the hiring process."
         actions={
           <Button asChild>
             <Link href="/hod/candidates/new">
