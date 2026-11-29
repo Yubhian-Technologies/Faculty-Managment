@@ -204,6 +204,9 @@ export function StudentStrengthDashboard() {
             <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
               Current academic year : {data.session || "-"}
             </span>
+            {data.scope === "department" && (
+              <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">Only students belonging to your assigned department are accessible.</span>
+            )}
           </div>
           <p className="text-xs text-muted-foreground">Updated {new Date(data.generatedAt).toLocaleTimeString("en-IN")}</p>
         </div>
@@ -308,8 +311,11 @@ export function StudentStrengthDashboard() {
           {/* Department x Year */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold">Branch &amp; Year wise report</h2>
+              <h2 className="text-base font-semibold">Student Strength Report – Department-wise and Year-wise</h2>
             </div>
+            {scoped && (
+              <p className="text-xs text-muted-foreground">Only students assigned to your responsibility are included. For example, if you teach a common first-year branch, only its first-year students are counted; students from subsequent years are managed by the respective branch HODs.</p>
+            )}
             {report.matrices.length === 0 ? (
               <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">0 students match this selection.</CardContent></Card>
             ) : (
