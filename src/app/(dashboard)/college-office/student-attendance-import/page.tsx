@@ -281,8 +281,8 @@ export default function StudentAttendanceImportPage() {
       </nav>
 
       <PageHeader
-        title="Import Past Student Attendance"
-        description="Upload an attendance register. Each student's P or A for a day is applied to every period of that day in the section's timetable."
+        title="Import Previous Student Attendance"
+        description="Upload the attendance register to import past attendance records. Apply each student's Present (P) or Absent (A) status for a given day to all scheduled periods for that section on that day."
         actions={
           <Button variant="outline" onClick={() => void downloadTemplate()} disabled={!!busy} className="gap-2">
             <Download className="h-4 w-4" aria-hidden="true" /> Download template
@@ -316,11 +316,11 @@ export default function StudentAttendanceImportPage() {
       <div role="status" aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{progress}</div>
 
       <section aria-labelledby="step-1-heading" className="space-y-2">
-        <h2 id="step-1-heading" tabIndex={-1} className="text-lg font-semibold focus:outline-none">1. Upload the register</h2>
+        <h2 id="step-1-heading" tabIndex={-1} className="text-lg font-semibold focus:outline-none">1. Upload the Attendance Register</h2>
       <Card>
         <CardContent className="space-y-3 pt-5">
           <div className="space-y-1.5">
-            <Label htmlFor="attendance-file">Attendance file (XLSX with one sheet per section, or CSV for one section)</Label>
+            <Label htmlFor="attendance-file">Supported file formats: XLSX (one worksheet per section) or CSV (one section per file)</Label>
             <input
               id="attendance-file"
               type="file"
@@ -332,11 +332,11 @@ export default function StudentAttendanceImportPage() {
             />
           </div>
           <ul id="attendance-file-help" className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
-            <li>A Regd. No column (kept as text) and one column per date. Write dates in full, like 11-8-2026.</li>
-            <li>Cells: <strong>P</strong> or <strong>A</strong>. Leave blank when there is no record.</li>
-            <li>Sundays, holidays and days with no timetable are skipped. A period that already has attendance is never changed.</li>
-            <li>Attendance counts from each student&apos;s Date of Joining: marks dated before it are left out.</li>
-            <li>A student who joined late: leave their cells blank before they joined. Their first P / A is offered as their Date of Joining in the preview, and saved when you import (a Date of Joining already entered is never changed).</li>
+            <li>Include a Registration Number column (formatted as text) and separate columns for each attendance date (e.g., 11-08-2026).</li>
+            <li>Enter <strong>P</strong> (Present) or <strong>A</strong> (Absent). Leave cells blank where attendance records are unavailable.</li>
+            <li>Sundays, holidays, and days without scheduled classes are automatically skipped. Existing period-wise attendance records will not be overwritten.</li>
+            <li>Attendance is recorded only from each student&apos;s Date of Joining (DOJ). Earlier dates are excluded.</li>
+            <li>For late-joining students, leave pre-joining dates blank. The first recorded P/A is suggested as the DOJ in the preview and saved during import. Existing DOJ entries will remain unchanged.</li>
           </ul>
           {fileName && (
             <p className="flex items-center gap-2 text-sm">
