@@ -59,7 +59,7 @@ export async function GET(request: Request) {
 
     const k = { total: students.length, boys: 0, girls: 0, admission: {} as Record<string, number>, below75: 0, below65: 0, absentToday: 0, onDutyToday: 0, noMobile: 0, noMentor: 0, noSection: 0 };
     const bySection = new Map<string, { key: string; name: string; department: string; year: number; strength: number; mentored: number }>();
-    const rows: Record<string, { r: string; n: string; s: string; t: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string; h: boolean | null }> = {};
+    const rows: Record<string, { r: string; n: string; s: string; t: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string; h: boolean | null; y: number }> = {};
     for (const s of students) {
       const g = genderOf(s.gender);
       if (g === "M") k.boys += 1; else if (g === "F") k.girls += 1;
@@ -83,7 +83,7 @@ export async function GET(request: Request) {
         if (mentor) cur.mentored += 1;
         bySection.set(key, cur);
       }
-      rows[s.id] = { r: String(s.rollNumber ?? ""), n: String(s.name ?? ""), s: String(s.section ?? ""), t, p: pct, m: mentor, mob, adm, g, h: hostellerOf((s as { hosteller?: unknown }).hosteller) };
+      rows[s.id] = { r: String(s.rollNumber ?? ""), n: String(s.name ?? ""), s: String(s.section ?? ""), t, p: pct, m: mentor, mob, adm, g, h: hostellerOf((s as { hosteller?: unknown }).hosteller), y: Number(s.year) || 0 };
     }
 
     const sections = [...bySection.values()]
