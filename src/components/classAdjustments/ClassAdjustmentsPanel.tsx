@@ -281,7 +281,7 @@ function AdjustDialog({ onClose, onDone, myFacultyId, departmentFaculty, initial
         <DialogHeader>
           <DialogTitle>Adjust or Swap a Class</DialogTitle>
           <DialogDescription>
-            {forOther ? "In force at once; both faculty are told." : "Your colleague accepts or declines; your HOD is told once it is accepted."}
+            {forOther ? "In force at once; both faculty are told." : "The colleague can accept or decline the adjustment request. Once accepted, the HOD is automatically notified."}
           </DialogDescription>
         </DialogHeader>
 

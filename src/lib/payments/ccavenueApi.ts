@@ -21,6 +21,9 @@ export interface CcavApiAccount {
 /** CCAvenue refused the call itself (status 1: wrong access code for this IP, invalid parameter ...). */
 export class CcavApiRefused extends Error {}
 
+/** CCAvenue has no record of the order: the student never got as far as paying on CCAvenue's page. */
+export class CcavOrderNotFound extends Error {}
+
 /** Reads CCAvenue's API answer ("status=0&enc_response=..."); status 1 = their error text in enc_response. */
 export function readApiAnswer(body: string, workingKey: string): Record<string, unknown> {
   const p = new URLSearchParams(body.trim());
@@ -70,7 +73,7 @@ export function statusOutcome(orderStatus: string): CcavOutcome | null {
 export function statusAsResponse(orderId: string, j: Record<string, unknown>): CcavResponse | null {
   // Some accounts wrap it: { Order_Status_Result: {...} }
   const r = (j.Order_Status_Result ?? j) as Record<string, unknown>;
-  if (str(r.status) === "1") throw new Error(`CCAvenue: ${str(r.error_desc) || "order not found"}`);
+  if (str(r.status) === "1") throw new CcavOrderNotFound(`CCAvenue: ${str(r.error_desc) || "order not found"}`);
   const orderStatus = str(r.order_status);
   const outcome = statusOutcome(orderStatus);
   if (!outcome) return null;
