@@ -5,13 +5,14 @@ import { AlertTriangle, CalendarX2, GraduationCap, LayoutGrid, Tags } from "luci
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { formatShortCourseName, toRoman } from "@/lib/academic/format";
 
 // HOD Students page overview (GET /api/college/hod/students-overview): number cards, one card per section, quick
 // filters and - for a picked filter or section - its own focused list. The per-student figures (today, semester %,
 // mentor, mobile) also feed the main table's columns (onData). A row opens StudentQuickPanel.
 
-export interface OverviewStudent { r: string; n: string; s: string; /** undefined = not known here (the line is left out). */ t?: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string }
-interface OverviewSection { key: string; name: string; department: string; year: number; strength: number; mentored: number; todayPct: number | null; semesterPct: number | null; below: number; incharge: string }
+export interface OverviewStudent { r: string; n: string; s: string; /** undefined = not known here (the line is left out). */ t?: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string; /** true = hosteller, false = day scholar, null = not recorded. */ h?: boolean | null }
+interface OverviewSection { key: string; name: string; department: string; year: number; strength: number; mentored: number; todayPct: number | null; semesterPct: number | null; below: number; below65: number; semester: number | null; courseName: string; incharge: string }
 interface Overview {
   kpis: { total: number; boys: number; girls: number; admission: Record<string, number>; below75: number; below65: number; absentToday: number; onDutyToday: number; noMobile: number; noMentor: number; noSection: number };
   sections: OverviewSection[];
@@ -31,8 +32,10 @@ const BRANCH_TONES = [
   { card: "border-l-orange-500 bg-orange-50/60 dark:bg-orange-950/20", text: "text-orange-700 dark:text-orange-300" },
 ];
 
-type Chip = "low" | "absent" | "nosection" | `adm:${string}`;
+type Chip = "low" | "low65" | "hostel" | "day" | "absent" | "nosection" | `adm:${string}`;
 const SHORT = 75;
+const CRITICAL = 65;
+const pctOf = (n: number, total: number) => (total ? `${((n / total) * 100).toFixed(1)}%` : "-");
 const fmt = (p: number | null) => (p == null ? "-" : `${p.toFixed(1)}%`);
 
 export function TodayMark({ t }: { t: OverviewStudent["t"] | undefined }) {
@@ -102,6 +105,9 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
       if (section && s.s !== section) return false;
       switch (chip) {
         case "low": return s.p != null && s.p < SHORT;
+        case "low65": return s.p != null && s.p < CRITICAL;
+        case "hostel": return s.h === true;
+        case "day": return s.h === false;
         case "absent": return s.t === "A";
         case "nosection": return !s.s;
         case null: return true;
@@ -118,9 +124,13 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
   // One colour per branch (department), in the order the cards list them, so sections of a branch read as a group.
   const branchIndex = new Map<string, number>();
   for (const sec of data.sections) if (!branchIndex.has(sec.department)) branchIndex.set(sec.department, branchIndex.size);
+  const all = Object.values(data.students);
+  const hostellers = all.filter((s) => s.h === true).length;
+  const dayScholars = all.filter((s) => s.h === false).length;
   const toggle = (c: Chip) => setChip((cur) => (cur === c ? null : c));
   const chips: [Chip, string, number][] = [
-    ["low", `Below ${SHORT}%`, k.below75], ["absent", "Absent Today", k.absentToday],
+    ["low", `Below ${SHORT}%`, k.below75], ["low65", `Below ${CRITICAL}%`, k.below65], ["absent", "Absent Today", k.absentToday],
+    ["hostel", "Hosteller", hostellers], ["day", "Day Scholar", dayScholars],
     ...(k.noSection ? [["nosection", "No Section", k.noSection] as [Chip, string, number]] : []),
     ...adm.map(([a, n]) => [`adm:${a}` as Chip, a, n] as [Chip, string, number]),
   ];
@@ -143,20 +153,23 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
       </section>
 
       {data.sections.length > 0 && (
-        <section aria-label="Sections" className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(230px,1fr))]">
+        <section aria-label="Sections" className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(270px,1fr))]">
           {data.sections.map((s) => {
             const tone = BRANCH_TONES[branchIndex.get(s.department)! % BRANCH_TONES.length];
+            const course = formatShortCourseName(s.courseName);
+            const title = [toRoman(s.year), course, s.semester ? `${toRoman(s.semester)} Sem.` : ""].filter(Boolean).join(" ");
             return (
             <button key={s.key} type="button" onClick={() => setSection((cur) => (cur === s.name ? null : s.name))}
               className={cn("flex flex-col gap-2 rounded-2xl border border-l-4 p-3.5 text-left shadow-sm transition hover:border-primary", tone.card, section === s.name && "border-primary ring-1 ring-primary")}>
-              <span className="flex items-baseline justify-between gap-2"><span className="font-semibold">{s.name}</span><span className="text-xs text-muted-foreground">{s.strength} students</span></span>
-              <span className={cn("-mt-1 truncate text-[11px] font-medium", tone.text)} title={s.department}>{s.department}</span>
-              <span className="grid grid-cols-3 gap-1 text-[11px] text-muted-foreground">
+              <span className="flex items-baseline justify-between gap-2"><span className="font-semibold">{title}</span><span className="shrink-0 text-xs text-muted-foreground">{s.strength} students</span></span>
+              <span className={cn("-mt-1 truncate text-xs font-semibold", tone.text)}>Section {s.name}</span>
+              <span className="grid grid-cols-4 gap-1 text-[11px] text-muted-foreground">
                 <span>Today<b className="block text-sm text-foreground tabular-nums">{fmt(s.todayPct)}</b></span>
                 <span>Semester<b className={cn("block text-sm tabular-nums", s.semesterPct != null && s.semesterPct < SHORT ? "text-red-600" : "text-foreground")}>{fmt(s.semesterPct)}</b></span>
-                <span>Below {SHORT}%<b className={cn("block text-sm tabular-nums", s.below ? "text-red-600" : "text-foreground")}>{s.below}</b></span>
+                <span>&lt;{SHORT}<b className={cn("block text-sm tabular-nums", s.below ? "text-red-600" : "text-foreground")}>{s.below} <i className="text-[10px] font-normal not-italic">({pctOf(s.below, s.strength)})</i></b></span>
+                <span>&lt;{CRITICAL}<b className={cn("block text-sm tabular-nums", s.below65 ? "text-red-600" : "text-foreground")}>{s.below65} <i className="text-[10px] font-normal not-italic">({pctOf(s.below65, s.strength)})</i></b></span>
               </span>
-              <span className="text-[11px] text-muted-foreground">{s.incharge ? `Class in-charge: ${s.incharge}` : "No class in-charge set"} · Mentors for {s.mentored} of {s.strength}</span>
+              <span className="text-[11px] text-muted-foreground">{s.incharge ? `Class in-charge: ${s.incharge}` : "No class in-charge set"} · Mentors allocated for {s.mentored} of {s.strength}</span>
             </button>
             );
           })}

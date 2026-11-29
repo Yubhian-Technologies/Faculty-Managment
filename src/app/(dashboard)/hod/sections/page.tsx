@@ -616,8 +616,8 @@ function HODSectionsContent() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Sections"
-        description="Manage class sections, assign the faculty in-charge and monitor student enrolment."
+        title="Section Management"
+        description="Create and manage class sections, assign faculty in-charges, and monitor student enrolment across sections."
         actions={
           <Button onClick={openCreate} disabled={courses.length === 0}>
             <Plus className="h-4 w-4 mr-2" />Add Section

@@ -130,7 +130,7 @@ export function ClassAdjustmentsPanel() {
         <div>
           <CardTitle className="text-base">Adjust or Swap a Class</CardTitle>
           <p className="text-sm text-muted-foreground mt-1">
-            Hand a period to a colleague who teaches the same section - they teach their own subject in it - or swap periods with them on the same day.
+            Reassign a scheduled period to a colleague handling the same section, allowing them to teach their assigned subject, or exchange periods with them on the same day.
           </p>
         </div>
         <Button size="sm" onClick={() => setOpen(true)} className="shrink-0"><CalendarClock className="h-4 w-4 mr-1.5" />Adjust or Swap</Button>

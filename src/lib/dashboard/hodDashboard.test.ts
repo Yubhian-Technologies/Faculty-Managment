@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, yearRoman, type ClassCell } from "./hodDashboard";
+import { classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, semesterLabel, yearRoman, type ClassCell } from "./hodDashboard";
+
+describe("semester label", () => {
+  it("parity from the number, dates without the year", () => {
+    expect(semesterLabel({ number: 1, from: "2026-06-16", to: "2026-10-30" })).toBe("Odd Sem 16 Jun to 30 Oct");
+    expect(semesterLabel({ number: 4, from: "2026-12-01", to: "2027-04-09" })).toBe("Even Sem 1 Dec to 9 Apr");
+    expect(semesterLabel(null)).toBeNull();
+  });
+});
 
 const cell = (status: ClassCell["status"], covered = false): ClassCell => ({ status, covered, subject: "DS", faculty: "X", start: "09:00", end: "09:50" });
 

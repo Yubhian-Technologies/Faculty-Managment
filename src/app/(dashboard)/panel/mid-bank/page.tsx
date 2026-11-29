@@ -59,7 +59,7 @@ export default function FacultyQuestionBankPage() {
       <PageHeader
         title={papers ? "Mid Question Papers" : "Mid Question Bank"}
         description={papers
-          ? "Write the Mid question papers for the subjects you teach, before the Exam Cell's deadline, to the paper pattern the Exam Cell set. Your HOD approves them and the Exam Cell picks the one used."
+          ? "Prepare Mid Exam question papers for all assigned subjects according to the Exam Cell's prescribed pattern and deadline. Obtain HOD approval; the Exam Cell will select the final question paper."
           : "Prepare the Mid question banks for the subjects you teach, before the Exam Cell's deadline. Each unit needs 10 questions with Bloom's levels L2, L3 and L4 at least 3 times each."}
       />
 

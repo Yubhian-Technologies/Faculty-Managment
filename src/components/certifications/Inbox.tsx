@@ -261,7 +261,7 @@ export function Inbox() {
   if (requests.length === 0) {
     return (
       <Card>
-        <EmptyState icon={<InboxIcon className="h-6 w-6" />} title="No requests currently" description="Nothing is waiting on your decision right now." />
+        <EmptyState icon={<InboxIcon className="h-6 w-6" />} title="No Pending Requests" description="There are currently no student permission requests awaiting your review or approval." />
       </Card>
     );
   }

@@ -113,7 +113,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Student Attendance" description={scope === "hod" ? "How your department's students are attending - by day, section, subject and student." : "How the college's students are attending - by day, department, section, subject and student."} />
+      <PageHeader title="Student Attendance" description={scope === "hod" ? "Department-wise attendance records with day-wise, section-wise, subject-wise, and individual student details." : "How the college's students are attending - by day, department, section, subject and student."} />
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-3 shadow-sm">
         {scope === "college" || departments.length > 1 ? (
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">Department
@@ -207,7 +207,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
         )}
       </div>
 
-      <Panel title="Sections Compared" sub="lowest first · choose a section to filter the dashboard" loading={loading}>
+      <Panel title="Sections Compared" sub="Sections ranked from lowest to highest attendance. Select a section to filter the dashboard." loading={loading}>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead><tr className="text-left text-xs text-muted-foreground">

@@ -39,7 +39,7 @@ export default function MidMarksListPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Mid Marks" description="Enter each section's Mid marks question by question, against the paper the Exam Cell printed. Submit them to the Exam Cell; once frozen, a change needs a request." />
+      <PageHeader title="Mid Marks" description="Enter question-wise Mid Exam marks for each section as per the question paper printed by the Exam Cell. Submit the marks to the Exam Cell for verification and freezing. Any changes after freezing require a formal request." />
       {q.isLoading && <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{[1, 2, 3].map((i) => <div key={i} className="h-40 animate-pulse rounded-xl bg-muted" />)}</div>}
       {q.isError && <p className="text-sm text-destructive">{(q.error as Error).message}</p>}
       {q.data && rows.length === 0 && (

@@ -104,8 +104,8 @@ export function DepartmentOverview() {
       <Card>
         <EmptyState
           icon={<ClipboardList className="h-6 w-6" />}
-          title="No certificate requests yet"
-          description="Once students in your department request a certificate, their section-wise status will show up here."
+          title="No Certificate Requests Yet"
+          description="Certificate requests submitted by students in your department will appear here with their respective section-wise status."
         />
       </Card>
     );

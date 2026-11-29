@@ -202,23 +202,10 @@ export function StudentStrengthDashboard() {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
-              Academic Year {data.session || "-"} · current
+              Current academic year : {data.session || "-"}
             </span>
-            {data.scope === "department" && (
-              <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">Only students under your department</span>
-            )}
           </div>
-          <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-            {data.integrity && data.integrity.databaseCount === data.integrity.scannedRecords ? (
-              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Live from {fmt(data.integrity.scannedRecords)} student records
-              </span>
-            ) : (
-              <span>Live from student records</span>
-            )}
-            <span>· updated {new Date(data.generatedAt).toLocaleTimeString("en-IN")}</span>
-          </p>
+          <p className="text-xs text-muted-foreground">Updated {new Date(data.generatedAt).toLocaleTimeString("en-IN")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={isRefreshing}>
@@ -272,9 +259,8 @@ export function StudentStrengthDashboard() {
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>
-              Counts always reflect the current position. Past sessions are not stored separately, so the figures are always up to date.
-            </span>
+            <span />
+
             {(filtered || f.status !== "ENROLLED") && (
               <Button variant="ghost" size="sm" className="h-7" onClick={() => setFilters({ status: "ENROLLED" })}>Reset filters</Button>
             )}
@@ -297,7 +283,7 @@ export function StudentStrengthDashboard() {
             <CardContent className="space-y-4 p-5">
               <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{filtered ? "Exact count for your selection" : scoped ? "Total strength - your department" : "Total college strength"}</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{filtered ? "Exact count for your selection" : scoped ? "Total students strength" : "Total college strength"}</p>
                   <p className="mt-1 text-5xl font-bold tabular-nums text-primary" data-testid="strength-answer">{fmt(answer)}</p>
                   <p className="mt-1 text-xs text-muted-foreground">{describeStatus(f.status, meta)}</p>
                 </div>
@@ -322,11 +308,8 @@ export function StudentStrengthDashboard() {
           {/* Department x Year */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold">Strength report - Department × Year</h2>
+              <h2 className="text-base font-semibold">Branch &amp; Year wise report</h2>
             </div>
-            {scoped && (
-              <p className="text-xs text-muted-foreground">Only the students you are responsible for are counted. A branch you teach in one year (for example, a common first year) shows only those students; its other years belong to that branch&apos;s own HOD.</p>
-            )}
             {report.matrices.length === 0 ? (
               <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">0 students match this selection.</CardContent></Card>
             ) : (
@@ -466,7 +449,7 @@ function MatrixTable({
         <table className="w-full min-w-[520px] border-collapse text-sm">
           <thead>
             <tr className="bg-muted/30 text-xs uppercase text-muted-foreground">
-              <th className="w-12 border-b border-r px-3 py-2 text-center font-semibold">SL</th>
+              <th className="w-12 border-b border-r px-3 py-2 text-center font-semibold">S.NO</th>
               <th className="border-b border-r px-3 py-2 text-left font-semibold">Branch</th>
               {matrix.years.map((y) => <th key={y} className="w-20 border-b border-r px-3 py-2 text-center font-semibold">{romanYear(y)}</th>)}
               <th className="w-24 border-b px-3 py-2 text-center font-semibold">Total</th>

@@ -720,7 +720,7 @@ function HODFacultyContent() {
         title="Staff Profiles"
         // Names the department chosen in "Working as" (all of them, joined, for a head of several
         // with none picked); "your department" only when no department is known.
-        description={myDepartments.length > 0 ? `Manage teaching and supporting staff records for the ${myDepartments.map((d) => `Department of ${d}`).join(" · ")}.` : "Manage teaching and supporting staff records for your department."}
+        description="Manage and maintain the records of teaching and non-teaching staff belonging to the department."
         actions={
           <div className="flex items-center gap-2">
             {selectedIds.size > 0 && (

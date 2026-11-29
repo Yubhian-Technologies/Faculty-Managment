@@ -41,9 +41,9 @@ export default function StudentFeesPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <PageHeader title="Fees" description="Your fee for each academic year, the due dates and your receipts. Pay online (when your college has it on) or at the college accounts counter." />
+      <PageHeader title="Fee Details" description="View your fee structure for each academic year, payment due dates, and receipts." />
       {error ? <p className="text-sm text-destructive">{error}</p> : !d ? <div className="h-40 animate-pulse rounded-2xl bg-muted/40" /> : d.accounts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No fees are listed for you yet.</p>
+        <p className="text-sm text-muted-foreground">No fee details are available at the moment.</p>
       ) : d.accounts.map((a) => {
         return (
           <Card key={a.id} className="rounded-2xl"><CardContent className="space-y-4 p-5">

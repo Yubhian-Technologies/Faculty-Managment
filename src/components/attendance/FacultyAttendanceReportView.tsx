@@ -195,7 +195,7 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
     <div className="space-y-6">
       <PageHeader
         title="Attendance Report"
-        description="Select a section and a view, then choose Load to see attendance and class work for your subjects."
+        description="Select the required section and report view, then click Load Report to access detailed attendance records for the subjects assigned to you. View subject-wise attendance summaries, student attendance details, classes conducted, and classwork completed within the selected reporting period."
       />
 
       <Card>

@@ -16,7 +16,7 @@ export default function HiringPipelinePage() {
         title="Hiring Pipeline"
         description={
           scope === "active"
-            ? "Track active recruitment requests and monitor hiring progress from initiation to completion."
+            ? "Track active recruitment requests and monitor the hiring process from request initiation to completion."
             : "Completed and rejected hiring requests"
         }
         actions={

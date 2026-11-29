@@ -11,8 +11,8 @@ import { AttendanceReportView } from "@/components/attendance/AttendanceReportVi
 export default function HodFacultyAttendancePage() {
   return (
     <AttendanceReportView
-      title="Faculty Attendance"
-      description="Daily attendance of your department, verified by face and location."
+      title="Faculty Attendance Report"
+      description="Department-wise daily faculty attendance records, verified through facial recognition and location authentication."
       allowManualMark
       monthlyViewBasePath="/hod/faculty-attendance"
       importHref="/hod/attendance-import"
