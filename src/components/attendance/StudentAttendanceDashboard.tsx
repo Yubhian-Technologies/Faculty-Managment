@@ -113,7 +113,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Student Attendance" description={scope === "hod" ? "Department-wise attendance records with day-wise, section-wise, subject-wise, and individual student details." : "How the college's students are attending - by day, department, section, subject and student."} />
+      <PageHeader title="Student Attendance" description={scope === "hod" ? "Department-wise attendance records with day-wise, section-wise, subject-wise, and student-wise." : "How the college's students are attending - by day, department, section, subject and student."} />
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-3 shadow-sm">
         {scope === "college" || departments.length > 1 ? (
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">Department
@@ -169,9 +169,22 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
           <Kpi icon={CalendarClock} label="Today So Far" loading={loading || todayQ.isLoading} value={fmtPct(k?.todayPct)} sub={today ? `${posted} of ${due} classes posted` : undefined} />
         ) : null}
         <Kpi icon={Percent} label={RANGES.find((r) => r.key === range)?.label ?? "Period"} loading={loading} value={fmtPct(k?.rangePct)} sub={k ? `${k.students} students` : undefined} />
-        <Kpi icon={AlertTriangle} tone="crit" label="Below 75%" loading={loading} value={k?.below ?? "-"} sub={k ? `${k.critical} below 65%` : undefined} onOpen={() => setWatchKey("below")} />
+        <Kpi icon={AlertTriangle} tone="crit" label="Student Attendance" loading={loading} onOpen={() => setWatchKey("below")}
+          value={k ? (
+            <span className="mt-1 block space-y-1">
+              {[{ label: "Below 75%", n: k.below }, { label: "Below 65%", n: k.critical }].map((r) => (
+                <span key={r.label} className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">{r.label}</span>
+                  <span className="text-lg font-bold">
+                    {r.n}
+                    {k.students > 0 && <span className="ml-1 text-xs font-medium text-muted-foreground">({((r.n / k.students) * 100).toFixed(1)}%)</span>}
+                  </span>
+                </span>
+              ))}
+            </span>
+          ) : "-"} />
         {(showToday || loading) && <Kpi icon={CalendarX2} label="Absent All Day" loading={loading} value={k?.absentToday ?? "-"} sub="absent in every period so far" />}
-        <Kpi icon={UserX} label="Absent 3+ Days Running" loading={loading} value={k?.streaks ?? "-"} sub={k ? `${k.drops} dropped 10+ points` : undefined} onOpen={() => setWatchKey("streak")} />
+        <Kpi icon={UserX} label="Absent Three Continuous Days" loading={loading} value={k?.streaks ?? "-"} onOpen={() => setWatchKey("streak")} />
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -211,7 +224,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead><tr className="text-left text-xs text-muted-foreground">
-              <th className="px-2 py-2 font-medium">Section</th><th className="px-2 py-2 font-medium">Department</th>
+              <th className="px-2 py-2 font-medium">Section</th>
               {showToday && <th className="px-2 py-2 font-medium">Today</th>}
               <th className="px-2 py-2 font-medium">Attendance</th><th className="px-2 py-2 font-medium">Classes</th><th className="px-2 py-2 font-medium">Below 75%</th><th className="px-2 py-2 font-medium">Last 7 Days vs Week Before</th>
             </tr></thead>
@@ -219,7 +232,6 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
               {(d?.sections ?? []).filter((s) => s.classes > 0).map((s) => (
                 <tr key={s.id} className={cn("cursor-pointer hover:bg-muted/40", sectionId === s.id && "bg-primary/5")} onClick={() => pickSection(s.id)}>
                   <td className="px-2 py-2.5"><button type="button" className="font-semibold hover:underline">{s.label}</button><span className="ml-1.5 text-xs text-muted-foreground">{s.strength}</span></td>
-                  <td className="px-2 py-2.5 text-muted-foreground">{s.department}</td>
                   {showToday && <td className="px-2 py-2.5 tabular-nums">{fmtPct(s.todayPct)}</td>}
                   <td className="px-2 py-2.5"><div className="w-56 max-w-full"><Bar label="" value={s.pct ?? 0} text={fmtPct(s.pct)} refLine={75} low={(s.pct ?? 100) < 75} /></div></td>
                   <td className={cn("px-2 py-2.5 tabular-nums", s.classes < 10 && "text-amber-700 dark:text-amber-400")} title={s.classes < 10 ? "Few classes posted - the % rests on very little" : undefined}>{s.classes}</td>
@@ -257,12 +269,12 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
         )}
       </div>
 
-      <Panel title="Watch List" sub="choose a student to see subject-wise attendance" loading={loading}>
+      <Panel title="Attendance Statistics" loading={loading}>
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
-          {([["critical", "Below 65%", d?.watch.critical.length], ["streak", "Absent 3+ Days", d?.watch.streak.length], ["dropped", "Dropped 10+ Points", d?.watch.dropped.length], ["below", "Below 75%", d?.watch.below.length]] as [WatchKey, string, number | undefined][]).map(([key, label, n]) => (
+          {([["critical", "Below 65%", d?.watch.critical.length], ["streak", "Absent Three Continuous Days", d?.watch.streak.length], ["dropped", "Dropped 10+ Points", d?.watch.dropped.length], ["below", "Below 75%", d?.watch.below.length]] as [WatchKey, string, number | undefined][]).map(([key, label, n]) => (
             <button key={key} type="button" onClick={() => setWatchKey(key)}
               className={cn("rounded-full border px-3 py-1 text-xs font-medium", watchKey === key ? "border-foreground bg-foreground text-background" : "bg-card hover:border-primary")}>
-              {label} <span className="opacity-70">{n ?? 0}</span>
+              {label} <span className="opacity-70">({n ?? 0})</span>
             </button>
           ))}
           <Button size="sm" variant="outline" className="ml-auto" onClick={() => void exportWatch()}>Shortage List (Excel)</Button>
@@ -270,7 +282,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-sm">
             <thead><tr className="text-left text-xs text-muted-foreground">
-              {["Regd. No", "Name", "Section", "Attendance", "Last 2 Weeks", "Absent Days Running", "Mentor", "Mobile"].map((h) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}
+              {["Regd. No", "Name", "Section", "Attendance", "Last 2 Weeks", "Absent Continuous Days", "Mentor", "Mobile"].map((h) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y">
               {watch.slice(0, 200).map((w) => (
@@ -311,6 +323,13 @@ function Change({ value }: { value: number | null }) {
     : <span className="inline-flex items-center gap-1"><TrendingDown className="h-3.5 w-3.5 text-red-600" aria-hidden="true" /><Tag tone="crit">Down {Math.abs(value).toFixed(1)}</Tag></span>;
 }
 
+// "Data Structures and Algorithms" -> "DSA"; a single word stays as it is.
+function acronym(name: string) {
+  const words = name.replace(/[()&,-]/g, " ").split(/\s+/).filter(Boolean);
+  if (words.length < 2) return name;
+  return words.filter((w) => !/^(and|of|the|for|in|to|a|an)$/i.test(w)).map((w) => (/^[IVX]+$/.test(w) || /^\d+$/.test(w) ? w : w[0].toUpperCase())).join("");
+}
+
 function SubjectList({ subjects }: { subjects: DashData["subjects"] }) {
   if (subjects.length === 0) return <p className="py-8 text-center text-sm text-muted-foreground">No attendance posted in this period.</p>;
   return (
@@ -318,7 +337,7 @@ function SubjectList({ subjects }: { subjects: DashData["subjects"] }) {
       {subjects.map((s) => (
         <div key={s.id}>
           <div className="flex justify-between gap-2 text-sm">
-            <span className="min-w-0"><b>{s.name || s.code}</b> <span className="text-xs text-muted-foreground">· {s.faculty.slice(0, 2).join(", ")}{s.faculty.length > 2 ? ` +${s.faculty.length - 2}` : ""} · {s.sections} section{s.sections === 1 ? "" : "s"}</span></span>
+            <span className="min-w-0"><b title={s.name}>{acronym(s.name) || s.code}</b> <span className="text-xs text-muted-foreground">· {s.faculty.slice(0, 2).join(", ")}{s.faculty.length > 2 ? ` +${s.faculty.length - 2}` : ""} · {s.sections} section{s.sections === 1 ? "" : "s"}</span></span>
             <b className={cn("shrink-0 tabular-nums", s.pct < 75 && "text-red-700 dark:text-red-400")}>{fmtPct(s.pct)}</b>
           </div>
           <div className="mt-1 h-2 rounded bg-muted"><div className="h-2 rounded" style={{ width: `${Math.min(100, s.pct)}%`, background: s.pct < 75 ? "#d03b3b" : "var(--primary)" }} /></div>
