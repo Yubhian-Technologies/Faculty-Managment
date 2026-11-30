@@ -99,7 +99,7 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
             <Kpi icon={Banknote} label="Balance" loading={loading && !d} error={error && !d} value={t ? lakh(t.balance) : "-"}
               sub={t && <>{t.yetToClear.toLocaleString("en-IN")} students yet to clear · {t.notStarted.toLocaleString("en-IN")} paid nothing</>} />
             <Kpi icon={AlertTriangle} label="Overdue" tone={t && t.overdue > 0 ? "crit" : undefined} href="#fee-overdue-cat" loading={loading && !d} error={error && !d}
-              value={t ? lakh(t.overdue) : "-"} sub={t && (d?.instalments.some((i) => !i.dueDate) && t.overdue === 0 ? <span className="text-amber-700">Due dates not set yet</span> : <>{t.overdueStudents.toLocaleString("en-IN")} students past a due date</>)} />
+              value={t ? lakh(t.overdue) : "-"} sub={t && (d?.instalments.some((i) => !i.dueDate) && t.overdue === 0 ? <span className="text-amber-700">Due dates not set yet</span> : <>{t.overdueStudents.toLocaleString("en-IN")} students past a due date{t.permittedStudents ? <span className="block text-sky-700 dark:text-sky-400">{lakh(t.permitted)} more on fee permission ({t.permittedStudents.toLocaleString("en-IN")})</span> : null}</>)} />
             <Kpi icon={Landmark} label="Government Share (FR)" loading={loading && !d} error={error && !d} value={t ? lakh(t.govtShare) : "-"}
               sub={t && <>Received {lakh(t.govtReceived)} · Pending {lakh(Math.max(0, t.govtShare - t.govtReceived))}</>} />
             <Kpi icon={CalendarClock} label="Collected Today" loading={loading && !d} error={error && !d} value={d ? lakh(d.collections.today.amount) : "-"}
@@ -584,7 +584,7 @@ function Defaulters({ d, academicYear }: { d: Dash; academicYear: string }) {
                 {rows.map((r) => (
                   <tr key={r.accountId}>
                     <td className="px-2 py-1.5 tabular-nums">{r.rollNumber || "-"}</td>
-                    <td className="px-2 py-1.5">{r.name}</td>
+                    <td className="px-2 py-1.5">{r.name}{r.permissionMissed && <span className="ml-1.5 rounded border border-destructive/50 px-1 text-[10px] text-destructive">Permission missed</span>}</td>
                     <td className="px-2 py-1.5">{r.department}</td>
                     <td className="px-2 py-1.5">{r.section}</td>
                     <td className="px-2 py-1.5 tabular-nums text-destructive">{rupee(r.overdue)}</td>

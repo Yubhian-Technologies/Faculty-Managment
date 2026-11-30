@@ -6,6 +6,8 @@
 import type { FeeCategory, FeeFunding, FeePaymentMode, FeeReceipt, StudentFeeAccount } from "@/types/fees";
 import type { PaymentStatus } from "@/types/payments";
 import { instalmentStates } from "./rules";
+import { overdueWithPermission, permissionState } from "./permission";
+import type { FeePermission } from "@/types/fees";
 
 export interface DashPayment { status: PaymentStatus; amount: number; needsRefund?: boolean; createdAt: string }
 
@@ -31,6 +33,8 @@ export interface FeeDashboard {
   today: string;
   totals: FeeMoney & {
     concession: number; govtShare: number; govtReceived: number; overdue: number; overdueStudents: number;
+    /** Overdue held back by a fee payment permission (not counted in overdue / Defaulters), and how many students. */
+    permitted: number; permittedStudents: number;
     cleared: number; paidExtra: number; paidExtraStudents: number; notStarted: number;
     /** Students who still owe something (FR students who owe nothing are not counted). */
     yetToClear: number;
@@ -50,7 +54,7 @@ export interface FeeDashboard {
   byDepartment: FeeGroupRow[];
   instalments: { no: number; label: string; dueDate: string; payable: number; collected: number; balance: number; overdue: number; overdueStudents: number }[];
   ageing: { key: string; label: string; amount: number; students: number }[];
-  defaulters: { accountId: string; rollNumber: string; name: string; department: string; section: string; courseName: string; batch: string; category: FeeCategory; funding: FeeFunding; overdue: number; balance: number; oldestDue: string; days: number }[];
+  defaulters: { accountId: string; rollNumber: string; name: string; department: string; section: string; courseName: string; batch: string; category: FeeCategory; funding: FeeFunding; overdue: number; balance: number; oldestDue: string; days: number; /** A fee payment permission whose date passed unpaid. */ permissionMissed?: boolean }[];
   online: { success: number; successAmount: number; failed: number; pending: number; refunded: number; needsRefund: number };
   pendingConcessions: number;
 }
@@ -75,10 +79,12 @@ function emptyGroup(key: string, label: string): FeeGroupRow {
 
 export function buildFeeDashboard(input: {
   accounts: StudentFeeAccount[]; receipts: FeeReceipt[]; payments: DashPayment[]; pendingConcessions: number; today: string; days?: number;
+  /** Each account's current fee payment permission (lib/fees/permission.ts). */
+  permissions?: Map<string, Pick<FeePermission, "parts" | "amount" | "paidAtGrant" | "closed">>;
 }): FeeDashboard {
   const { accounts, receipts, payments, today } = input;
   const days = input.days ?? 30;
-  const t = { students: 0, raised: 0, payable: 0, collected: 0, balance: 0, concession: 0, govtShare: 0, govtReceived: 0, overdue: 0, overdueStudents: 0, cleared: 0, paidExtra: 0, paidExtraStudents: 0, notStarted: 0, yetToClear: 0 };
+  const t = { students: 0, raised: 0, payable: 0, collected: 0, balance: 0, concession: 0, govtShare: 0, govtReceived: 0, overdue: 0, overdueStudents: 0, permitted: 0, permittedStudents: 0, cleared: 0, paidExtra: 0, paidExtraStudents: 0, notStarted: 0, yetToClear: 0 };
   const bank = new Map<string, { key: string; label: string; payable: number; collected: number }>();
   const head = new Map<string, { key: string; label: string; payable: number; collected: number }>();
   const cats = new Map<CategoryKey, CategoryRow>();
@@ -95,7 +101,11 @@ export function buildFeeDashboard(input: {
   for (const a of accounts) {
     const st = instalmentStates(a, today);
     const overdueRows = st.filter((x) => x.overdue);
-    const overdue = overdueRows.reduce((n, x) => n + x.due, 0);
+    // Overdue held back by a fee payment permission is not overdue (until its date passes).
+    const perm = input.permissions?.get(a.id) ?? null;
+    const withPerm = overdueWithPermission(a, perm, today);
+    const overdue = withPerm.overdue;
+    if (withPerm.protectedAmount > 0) { t.permitted += withPerm.protectedAmount; t.permittedStudents++; }
     const balance = Math.max(0, a.balance);
     t.students++; t.raised += a.gross; t.payable += a.studentShare; t.collected += a.paid; t.balance += balance;
     t.concession += a.concessionTotal;
@@ -159,7 +169,7 @@ export function buildFeeDashboard(input: {
       const g = AGEING.findIndex((x) => late <= x.max);
       ageing[g].amount += overdue; ageing[g].students++;
       cg.ageing[g].amount += overdue; cg.ageing[g].students++;
-      defaulters.push({ accountId: a.id, rollNumber: a.rollNumber, name: a.name, department: a.department, section: a.section, courseName: a.courseName, batch: a.batch, category: a.category, funding: a.funding, overdue, balance, oldestDue: oldest, days: late });
+      defaulters.push({ accountId: a.id, rollNumber: a.rollNumber, name: a.name, department: a.department, section: a.section, courseName: a.courseName, batch: a.batch, category: a.category, funding: a.funding, overdue, balance, oldestDue: oldest, days: late, ...(perm && permissionState(perm, a, today).status === "MISSED" ? { permissionMissed: true } : {}) });
     }
   }
 

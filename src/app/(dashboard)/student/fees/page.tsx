@@ -24,6 +24,11 @@ interface Account {
   heads: { headId: string; name: string; amount: number; govt: number; concession: number; student: number }[]; gross: number;
   concessions: { amount: number; reason: string; headName: string | null }[]; concessionTotal: number; govtShare: number;
   studentShare: number; paid: number; balance: number; status: string; instalments: InstalmentState[]; minOnline: number;
+  /** A fee payment permission given by the HOD / College Office / Principal / VP (time to pay, or two payments). */
+  permission: {
+    kind: "EXTEND" | "SPLIT"; parts: { amount: number; date: string }[]; amount: number; reason: string; grantedBy: string;
+    status: "ACTIVE" | "PART_PAID" | "MISSED" | "COMPLETED"; paidTowards: number; owed: number; next: { no: number; amount: number; date: string } | null;
+  } | null;
 }
 type Receipt = StudentFeeReceiptData["receipt"] & { id: string; source: string; cancelled: boolean };
 const rupee = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
@@ -54,6 +59,7 @@ export default function StudentFeesPage() {
               <p className="text-sm">{a.balance > 0 ? <>Balance <span className="text-lg font-semibold tabular-nums">{rupee(a.balance)}</span></> : <span className="font-semibold text-emerald-700 dark:text-emerald-300">Fully paid</span>}</p>
               </div>
             </div>
+            {a.permission && <PermissionCard p={a.permission} />}
             <div className="grid gap-2 text-sm sm:grid-cols-2">
               <div className="space-y-1 rounded-lg border p-3">
                 {a.heads.map((l) => <p key={l.headId} className="flex justify-between"><span>{l.name}</span><span className="tabular-nums">{rupee(l.amount)}</span></p>)}
@@ -121,17 +127,43 @@ function PayDialog({ account, onClose }: { account: Account; onClose: () => void
         </DialogHeader>
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2">
-            {next && next.due !== account.balance && <Button size="sm" variant={n === account.minOnline ? "default" : "outline"} onClick={() => setAmount(String(account.minOnline))}>{next.label} {rupee(account.minOnline)}</Button>}
+            {account.permission?.next ? (
+              account.minOnline !== account.balance && <Button size="sm" variant={n === account.minOnline ? "default" : "outline"} onClick={() => setAmount(String(account.minOnline))}>{account.permission.kind === "SPLIT" ? `Part ${account.permission.next.no}` : "Permitted amount"} {rupee(account.minOnline)}</Button>
+            ) : next && next.due !== account.balance && <Button size="sm" variant={n === account.minOnline ? "default" : "outline"} onClick={() => setAmount(String(account.minOnline))}>{next.label} {rupee(account.minOnline)}</Button>}
             <Button size="sm" variant={n === account.balance ? "default" : "outline"} onClick={() => setAmount(String(account.balance))}>Full balance {rupee(account.balance)}</Button>
           </div>
           <div className="space-y-1">
             <Label htmlFor="pay-amt">Amount (₹)</Label>
             <Input id="pay-amt" type="number" min={account.minOnline} max={account.balance} step={1} value={amount} onChange={(e) => setAmount(e.target.value)} />
-            <p className="text-xs text-muted-foreground">At least {rupee(account.minOnline)} (the instalment due now), at most {rupee(account.balance)}. CCAvenue may add its own convenience charge.</p>
+            <p className="text-xs text-muted-foreground">At least {rupee(account.minOnline)} ({account.permission?.next ? "the part due now under your fee permission" : "the instalment due now"}), at most {rupee(account.balance)}. CCAvenue may add its own convenience charge.</p>
           </div>
         </div>
         <DialogFooter><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button loading={busy} disabled={bad} onClick={() => void pay()}>Pay {Number.isFinite(n) && n > 0 ? rupee(n) : ""}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The fee payment permission given to the student: the amount(s), the date(s), what is paid towards it. */
+function PermissionCard({ p }: { p: NonNullable<Account["permission"]> }) {
+  const cums = p.parts.map((_, i) => p.parts.slice(0, i + 1).reduce((n, x) => n + x.amount, 0));
+  const missed = p.status === "MISSED";
+  return (
+    <div className={cn("rounded-lg border p-3 text-sm", missed ? "border-destructive/50 bg-destructive/5" : "border-sky-300 bg-sky-50 dark:border-sky-800 dark:bg-sky-950/30")}>
+      <p className="font-medium">{missed ? "Fee Permission - Date Missed" : p.kind === "SPLIT" ? "Fee Permission - Split Payment" : "Fee Permission - Extended Date"}</p>
+      <ul className="mt-1 space-y-0.5">
+        {p.parts.map((x, i) => {
+          const paid = p.paidTowards >= cums[i];
+          return (
+            <li key={i} className={cn("tabular-nums", paid && "text-emerald-700 dark:text-emerald-300")}>
+              {p.parts.length > 1 ? `Part ${i + 1}: ` : ""}{rupee(x.amount)} by {dmy(x.date)}{paid ? " - Paid" : ""}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {missed ? "The date has passed without full payment, so the amount is overdue again. Pay now or contact your HOD / College Office." : `Reason: ${p.reason}. Given by ${p.grantedBy}.`}
+      </p>
+    </div>
   );
 }

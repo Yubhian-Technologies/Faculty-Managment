@@ -21,12 +21,13 @@ export function minimumOnline(a: Pick<StudentFeeAccount, "instalments" | "paid" 
 }
 
 /** Checks the amount a student wants to pay online now. */
-export function onlineAmountError(a: Pick<StudentFeeAccount, "instalments" | "paid" | "balance">, amount: number): string | null {
+export function onlineAmountError(a: Pick<StudentFeeAccount, "instalments" | "paid" | "balance">, amount: number, minimum?: number): string | null {
   if (a.balance <= 0) return "Nothing is due on this fee.";
   if (!Number.isInteger(amount) || amount <= 0) return "Enter the amount in whole rupees.";
   if (amount > a.balance) return `That is more than the balance (Rs. ${a.balance}).`;
-  const min = minimumOnline(a);
-  if (amount < min) return `Pay at least Rs. ${min} (the instalment due now).`;
+  // A fee payment permission sets the minimum to the part due now (minimumOnlineWith).
+  const min = minimum ?? minimumOnline(a);
+  if (amount < min) return minimum != null ? `Pay at least Rs. ${min} (the part due now under your fee permission).` : `Pay at least Rs. ${min} (the instalment due now).`;
   return null;
 }
 

@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { checkPermissionInput, currentPermission, defaultAmount, feeStanding, minimumOnlineWith, newPermissionBlocked, overdueWithPermission, permissionState } from "./permission";
+import type { StudentFeeAccount } from "@/types/fees";
+
+// One head, two instalments: 60,000 due 2026-08-01 and 40,000 due 2027-03-01.
+const acct = (paid: number) => {
+  const a = {
+    heads: [{ headId: "T", name: "Tuition", amount: 100000, frCovered: false, bankAccountId: null, bankAccountName: "", govt: 0, concession: 0, student: 100000 }],
+    instalments: [
+      { no: 1, label: "I", dueDate: "2026-08-01", amount: 60000, byHead: { T: 60000 } },
+      { no: 2, label: "II", dueDate: "2027-03-01", amount: 40000, byHead: { T: 40000 } },
+    ],
+    paid, balance: 100000 - paid,
+  };
+  return a as unknown as StudentFeeAccount;
+};
+const perm = (parts: { amount: number; date: string }[], paidAtGrant = 10000, closed: null | { kind: "CANCELLED" | "REPLACED" } = null) => ({
+  parts, amount: parts.reduce((n, p) => n + p.amount, 0), paidAtGrant,
+  closed: closed ? { ...closed, at: "", byName: "", reason: "" } : null,
+});
+
+describe("fee permission", () => {
+  it("checks the input", () => {
+    const ctx = { today: "2026-11-30", balance: 90000, academicYear: "2026-27" };
+    expect(checkPermissionInput({ kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 30000, date: "2026-12-02" }, { amount: 20000, date: "2026-12-05" }] }, ctx))
+      .toEqual({ input: { kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 30000, date: "2026-12-02" }, { amount: 20000, date: "2026-12-05" }], amount: 50000 } });
+    expect(checkPermissionInput({ kind: "EXTEND", reason: "OTHER", parts: [{ amount: 1, date: "2026-12-02" }] }, ctx)).toEqual({ error: "Enter the reason." });
+    expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2026-11-29" }] }, ctx)).toMatchObject({ error: expect.stringMatching(/before today/) });
+    expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2027-07-01" }] }, ctx)).toMatchObject({ error: expect.stringMatching(/30\/06\/2027/) });
+    expect(checkPermissionInput({ kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2026-12-05" }, { amount: 1, date: "2026-12-05" }] }, ctx)).toEqual({ error: "The second date must be after the first date." });
+    expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 90001, date: "2026-12-05" }] }, ctx)).toMatchObject({ error: expect.stringMatching(/more than the balance/) });
+    expect(checkPermissionInput({ kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2026-12-05" }] }, ctx)).toEqual({ error: "Enter both parts of the split payment." });
+  });
+
+  it("offers what is overdue, else the next instalment", () => {
+    expect(defaultAmount(acct(10000), "2026-11-30")).toBe(50000);
+    expect(defaultAmount(acct(60000), "2026-11-30")).toBe(40000);
+  });
+
+  it("holds the overdue back until each part's date, then shows it again", () => {
+    const p = perm([{ amount: 30000, date: "2026-12-02" }, { amount: 20000, date: "2026-12-05" }]);
+    // Before any payment: 50,000 overdue on the account, all held back.
+    expect(overdueWithPermission(acct(10000), p, "2026-11-30")).toMatchObject({ overdue: 0, protectedAmount: 50000, baseOverdue: 50000 });
+    expect(permissionState(p, acct(10000), "2026-11-30")).toMatchObject({ status: "ACTIVE", owed: 50000, next: { no: 1, amount: 30000, date: "2026-12-02" } });
+    // Paying on the date is on time.
+    expect(permissionState(p, acct(10000), "2026-12-02").status).toBe("ACTIVE");
+    // Part 1 not paid by 02/12: missed; 30,000 overdue again, part 2 still held.
+    expect(permissionState(p, acct(10000), "2026-12-03")).toMatchObject({ status: "MISSED", late: 30000 });
+    expect(overdueWithPermission(acct(10000), p, "2026-12-03")).toMatchObject({ overdue: 30000, protectedAmount: 20000 });
+    // Part 1 paid: PART_PAID, the next part is part 2.
+    expect(permissionState(p, acct(40000), "2026-12-03")).toMatchObject({ status: "PART_PAID", next: { no: 2, amount: 20000 } });
+    // Everything paid: completed, nothing overdue (instalment II is due only on 01/03/2027).
+    expect(permissionState(p, acct(60000), "2026-12-03").status).toBe("COMPLETED");
+    expect(overdueWithPermission(acct(60000), p, "2026-12-03")).toMatchObject({ overdue: 0, protectedAmount: 0 });
+    // Cancelled: holds nothing back.
+    expect(overdueWithPermission(acct(10000), perm(p.parts, 10000, { kind: "CANCELLED" }), "2026-11-30").overdue).toBe(50000);
+  });
+
+  it("online minimum is the part due now", () => {
+    const p = perm([{ amount: 30000, date: "2026-12-02" }, { amount: 20000, date: "2026-12-05" }]);
+    expect(minimumOnlineWith(acct(10000), p, "2026-11-30", 50000)).toBe(30000);
+    expect(minimumOnlineWith(acct(25000), p, "2026-11-30", 35000)).toBe(15000);
+    expect(minimumOnlineWith(acct(10000), null, "2026-11-30", 50000)).toBe(50000);
+  });
+
+  it("fee standing: clear / permitted / dues", () => {
+    const p = perm([{ amount: 50000, date: "2026-12-10" }]);
+    expect(feeStanding(acct(10000), p, "2026-11-30")).toMatchObject({ state: "PERMITTED", until: "2026-12-10" });
+    expect(feeStanding(acct(10000), null, "2026-11-30")).toMatchObject({ state: "DUES", overdue: 50000 });
+    expect(feeStanding(acct(60000), null, "2026-11-30").state).toBe("CLEAR");
+    expect(feeStanding(null, null, "2026-11-30").state).toBe("CLEAR");
+  });
+
+  it("one running permission per account", () => {
+    const p = perm([{ amount: 50000, date: "2026-12-10" }]);
+    expect(newPermissionBlocked(p, acct(10000), "2026-11-30")).toMatch(/already/);
+    expect(newPermissionBlocked(p, acct(10000), "2026-12-11")).toBeNull(); // missed -> may be replaced
+    expect(newPermissionBlocked(null, acct(10000), "2026-11-30")).toBeNull();
+    expect(currentPermission([{ createdAt: "1", closed: null, id: "a" }, { createdAt: "2", closed: null, id: "b" }, { createdAt: "3", closed: { kind: "CANCELLED" as const, at: "", byName: "", reason: "" }, id: "c" }])?.id).toBe("b");
+  });
+});
+
+describe("fee permission beside other dues", () => {
+  it("an instalment the permission does not cover stays overdue", () => {
+    const p = { parts: [{ amount: 50000, date: "2027-03-10" }], amount: 50000, paidAtGrant: 10000, closed: null };
+    expect(overdueWithPermission(acct(10000), p, "2027-03-05")).toMatchObject({ baseOverdue: 90000, protectedAmount: 50000, overdue: 40000 });
+  });
+});
