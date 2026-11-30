@@ -503,7 +503,7 @@ export default function NewSectionPage() {
     <div className="max-w-xl">
       <PageHeader
         title="Add Section"
-        description="Create a new class section for your department."
+        description="Create a new section for your department."
       />
 
       <Card>
@@ -735,7 +735,6 @@ export default function NewSectionPage() {
                     {batchOptions.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">Admission year to year of completion, based on the course duration.</p>
               </div>
               <div className="space-y-2">
                 <Label>Regulation</Label>
@@ -755,11 +754,11 @@ export default function NewSectionPage() {
                     placeholder={form.batch ? "None assigned for this batch" : "Pick a batch first"}
                   />
                 )}
-                <p className="text-xs text-muted-foreground">
-                  {regulationOptions.length > 1
-                    ? "This batch is covered by more than one regulation - pick the one this class follows."
-                    : "Set by the batch - which curriculum this class follows for its whole run."}
-                </p>
+                {regulationOptions.length > 1 && (
+                  <p className="text-xs text-muted-foreground">
+                    This batch is covered by more than one regulation - pick the one this class follows.
+                  </p>
+                )}
               </div>
             </div>
 
