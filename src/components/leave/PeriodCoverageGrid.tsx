@@ -21,6 +21,8 @@ export interface PeriodCoverageEntry {
   // configured - see lib/leave/periodCoverage.ts's RequiredPeriod.
   startTime?: string;
   endTime?: string;
+  /** Handed to the applicant through Work Adjustments (lib/leave/periodCoverage.ts RequiredPeriod.takenFrom). */
+  takenFrom?: { facultyName: string; subjectName: string };
   candidates: { facultyId: string; facultyName: string; facultyDepartment?: string }[];
 }
 

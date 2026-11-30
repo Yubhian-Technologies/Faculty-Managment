@@ -886,6 +886,9 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                               {[p.startTime && p.endTime ? `${formatTime12h(p.startTime)} – ${formatTime12h(p.endTime)}` : null,
                                 [p.courseCode, toRoman(p.year), toRoman(p.semester)].filter(Boolean).join(" · ")].filter(Boolean).join("  ·  ")}
                             </p>
+                            {p.takenFrom && (
+                              <p className="text-xs text-amber-700 dark:text-amber-400">Handed over to you by {p.takenFrom.facultyName} (Work Adjustment)</p>
+                            )}
                           </div>
                         </div>
                         <div className="w-full sm:w-64 shrink-0 space-y-1">

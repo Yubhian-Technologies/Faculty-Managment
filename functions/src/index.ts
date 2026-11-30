@@ -151,3 +151,37 @@ export const semesterCloseSweep = onSchedule(
     logger.info("semester-close sweep ok", { body });
   }
 );
+
+// Automatic WhatsApp messages to parents (Treeex) - see src/app/api/cron/whatsapp/route.ts. Each college's College
+// Admin sets the time of each message (Settings > WhatsApp Messages to Parents); this tick sends whatever is due,
+// once a day per message (a fixed Idempotency-Key per college + message + day, so a retried tick never sends twice),
+// and reads the progress of batches still running. Does nothing until TREEEX_API_KEY and the templates are set.
+export const whatsappSweep = onSchedule(
+  {
+    schedule: "every 15 minutes",
+    timeZone: "Asia/Kolkata",
+    secrets: [cronSecret],
+    timeoutSeconds: 300,
+  },
+  async () => {
+    const url = appUrl.value();
+    if (!url) {
+      logger.error("APP_URL is not configured - skipping sweep. See functions/README.md.");
+      return;
+    }
+    try {
+      const res = await fetch(`${url}/api/cron/whatsapp`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cronSecret.value()}` },
+      });
+      const body = await res.text();
+      if (!res.ok) {
+        logger.error(`whatsapp sweep failed: ${res.status} ${body}`);
+        return;
+      }
+      logger.info("whatsapp sweep ok", { body });
+    } catch (err) {
+      logger.error("whatsapp sweep threw", err);
+    }
+  }
+);

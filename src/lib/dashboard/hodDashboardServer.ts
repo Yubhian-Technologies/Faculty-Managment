@@ -74,7 +74,7 @@ const chunk = <T,>(list: T[], n: number) => Array.from({ length: Math.ceil(list.
 // ── Today ───────────────────────────────────────────────────────────────────
 
 // Today's figures are kept 60 seconds per viewer (the page refreshes every 5 minutes; several tabs share one read).
-const todayCache = new Map<string, { at: number; value: Awaited<ReturnType<typeof computeToday>> }>();
+const todayCache = new Map<string, { at: number; value: Awaited<ReturnType<typeof computeDay>> }>();
 // An HOD's figures depend on the department picked in "Working as" (someone holding several HOD roles - the College
 // Admin): key by it too, so a switch never serves the previous department's numbers.
 export async function cacheKey(collegeId: string, who: DashScope): Promise<string> {
@@ -91,23 +91,45 @@ export async function loadDashToday(db: Db, collegeId: string, who: DashScope) {
   const key = await cacheKey(collegeId, who);
   const hit = todayCache.get(key);
   if (hit && Date.now() - hit.at < 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
-  const value = await computeToday(db, collegeId, who);
+  const value = await computeDay(db, collegeId, who);
   todayCache.set(key, { at: Date.now(), value });
   return value;
 }
+
+/**
+ * Any day's figures (the HOD Day Report): the same grid, students, leave and cover as "today", for `date`. A past day
+ * is complete (every period not posted reads OVERDUE); today is live. Past days are kept 10 minutes per viewer.
+ */
+export async function loadDashDay(db: Db, collegeId: string, who: DashScope, date: string, fresh = false) {
+  const today = nowInIndia().dateISO;
+  if (date === today) return fresh ? computeDay(db, collegeId, who, date) : loadDashToday(db, collegeId, who);
+  const key = `${await cacheKey(collegeId, who)}|${date}`;
+  const hit = dayCache.get(key);
+  if (!fresh && hit && Date.now() - hit.at < 10 * 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
+  const value = await computeDay(db, collegeId, who, date);
+  dayCache.set(key, { at: Date.now(), value });
+  if (dayCache.size > 300) dayCache.delete(dayCache.keys().next().value!);
+  return value;
+}
+const dayCache = new Map<string, { at: number; value: Awaited<ReturnType<typeof computeDay>> }>();
 export const loadHodToday = (db: Db, collegeId: string, uid: string) => loadDashToday(db, collegeId, { kind: "hod", uid });
 
-/** Today's faculty holiday name ("Sunday" on a Sunday no Working Day override opens), as check-in judges it; else null. */
-async function facultyHolidayToday(db: Db, collegeId: string): Promise<string | null> {
-  const { date } = nowInIndia();
+/** A day's faculty holiday name ("Sunday" on a Sunday no Working Day override opens), as check-in judges it; else null. */
+async function facultyHolidayOn(db: Db, collegeId: string, day: string): Promise<string | null> {
+  // The day as a Date built the way nowInIndia() builds today's (the holiday lookup reads it the same way).
+  const [y, m, d] = day.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
   const name = await getHolidayNameForDate(db, collegeId, date).catch(() => null);
   if (name) return name;
   if (isSunday(date) && !(await isWorkingDayForRole(db, collegeId, date, "PANEL_MEMBER").catch(() => false))) return "Sunday";
   return null;
 }
 
-async function computeToday(db: Db, collegeId: string, who: DashScope) {
-  const { dateISO: today, timeHHMM: now } = nowInIndia();
+async function computeDay(db: Db, collegeId: string, who: DashScope, date?: string) {
+  const live = nowInIndia();
+  // `today` is the day shown: a past day is complete (its clock at 23:59), a later one not started.
+  const today = date ?? live.dateISO;
+  const now = today === live.dateISO ? live.timeHHMM : today < live.dateISO ? "23:59" : "00:00";
   const collegeRef = db.collection("colleges").doc(collegeId);
   const { facultyDepts, sections } = await scopedSections(db, collegeId, who);
   const sectionIds = new Set(sections.map((s) => s.id));
@@ -191,6 +213,17 @@ async function computeToday(db: Db, collegeId: string, who: DashScope) {
       else if (!college) (c.absent ??= []).push({ name: e.name, rollNumber: e.rollNumber });
     }
     c.present ??= 0;
+    c.onDuty = (s.entries ?? []).filter((e) => isOnDutyMark(e.status)).length;
+    if (s.classNotes) c.classWork = s.classNotes;
+    const flags: NonNullable<ClassCell["flags"]> = {};
+    if (s.lateMark) flags.late = { reason: s.lateMark.reason, ...(s.lateMark.notCheckedIn ? { notCheckedIn: true } : {}), ...(s.lateMark.submittedAt ? { submittedAt: s.lateMark.submittedAt } : {}) };
+    if (s.markedOffline) flags.offline = { markedAt: s.markedOffline.markedAt };
+    if (s.adminUpdated?.byName) flags.edited = { byName: `${s.adminUpdated.byName} (Admin)` };
+    else if (s.correctedByName) flags.edited = { byName: s.correctedByName, ...(s.correctionReason ? { reason: s.correctionReason } : {}) };
+    if (s.classAdjustment) flags.adjustedFrom = s.classAdjustment.fromFacultyName;
+    if (s.substituteForFacultyName) flags.substituteFor = s.substituteForFacultyName;
+    if (s.attendanceOnly) flags.attendanceOnly = true;
+    if (Object.keys(flags).length) c.flags = flags;
   }
   for (const c of Object.values(cells)) c.absent?.sort((x, y) => compareRollNumbers(x.rollNumber, y.rollNumber));
 
@@ -235,6 +268,20 @@ async function computeToday(db: Db, collegeId: string, who: DashScope) {
     }
     absentees.sort((a, b) => a.section.localeCompare(b.section) || compareRollNumbers(a.rollNumber, b.rollNumber));
   }
+  // On duty that day (HOD only - the Day Report): who, and for how many of the posted periods.
+  const onDutyStudents: { name: string; rollNumber: string; section: string; periods: number[] }[] = [];
+  if (!college) {
+    const od = new Map<string, { name: string; rollNumber: string; section: string; periods: number[] }>();
+    for (const s of sessions) for (const e of s.entries ?? []) {
+      if (!isOnDutyMark(e.status)) continue;
+      const k = `${s.sectionId}|${e.studentId}`;
+      const cur = od.get(k) ?? { name: e.name, rollNumber: e.rollNumber, section: byId.get(s.sectionId ?? "")?.label ?? "", periods: [] };
+      if (s.periodNumber != null && !cur.periods.includes(s.periodNumber)) cur.periods.push(s.periodNumber);
+      od.set(k, cur);
+    }
+    for (const v of od.values()) { v.periods.sort((a, b) => a - b); onDutyStudents.push(v); }
+    onDutyStudents.sort((a, b) => a.section.localeCompare(b.section) || compareRollNumbers(a.rollNumber, b.rollNumber));
+  }
   const counted = sectionRows.reduce((n, r) => n + r.counted, 0);
   const present = sectionRows.reduce((n, r) => n + r.present, 0);
 
@@ -262,6 +309,21 @@ async function computeToday(db: Db, collegeId: string, who: DashScope) {
 
   // On leave today, and who covers their periods.
   const facultyByUid = new Map([...faculty.values()].filter((f) => f.userUid).map((f) => [f.userUid!, f]));
+  // Who posted each section + period that day (every section - a leave can be in another department's class).
+  const postedBy = new Map<string, string>();
+  for (const d of sessionsSnap.docs) {
+    const x = d.data() as StudentAttendanceSession;
+    if (x.sectionId && x.periodNumber != null) postedBy.set(`${x.sectionId}|${x.periodNumber}`, x.facultyName ?? "");
+  }
+  // A period on leave can be in another department's section (a Chemistry teacher's ECE class): name it too.
+  const otherSectionIds = new Set<string>();
+  for (const list of periodsByFaculty.values()) for (const p of list) if (p.sectionId && !byId.has(p.sectionId)) otherSectionIds.add(p.sectionId);
+  const otherLabels = new Map<string, string>();
+  if (otherSectionIds.size) {
+    const docs = await db.getAll(...[...otherSectionIds].map((id) => collegeRef.collection("sections").doc(id)));
+    for (const d of docs) if (d.exists) { const x = d.data() as Section; otherLabels.set(d.id, `${yearRoman(Number(x.year))}-${x.name}`); }
+  }
+  const sectionLabel = (id: string, fallback = "") => byId.get(id)?.label ?? otherLabels.get(id) ?? fallback;
   const onLeave = leaveSnap.docs
     .map((d) => ({ ...(d.data() as LeaveRequest), id: d.id }))
     // The automatic 0.5 CL deduction for 3 late check-ins is stored as an approved CL dated that day - it is a
@@ -283,7 +345,12 @@ async function computeToday(db: Db, collegeId: string, who: DashScope) {
       const mine = (f ? (periodsByFaculty.get(f.id) ?? []) : [])
         .filter((p) => partCovers(todayPart, p.start));
       const coveredPeriods = new Set(subs.map((p) => p.periodNumber));
-      const open = mine.filter((p) => !coveredPeriods.has(p.periodNumber)).sort((a, b) => a.periodNumber - b.periodNumber);
+      // A period with no named substitute whose class was still posted (a lab's co-teacher, someone arranged on the
+      // day) was held - not "cover missing". Who posted it is shown instead.
+      const heldBy = (p: { sectionId: string; periodNumber: number }) => postedBy.get(`${p.sectionId}|${p.periodNumber}`);
+      const pending = mine.filter((p) => !coveredPeriods.has(p.periodNumber));
+      const held = pending.filter((p) => heldBy(p));
+      const open = pending.filter((p) => !heldBy(p)).sort((a, b) => a.periodNumber - b.periodNumber);
       return {
         name: r.employeeName,
         department: r.department ?? "",
@@ -291,10 +358,13 @@ async function computeToday(db: Db, collegeId: string, who: DashScope) {
         handoverTo: r.handoverToName ?? null,
         leaveType: r.leaveTypeCode ?? "OTHER",
         halfDay: half,
-        covers: subs.map((p) => ({ period: p.periodNumber, section: p.sectionName ?? "", substitute: p.substituteFacultyName })),
+        covers: [
+          ...subs.map((p) => ({ period: p.periodNumber, section: sectionLabel(p.sectionId, p.sectionName ?? ""), substitute: p.substituteFacultyName, subject: p.subjectName ?? "", held: false, by: "" })),
+          ...held.map((p) => ({ period: p.periodNumber, section: sectionLabel(p.sectionId), substitute: `Class held - posted by ${heldBy(p)}`, subject: p.subject, held: true, by: heldBy(p) ?? "" })),
+        ],
         uncovered: open.length,
         // Which periods: nobody is assigned to take them.
-        uncoveredPeriods: open.map((p) => ({ period: p.periodNumber, section: byId.get(p.sectionId)?.label ?? "", subject: p.subject, start: p.start, end: p.end })),
+        uncoveredPeriods: open.map((p) => ({ period: p.periodNumber, section: sectionLabel(p.sectionId), subject: p.subject, start: p.start, end: p.end })),
       };
     })
     .sort((a, b) => Number(b.isHod) - Number(a.isHod) || b.uncovered - a.uncovered || a.name.localeCompare(b.name));
@@ -302,7 +372,7 @@ async function computeToday(db: Db, collegeId: string, who: DashScope) {
   const nowCell = running.sort((a, b) => a.start.localeCompare(b.start))[0];
   // A day off: classes (any holiday, incl. students-only, breaks, non-working days) and faculty (faculty holidays and
   // Sundays, the check-in rule) are judged apart.
-  const [noClassReason, facultyHoliday] = await Promise.all([getNoClassReasonCached(db, collegeId, today), facultyHolidayToday(db, collegeId)]);
+  const [noClassReason, facultyHoliday] = await Promise.all([getNoClassReasonCached(db, collegeId, today), facultyHolidayOn(db, collegeId, today)]);
 
   return {
     date: today,
@@ -325,6 +395,7 @@ async function computeToday(db: Db, collegeId: string, who: DashScope) {
       absentAllDay: sectionRows.reduce((n, r) => n + r.absentAllDay, 0),
       sections: sectionRows,
       absentees: absentees.slice(0, MAX_DETAIL_ROWS),
+      onDuty: onDutyStudents.slice(0, MAX_DETAIL_ROWS),
     },
     onLeave,
     departments: [...new Set(sections.map((s) => s.department))],

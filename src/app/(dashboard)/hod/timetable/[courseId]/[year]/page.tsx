@@ -108,7 +108,9 @@ export default function HODTimetableSectionsPage() {
   const unitGroups = useMemo<InchargeUnit[]>(() => {
     const map = new Map<string, InchargeUnit>();
     for (const s of sections) {
-      const manager = findBranchManager(departments, s.department, course?.catalogId);
+      // Only for a year the manager runs (its shared year); otherwise the branch is its own unit.
+      const found = findBranchManager(departments, s.department, course?.catalogId);
+      const manager = found && found.years.includes(Number(s.year)) ? found : null;
       const ownerName = manager?.department.name ?? s.department;
       const ownerParentId = manager?.department.parentDepartmentId
         ?? departments.find((d) => d.name === s.department)?.parentDepartmentId;

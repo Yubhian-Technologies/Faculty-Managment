@@ -16,6 +16,46 @@ import KineticGrid from "@/components/ui/kinetic-grid";
 import { cn } from "@/lib/utils";
 import { LOGIN_URL } from "./constants";
 
+// Bhimavaram institutions first, then the rest.
+const INSTITUTIONS = [
+  { name: "Vishnu Women's University", src: "/institutions/vwu.png" },
+  { name: "Vishnu Institute of Technology", src: "/institutions/logo-vit.png" },
+  { name: "Shri Vishnu College of Pharmacy", src: "/institutions/All-Logos-09.png" },
+  { name: "Vishnu Dental College & Hospital", src: "/institutions/dental.png" },
+  { name: "Smt. B. Seetha Polytechnic", src: "/institutions/polytechnic.png" },
+  { name: "B. V. Raju College", src: "/institutions/college.png" },
+  { name: "BVRIT Narsapur", src: "/institutions/logo-bvrit-h.png" },
+  { name: "BVRIT Hyderabad College of Engineering for Women", src: "/institutions/logo-bvrit-n.png" },
+  { name: "Vishnu Institute of Pharmaceutical Education & Research", src: "/institutions/viper.png" },
+] as const;
+
+function InstitutionsMarquee() {
+  return (
+    <div
+      className="landing-marquee relative mt-16 overflow-hidden sm:mt-20"
+      style={{
+        maskImage: "linear-gradient(to right, transparent, black 8%, black 92%, transparent)",
+        WebkitMaskImage: "linear-gradient(to right, transparent, black 8%, black 92%, transparent)",
+      }}
+    >
+      <div className="landing-marquee-track flex w-max items-center gap-12 pr-12">
+        {[0, 1].flatMap((copy) =>
+          INSTITUTIONS.map((inst) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={`${copy}-${inst.src}`}
+              src={inst.src}
+              alt={copy === 0 ? inst.name : ""}
+              aria-hidden={copy === 1}
+              className="h-14 w-auto shrink-0 object-contain sm:h-16"
+            />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 function scrollToNextSection() {
   document.getElementById("about")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -222,6 +262,7 @@ export function LandingHero() {
             <DashboardCards variant="grid" />
           </div>
         </div>
+        <InstitutionsMarquee />
       </section>
     </KineticGrid>
   );

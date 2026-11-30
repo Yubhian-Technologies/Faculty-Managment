@@ -178,7 +178,9 @@ export async function POST(request: Request) {
       const deptName = departmentById.get(c.departmentId)?.name;
       if (!deptName) return NextResponse.json({ error: "Course department not found" }, { status: 404 });
       branchNames.add(deptName);
-      const manager = isBatch ? findBranchManager(departments, deptName, c.catalogId) : null;
+      // Only for a year the manager actually runs (its shared year) - otherwise the branch owns its own year.
+      const found = isBatch ? findBranchManager(departments, deptName, c.catalogId) : null;
+      const manager = found && found.years.includes(Number(year)) ? found : null;
       const resolved = manager?.department.name ?? deptName;
       if (ownerName === undefined) {
         ownerName = resolved;
