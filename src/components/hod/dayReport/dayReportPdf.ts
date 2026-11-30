@@ -11,9 +11,19 @@ import type { DayData, RosterRow } from "./DayTab";
 // Topics Covered reports), then the day in printable sections: summary, classes grid, attendance by section,
 // adjustments and leave cover, faculty leave / permissions / check-in, absentees (grouped by section, one line each)
 // and class work. Plain black-and-white tables; "NOT POSTED" and "COVER MISSING" in bold so they survive a B/W print.
+//
+// Page breaks (lib/pdf/htmlToPdf.ts): every heading + its table is a `.section` - kept whole on one page when it fits
+// (moved to the next page instead of being cut); a table longer than a page splits only between rows and repeats its
+// header row. A heading (`.section-title` / `.subheading`) is always kept with the first rows of its table, so a
+// heading never sits alone at the foot of a page.
 
 const e = (v: unknown) => escapeHtml(String(v ?? ""));
-const h = (t: string) => `<div style="font-size:10.5pt;font-weight:700;margin:14px 0 5px;page-break-after:avoid">${e(t)}</div>`;
+/** A numbered part of the report: its heading and content, kept together (see the note above). */
+const part = (title: string, ...content: string[]) =>
+  `<div class="section" style="margin-top:14px"><div class="section-title" style="font-size:10.5pt;font-weight:700;margin-bottom:5px;padding-bottom:2px;border-bottom:1.5px solid #000">${e(title)}</div>${content.join("")}</div>`;
+/** A sub-part (e.g. 3.1) inside a part: its own heading kept with its own table. */
+const sub = (title: string, content: string) =>
+  `<div class="section" style="margin-top:8px"><div class="subheading" style="font-size:9.5pt;font-weight:700;margin-bottom:4px">${e(title)}</div>${content}</div>`;
 const pct = (p: number | null | undefined) => (p == null ? "-" : `${p.toFixed(1)}%`);
 const t12 = (t: string | null | undefined) => {
   if (!t) return "-";
@@ -114,16 +124,19 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
 
   const day = new Date(`${d.date}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", timeZone: "UTC" });
   const bodyHtml = [
-    summary,
-    h("Classes and Attendance"), grid,
-    h("Attendance by Section"), bySection,
-    h("Adjustments and Substitutes"), adj,
-    h("Faculty on Leave"), leave,
-    h("Permissions"), perms,
-    h("Faculty Check-In"), checkIn,
-    h("Students Absent All Day"), absent, duty ? h("Students on Duty") + duty : "",
-    h("Class Work"), classWork,
-    `<div style="margin-top:28px;display:flex;justify-content:space-between;font-size:9pt"><span>Printed on ${e(dmy(new Date().toISOString().slice(0, 10)))}</span><span style="font-weight:700">Head of the Department</span></div>`,
+    part("1. Summary", summary),
+    part("2. Classes and Attendance", grid),
+    part("3. Students",
+      sub("3.1 Attendance by Section", bySection),
+      sub("3.2 Students Absent All Day", absent),
+      duty ? sub("3.3 Students on Duty", duty) : ""),
+    part("4. Adjustments and Substitutes", adj),
+    part("5. Faculty",
+      sub("5.1 Faculty on Leave", leave),
+      sub("5.2 Permissions", perms),
+      sub("5.3 Faculty Check-In", checkIn)),
+    part("6. Class Work", classWork),
+    `<div class="section" style="margin-top:28px;display:flex;justify-content:space-between;font-size:9pt"><span>Printed on ${e(dmy(new Date().toISOString().slice(0, 10)))}</span><span style="font-weight:700">Head of the Department</span></div>`,
   ].join("");
   return buildReportPdfHtml({ college, title: "DAY REPORT", subtitle: `${department ? `${department} · ` : ""}${day}, ${dmy(d.date)}`, bodyHtml });
 }
