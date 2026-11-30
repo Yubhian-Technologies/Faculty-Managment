@@ -1,4 +1,5 @@
-import { pickOwnAssignment } from "@/lib/classAdjustments/rules";
+import { isGivenAway, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
+import type { ClassAdjustment } from "@/types/classAdjustment";
 import { leavePartOn, partCovers, type LeaveSpan } from "@/lib/leave/leaveDayParts";
 import type { Firestore } from "firebase-admin/firestore";
 import { LEGACY_TECHNICAL_DESIGNATIONS } from "@/lib/designations/config";
@@ -135,6 +136,27 @@ export interface RequiredPeriod {
   // at all for that course-year yet.
   startTime?: string;
   endTime?: string;
+  /** A period handed to this person through Work Adjustments (an ACCEPTED class adjustment) - they teach it that
+   *  day, so it needs cover too. `subjectName` is then what they teach in it (their own subject). */
+  takenFrom?: { facultyId: string; facultyName: string; subjectName: string };
+}
+
+/** ACCEPTED class-adjustment legs on each date of [from, to] (one single-field range query). A failed read gives
+ *  none, so the leave form still works as it did before adjustments were counted. */
+async function acceptedLegsBetween(db: Firestore, collegeId: string, from: string, to: string): Promise<Map<string, LegInForce[]>> {
+  const out = new Map<string, LegInForce[]>();
+  try {
+    const q = db.collection("colleges").doc(collegeId).collection("classAdjustments");
+    const snap = from === to ? await q.where("date", "==", from).get() : await q.where("date", ">=", from).where("date", "<=", to).get();
+    for (const d of snap.docs) {
+      const a = d.data() as ClassAdjustment;
+      if (a.status !== "ACCEPTED") continue;
+      for (const leg of a.legs ?? []) out.set(a.date, [...(out.get(a.date) ?? []), { ...leg, adjustmentId: d.id }]);
+    }
+  } catch (err) {
+    console.error("[periodCoverage] class adjustments", err);
+  }
+  return out;
 }
 
 export interface SubstituteCandidate {
@@ -163,23 +185,30 @@ export async function resolveRequiredPeriods(
   fromDate: Date,
   toDate: Date,
   holidayDates: Set<string>,
-  span?: Omit<LeaveSpan, "fromDate" | "toDate">
+  span?: Omit<LeaveSpan, "fromDate" | "toDate">,
+  legsRead?: Promise<Map<string, LegInForce[]>>,
 ): Promise<RequiredPeriod[]> {
   const collegeRef = db.collection("colleges").doc(collegeId);
-  const slotsSnap = await collegeRef.collection("timetableSlots").where("facultyId", "==", facultyMemberId).get();
-  if (slotsSnap.empty) return [];
+  const workingDates = enumerateWorkingDates(fromDate, toDate, holidayDates);
+  if (workingDates.length === 0) return [];
+  // Work Adjustments in force on those dates: a period this person handed away needs no cover; one handed TO them
+  // does (they teach it that day) - the same reading as their day in Mark Attendance (applyAdjustments).
+  const [slotsSnap, legsByDate] = await Promise.all([
+    collegeRef.collection("timetableSlots").where("facultyId", "==", facultyMemberId).get(),
+    legsRead ?? acceptedLegsBetween(db, collegeId, isoDateKey(workingDates[0]), isoDateKey(workingDates[workingDates.length - 1])),
+  ]);
   const rawSlots = slotsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string });
-  const slots = await filterToCurrentSlots(db, collegeId, rawSlots);
-  if (slots.length === 0) return [];
+  const slots = rawSlots.length ? await filterToCurrentSlots(db, collegeId, rawSlots) : [];
+  const taken = [...legsByDate.values()].flat().filter((l) => l.toFacultyId === facultyMemberId);
+  if (slots.length === 0 && taken.length === 0) return [];
 
-  const slotsByDay = new Map<DayOfWeek, TimetableSlot[]>();
+  const slotsByDay = new Map<DayOfWeek, (TimetableSlot & { id: string })[]>();
   for (const s of slots) {
     const arr = slotsByDay.get(s.day) ?? [];
     arr.push(s);
     slotsByDay.set(s.day, arr);
   }
 
-  const workingDates = enumerateWorkingDates(fromDate, toDate, holidayDates);
   // `holidayDates` holds only the holidays faculty get (the leave-day count). A day the college holds no classes -
   // Classwork Suspended, a students-only holiday, a students' sem break - is still a working day for the faculty
   // member, but has no period to cover, so no substitute is asked for it (and none is left waiting to accept).
@@ -190,15 +219,27 @@ export async function resolveRequiredPeriods(
   for (const date of workingDates) {
     const day = dayOfWeekFromDate(date);
     if (!day) continue;
-    const daySlots = slotsByDay.get(day);
-    if (!daySlots) continue;
     const dateISO = isoDateKey(date);
     if (classCalendar && noClassReason({ dateISO, ...classCalendar })) continue;
-    for (const s of daySlots) {
+    const dayLegs = legsByDate.get(dateISO) ?? [];
+    for (const s of slotsByDay.get(day) ?? []) {
+      if (isGivenAway(s, dayLegs)) continue;
       required.push({
         date: dateISO, day, periodNumber: s.periodNumber, timetableSlotId: s.id,
         sectionId: s.sectionId, courseId: s.courseId, year: s.year, semester: s.semester ?? null,
         subjectId: s.subjectId, subjectName: s.subjectName,
+      });
+    }
+    for (const l of dayLegs) {
+      if (l.toFacultyId !== facultyMemberId || l.day !== day) continue;
+      // Keyed on the giver's slot (so the substitute resolves to that period, as a leave substitute does); the
+      // subject shown is the one taught in it - the taker's own.
+      required.push({
+        date: dateISO, day, periodNumber: l.periodNumber, timetableSlotId: l.slotId,
+        sectionId: l.sectionId, sectionName: l.sectionName, courseId: l.courseId, year: l.year, semester: l.semester ?? null,
+        subjectId: l.fromSubjectId, subjectName: l.toSubjectName,
+        ...(l.startTime ? { startTime: l.startTime } : {}), ...(l.endTime ? { endTime: l.endTime } : {}),
+        takenFrom: { facultyId: l.fromFacultyId, facultyName: l.fromFacultyName, subjectName: l.fromSubjectName },
       });
     }
   }
@@ -229,9 +270,10 @@ export async function resolveRequiredPeriods(
     })
   );
   for (const p of required) {
-    p.sectionName = sectionNameById.get(p.sectionId) ?? undefined;
+    p.sectionName = sectionNameById.get(p.sectionId) ?? p.sectionName ?? undefined;
     p.courseCode = (p.courseId ? courseCodeById.get(p.courseId) : undefined) ?? undefined;
-    p.subjectCode = subjectCodeById.get(p.subjectId) ?? undefined;
+    // A taken period's subjectId is the giver's slot subject; its code would name the wrong subject.
+    p.subjectCode = p.takenFrom ? undefined : subjectCodeById.get(p.subjectId) ?? undefined;
   }
 
   // A half day (single date, or a range's half-day end) needs cover only for the periods in the half on leave:
@@ -322,8 +364,16 @@ export async function buildPeriodCoverage(
     db, collegeId, isoDateKey(workingDates[0]), isoDateKey(workingDates[workingDates.length - 1]),
     { excludeRequestId: opts.excludeRequestId, excludeAdjustmentId: opts.excludeAdjustmentId },
   ));
-  const required = await resolveRequiredPeriods(db, collegeId, facultyMemberId, fromDate, toDate, holidayDates, opts.span);
+  const legsRead = acceptedLegsBetween(db, collegeId, isoDateKey(workingDates[0]), isoDateKey(workingDates[workingDates.length - 1]));
+  const required = await resolveRequiredPeriods(db, collegeId, facultyMemberId, fromDate, toDate, holidayDates, opts.span, legsRead);
   if (required.length === 0) return [];
+  // On each date, who took a period through Work Adjustments (busy then) and who gave theirs away (free then).
+  const legsByDate = await legsRead;
+  const tookAt = new Set<string>(), gaveAt = new Set<string>();
+  for (const [date, legs] of legsByDate) for (const l of legs) {
+    tookAt.add(`${date}|${l.periodNumber}|${l.toFacultyId}`);
+    gaveAt.add(`${date}|${l.periodNumber}|${l.fromFacultyId}`);
+  }
 
   const [deptFacultySnap, currentSlots, unavailability] = await Promise.all([facultyRead, slotsRead, unavailabilityRead]);
 
@@ -364,8 +414,11 @@ export async function buildPeriodCoverage(
   return required.map((period) => {
     const busyFacultyIds = busyByDayPeriod.get(`${period.day}:${period.periodNumber}`) ?? new Set<string>();
     const candidates = eligibleFaculty
+      .filter((f) => {
+        const at = `${period.date}|${period.periodNumber}|${f.id}`;
+        return !(busyFacultyIds.has(f.id) && !gaveAt.has(at)) && !tookAt.has(at);
+      })
       .filter((f) =>
-        !busyFacultyIds.has(f.id) &&
         !(f.userUid && unavailability.isUnavailableOn(f.userUid, period.date)) &&
         !unavailability.isCoveringAt(f.id, period.date, period.periodNumber)
       )
@@ -446,6 +499,7 @@ export async function validatePeriodSubstitutions(params: {
       startTime: period.startTime, endTime: period.endTime,
       substituteFacultyId: candidate.facultyId, substituteFacultyName: candidate.facultyName,
       assignedBy: assignedByOverride ?? (mode === "FULL" ? "APPLICANT" : "HOD"),
+      ...(period.takenFrom ? { takenFrom: { facultyId: period.takenFrom.facultyId, facultyName: period.takenFrom.facultyName } } : {}),
     });
   }
 
@@ -701,6 +755,24 @@ export async function notifySubstitutes(db: Firestore, collegeId: string, req: L
       db, collegeId, uid, "SUBSTITUTE_ASSIGNED", "You're covering a class",
       `${req.employeeName} is on approved leave and you've been assigned to cover: ${shown}${rest}.`,
       "/panel/teaching"
+    );
+  }
+
+  // A period they handed to the person on leave (Work Adjustments): tell the giver who now takes it.
+  const byGiver = new Map<string, PeriodSubstitution[]>();
+  for (const p of req.periodSubstitutions) {
+    if (!p.takenFrom?.facultyId) continue;
+    byGiver.set(p.takenFrom.facultyId, [...(byGiver.get(p.takenFrom.facultyId) ?? []), p]);
+  }
+  for (const [facultyId, periods] of byGiver) {
+    const uid = await resolveLoginUidForFacultyMember(db, collegeId, facultyId);
+    if (!uid || uid === facultyId || uid === req.uid) continue;
+    const shown = periods.slice(0, 3).map((p) => `P${p.periodNumber}${p.sectionName ? ` ${p.sectionName}` : ""} on ${dmy(p.date)} - ${p.substituteFacultyName}`).join("; ");
+    const rest = periods.length > 3 ? ` and ${periods.length - 3} more` : "";
+    await notify(
+      db, collegeId, uid, "SUBSTITUTE_ASSIGNED", "Class you handed over is covered",
+      `${req.employeeName} is on approved leave. The class you handed over to them is covered by: ${shown}${rest}.`,
+      "/leave/adjustments"
     );
   }
 }

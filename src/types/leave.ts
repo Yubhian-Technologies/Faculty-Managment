@@ -360,6 +360,9 @@ export interface PeriodSubstitution {
   // "MANAGER": set directly by a Principal/VP/HOD/College Office through the
   // Adjustments module (see StaffAdjustment below) - no leave request involved.
   assignedBy: "APPLICANT" | "HOD" | "MANAGER";
+  // Set when the period was handed to the person on leave through Work Adjustments (an ACCEPTED class adjustment):
+  // the giver (facultyMembers id + name) is told who covers it. Absent on an ordinary timetable period.
+  takenFrom?: { facultyId: string; facultyName: string };
 }
 
 // ─── Leave approval routing ───────────────────────────────────────────────
