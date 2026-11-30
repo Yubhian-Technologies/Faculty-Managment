@@ -20,6 +20,7 @@ import { ROLE_LABELS } from "@/types";
 import { getNavItemsForRole, groupNavItemsByModule, getRolesWithNavModules, isPersonalNavItem } from "@/components/layout/navConfig";
 import { isSeatRole } from "@/lib/roles/seatRoles";
 import Link from "next/link";
+import { WhatsappTemplatesCard } from "@/components/whatsapp/WhatsappTemplatesCard";
 
 const REGULATORY_BODIES: { value: RegulatoryBody; label: string }[] = [
   { value: "UGC", label: "UGC - University Grants Commission" },
@@ -355,6 +356,8 @@ export default function SuperAdminSettingsPage() {
       )}
 
       <SuperAdminChangePasswordCard />
+
+      <WhatsappTemplatesCard />
 
       <Card>
         <CardHeader>

@@ -21,6 +21,20 @@ export interface ClassCell {
   total?: number;
   /** Those marked absent in it (for the cell's detail). */
   absent?: { name: string; rollNumber: string }[];
+  /** A posted period (Day Report): students on duty, the class work recorded, and how it was posted. */
+  onDuty?: number;
+  classWork?: string;
+  flags?: CellFlags;
+}
+
+/** How a posted period came to be (Day Report badges): late, offline, edited, adjusted, substitute, attendance only. */
+export interface CellFlags {
+  late?: { reason: string; notCheckedIn?: boolean; submittedAt?: string };
+  offline?: { markedAt: string };
+  edited?: { byName: string; reason?: string };
+  adjustedFrom?: string;
+  substituteFor?: string;
+  attendanceOnly?: boolean;
 }
 
 const RANK: Record<ClassStatus, number> = { POSTED: 3, NOW: 2, OVERDUE: 1, UPCOMING: 0 };
