@@ -2,15 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCollegeInfo } from "@/hooks/useCollegeInfo";
+import { useAuthStore } from "@/store/authStore";
+import { downloadDayReportPdf } from "./dayReportPdf";
 import { ChevronLeft, ChevronRight, FileDown, Download } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getJson } from "@/components/dashboard/DashboardParts";
-import { downloadTablePdf, downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
+import { downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
 import { cn, dmy } from "@/lib/utils";
-import { DayTab, type DayData } from "./DayTab";
+import { DayTab, type DayData, type RosterRow } from "./DayTab";
 import { HistoryTab } from "./HistoryTab";
 
 // HOD > Day Report: any previous day of the HOD's department (Day) and a range of days (History). The date and tab
@@ -30,6 +33,9 @@ export function HodDayReport() {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= today ? asked : lastClassDay(today);
   const tab = params.get("tab") === "history" ? "history" : "day";
   const [busy, setBusy] = useState(false);
+  const queryClient = useQueryClient();
+  const { collegeInfo } = useCollegeInfo();
+  const department = useAuthStore((st) => st.user?.department ?? "");
 
   const go = (next: { date?: string; tab?: string }) => {
     const sp = new URLSearchParams(params.toString());
@@ -68,7 +74,9 @@ export function HodDayReport() {
     };
     setBusy(true);
     const done = () => setBusy(false);
-    (kind === "xlsx" ? downloadTableXlsx(table, `Day_Report_${d.date}.xlsx`) : downloadTablePdf(table, `Day_Report_${d.date}.pdf`)).finally(done);
+    if (kind === "xlsx") { void downloadTableXlsx(table, `Day_Report_${d.date}.xlsx`).finally(done); return; }
+    const roster = queryClient.getQueryData<RosterRow[]>(["dayreport", "roster", d.date]);
+    void downloadDayReportPdf(d, roster, collegeInfo ?? undefined, department).finally(done);
   }
 
   return (

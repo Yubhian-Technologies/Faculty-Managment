@@ -309,6 +309,15 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
 
   // On leave today, and who covers their periods.
   const facultyByUid = new Map([...faculty.values()].filter((f) => f.userUid).map((f) => [f.userUid!, f]));
+  // A period on leave can be in another department's section (a Chemistry teacher's ECE class): name it too.
+  const otherSectionIds = new Set<string>();
+  for (const list of periodsByFaculty.values()) for (const p of list) if (p.sectionId && !byId.has(p.sectionId)) otherSectionIds.add(p.sectionId);
+  const otherLabels = new Map<string, string>();
+  if (otherSectionIds.size) {
+    const docs = await db.getAll(...[...otherSectionIds].map((id) => collegeRef.collection("sections").doc(id)));
+    for (const d of docs) if (d.exists) { const x = d.data() as Section; otherLabels.set(d.id, `${yearRoman(Number(x.year))}-${x.name}`); }
+  }
+  const sectionLabel = (id: string, fallback = "") => byId.get(id)?.label ?? otherLabels.get(id) ?? fallback;
   const onLeave = leaveSnap.docs
     .map((d) => ({ ...(d.data() as LeaveRequest), id: d.id }))
     // The automatic 0.5 CL deduction for 3 late check-ins is stored as an approved CL dated that day - it is a
@@ -338,10 +347,10 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
         handoverTo: r.handoverToName ?? null,
         leaveType: r.leaveTypeCode ?? "OTHER",
         halfDay: half,
-        covers: subs.map((p) => ({ period: p.periodNumber, section: p.sectionName ?? "", substitute: p.substituteFacultyName })),
+        covers: subs.map((p) => ({ period: p.periodNumber, section: sectionLabel(p.sectionId, p.sectionName ?? ""), substitute: p.substituteFacultyName, subject: p.subjectName ?? "" })),
         uncovered: open.length,
         // Which periods: nobody is assigned to take them.
-        uncoveredPeriods: open.map((p) => ({ period: p.periodNumber, section: byId.get(p.sectionId)?.label ?? "", subject: p.subject, start: p.start, end: p.end })),
+        uncoveredPeriods: open.map((p) => ({ period: p.periodNumber, section: sectionLabel(p.sectionId), subject: p.subject, start: p.start, end: p.end })),
       };
     })
     .sort((a, b) => Number(b.isHod) - Number(a.isHod) || b.uncovered - a.uncovered || a.name.localeCompare(b.name));
