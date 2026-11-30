@@ -53,6 +53,8 @@ interface InternalData {
     components: { id: string; name: string; maxMarks: number | null; marks: number | null }[];
     total: number | null; maxTotal: number | null;
   }[];
+  /** Frozen Mid marks (the Exam Cell's final Mid marks). */
+  mids?: { subjectCode: string; subjectName: string; midNumber: number; year: number | null; semester: number | null; facultyName: string; total: number | null; outOf: number; absent: boolean; parts: { name: string; max: number; marks: number | "AB" | null }[] }[];
 }
 interface NoteRow { id: string; text: string; authorUid: string; authorName: string; createdAt: string | null; mine: boolean }
 
@@ -250,11 +252,13 @@ function InternalTab({ api }: { api: string }) {
   const { data, error, loading } = useTabData<InternalData>(`${api}?part=internal`);
   if (loading) return <Loading />;
   if (error) return <Empty>{error}</Empty>;
-  if (!data || data.subjects.length === 0) return <Empty>No internal marks have been submitted for this student yet.</Empty>;
+  const mids = data?.mids ?? [];
+  if (!data || (data.subjects.length === 0 && mids.length === 0)) return <Empty>No Mid or internal marks are available for this student yet.</Empty>;
   const years = [...new Set(data.subjects.map((x) => x.year))];
   return (
     <div className="space-y-5">
-      <p className="text-xs text-muted-foreground">Shows marks submitted by faculty; drafts are not included.</p>
+      {mids.length > 0 && <MidMarksCard mids={mids} />}
+      {data.subjects.length > 0 && <p className="text-xs text-muted-foreground">Internal marks submitted by faculty; drafts are not included.</p>}
       {years.map((y) => (
         <div key={String(y)} className="space-y-3">
           <h3 className="text-sm font-semibold text-muted-foreground">{y != null ? `Year ${y}` : "Other"}</h3>
@@ -285,6 +289,51 @@ function InternalTab({ api }: { api: string }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** Frozen Mid marks: one row per subject and semester, a column per Mid (absent = AB), parts shown under the total. */
+function MidMarksCard({ mids }: { mids: NonNullable<InternalData["mids"]> }) {
+  const midNos = [...new Set(mids.map((m) => m.midNumber))].sort((a, b) => a - b);
+  const rows = new Map<string, { key: string; code: string; name: string; label: string; faculty: string; by: Record<number, (typeof mids)[number]> }>();
+  for (const m of mids) {
+    const key = `${m.year ?? ""}|${m.semester ?? ""}|${m.subjectCode || m.subjectName}`;
+    const r = rows.get(key) ?? { key, code: m.subjectCode, name: m.subjectName, label: [m.year ? `Year ${m.year}` : "", m.semester ? `Semester ${m.semester}` : ""].filter(Boolean).join(" · "), faculty: m.facultyName, by: {} };
+    r.by[m.midNumber] = m;
+    rows.set(key, r);
+  }
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">Mid Marks</CardTitle>
+        <p className="text-xs text-muted-foreground">Final Mid marks, shown once the Exam Cell freezes them.</p>
+      </CardHeader>
+      <CardContent className="overflow-x-auto p-0">
+        <table className="w-full text-sm">
+          <thead className="border-y bg-muted/40 text-xs text-muted-foreground">
+            <tr><th className="px-3 py-2 text-left font-medium">Subject</th><th className="px-3 py-2 text-left font-medium">Semester</th>{midNos.map((n) => <th key={n} className="px-3 py-2 text-center font-medium">Mid-{n}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y">
+            {[...rows.values()].map((r) => (
+              <tr key={r.key} className="align-top">
+                <td className="px-3 py-2"><p className="font-medium">{r.name}</p><p className="text-xs text-muted-foreground">{r.code}{r.faculty ? ` · ${r.faculty}` : ""}</p></td>
+                <td className="px-3 py-2 text-xs text-muted-foreground">{r.label || "-"}</td>
+                {midNos.map((n) => {
+                  const m = r.by[n];
+                  if (!m) return <td key={n} className="px-3 py-2 text-center text-muted-foreground">-</td>;
+                  return (
+                    <td key={n} className="px-3 py-2 text-center">
+                      <p className={m.absent ? "font-semibold text-destructive" : "font-semibold tabular-nums"}>{m.absent ? "AB" : `${m.total ?? "-"} / ${m.outOf}`}</p>
+                      {m.parts.length > 1 && <p className="text-[11px] text-muted-foreground">{m.parts.map((p) => `${p.name} ${p.marks ?? "-"}/${p.max}`).join(" · ")}</p>}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </CardContent>
+    </Card>
   );
 }
 

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ClipboardCheck, Eye, Info, Lock, Search } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { SectionMidMarksReport } from "@/components/exams/SectionMidMarksReport";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -15,7 +16,7 @@ import type { ExamConfiguration, InternalExamMarksBatch } from "@/types";
 
 const ALL = "ALL";
 
-export default function HodInternalExamPage() {
+function HodInternalBatches() {
   const [batches, setBatches] = useState<(InternalExamMarksBatch & { id: string })[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -384,6 +385,33 @@ export default function HodInternalExamPage() {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** Two views: the section's FROZEN Mid marks (a column per subject, Excel / PDF) and the internal marks batches. */
+function MarksTabs({ tab, setTab }: { tab: "mid" | "internal"; setTab: (t: "mid" | "internal") => void }) {
+  return (
+    <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-sm" role="tablist" aria-label="Marks">
+      {([["mid", "Mid Marks"], ["internal", "Internal Marks"]] as const).map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+          className={`rounded-md px-4 py-1.5 font-medium ${tab === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+export default function HodInternalExamPage() {
+  const [tab, setTab] = useState<"mid" | "internal">("mid");
+  return (
+    <div className="space-y-4">
+      <MarksTabs tab={tab} setTab={setTab} />
+      {tab === "mid" ? (
+        <div className="space-y-5">
+          <PageHeader title="Mid Marks" description="Mid marks of your department's sections once the Exam Cell freezes them - download in the college template (PDF / Excel)." />
+          <SectionMidMarksReport />
+        </div>
+      ) : <HodInternalBatches />}
     </div>
   );
 }

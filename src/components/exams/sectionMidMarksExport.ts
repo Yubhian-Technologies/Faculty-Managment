@@ -1,0 +1,107 @@
+import ExcelJS from "exceljs";
+import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
+import { buildReportPdfHtml, reportCell, type ReportCollege } from "@/lib/timetable/reportPdf";
+import { escapeHtml } from "@/lib/timetable/facultyTimetablePdf";
+import { dmy } from "@/lib/utils";
+import type { SectionMidReport } from "@/lib/midMarks/sectionReport";
+
+// A section's frozen Mid marks as the college's template: SL NO | REGISTRATION NUMBER | NAME OF THE STUDENT | SUBJ1 |
+// SUBJ2 ... - a header row of subject codes and a "Max Marks" row under it, the college / Mid / class header above,
+// the subject key and the signature line below. Excel (exceljs) and PDF (the shared report letterhead).
+
+export interface SectionMidReportView extends SectionMidReport {
+  courseName: string; year: number | null; semester: number | null; department: string; sectionName: string; midNumber: number;
+}
+
+const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
+export const reportTitle = (r: SectionMidReportView) => `MID-${r.midNumber} EXAMINATION MARKS`;
+export const classLine = (r: SectionMidReportView) =>
+  [r.courseName, r.year ? `${ROMAN[r.year] ?? r.year} Year` : "", r.semester ? `Semester ${r.semester}` : "", r.department, `Section ${r.sectionName}`].filter(Boolean).join(" · ");
+const cellText = (v: number | "AB" | null | undefined) => (v == null ? "-" : String(v));
+const fileBase = (r: SectionMidReportView) => `Mid${r.midNumber}_Marks_${r.department}_${r.year ?? ""}_${r.sectionName}`.replace(/[^\w-]+/g, "_");
+
+export async function downloadSectionMidXlsx(r: SectionMidReportView, collegeName: string) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(`Mid-${r.midNumber} ${r.sectionName}`.slice(0, 31));
+  const cols = 3 + r.subjects.length;
+  const thin = { style: "thin" as const };
+  const border = { top: thin, left: thin, bottom: thin, right: thin };
+  const title = (text: string, size: number, bold = true) => {
+    const row = ws.addRow([text]);
+    row.font = { bold, size, name: "Arial" };
+    row.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    ws.mergeCells(row.number, 1, row.number, cols);
+  };
+  if (collegeName) title(collegeName.toUpperCase(), 14);
+  title(reportTitle(r), 12);
+  title(classLine(r), 11, false);
+  ws.addRow([]);
+  const head = ws.addRow(["SL NO", "REGISTRATION NUMBER", "NAME OF THE STUDENT", ...r.subjects.map((s) => s.code)]);
+  const max = ws.addRow(["", "", "", ...r.subjects.map((s) => `Max ${s.max}`)]);
+  for (let c = 1; c <= 3; c++) ws.mergeCells(head.number, c, max.number, c);
+  for (const row of [head, max]) row.eachCell({ includeEmpty: true }, (c) => {
+    c.font = { bold: row === head, name: "Arial", size: row === head ? 10 : 9 };
+    c.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    c.border = border;
+    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8EEF7" } };
+  });
+  for (const s of r.students) {
+    const row = ws.addRow([s.sl, s.rollNumber, s.name, ...r.subjects.map((x) => s.marks[x.subjectId] ?? "-")]);
+    row.eachCell({ includeEmpty: true }, (c, i) => {
+      c.border = border;
+      c.font = { name: "Arial", size: 10, ...(c.value === "AB" ? { bold: true } : {}) };
+      c.alignment = { horizontal: i === 3 ? "left" : "center", vertical: "middle" };
+    });
+  }
+  ws.addRow([]);
+  const keyHead = ws.addRow(["", "SUBJECT CODE", "SUBJECT NAME", "FACULTY"]);
+  keyHead.font = { bold: true, name: "Arial", size: 10 };
+  for (const s of r.subjects) ws.addRow(["", s.code, s.name, s.facultyName]).font = { name: "Arial", size: 10 };
+  if (r.pending.length) ws.addRow(["", `Not frozen yet (not shown): ${r.pending.map((p) => p.code).join(", ")}`]).font = { italic: true, name: "Arial", size: 9 };
+  ws.addRow([]); ws.addRow([]);
+  const sign = ws.addRow(["", "Class In-charge", "", "HOD", ...Array(Math.max(0, cols - 4)).fill(""), "Principal"].slice(0, Math.max(cols, 5)));
+  sign.font = { bold: true, name: "Arial", size: 10 };
+  ws.getColumn(1).width = 7; ws.getColumn(2).width = 20; ws.getColumn(3).width = 32;
+  for (let i = 4; i <= cols; i++) ws.getColumn(i).width = Math.max(10, Math.min(16, (r.subjects[i - 4]?.code.length ?? 8) + 3));
+  ws.views = [{ state: "frozen", xSplit: 3, ySplit: max.number }];
+  ws.pageSetup = { orientation: cols > 10 ? "landscape" : "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
+  ws.pageSetup.printTitlesRow = `${head.number}:${max.number}`;
+  const buffer = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+  const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = `${fileBase(r)}.xlsx`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function sectionMidHtml(r: SectionMidReportView, college: ReportCollege | undefined): string {
+  const e = (v: unknown) => escapeHtml(String(v ?? ""));
+  const n = r.subjects.length;
+  const subW = n ? Math.min(11, 62 / n) : 0;
+  const nameW = 100 - 6 - 15 - subW * n;
+  // One header row (the PDF repeats it on every page a long table continues onto): each subject's code with its max
+  // marks under it, set small so a 10-character code (UG26BS1T10) stays on one line.
+  const th = (html: string, size = "9pt") => `<th class="cell"><div class="fx" style="font-size:${size}">${html}</div></th>`;
+  const head = `<tr>${th("SL NO")}${th("REGISTRATION NUMBER")}${th("NAME OF THE STUDENT")}${r.subjects.map((s) =>
+    th(`${e(s.code)}<span style="display:block;font-weight:400;font-size:7pt">Max ${e(s.max)}</span>`, n > 6 ? "6.5pt" : "7.5pt")).join("")}</tr>`;
+  const body = r.students.map((s) => `<tr>${reportCell(String(s.sl))}${reportCell(s.rollNumber)}${reportCell(s.name, { left: true })}${r.subjects.map((x) => {
+    const v = s.marks[x.subjectId];
+    return v === "AB" ? `<td class="cell"><div class="fx"><b>AB</b></div></td>` : reportCell(cellText(v));
+  }).join("")}</tr>`).join("");
+  const marks = `<table class="report" cellspacing="0" cellpadding="0"><colgroup><col style="width:6%"><col style="width:15%"><col style="width:${nameW}%">${r.subjects.map(() => `<col style="width:${subW}%">`).join("")}</colgroup>
+    <thead>${head}</thead><tbody>${body}</tbody></table>`;
+  const key = `<table class="report" cellspacing="0" cellpadding="0"><colgroup><col style="width:20%"><col style="width:50%"><col style="width:30%"></colgroup>
+    <thead><tr>${reportCell("Subject Code", { head: true })}${reportCell("Subject Name", { head: true })}${reportCell("Faculty", { head: true })}</tr></thead>
+    <tbody>${r.subjects.map((s) => `<tr>${reportCell(s.code)}${reportCell(s.name, { left: true })}${reportCell(s.facultyName, { left: true })}</tr>`).join("")}</tbody></table>`;
+  const pending = r.pending.length ? `<div style="font-size:8.5pt;margin-top:4px;font-style:italic">Not frozen yet (not shown): ${e(r.pending.map((p) => p.code).join(", "))}</div>` : "";
+  const bodyHtml = `${marks}
+    <div style="font-size:8.5pt;margin-top:3px">AB = absent. - = no mark on the frozen sheet.</div>
+    <div class="section" style="margin-top:12px"><div class="section-title" style="font-size:10pt;font-weight:700;margin-bottom:4px">Subjects</div>${key}${pending}</div>
+    <div class="section" style="margin-top:36px;display:flex;justify-content:space-between;font-size:9.5pt;font-weight:700"><span>Class In-charge</span><span>HOD</span><span>Principal</span></div>
+    <div style="margin-top:10px;font-size:8pt;color:#444">Printed on ${e(dmy(new Date().toISOString().slice(0, 10)))}</div>`;
+  return buildReportPdfHtml({ college, title: reportTitle(r), subtitle: classLine(r), bodyHtml });
+}
+
+export async function downloadSectionMidPdf(r: SectionMidReportView, college: ReportCollege | undefined) {
+  await renderHtmlToPdf(sectionMidHtml(r, college), `${fileBase(r)}.pdf`);
+}
