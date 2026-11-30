@@ -219,7 +219,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
           <h2 className="mb-3 flex items-center gap-2 font-semibold"><AlertCircle className="h-4 w-4 text-amber-600" />Needs Your Attention</h2>
           {attention.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted-foreground">
-              <Sparkles className="h-6 w-6 text-emerald-500" />You&apos;re all caught up.
+              <Sparkles className="h-6 w-6 text-emerald-500" />No pending actions. You are all up to date.
             </div>
           ) : (
             <ul className="space-y-2">
