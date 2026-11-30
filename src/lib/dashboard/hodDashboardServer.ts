@@ -309,6 +309,12 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
 
   // On leave today, and who covers their periods.
   const facultyByUid = new Map([...faculty.values()].filter((f) => f.userUid).map((f) => [f.userUid!, f]));
+  // Who posted each section + period that day (every section - a leave can be in another department's class).
+  const postedBy = new Map<string, string>();
+  for (const d of sessionsSnap.docs) {
+    const x = d.data() as StudentAttendanceSession;
+    if (x.sectionId && x.periodNumber != null) postedBy.set(`${x.sectionId}|${x.periodNumber}`, x.facultyName ?? "");
+  }
   // A period on leave can be in another department's section (a Chemistry teacher's ECE class): name it too.
   const otherSectionIds = new Set<string>();
   for (const list of periodsByFaculty.values()) for (const p of list) if (p.sectionId && !byId.has(p.sectionId)) otherSectionIds.add(p.sectionId);
@@ -339,7 +345,12 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
       const mine = (f ? (periodsByFaculty.get(f.id) ?? []) : [])
         .filter((p) => partCovers(todayPart, p.start));
       const coveredPeriods = new Set(subs.map((p) => p.periodNumber));
-      const open = mine.filter((p) => !coveredPeriods.has(p.periodNumber)).sort((a, b) => a.periodNumber - b.periodNumber);
+      // A period with no named substitute whose class was still posted (a lab's co-teacher, someone arranged on the
+      // day) was held - not "cover missing". Who posted it is shown instead.
+      const heldBy = (p: { sectionId: string; periodNumber: number }) => postedBy.get(`${p.sectionId}|${p.periodNumber}`);
+      const pending = mine.filter((p) => !coveredPeriods.has(p.periodNumber));
+      const held = pending.filter((p) => heldBy(p));
+      const open = pending.filter((p) => !heldBy(p)).sort((a, b) => a.periodNumber - b.periodNumber);
       return {
         name: r.employeeName,
         department: r.department ?? "",
@@ -347,7 +358,10 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
         handoverTo: r.handoverToName ?? null,
         leaveType: r.leaveTypeCode ?? "OTHER",
         halfDay: half,
-        covers: subs.map((p) => ({ period: p.periodNumber, section: sectionLabel(p.sectionId, p.sectionName ?? ""), substitute: p.substituteFacultyName, subject: p.subjectName ?? "" })),
+        covers: [
+          ...subs.map((p) => ({ period: p.periodNumber, section: sectionLabel(p.sectionId, p.sectionName ?? ""), substitute: p.substituteFacultyName, subject: p.subjectName ?? "", held: false, by: "" })),
+          ...held.map((p) => ({ period: p.periodNumber, section: sectionLabel(p.sectionId), substitute: `Class held - posted by ${heldBy(p)}`, subject: p.subject, held: true, by: heldBy(p) ?? "" })),
+        ],
         uncovered: open.length,
         // Which periods: nobody is assigned to take them.
         uncoveredPeriods: open.map((p) => ({ period: p.periodNumber, section: sectionLabel(p.sectionId), subject: p.subject, start: p.start, end: p.end })),

@@ -25,7 +25,7 @@ export interface DayData {
     absentees: { name: string; rollNumber: string; section: string; periods: number }[];
     onDuty: { name: string; rollNumber: string; section: string; periods: number[] }[];
   };
-  onLeave: { name: string; isHod: boolean; handoverTo: string | null; leaveType: string; halfDay: "FN" | "AN" | null; covers: { period: number; section: string; substitute?: string; subject?: string }[]; uncovered: number; uncoveredPeriods: { period: number; section: string; subject: string }[] }[];
+  onLeave: { name: string; isHod: boolean; handoverTo: string | null; leaveType: string; halfDay: "FN" | "AN" | null; covers: { period: number; section: string; substitute?: string; subject?: string; held?: boolean }[]; uncovered: number; uncoveredPeriods: { period: number; section: string; subject: string }[] }[];
   adjustments: DayAdjustment[];
   permissions: DayPermission[];
 }
@@ -104,8 +104,8 @@ export function DayTab({ data, loading, error, onRetry }: { data?: DayData; load
             subject: `${l.toSubject} (own subject)`, status: a.statusLabel, tone: STATUS_TONE[a.status] ?? "info",
           })));
           data.onLeave.forEach((l, i) => {
-            l.covers.forEach((c, j) => rows.push({ key: `c${i}-${j}`, period: c.period, section: c.section, who: `${c.substitute ?? "-"} for ${l.name}`, kind: "Leave substitute", subject: c.subject || "-", status: "Covered", tone: "good" }));
-            l.uncoveredPeriods.forEach((u, j) => rows.push({ key: `u${i}-${j}`, period: u.period, section: u.section, who: `No cover - ${l.name} on leave`, kind: "Leave substitute", subject: u.subject, status: "Cover missing", tone: "crit" }));
+            l.covers.forEach((c, j) => rows.push({ key: `c${i}-${j}`, period: c.period, section: c.section, who: c.held ? `${c.substitute} (${l.name} on leave)` : `${c.substitute ?? "-"} for ${l.name}`, kind: c.held ? "Held without substitute" : "Leave substitute", subject: c.subject || "-", status: c.held ? "Class held" : "Covered", tone: "good" }));
+            l.uncoveredPeriods.forEach((u, j) => rows.push({ key: `u${i}-${j}`, period: u.period, section: u.section, who: `No substitute - ${l.name} on leave, attendance not posted`, kind: "Leave substitute", subject: u.subject, status: "Cover missing", tone: "crit" }));
           });
           rows.sort((a, b) => a.period - b.period || a.section.localeCompare(b.section));
           return rows.length ? (
