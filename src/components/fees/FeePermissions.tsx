@@ -43,7 +43,8 @@ interface AccountHit {
 }
 
 const TABS = [["active", "Active"], ["week", "Due This Week"], ["missed", "Missed"], ["all", "All"]] as const;
-type Tab = (typeof TABS)[number][0];
+type PermTab = (typeof TABS)[number][0];
+type Tab = PermTab | "students";
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 
 async function send(url: string, method: string, body: unknown) {
@@ -55,7 +56,8 @@ async function send(url: string, method: string, body: unknown) {
 
 export function FeePermissions({ description }: { description?: string }) {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<Tab>("active");
+  const [tab, setTab] = useState<Tab>("students");
+  const [givingTo, setGivingTo] = useState<AccountHit | null>(null);
   const [filter, setFilter] = useState("");
   const [giving, setGiving] = useState(false);
   const [changing, setChanging] = useState<Row | null>(null);
@@ -63,7 +65,7 @@ export function FeePermissions({ description }: { description?: string }) {
   const [history, setHistory] = useState<Row | null>(null);
   const q = useQuery({ queryKey: ["fee-permissions"], queryFn: () => getJson<{ today: string; rows: Row[] }>("/api/college/fees/permissions") });
   const today = q.data?.today ?? "";
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["fee-permissions"] });
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["fee-permissions"] }); void qc.invalidateQueries({ queryKey: ["fee-permission-students"] }); };
 
   const counts = useMemo(() => {
     const rows = q.data?.rows ?? [];
@@ -73,10 +75,10 @@ export function FeePermissions({ description }: { description?: string }) {
       week: rows.filter((r) => (open(r) || r.state.status === "MISSED") && r.state.next && r.state.next.date <= addDays(today, 7)),
       missed: rows.filter((r) => r.state.status === "MISSED"),
       all: rows,
-    } satisfies Record<Tab, Row[]>;
+    } satisfies Record<PermTab, Row[]>;
   }, [q.data, today]);
 
-  const shown = counts[tab].filter((r) => {
+  const shown = (tab === "students" ? [] : counts[tab]).filter((r) => {
     const f = filter.trim().toUpperCase();
     return !f || r.rollNumber.toUpperCase().includes(f) || r.name.toUpperCase().includes(f) || r.department.toUpperCase().includes(f);
   });
@@ -98,6 +100,8 @@ export function FeePermissions({ description }: { description?: string }) {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex flex-wrap rounded-lg border bg-muted/40 p-0.5 text-sm" role="tablist" aria-label="Permissions">
+          <button type="button" role="tab" aria-selected={tab === "students"} onClick={() => setTab("students")}
+            className={cn("rounded-md px-3 py-1.5 font-medium", tab === "students" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>Students</button>
           {TABS.map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
               className={cn("rounded-md px-3 py-1.5 font-medium", tab === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>
@@ -105,15 +109,18 @@ export function FeePermissions({ description }: { description?: string }) {
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
+        {tab !== "students" && <div className="flex items-center gap-2">
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input className="w-56 pl-8" placeholder="Regd. No, name, department" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </div>
           <Button variant="outline" size="sm" disabled={!shown.length} onClick={exportXlsx}><Download className="mr-1.5 h-3.5 w-3.5" />Excel</Button>
-        </div>
+        </div>}
       </div>
 
+      {tab === "students" ? (
+        <StudentsTab onGive={setGivingTo} onChange={setChanging} onHistory={setHistory} />
+      ) : (
       <Card>
         <CardContent className="p-0">
           {q.isLoading ? <p className="p-6 text-sm text-muted-foreground">Loading fee permissions...</p>
@@ -174,8 +181,10 @@ export function FeePermissions({ description }: { description?: string }) {
             )}
         </CardContent>
       </Card>
+      )}
 
       {giving && <GiveDialog today={today} onClose={() => setGiving(false)} onDone={() => { setGiving(false); refresh(); }} />}
+      {givingTo && <GiveDialog today={today} initial={givingTo} onClose={() => setGivingTo(null)} onDone={() => { setGivingTo(null); refresh(); }} />}
       {changing && (
         <PermissionFormDialog title="Change Fee Permission" today={today} student={changing} initial={changing} minAmount={changing.state.paidTowards}
           onClose={() => setChanging(null)}
@@ -294,10 +303,10 @@ function PermissionFormDialog({ title, today, student, initial, suggested = 0, m
   );
 }
 
-function GiveDialog({ today, onClose, onDone }: { today: string; onClose: () => void; onDone: () => void }) {
+function GiveDialog({ today, initial, onClose, onDone }: { today: string; initial?: AccountHit; onClose: () => void; onDone: () => void }) {
   const [q, setQ] = useState("");
   const [asked, setAsked] = useState("");
-  const [picked, setPicked] = useState<AccountHit | null>(null);
+  const [picked, setPicked] = useState<AccountHit | null>(initial ?? null);
   const [body, setBody] = useState<FormBody | null>(null);
   const [busy, setBusy] = useState(false);
   const search = useQuery({
@@ -403,5 +412,154 @@ function CancelDialog({ row, onClose, onDone }: { row: Row; onClose: () => void;
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const SHOW_STEP = 200;
+const classOf = (r: AccountHit) => [r.department, r.year ? `Year ${r.year}` : "", r.section ? `Section ${r.section}` : ""].filter(Boolean).join(" · ");
+const isRunning = (p: Row | null) => !!p && !p.closed && (p.state.status === "ACTIVE" || p.state.status === "PART_PAID");
+
+/** Every student of the caller's scope with a fee account in the academic year: balance, overdue and permission, with
+ *  Give Permission on each row (api/college/fees/permissions/students). */
+function StudentsTab({ onGive, onChange, onHistory }: { onGive: (a: AccountHit) => void; onChange: (r: Row) => void; onHistory: (r: Row) => void }) {
+  const [year, setYear] = useState("");
+  const [cls, setCls] = useState("");
+  const [show, setShow] = useState<"all" | "dues" | "overdue" | "permission">("all");
+  const [filter, setFilter] = useState("");
+  const [limit, setLimit] = useState(SHOW_STEP);
+  const q = useQuery({
+    queryKey: ["fee-permission-students", year],
+    queryFn: () => getJson<{ today: string; academicYear: string; years: string[]; rows: AccountHit[] }>(`/api/college/fees/permissions/students${year ? `?academicYear=${encodeURIComponent(year)}` : ""}`),
+  });
+  const rows = useMemo(() => q.data?.rows ?? [], [q.data]);
+  const classes = useMemo(() => [...new Set(rows.map(classOf))], [rows]);
+  const shown = rows.filter((r) => {
+    if (cls && classOf(r) !== cls) return false;
+    if (show === "dues" && r.balance <= 0) return false;
+    if (show === "overdue" && r.baseOverdue <= 0) return false;
+    if (show === "permission" && !r.permission) return false;
+    const f = filter.trim().toUpperCase();
+    return !f || r.rollNumber.toUpperCase().includes(f) || r.name.toUpperCase().includes(f);
+  });
+  const totals = shown.reduce((t, r) => ({ balance: t.balance + Math.max(0, r.balance), overdue: t.overdue + r.overdue }), { balance: 0, overdue: 0 });
+
+  function exportXlsx() {
+    void downloadTableXlsx({
+      title: "Fee Permissions - Students", subtitle: [q.data?.academicYear, cls].filter(Boolean).join(" · "),
+      headers: ["Regd. No", "Name", "Department", "Year", "Section", "To Pay", "Paid", "Balance", "Overdue", "Permission", "Pay By"],
+      rows: shown.map((r) => [r.rollNumber, r.name, r.department, r.year ?? "", r.section, r.studentShare, r.paid, Math.max(0, r.balance), r.overdue,
+        r.permission ? STATUS_LABEL[r.permission.state.status] : "", r.permission ? r.permission.parts.map((p) => `${p.amount} by ${dmy(p.date)}`).join(", ") : ""]),
+    }, "Fee_Permissions_Students.xlsx");
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="w-32">
+          <Label htmlFor="fp-year" className="mb-1 block text-xs text-muted-foreground">Academic Year</Label>
+          <select id="fp-year" className={selectClass} value={q.data?.academicYear ?? year} onChange={(e) => { setYear(e.target.value); setCls(""); setLimit(SHOW_STEP); }}>
+            {(q.data?.years ?? []).map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </div>
+        <div className="min-w-[14rem] flex-1">
+          <Label htmlFor="fp-class" className="mb-1 block text-xs text-muted-foreground">Class</Label>
+          <select id="fp-class" className={selectClass} value={cls} onChange={(e) => { setCls(e.target.value); setLimit(SHOW_STEP); }}>
+            <option value="">All Classes</option>
+            {classes.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
+        <div className="w-48">
+          <Label htmlFor="fp-show" className="mb-1 block text-xs text-muted-foreground">Show</Label>
+          <select id="fp-show" className={selectClass} value={show} onChange={(e) => { setShow(e.target.value as typeof show); setLimit(SHOW_STEP); }}>
+            <option value="all">All Students</option>
+            <option value="dues">Balance to Pay</option>
+            <option value="overdue">Overdue</option>
+            <option value="permission">With a Permission</option>
+          </select>
+        </div>
+        <div className="relative">
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input className="w-56 pl-8" placeholder="Regd. No or name" value={filter} onChange={(e) => { setFilter(e.target.value); setLimit(SHOW_STEP); }} />
+        </div>
+        <Button variant="outline" size="sm" className="h-9" disabled={!shown.length} onClick={exportXlsx}><Download className="mr-1.5 h-3.5 w-3.5" />Excel</Button>
+      </div>
+
+      <Card>
+        <CardContent className="p-0">
+          {q.isLoading ? <p className="p-6 text-sm text-muted-foreground">Loading students...</p>
+            : q.isError ? <p className="p-6 text-sm text-destructive">Unable to load students. {(q.error as Error).message}</p>
+            : !rows.length ? <p className="p-6 text-sm text-muted-foreground">No fee has been raised for your students{q.data?.academicYear ? ` in ${q.data.academicYear}` : ""} yet.</p>
+            : (
+              <>
+                <div className="flex flex-wrap gap-x-6 gap-y-1 border-b px-4 py-2.5 text-sm">
+                  <span><span className="text-muted-foreground">Students</span> <span className="font-medium tabular-nums">{shown.length}</span></span>
+                  <span><span className="text-muted-foreground">Balance</span> <span className="font-medium tabular-nums">{rupee(totals.balance)}</span></span>
+                  <span><span className="text-muted-foreground">Overdue</span> <span className={cn("font-medium tabular-nums", totals.overdue > 0 && "text-destructive")}>{rupee(totals.overdue)}</span></span>
+                </div>
+                {shown.length === 0 ? <p className="p-6 text-sm text-muted-foreground">No students match.</p> : (
+                  <div className="max-h-[65vh] overflow-auto">
+                    <table className="w-full text-sm">
+                      <thead className="sticky top-0 z-10 border-b bg-muted text-left text-xs text-muted-foreground">
+                        <tr>
+                          <th className="px-3 py-2 font-medium">Student</th>
+                          <th className="px-3 py-2 font-medium">Class</th>
+                          <th className="px-3 py-2 text-right font-medium">To Pay</th>
+                          <th className="px-3 py-2 text-right font-medium">Paid</th>
+                          <th className="px-3 py-2 text-right font-medium">Balance</th>
+                          <th className="px-3 py-2 text-right font-medium">Overdue</th>
+                          <th className="px-3 py-2 font-medium">Permission</th>
+                          <th className="px-3 py-2" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {shown.slice(0, limit).map((r) => {
+                          const p = r.permission;
+                          const running = isRunning(p);
+                          return (
+                            <tr key={r.accountId} className="align-top hover:bg-muted/30">
+                              <td className="px-3 py-2"><p className="font-medium">{r.name}</p><p className="text-xs text-muted-foreground tabular-nums">{r.rollNumber}</p></td>
+                              <td className="px-3 py-2 text-xs">{classOf(r)}</td>
+                              <td className="px-3 py-2 text-right tabular-nums">{rupee(r.studentShare)}</td>
+                              <td className="px-3 py-2 text-right tabular-nums">{rupee(r.paid)}</td>
+                              <td className="px-3 py-2 text-right tabular-nums">{r.balance > 0 ? rupee(r.balance) : <span className="text-emerald-700 dark:text-emerald-400">Paid</span>}</td>
+                              <td className={cn("px-3 py-2 text-right tabular-nums", r.baseOverdue > 0 && "text-destructive")}>
+                                {r.baseOverdue > 0 ? rupee(r.baseOverdue) : "-"}
+                                {r.baseOverdue > r.overdue && <span className="block text-xs text-muted-foreground">{rupee(r.baseOverdue - r.overdue)} on permission</span>}
+                              </td>
+                              <td className="px-3 py-2">
+                                {p ? (
+                                  <>
+                                    <Badge variant="outline" className={TONE[p.state.status]}>{STATUS_LABEL[p.state.status]}</Badge>
+                                    <p className="mt-0.5 whitespace-nowrap text-xs text-muted-foreground">{p.parts.map((x) => `${rupee(x.amount)} by ${dmy(x.date)}`).join(", ")}</p>
+                                  </>
+                                ) : <span className="text-xs text-muted-foreground">None</span>}
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="flex justify-end gap-1">
+                                  {running ? (
+                                    <Button variant="outline" size="sm" onClick={() => onChange(p!)}><Pencil className="mr-1 h-3.5 w-3.5" />Change</Button>
+                                  ) : r.balance > 0 ? (
+                                    <Button size="sm" onClick={() => onGive(r)}><Plus className="mr-1 h-3.5 w-3.5" />Give Permission</Button>
+                                  ) : null}
+                                  {p && <Button variant="ghost" size="icon" aria-label="History" title="History" onClick={() => onHistory(p)}><History className="h-4 w-4" /></Button>}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    {shown.length > limit && (
+                      <div className="border-t p-3 text-center">
+                        <Button variant="outline" size="sm" onClick={() => setLimit((n) => n + SHOW_STEP)}>Show More ({shown.length - limit} more)</Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }

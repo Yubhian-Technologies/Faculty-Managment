@@ -22,11 +22,14 @@ export async function requirePermissionStaff(db: Db) {
   const collegeId = session.collegeId;
   const byName = await actorName(db, { ...session, collegeId });
   // "Is this student mine": always true for the college-wide roles; the HOD's department rules otherwise.
-  let hod: Awaited<ReturnType<typeof loadHodStudentScope>> | null = null;
+  let hod: Promise<Awaited<ReturnType<typeof loadHodStudentScope>>> | null = null;
+  const memo = new Map<string, Promise<boolean>>();
   const canManage = async (a: Pick<StudentFeeAccount, "department" | "year" | "courseId">) => {
     if (session.role !== "HOD") return true;
-    hod ??= await loadHodStudentScope(db, collegeId, session.uid);
-    return hod.canManage({ department: a.department, year: a.year ?? undefined, courseId: a.courseId } as never);
+    hod ??= loadHodStudentScope(db, collegeId, session.uid);
+    const k = `${a.department}|${a.year ?? ""}|${a.courseId}`;
+    if (!memo.has(k)) memo.set(k, hod.then((h) => h.canManage({ department: a.department, year: a.year ?? undefined, courseId: a.courseId } as never)));
+    return memo.get(k)!;
   };
   const roleName = session.realRole === "COLLEGE_ADMIN" ? "College Admin" : ROLE_NAME[session.role] ?? session.role;
   return { ...session, collegeId, byName, roleName, canManage };
@@ -100,6 +103,36 @@ export async function findAccounts(db: Db, staff: Staff, qRaw: string) {
     .map((a, i) => accountView(a, currentPermission(perms[i]), today))
     .sort((x, y) => x.rollNumber.localeCompare(y.rollNumber) || y.academicYear.localeCompare(x.academicYear))
     .slice(0, 20);
+}
+
+/** The academic year a date falls in ("2026-27"; a year starts in June). */
+const academicYearOf = (today: string) => {
+  const y = Number(today.slice(0, 4)), start = Number(today.slice(5, 7)) >= 6 ? y : y - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+};
+
+/** The caller's students with a fee account in an academic year (HOD: their departments' / managed years' students),
+ *  each with its balance, overdue and current permission - the Students tab of Fee Permissions. `years` = the
+ *  academic years that have fee accounts (newest first); the default is the current one, else the newest. */
+export async function listStudentAccounts(db: Db, staff: Staff, yearRaw?: string | null) {
+  const r = refs(db, staff.collegeId);
+  const today = todayIst();
+  const now = academicYearOf(today);
+  const prev = academicYearOf(`${Number(today.slice(0, 4)) - 1}${today.slice(4)}`);
+  // Years with a fee structure, plus this year / last year when accounts exist (imported accounts have no structure).
+  const set = new Set((await r.structures.select("academicYear").get()).docs.map((d) => String(d.get("academicYear") ?? "")).filter(Boolean));
+  for (const y of [now, prev]) if (!set.has(y) && !(await r.accounts.where("academicYear", "==", y).limit(1).get()).empty) set.add(y);
+  const years = [...set].sort().reverse();
+  const academicYear = yearRaw && years.includes(yearRaw) ? yearRaw : years.includes(now) ? now : years.find((y) => y <= now) ?? years[0] ?? "";
+  if (!academicYear) return { today, academicYear, years, rows: [] };
+  const all = (await r.accounts.where("academicYear", "==", academicYear).get()).docs.map((d) => d.data() as StudentFeeAccount);
+  const mine: StudentFeeAccount[] = [];
+  for (const a of all) if (await staff.canManage(a)) mine.push(a);
+  const perms = await currentPermissionsByAccount(db, staff.collegeId, academicYear);
+  const rows = mine
+    .map((a) => accountView(a, perms.get(a.id) ?? null, today))
+    .sort((x, y) => x.department.localeCompare(y.department) || (x.year ?? 0) - (y.year ?? 0) || x.section.localeCompare(y.section) || x.rollNumber.localeCompare(y.rollNumber));
+  return { today, academicYear, years, rows };
 }
 
 /** Permissions the caller may see (HOD: their students), newest first, each with its state. */
