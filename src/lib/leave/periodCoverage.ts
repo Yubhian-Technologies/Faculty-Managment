@@ -8,7 +8,8 @@ import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { notify } from "@/lib/notify";
 import { enumerateWorkingDates, isoDateKey, todayISODate } from "@/lib/leave/dayCounter";
 import { loadUnavailability, findSubstituteConflicts, describeSubstituteConflict } from "@/lib/leave/availability";
-import { resolveSectionCurrentSemester, matchesCurrentSemester as slotMatchesCurrentSemester } from "@/lib/college/semester";
+import { loadEffectiveTiming, resolveCurrentSemester, writableSemester, matchesCurrentSemester as slotMatchesCurrentSemester } from "@/lib/college/semester";
+import { classRunsOn } from "@/lib/college/semesterPhase";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
 import { isFacultyAvailable } from "@/types";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
@@ -29,6 +30,16 @@ async function filterToCurrentSlots(
   collegeId: string,
   slots: (TimetableSlot & { id: string })[]
 ): Promise<(TimetableSlot & { id: string })[]> {
+  return (await loadCurrentSlots(db, collegeId, slots)).slots;
+}
+
+// Same filter, plus each course-year's timing (read once here, not again by the callers) so a per-date check
+// (resolveRequiredPeriods: classRunsOn) needs no second read.
+async function loadCurrentSlots(
+  db: Firestore,
+  collegeId: string,
+  slots: (TimetableSlot & { id: string })[]
+): Promise<{ slots: (TimetableSlot & { id: string })[]; timingOf: (courseId: string, year: number) => CourseYearTiming | null }> {
   const distinctCourseYears = new Map<string, { courseId: string; year: number }>();
   for (const s of slots) distinctCourseYears.set(`${s.courseId} ${s.year}`, { courseId: s.courseId, year: s.year });
   // All course-years at once: a whole college's day of slots spans dozens of them, and resolving them one after
@@ -36,13 +47,17 @@ async function filterToCurrentSlots(
   const [currentAcademicYear, semesters] = await Promise.all([
     resolveCollegeAcademicYear(db, collegeId),
     Promise.all([...distinctCourseYears].map(async ([key, { courseId, year }]) =>
-      [key, await resolveSectionCurrentSemester(db, collegeId, courseId, year)] as const)),
+      [key, await loadEffectiveTiming(db, collegeId, courseId, year)] as const)),
   ]);
-  const semesterByCourseYear = new Map<string, number | null>(semesters);
-  return slots.filter((s) =>
-    matchesCurrentAcademicYear(s.academicYear, currentAcademicYear) &&
-    slotMatchesCurrentSemester(s.semester, semesterByCourseYear.get(`${s.courseId} ${s.year}`) ?? null)
-  );
+  const timings = new Map<string, CourseYearTiming | null>(semesters);
+  const semesterByCourseYear = new Map<string, number | null>([...timings].map(([k, t]) => [k, t ? writableSemester(resolveCurrentSemester(t)) : null]));
+  return {
+    slots: slots.filter((s) =>
+      matchesCurrentAcademicYear(s.academicYear, currentAcademicYear) &&
+      slotMatchesCurrentSemester(s.semester, semesterByCourseYear.get(`${s.courseId} ${s.year}`) ?? null)
+    ),
+    timingOf: (courseId, year) => timings.get(`${courseId} ${year}`) ?? null,
+  };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -198,7 +213,9 @@ export async function resolveRequiredPeriods(
     legsRead ?? acceptedLegsBetween(db, collegeId, isoDateKey(workingDates[0]), isoDateKey(workingDates[workingDates.length - 1])),
   ]);
   const rawSlots = slotsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string });
-  const slots = rawSlots.length ? await filterToCurrentSlots(db, collegeId, rawSlots) : [];
+  const { slots, timingOf } = rawSlots.length
+    ? await loadCurrentSlots(db, collegeId, rawSlots)
+    : { slots: [] as (TimetableSlot & { id: string })[], timingOf: (): CourseYearTiming | null => null };
   const taken = [...legsByDate.values()].flat().filter((l) => l.toFacultyId === facultyMemberId);
   if (slots.length === 0 && taken.length === 0) return [];
 
@@ -224,6 +241,8 @@ export async function resolveRequiredPeriods(
     const dayLegs = legsByDate.get(dateISO) ?? [];
     for (const s of slotsByDay.get(day) ?? []) {
       if (isGivenAway(s, dayLegs)) continue;
+      // The exam weeks after Class-Work End and the days between semesters have no period to cover.
+      if (!classRunsOn(timingOf(s.courseId, s.year), dateISO, s.semester, s.academicYear)) continue;
       required.push({
         date: dateISO, day, periodNumber: s.periodNumber, timetableSlotId: s.id,
         sectionId: s.sectionId, courseId: s.courseId, year: s.year, semester: s.semester ?? null,
@@ -232,6 +251,7 @@ export async function resolveRequiredPeriods(
     }
     for (const l of dayLegs) {
       if (l.toFacultyId !== facultyMemberId || l.day !== day) continue;
+      if (!classRunsOn(timingOf(l.courseId, l.year), dateISO, l.semester ?? null)) continue;
       // Keyed on the giver's slot (so the substitute resolves to that period, as a leave substitute does); the
       // subject shown is the one taught in it - the taker's own.
       required.push({

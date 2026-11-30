@@ -4,7 +4,7 @@ import type {
   TimetableSlot,
 } from "@/types";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
-import { resolveCurrentSemester, matchesCurrentSemester } from "@/lib/college/semester";
+import { resolveCurrentSemester, matchesCurrentSemester, writableSemester } from "@/lib/college/semester";
 import { declaredBusyByFaculty } from "@/lib/timetable/declaredBusy";
 import { requestAssignmentIds } from "@/lib/teaching/requestAllocations";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
@@ -183,7 +183,8 @@ export async function loadTimetableContext(
   if (requestedSemester !== undefined) {
     currentSemesterByCourseYear.set(`${section.courseId}_${section.year}`, requestedSemester);
   }
-  const currentSemester = currentSemesterByCourseYear.get(`${section.courseId}_${section.year}`) ?? null;
+  // Stamped on drafts / slots / ids: never the SEMESTERS_ENDED marker (lib/college/semester.ts).
+  const currentSemester = writableSemester(currentSemesterByCourseYear.get(`${section.courseId}_${section.year}`) ?? null);
 
   const rules: TimetableRules = rulesSnap.exists
     ? { ...DEFAULT_TIMETABLE_RULES, ...(rulesSnap.data() as Partial<TimetableRules>) }

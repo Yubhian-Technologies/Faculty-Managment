@@ -2,6 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import type { TeachingAssignment, TimetableSlot } from "@/types";
 import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
 import { pickOwnAssignment, virtualSlotFor, type AdjustableSlot } from "@/lib/classAdjustments/rules";
+import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
 
 // How a leave substitute takes each period they cover on a date:
 //  - OWN SUBJECT: the substitute holds a current teaching assignment on that section -> they teach their own subject
@@ -28,9 +29,12 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
     collegeRef.collection("teachingAssignments").where("facultyId", "==", substituteFacultyId).get(),
   ]);
   const bySection = new Map<string, (TeachingAssignment & { id: string })[]>();
+  // "Teaches that section" = this semester's assignments only (a finished semester's subject is not taught now).
+  const status = assignmentSemesterClassifier(db, collegeId);
   for (const d of mineSnap.docs) {
     const a = { ...(d.data() as TeachingAssignment), id: d.id };
     if (a.isPast || !a.sectionId) continue;
+    if ((await status(a)) !== "CURRENT") continue;
     bySection.set(a.sectionId, [...(bySection.get(a.sectionId) ?? []), a]);
   }
   const out: SubstituteDay = { ownSubject: [], attendanceOnly: [] };

@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
-import { resolveCurrentSemester, matchesCurrentSemester, loadEffectiveTiming } from "@/lib/college/semester";
+import { resolveCurrentSemester, matchesCurrentSemester, loadEffectiveTiming, writableSemester } from "@/lib/college/semester";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import type {
   Course,
@@ -179,7 +179,7 @@ export async function GET(request: Request) {
       // Full Subject docs so the grid/PDF/Excel can resolve each subject's own
       // shortCode/code/type rather than deriving an abbreviation from the name.
       subjects: await withCurriculumSerial(collegeRef, Array.from(subjectMap.values()) as { id: string }[], section.department),
-      resolvedSemester: currentSemester,
+      resolvedSemester: writableSemester(currentSemester),
       availableSemesters,
       workingDays: timetableRules.workingDays,
       ownSectionId,

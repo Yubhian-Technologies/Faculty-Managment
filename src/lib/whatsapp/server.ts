@@ -1,7 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istDayOfWeek, istTimeHHMM } from "@/lib/attendance/istTime";
 import { scopedSections } from "@/lib/dashboard/hodDashboardServer";
-import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester } from "@/lib/college/semester";
+import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester, SEMESTERS_ENDED } from "@/lib/college/semester";
 import { loadAcademicYearConfig, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
@@ -95,6 +95,9 @@ async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: College
     await Promise.all(group.map(async (sec) => {
       const timing = await loadEffectiveTiming(db, collegeId, sec.courseId, sec.year).catch(() => null);
       const current = resolveCurrentSemester(timing, new Date());
+      // Every semester of this course-year has ended and no next one is set (the reset state): there is no current
+      // semester to measure, so nobody is messaged - never the whole academic year's numbers.
+      if (current === SEMESTERS_ENDED) return;
       const startRaw = timing?.semesters?.find((x) => x.semester === current)?.startDate;
       const start = startRaw ? toDate(startRaw) : null;
       const from = start ? istDateKey(start) : window?.from ?? addDays(today, -120);

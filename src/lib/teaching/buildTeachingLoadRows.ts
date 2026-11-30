@@ -66,6 +66,9 @@ interface CurrentAssignmentLike {
   assignmentAcademicYear?: string;
   assignmentSemester?: string;
   isPast?: boolean;
+  // Derived by the server (lib/teaching/assignmentSemester.ts): its semester has ended - listed under Previous,
+  // kept as it was.
+  semesterEnded?: boolean;
   passPercentage?: number;
   studentFeedback?: number;
 }
@@ -104,8 +107,9 @@ export function buildTeachingLoadRows(input: {
   const assignments = (input.currentAssignments ?? []).filter(
     (a) => !a.excludeFromResume && !a.isNonTeachingLoad && a.subjectType !== "NON_TEACHING" && (a.courseName || a.subjectName)
   );
-  const currentAssignmentRows = assignments.filter((a) => !a.isPast).map((a) => toRow(a, input.department));
-  const pastAssignmentRows = assignments.filter((a) => a.isPast).map((a) => toRow(a, input.department));
+  const past = (a: CurrentAssignmentLike) => !!a.isPast || !!a.semesterEnded;
+  const currentAssignmentRows = assignments.filter((a) => !past(a)).map((a) => toRow(a, input.department));
+  const pastAssignmentRows = assignments.filter(past).map((a) => toRow(a, input.department));
 
   const staticCourses: TeachingLoadRow[] = (input.staticCourses ?? [])
     .filter((c) => c.name || c.code)

@@ -21,8 +21,13 @@ describe("studentEditWindowOpen", () => {
   });
   it("is closed with no semesters configured (month rule only) or for a date between semesters", () => {
     expect(studentEditWindowOpen(new Date(2026, 7, 12), null, new Date(2026, 9, 27))).toBe(false);
-    expect(studentEditWindowOpen(new Date(2026, 11, 28), timing, new Date(2026, 11, 22))).toBe(true); // month rule: before the 25th
+    // With semester dates the month rule no longer reaches past a Semester End: after it, the semester is history.
+    expect(studentEditWindowOpen(new Date(2026, 11, 28), timing, new Date(2026, 11, 22))).toBe(false);
+    expect(studentEditWindowOpen(new Date(2026, 11, 18), timing, new Date(2026, 11, 22))).toBe(false); // last week of Semester 1, after its end
     expect(studentEditWindowOpen(new Date(2026, 11, 28), timing, new Date(2026, 11, 29))).toBe(false); // gap date, after the 25th
     expect(studentEditWindowOpen(new Date(2026, 11, 28), timing, new Date(2027, 1, 10))).toBe(false); // gap date
+  });
+  it("stays open up to the Semester End for the semester's class days", () => {
+    expect(studentEditWindowOpen(new Date(2026, 11, 18), timing, new Date(2026, 11, 20))).toBe(true);
   });
 });

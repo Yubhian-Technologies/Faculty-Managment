@@ -10,9 +10,12 @@ import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { yearOrdinalLabel } from "@/lib/college/academicYears";
 import { stripLeadingZeros, toDateInputValue, dmy } from "@/lib/utils";
+import { useAuthStore } from "@/store/authStore";
+import { canSetSemesterDates } from "@/lib/college/semesterDates";
 import type { BreakConfig, CourseYearTiming } from "@/types";
 
-type SemesterRangeForm = { semester: number; startDate: string; endDate: string }; // dates are "YYYY-MM-DD"
+// Dates are "YYYY-MM-DD". Class-work dates may be left blank = the semester's own start / end (lib/college/semesterDates.ts).
+type SemesterRangeForm = { semester: number; startDate: string; classWorkStart: string; classWorkEnd: string; endDate: string };
 
 function toMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(":").map(Number);
@@ -76,7 +79,7 @@ function resizeSemesters(current: SemesterRangeForm[], count: number, firstSemes
     semester: s.semester || firstSemester + i,
   }));
   for (let i = next.length; i < count; i++) {
-    next.push({ semester: firstSemester + i, startDate: "", endDate: "" });
+    next.push({ semester: firstSemester + i, startDate: "", classWorkStart: "", classWorkEnd: "", endDate: "" });
   }
   return next;
 }
@@ -107,6 +110,9 @@ interface CourseYearTimingFormProps {
 // filled in on top of these bounds) is a separate, finer-grained privilege
 // not part of this form - see hod/timetable's own editor for that.
 export function CourseYearTimingForm({ departmentId, courseId, year, courseName, onSaved, onCancel }: CourseYearTimingFormProps) {
+  // Semester dates are set by the Principal / College Admin (normalized to PRINCIPAL); the College Office sees them
+  // read-only and still saves the day's timings (the server refuses a changed date from anyone else).
+  const canEditDates = canSetSemesterDates(useAuthStore((st) => st.user));
   const [timingForm, setTimingForm] = useState<TimingForm>(EMPTY_TIMING_FORM);
   // Default number of this year's first semester - from the course's earlier years' own semester setup.
   const [firstSemester, setFirstSemester] = useState(() => firstSemesterOfYear(year));
@@ -154,6 +160,8 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
                   .map((s) => ({
                     semester: s.semester,
                     startDate: toDateInputValue(s.startDate),
+                    classWorkStart: s.classWorkStart ? toDateInputValue(s.classWorkStart) : "",
+                    classWorkEnd: s.classWorkEnd ? toDateInputValue(s.classWorkEnd) : "",
                     endDate: toDateInputValue(s.endDate),
                   })),
               }
@@ -227,6 +235,15 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
     }
     if (timingForm.semesters.some((s) => s.startDate > s.endDate)) {
       toast({ variant: "destructive", title: "A semester's end date can't be before its start date" });
+      return;
+    }
+    const outOfOrder = timingForm.semesters.find((s) => {
+      const cwStart = s.classWorkStart || s.startDate;
+      const cwEnd = s.classWorkEnd || s.endDate;
+      return cwStart < s.startDate || cwEnd < cwStart || s.endDate < cwEnd;
+    });
+    if (outOfOrder) {
+      toast({ variant: "destructive", title: `Semester ${outOfOrder.semester}: the dates must run Semester Start, Class-Work Start, Class-Work End, Semester End` });
       return;
     }
     if (sessionBounds) {
@@ -465,7 +482,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
                 Semester Calendar Ranges
               </CardTitle>
               <CardDescription>
-                Define start and end dates for each semester of Year {year}.
+                Each semester of Year {year}: attendance posting runs from Semester Start to Semester End; the timetable and teaching load run from Class-Work Start to Class-Work End.{!canEditDates && " Set by the Principal or the College Admin."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -483,6 +500,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
                   min={0}
                   max={6}
                   value={timingForm.numberOfSemesters}
+                  disabled={!canEditDates}
                   onChange={(e) => setNumberOfSemesters(stripLeadingZeros(e.target.value))}
                   className="max-w-[12rem]"
                 />
@@ -506,30 +524,31 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
                             max={12}
                             className="h-6 w-14 text-xs text-center px-1 py-0 font-bold"
                             value={s.semester}
+                            disabled={!canEditDates}
                             onChange={(e) => updateSemester(idx, { semester: Math.max(1, Number(e.target.value) || 1) })}
                           />
                         </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2.5 pt-1">
-                        <div className="space-y-1">
-                          <Label className="text-[11px] text-muted-foreground">Start Date</Label>
-                          <Input
-                            type="date"
-                            value={s.startDate}
-                            onChange={(e) => updateSemester(idx, { startDate: e.target.value })}
-                            className="text-xs"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-[11px] text-muted-foreground">End Date</Label>
-                          <Input
-                            type="date"
-                            value={s.endDate}
-                            onChange={(e) => updateSemester(idx, { endDate: e.target.value })}
-                            className="text-xs"
-                          />
-                        </div>
+                        {([
+                          ["startDate", "Semester Start", ""],
+                          ["classWorkStart", "Class-Work Start", "Blank = Semester Start"],
+                          ["classWorkEnd", "Class-Work End", "Blank = Semester End"],
+                          ["endDate", "Semester End", ""],
+                        ] as const).map(([key, label, hint]) => (
+                          <div key={key} className="space-y-1">
+                            <Label className="text-[11px] text-muted-foreground">{label}</Label>
+                            <Input
+                              type="date"
+                              value={s[key]}
+                              disabled={!canEditDates}
+                              onChange={(e) => updateSemester(idx, { [key]: e.target.value })}
+                              className="text-xs"
+                            />
+                            {hint && <p className="text-[10px] text-muted-foreground">{hint}</p>}
+                          </div>
+                        ))}
                       </div>
                     </div>
                   ))}

@@ -24,6 +24,7 @@ import type { Department, SubjectType, TeachingAssignment, TimetableSlot } from 
 import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { countStudentsOfDepartment } from "@/lib/students/countStudents";
+import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
 
 export async function GET(request: Request) {
   try {
@@ -348,7 +349,10 @@ export async function GET(request: Request) {
       const chunkSnap = await collegeRef.collection("subjects").where(FieldPath.documentId(), "in", chunk).get();
       for (const d of chunkSnap.docs) subjectTypeById.set(d.id, (d.data() as { type?: SubjectType }).type);
     }
-    assignments = assignments.map((a) => ({ ...a, subjectType: a.subjectId ? subjectTypeById.get(a.subjectId) : undefined })) as typeof assignments;
+    // Additive: `semesterEnded` on a finished semester's assignment (Teaching Load lists it under Previous).
+    const semesterStatus = assignmentSemesterClassifier(db, session.collegeId);
+    const ended = await Promise.all(assignments.map(async (a) => (await semesterStatus(a)) === "ENDED" && !a.isPast));
+    assignments = assignments.map((a, i) => ({ ...a, subjectType: a.subjectId ? subjectTypeById.get(a.subjectId) : undefined, ...(ended[i] ? { semesterEnded: true } : {}) })) as typeof assignments;
     timetableSlots = timetableSlots.map((s) => ({ ...s, subjectType: s.subjectId ? subjectTypeById.get(s.subjectId) : undefined }));
 
     return NextResponse.json({ assignments, timetableSlots });
@@ -486,7 +490,7 @@ export async function POST(request: Request) {
       // assignment and its slots belong to - resolved/validated once here,
       // then stamped onto everything this request writes below, so a
       // Semester 2 booking can never silently land under the wrong semester.
-      const semesterResult = await resolveRequestedSemester(db, session.collegeId, courseId, section.year, body.timetableSemester ?? null);
+      const semesterResult = await resolveRequestedSemester(db, session.collegeId, courseId, section.year, body.timetableSemester ?? null, undefined, { forWrite: !body.isPast });
       if (!semesterResult.ok) {
         return NextResponse.json({ error: semesterResult.error }, { status: 400 });
       }

@@ -3,6 +3,7 @@ import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import { getInChunks } from "@/lib/firestore/inQuery";
 import { planHoursSync } from "./hoursSync";
 import { teachingAssignmentUsesInstance } from "./services/SubjectInstanceService";
+import { loadEffectiveTiming, matchesCurrentSemester, resolveDisplaySemester } from "@/lib/college/semester";
 import type { Course, Department, TeachingAssignment } from "@/types";
 
 // A teaching assignment copies its semester instance's hoursPerWeek (it caps the
@@ -46,10 +47,23 @@ export async function planTeachingHoursSync(
   const departments = deptDocs.map((d) => ({ id: d.id, ...d.data() })) as (Department & { id: string })[];
   const coursesById = new Map(courseDocs.map((d) => [d.id, d.data() as Pick<Course, "departmentId" | "catalogId">]));
 
+  // A past semester's assignments are history: their hours (and so that semester's teaching load) never change.
+  // Past = a recorded past assignment, or one tagged for a semester other than the one its course-year is in (or
+  // about to start). Untagged assignments can't be told apart and keep following, as before.
+  const displaySemester = new Map<string, number | null>();
+  for (const d of taSnap.docs) {
+    const ta = d.data() as TeachingAssignment;
+    const key = `${ta.courseId}_${ta.year}`;
+    if (ta.timetableSemester == null || !ta.courseId || ta.year == null || displaySemester.has(key)) continue;
+    displaySemester.set(key, resolveDisplaySemester(await loadEffectiveTiming(db, collegeId, ta.courseId, ta.year)));
+  }
+  const isHistory = (ta: TeachingAssignment) =>
+    ta.isPast === true || (ta.timetableSemester != null && !matchesCurrentSemester(ta.timetableSemester, displaySemester.get(`${ta.courseId}_${ta.year}`) ?? null));
+
   const staleByTarget = targets.map((t) =>
     taSnap.docs.filter((d) => {
       const ta = d.data() as TeachingAssignment;
-      return ta.hoursPerWeek !== t.hoursPerWeek
+      return !isHistory(ta) && ta.hoursPerWeek !== t.hoursPerWeek
         && teachingAssignmentUsesInstance(ta, { departmentId: t.departmentId, semester: t.semester, year: t.year }, departments, coursesById);
     }),
   );

@@ -134,6 +134,24 @@ export const paymentStatusSweep = onSchedule(
   }
 );
 
+// Semesters: once a semester's Semester End has passed, the app freezes a copy of it (timetable, teaching
+// assignments with hours, teaching load) for Past Semesters - see src/app/api/cron/semester-close/route.ts.
+// Daily at 01:00 IST; idempotent, a semester already copied is skipped. Live records are never changed.
+export const semesterCloseSweep = onSchedule(
+  { schedule: "every day 01:00", timeZone: "Asia/Kolkata", secrets: [cronSecret], retryCount: 2 },
+  async () => {
+    const url = appUrl.value();
+    if (!url) throw new Error("APP_URL is not configured");
+    const res = await fetch(`${url}/api/cron/semester-close`, { method: "POST", headers: { Authorization: `Bearer ${cronSecret.value()}` } });
+    const body = await res.text();
+    if (!res.ok) {
+      logger.error(`semester-close sweep failed: ${res.status} ${body}`);
+      throw new Error(`semester-close sweep failed: ${res.status}`);
+    }
+    logger.info("semester-close sweep ok", { body });
+  }
+);
+
 // Automatic WhatsApp messages to parents (Treeex) - see src/app/api/cron/whatsapp/route.ts. Each college's College
 // Admin sets the time of each message (Settings > WhatsApp Messages to Parents); this tick sends whatever is due,
 // once a day per message (a fixed Idempotency-Key per college + message + day, so a retried tick never sends twice),

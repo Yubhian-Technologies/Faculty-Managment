@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeSemesterOptions, resolveYearsForSemesterChoice } from "./semester";
+import { computeSemesterOptions, resolveDisplaySemester, resolveYearsForSemesterChoice, SEMESTERS_ENDED, semesterOnDate } from "./semester";
 import type { CourseYearTiming } from "@/types";
 
 // Only `semester` matters to either function under test - startDate/endDate
@@ -68,5 +68,28 @@ describe("resolveYearsForSemesterChoice", () => {
       [4, timing(4, [7, 8])],
     ]);
     expect(resolveYearsForSemesterChoice([3, 4], timingByYear, { kind: "semester", value: 5 })).toEqual([3]);
+  });
+});
+
+// Semester dates are IST calendar days, whatever timezone the server runs in (Vercel = UTC).
+describe("semester boundaries follow IST midnight", () => {
+  const utc = (iso: string) => new Date(`${iso}T00:00:00Z`);
+  const t = { semesters: [{ semester: 5, startDate: utc("2026-07-01"), endDate: utc("2026-10-31") }] } as unknown as Pick<CourseYearTiming, "semesters">;
+
+  it("starts at 00:00 IST on the start date", () => {
+    expect(semesterOnDate(t, new Date("2026-06-30T18:29:00Z"))).toBeNull(); // 23:59 IST, 30 Jun
+    expect(semesterOnDate(t, new Date("2026-06-30T18:31:00Z"))).toBe(5); // 00:01 IST, 1 Jul
+  });
+
+  it("ends at 24:00 IST on the end date", () => {
+    expect(semesterOnDate(t, new Date("2026-10-31T18:29:00Z"))).toBe(5); // 23:59 IST, 31 Oct
+    expect(semesterOnDate(t, new Date("2026-10-31T18:31:00Z"))).toBeNull(); // 00:01 IST, 1 Nov
+    expect(resolveDisplaySemester(t, new Date("2026-10-31T18:31:00Z"))).toBe(SEMESTERS_ENDED);
+  });
+
+  it("reads dates stored as IST midnight the same way", () => {
+    const ist = { semesters: [{ semester: 5, startDate: new Date("2026-06-30T18:30:00Z"), endDate: new Date("2026-10-30T18:30:00Z") }] } as unknown as Pick<CourseYearTiming, "semesters">;
+    expect(semesterOnDate(ist, new Date("2026-06-30T18:31:00Z"))).toBe(5);
+    expect(semesterOnDate(ist, new Date("2026-10-31T18:31:00Z"))).toBeNull();
   });
 });

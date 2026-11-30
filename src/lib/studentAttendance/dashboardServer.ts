@@ -3,7 +3,7 @@ import { cacheKey, scopedSections, type DashScope, type ScopedSection } from "@/
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { toDate } from "@/lib/utils";
-import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester } from "@/lib/college/semester";
+import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester, SEMESTERS_ENDED } from "@/lib/college/semester";
 import { loadAcademicYearConfig, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
@@ -87,8 +87,10 @@ async function compute(db: Db, collegeId: string, who: DashScope, p: DashParams)
       }
       const to = fixed.to;
       const readFrom = from! < addDays(to, -13) ? from! : addDays(to, -13);
+      // "This semester" with every semester ended and no next one set: nothing is counted (the reset state).
+      const ended = p.range === "semester" && current === SEMESTERS_ENDED;
       const [snap, roster] = await Promise.all([
-        collegeRef.collection("studentAttendance").where("sectionId", "==", sec.id).where("status", "==", "SUBMITTED")
+        ended ? { docs: [] as FirebaseFirestore.QueryDocumentSnapshot[] } : collegeRef.collection("studentAttendance").where("sectionId", "==", sec.id).where("status", "==", "SUBMITTED")
           .where("date", ">=", readFrom).where("date", "<=", to)
           .select("date", "periodNumber", "subjectId", "subjectName", "subjectCode", "facultyName", "entries", "semester", "academicYear").get(),
         fetchSectionStudents(collegeRef, { department: sec.department, sectionName: sec.name, year: sec.year, courseId: sec.courseId }),
