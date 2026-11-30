@@ -25,11 +25,11 @@ export interface DayData {
     absentees: { name: string; rollNumber: string; section: string; periods: number }[];
     onDuty: { name: string; rollNumber: string; section: string; periods: number[] }[];
   };
-  onLeave: { name: string; isHod: boolean; handoverTo: string | null; leaveType: string; halfDay: "FN" | "AN" | null; covers: { period: number; section: string; substitute?: string }[]; uncovered: number; uncoveredPeriods: { period: number; section: string; subject: string }[] }[];
+  onLeave: { name: string; isHod: boolean; handoverTo: string | null; leaveType: string; halfDay: "FN" | "AN" | null; covers: { period: number; section: string; substitute?: string; subject?: string }[]; uncovered: number; uncoveredPeriods: { period: number; section: string; subject: string }[] }[];
   adjustments: DayAdjustment[];
   permissions: DayPermission[];
 }
-interface RosterRow { uid?: string; name?: string; designation?: string; status: string; checkIn: string | null; checkOut: string | null; permittedCheckInTime: string | null; lateAfter?: string | null; lateReason: string | null; remarks: string | null; earlyOut?: { reason: string; closingTime: string | null; withPermission: boolean; adjusted: boolean } | null }
+export interface RosterRow { uid?: string; name?: string; designation?: string; status: string; checkIn: string | null; checkOut: string | null; permittedCheckInTime: string | null; lateAfter?: string | null; lateReason: string | null; remarks: string | null; earlyOut?: { reason: string; closingTime: string | null; withPermission: boolean; adjusted: boolean } | null }
 
 const BADGES: { key: keyof NonNullable<ClassCell["flags"]>; mark: string; label: string; cls: string }[] = [
   { key: "late", mark: "L", label: "Marked late", cls: "bg-amber-100 text-amber-900" },
@@ -92,14 +92,7 @@ export function DayTab({ data, loading, error, onRetry }: { data?: DayData; load
           ) : <Empty>No attendance was posted.</Empty>)}
         </Panel>
         <Panel title="Students Absent All Day" sub="Marked absent in every class they had; on duty is not absent." loading={loading} error={error}>
-          {data && <>
-            <SimpleTable head={["Regd. No", "Name", "Section", "Classes"]} empty="Nobody was absent all day."
-              rows={data.students.absentees.map((a) => [a.rollNumber, a.name, a.section, String(a.periods)])} max={60} />
-            {data.students.onDuty.length > 0 && <>
-              <p className="mb-1 mt-4 text-sm font-semibold">On Duty</p>
-              <SimpleTable head={["Regd. No", "Name", "Section", "Periods"]} rows={data.students.onDuty.map((a) => [a.rollNumber, a.name, a.section, a.periods.map((p) => `P${p}`).join(", ")])} max={60} />
-            </>}
-          </>}
+          {data && <StudentLists absent={data.students.absentees} onDuty={data.students.onDuty} />}
         </Panel>
       </div>
 
@@ -111,7 +104,7 @@ export function DayTab({ data, loading, error, onRetry }: { data?: DayData; load
             subject: `${l.toSubject} (own subject)`, status: a.statusLabel, tone: STATUS_TONE[a.status] ?? "info",
           })));
           data.onLeave.forEach((l, i) => {
-            l.covers.forEach((c, j) => rows.push({ key: `c${i}-${j}`, period: c.period, section: c.section, who: `${c.substitute ?? "-"} for ${l.name}`, kind: "Leave substitute", subject: "-", status: "Covered", tone: "good" }));
+            l.covers.forEach((c, j) => rows.push({ key: `c${i}-${j}`, period: c.period, section: c.section, who: `${c.substitute ?? "-"} for ${l.name}`, kind: "Leave substitute", subject: c.subject || "-", status: "Covered", tone: "good" }));
             l.uncoveredPeriods.forEach((u, j) => rows.push({ key: `u${i}-${j}`, period: u.period, section: u.section, who: `No cover - ${l.name} on leave`, kind: "Leave substitute", subject: u.subject, status: "Cover missing", tone: "crit" }));
           });
           rows.sort((a, b) => a.period - b.period || a.section.localeCompare(b.section));
@@ -184,6 +177,57 @@ function SimpleTable({ head, rows, empty, max }: { head: string[]; rows: string[
         <tbody className="divide-y">{shown.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="px-2 py-1.5">{c}</td>)}</tr>)}</tbody>
       </table>
       {max && rows.length > max && <p className="pt-2 text-xs text-muted-foreground">+ {rows.length - max} more</p>}
+    </div>
+  );
+}
+
+/**
+ * Absent all day / on duty in a small space: section chips with counts (choose one to narrow the list), a search, and
+ * the names in a short box that scrolls inside the card - so a day with many absentees doesn't stretch the page.
+ */
+function StudentLists({ absent, onDuty }: { absent: DayData["students"]["absentees"]; onDuty: DayData["students"]["onDuty"] }) {
+  const [which, setWhich] = useState<"absent" | "duty">("absent");
+  const [section, setSection] = useState("");
+  const [search, setSearch] = useState("");
+  const list = which === "absent"
+    ? absent.map((a) => ({ rollNumber: a.rollNumber, name: a.name, section: a.section, note: `${a.periods} class${a.periods === 1 ? "" : "es"}` }))
+    : onDuty.map((a) => ({ rollNumber: a.rollNumber, name: a.name, section: a.section, note: a.periods.map((p) => `P${p}`).join(", ") }));
+  const bySection = new Map<string, number>();
+  for (const x of list) bySection.set(x.section, (bySection.get(x.section) ?? 0) + 1);
+  const q = search.trim().toLowerCase();
+  const shown = list.filter((x) => (!section || x.section === section) && (!q || `${x.rollNumber} ${x.name}`.toLowerCase().includes(q)));
+  const chip = (active: boolean) => cn("rounded-full border px-2.5 py-0.5 text-xs font-medium transition", active ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground");
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs" role="tablist" aria-label="Which students">
+          {([["absent", `Absent All Day (${absent.length})`], ["duty", `On Duty (${onDuty.length})`]] as const).map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={which === k} onClick={() => { setWhich(k); setSection(""); }}
+              className={cn("rounded-md px-2.5 py-1 font-medium", which === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{l}</button>
+          ))}
+        </div>
+        {list.length > 8 && <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search Regd. No or name"
+          className="h-8 w-48 rounded-md border bg-background px-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30" aria-label="Search students" />}
+      </div>
+      {list.length === 0 ? <Empty>{which === "absent" ? "Nobody was absent all day." : "Nobody was on duty."}</Empty> : <>
+        {bySection.size > 1 && (
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className={chip(!section)} onClick={() => setSection("")}>All {list.length}</button>
+            {[...bySection.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([s, n]) => (
+              <button key={s} type="button" className={chip(section === s)} onClick={() => setSection(section === s ? "" : s)}>{s} <b className="tabular-nums">{n}</b></button>
+            ))}
+          </div>
+        )}
+        <ul className="grid max-h-64 gap-1 overflow-y-auto pr-1 sm:grid-cols-2">
+          {shown.map((x) => (
+            <li key={`${x.section}|${x.rollNumber}`} className="flex items-baseline justify-between gap-2 rounded-md bg-muted/40 px-2 py-1 text-xs">
+              <span className="min-w-0 truncate"><span className="font-medium tabular-nums">{x.rollNumber}</span> {x.name}</span>
+              <span className="shrink-0 text-muted-foreground">{section ? x.note : `${x.section} · ${x.note}`}</span>
+            </li>
+          ))}
+        </ul>
+        {shown.length === 0 && <Empty>No student matches.</Empty>}
+      </>}
     </div>
   );
 }
