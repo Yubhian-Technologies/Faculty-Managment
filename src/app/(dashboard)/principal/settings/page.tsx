@@ -22,6 +22,7 @@ import { LeaveTypeRulesCard } from "@/components/leave/LeaveTypeRulesCard";
 import { AttendanceNotPostedSettingsCard } from "@/components/attendance/AttendanceNotPostedSettingsCard";
 import { AttendanceTimingsCard } from "@/components/attendance/AttendanceTimingsCard";
 import { AttendancePostingCard } from "@/components/attendance/AttendancePostingCard";
+import { WhatsappMessagesCard } from "@/components/whatsapp/WhatsappMessagesCard";
 import { TimetableSignatureSettingsCard } from "@/components/timetable/TimetableSignatureSettingsCard";
 import { DisplayNameSettingsCard } from "@/components/faculty/DisplayNameSettingsCard";
 import { CollegeLogoSettingsCard } from "@/components/college/CollegeLogoSettingsCard";
@@ -419,6 +420,7 @@ export default function PrincipalSettingsPage() {
       <AttendanceTimingsCard />
       <AttendancePostingCard />
       <AttendanceNotPostedSettingsCard />
+      <WhatsappMessagesCard />
       <TimetableSignatureSettingsCard />
       <TimetableSignatureSettingsCard
         apiPath="/api/college/settings/teaching-load-signatures"
