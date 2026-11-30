@@ -135,6 +135,17 @@ html:has(.landing-page) {
   50% { opacity: 0.6; transform: scale(1.08); }
 }
 
+@keyframes landing-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.landing-marquee-track {
+  animation: landing-marquee 35s linear infinite;
+}
+.landing-marquee:hover .landing-marquee-track {
+  animation-play-state: paused;
+}
+
 /* Scroll-reveal — starts hidden, animates in once its element intersects the
    viewport (see useRevealOnScroll). Applied as a plain className so it works
    without any animation library. */

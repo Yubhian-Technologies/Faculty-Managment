@@ -86,18 +86,19 @@ export function LandingFooter() {
               <ul className="mt-4 space-y-2.5">
                 <li className="flex items-center gap-2 text-sm text-background/70">
                   <Mail className="h-4 w-4 shrink-0" aria-hidden />
-                  info@vishnu.edu.in
+                  info@vishnutechhub.in
                 </li>
                 <li className="flex items-center gap-2 text-sm text-background/70">
                   <Phone className="h-4 w-4 shrink-0" aria-hidden />
-                  +91 00000 00000
+                  +91 88162 50864
                 </li>
               </ul>
             </div>
           </div>
   
           <div className="mt-12 border-t border-background/10 pt-6 text-center text-xs text-background/60">
-            © {year} Vishnu People. All rights reserved.
+            <p>© {year} Vishnu People. All rights reserved.</p>
+            <p className="mt-2 text-base font-medium text-background/80">Developed by Yubhian Technologies LLP</p>
           </div>
         </div>
       </RuixenGradientFooter>
