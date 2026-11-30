@@ -295,7 +295,7 @@ export function RequestForm({
           </div>
         )}
 
-        <Section>1 · What is it for</Section>
+        <Section>1 · Permission Type</Section>
         <div className="grid gap-4 grid-cols-1 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label>
@@ -395,7 +395,7 @@ export function RequestForm({
           </p>
         </div>
 
-        <Section>2 · When</Section>
+        <Section>2 · Permission Period</Section>
         <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor="pm-from">
@@ -542,7 +542,7 @@ export function RequestForm({
           )}
         </div>
 
-        <Section>3 · Proof{mode === "faculty" ? " and students" : ""}</Section>
+        <Section>3 · Proof of Permission</Section>
         <div className="space-y-2">
           <Label>
             Proof{" "}
