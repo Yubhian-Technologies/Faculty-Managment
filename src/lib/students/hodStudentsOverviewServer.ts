@@ -1,7 +1,7 @@
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { toDate } from "@/lib/utils";
-import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester } from "@/lib/college/semester";
+import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester, writableSemester, SEMESTERS_ENDED } from "@/lib/college/semester";
 import { loadAcademicYearConfig, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { indexSessions, isOnDutyMark, tallyStudent } from "@/lib/studentAttendance/counting";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
@@ -48,7 +48,8 @@ export async function overviewAttendance(db: Db, collegeId: string, sections: Ov
     let q: FirebaseFirestore.Query = college.collection("studentAttendance").where("sectionId", "==", sec.id).where("status", "==", "SUBMITTED");
     if (from) q = q.where("date", ">=", from);
     q = q.where("date", "<=", today);
-    const list = (await q.get()).docs.map((d) => d.data() as StudentAttendanceSession)
+    // Every semester ended, no next one set: nothing is counted (the reset state), not the whole academic year.
+    const list = (current === SEMESTERS_ENDED ? [] : (await q.get()).docs).map((d) => d.data() as StudentAttendanceSession)
       .filter((r) => matchesCurrentSemester(r.semester, current) && sessionInAcademicYear(r, window ?? null));
     todaySessions.push(...list.filter((r) => r.date === today));
     const indexed = indexSessions(list);
@@ -62,7 +63,7 @@ export async function overviewAttendance(db: Db, collegeId: string, sections: Ov
       if (p < short) below += 1;
       if (p < 65) below65 += 1;
     }
-    out.section[sec.id] = { pct: calcPercent(attended, held), below, below65, todayPct: null, semester: typeof current === "number" ? current : null };
+    out.section[sec.id] = { pct: calcPercent(attended, held), below, below65, todayPct: null, semester: writableSemester(current) };
   }));
 
   // Today: P if present in any period, OD if only on duty, A if absent in every period marked so far.

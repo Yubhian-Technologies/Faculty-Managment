@@ -13,7 +13,7 @@ import { DEFAULT_LIMITS } from "@/lib/studentPermissions/types";
 import { getSectionTimetableData } from "@/lib/students/sectionTimetableData";
 import { buildTimetableColumns } from "@/lib/timetable/gridModel";
 import type { Section } from "@/types";
-import { resolveCurrentSemester } from "@/lib/college/semester";
+import { resolveCurrentSemester, writableSemester } from "@/lib/college/semester";
 import { formatStudentClass } from "@/lib/academic/format";
 
 // What the request form should offer: the permission types enabled for the
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
         if (sec) {
           try {
             const { timing } = await getSectionTimetableData(db, session.collegeId, { id: sec.id, ...sec.data() } as Section & { id: string });
-            currentSemester = resolveCurrentSemester(timing);
+            currentSemester = writableSemester(resolveCurrentSemester(timing));
             if (timing) periods = buildTimetableColumns(timing).flatMap((c) => (c.kind === "period" ? [{ number: c.periodNumber, start: c.startTime, end: c.endTime }] : []));
           } catch { /* optional detail */ }
         }

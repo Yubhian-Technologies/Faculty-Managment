@@ -1,36 +1,98 @@
 import { describe, expect, it } from "vitest";
-import { planChangeover, semesterLabel, semesterRangesError } from "./semesterDates";
+import {
+  canSetSemesterDates, fromStored, outsideSessionError, planSemesterWrite, readSemesterDates, sameSemesterDates, semesterLabel,
+  semesterListError, supersededSemesters, toStored, withSemester, type SemesterDates,
+} from "./semesterDates";
 
-// VWU III Year today: Semester 5 29/06 .. 28/11, Semester 6 30/11 .. 26/06.
-const vwuY3 = [{ semester: 5, start: "2026-06-29", end: "2026-11-28" }, { semester: 6, start: "2026-11-30", end: "2027-06-26" }];
+const sem = (semester: number, start: string, end: string, cw?: [string, string], academicYear?: string): SemesterDates =>
+  ({ semester, start, end, classWorkStart: cw?.[0] ?? start, classWorkEnd: cw?.[1] ?? end, ...(academicYear ? { academicYear } : {}) });
 
-describe("class-work end date (Semester Changeover)", () => {
-  it("ends Semester N on the date and sets Semester N+1", () => {
-    const r = planChangeover(vwuY3, { semester: 5, classWorkEnd: "2026-12-05", nextStart: "2026-12-14", nextEnd: "2027-04-30" });
-    expect(r).toEqual({ ok: true, semesters: [{ semester: 5, start: "2026-06-29", end: "2026-12-05" }, { semester: 6, start: "2026-12-14", end: "2027-04-30" }] });
+describe("reading a semester's four dates", () => {
+  it("defaults blank class-work dates to the semester's own", () => {
+    const r = readSemesterDates({ semester: 3, startDate: "2026-07-01", endDate: "2026-11-30", classWorkStart: "", classWorkEnd: "2026-10-31" });
+    expect(r).toEqual({ ok: true, dates: sem(3, "2026-07-01", "2026-11-30", ["2026-07-01", "2026-10-31"]) });
   });
-  it("adds Semester N+1 when the course-year had only Semester N", () => {
-    const r = planChangeover([{ semester: 3, start: "2026-07-20", end: "2027-02-06" }], { semester: 3, classWorkEnd: "2026-12-10", nextStart: "2026-12-12", nextEnd: "2027-04-28" });
+
+  it("refuses dates out of order", () => {
+    const bad = (cwStart: string, cwEnd: string) => readSemesterDates({ semester: 3, startDate: "2026-07-01", endDate: "2026-11-30", classWorkStart: cwStart, classWorkEnd: cwEnd });
+    expect(bad("2026-06-30", "2026-10-31").ok).toBe(false); // class work before the semester
+    expect(bad("2026-08-01", "2026-07-31").ok).toBe(false); // class work ends before it starts
+    expect(bad("2026-07-01", "2026-12-01").ok).toBe(false); // class work after the semester ends
+    expect(readSemesterDates({ semester: 3, startDate: "2026-07-01" }).ok).toBe(false);
+    expect(readSemesterDates({ semester: 0, startDate: "2026-07-01", endDate: "2026-11-30" }).ok).toBe(false);
+  });
+});
+
+describe("a course-year's list", () => {
+  it("needs each semester to start after the previous one ends", () => {
+    expect(semesterListError([sem(3, "2026-07-01", "2026-11-30"), sem(4, "2026-12-01", "2027-04-30")])).toBeNull();
+    expect(semesterListError([sem(3, "2026-07-01", "2026-11-30"), sem(4, "2026-11-30", "2027-04-30")])).toMatch(/Semester 4 must start after/);
+    expect(semesterListError([sem(3, "2026-07-01", "2026-11-30"), sem(3, "2026-12-01", "2027-04-30")])).toMatch(/twice/);
+  });
+
+  it("sets one semester, keeping the others", () => {
+    const r = withSemester([sem(3, "2026-07-01", "2026-11-30")], sem(4, "2026-12-01", "2027-04-30"));
     expect(r.ok && r.semesters.map((s) => s.semester)).toEqual([3, 4]);
+    expect(withSemester([sem(3, "2026-07-01", "2026-11-30")], sem(4, "2026-11-01", "2027-04-30")).ok).toBe(false);
   });
-  it("keeps other semesters untouched", () => {
-    const r = planChangeover([{ semester: 4, start: "2026-01-01", end: "2026-05-01" }, ...vwuY3], { semester: 5, classWorkEnd: "2026-11-28", nextStart: "2026-11-30", nextEnd: "2027-06-26" });
-    expect(r.ok && r.semesters[0]).toEqual({ semester: 4, start: "2026-01-01", end: "2026-05-01" });
+
+  it("checks the academic year only when it has dates", () => {
+    const list = [sem(3, "2026-07-01", "2026-11-30")];
+    expect(outsideSessionError(list, { label: "2026-27", startDate: "2026-06-01", endDate: "2027-05-31" })).toBeNull();
+    expect(outsideSessionError(list, { label: "2026-27", startDate: "2026-08-01", endDate: "2027-05-31" })).toMatch(/2026-27/);
+    expect(outsideSessionError(list, { label: "2026-27" })).toBeNull();
   });
-  it("refuses dates that don't hold together", () => {
-    const base = { semester: 5, classWorkEnd: "2026-12-05", nextStart: "2026-12-14", nextEnd: "2027-04-30" };
-    expect(planChangeover(vwuY3, { ...base, nextStart: "2026-12-05" })).toMatchObject({ ok: false, error: expect.stringMatching(/start after the class-work end/) });
-    expect(planChangeover(vwuY3, { ...base, nextEnd: "2026-12-01" })).toMatchObject({ ok: false });
-    expect(planChangeover(vwuY3, { ...base, classWorkEnd: "2026-06-01" })).toMatchObject({ ok: false, error: expect.stringMatching(/before Semester 5 starts/) });
-    expect(planChangeover(vwuY3, { ...base, semester: 7 })).toMatchObject({ ok: false, error: expect.stringMatching(/not set up/) });
-    expect(planChangeover(vwuY3, { ...base, classWorkEnd: "28/11/2026" })).toMatchObject({ ok: false });
+
+  it("compares dates, not academic years", () => {
+    expect(sameSemesterDates([sem(3, "2026-07-01", "2026-11-30", undefined, "2026-27")], [sem(3, "2026-07-01", "2026-11-30")])).toBe(true);
+    expect(sameSemesterDates([sem(3, "2026-07-01", "2026-11-30")], [sem(3, "2026-07-01", "2026-11-30", ["2026-07-01", "2026-10-31"])])).toBe(false);
   });
-  it("checks ranges in order, without overlap", () => {
-    expect(semesterRangesError(vwuY3)).toBeNull();
-    expect(semesterRangesError([{ semester: 5, start: "2026-06-29", end: "2026-12-01" }, { semester: 6, start: "2026-11-30", end: "2027-06-26" }])).toMatch(/must start after/);
-    expect(semesterRangesError([{ semester: 5, start: "2026-06-29", end: "2026-06-01" }])).toMatch(/on or after/);
+});
+
+describe("history: nothing is lost when next year's dates replace this year's", () => {
+  const lastYear = sem(3, "2026-07-01", "2026-11-30", undefined, "2026-27");
+  const nextYear = sem(3, "2027-07-01", "2027-11-30");
+
+  it("keeps a finished semester the new list replaces", () => {
+    expect(supersededSemesters([lastYear], [nextYear], [], "2027-06-15")).toEqual([lastYear]);
   });
-  it("labels continuous semester numbers", () => {
-    expect([1, 2, 3, 4, 5, 6, 7, 8].map(semesterLabel)).toEqual(["I-I", "I-II", "II-I", "II-II", "III-I", "III-II", "IV-I", "IV-II"]);
+
+  it("does not keep a semester still running or just re-dated", () => {
+    expect(supersededSemesters([lastYear], [nextYear], [], "2026-11-15")).toEqual([]); // not ended yet
+    expect(supersededSemesters([lastYear], [{ ...lastYear, classWorkEnd: "2026-10-31" }], [], "2027-06-15")).toEqual([]); // same run
+    expect(supersededSemesters([lastYear], [nextYear], [lastYear], "2027-06-15")).toEqual([]); // already kept
+  });
+
+  it("plans the write: stamps the academic year, keeps the old one, round-trips the stored shape", () => {
+    const w = planSemesterWrite({ semesters: toStored([lastYear]) }, [nextYear], "2027-28", "2027-06-15");
+    expect(fromStored(w.semesters)).toEqual([{ ...nextYear, academicYear: "2027-28" }]);
+    expect(fromStored(w.pastSemesters)).toEqual([lastYear]);
+    // Re-saving the same dates later keeps the academic year they were entered for.
+    const again = planSemesterWrite({ semesters: w.semesters }, [nextYear], "2028-29", "2027-08-01");
+    expect(fromStored(again.semesters)[0].academicYear).toBe("2027-28");
+    expect(again.pastSemesters).toBeUndefined();
+  });
+
+  it("reads older records without class-work dates as the semester's own", () => {
+    expect(fromStored([{ semester: 3, startDate: new Date("2026-07-01T00:00:00Z"), endDate: new Date("2026-11-30T00:00:00Z") }]))
+      .toEqual([sem(3, "2026-07-01", "2026-11-30")]);
+  });
+});
+
+it("labels continuous semester numbers", () => {
+  expect(semesterLabel(5)).toBe("III-I");
+  expect(semesterLabel(6)).toBe("III-II");
+});
+
+describe("who sets semester dates", () => {
+  it("Principal, College Admin (login or seat) and Super Admin; nobody else", () => {
+    expect(canSetSemesterDates({ role: "PRINCIPAL" })).toBe(true);
+    expect(canSetSemesterDates({ role: "PRINCIPAL", realRole: "COLLEGE_ADMIN" })).toBe(true); // College Admin login
+    expect(canSetSemesterDates({ role: "PANEL_MEMBER", realRole: "COLLEGE_ADMIN", roles: ["PRINCIPAL", "PANEL_MEMBER"] })).toBe(true); // seat holder
+    expect(canSetSemesterDates({ role: "SUPER_ADMIN" })).toBe(true);
+    expect(canSetSemesterDates({ role: "COLLEGE_OFFICE" })).toBe(false);
+    expect(canSetSemesterDates({ role: "VICE_PRINCIPAL" })).toBe(false);
+    expect(canSetSemesterDates({ role: "HOD", roles: ["HOD"] })).toBe(false);
+    expect(canSetSemesterDates(null)).toBe(false);
   });
 });

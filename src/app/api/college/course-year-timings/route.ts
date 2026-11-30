@@ -9,6 +9,9 @@ import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { getFreshmanDepartmentIds, structureFromDepartments } from "@/lib/college/academicStructure";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
+import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { actorName } from "@/lib/fees/http";
+import { canSetSemesterDates, fromStored, outsideSessionError, planSemesterWrite, readSemesterDates, sameSemesterDates, semesterListError, type SemesterDates } from "@/lib/college/semesterDates";
 import type { BreakConfig, Course, CourseYearTiming, Department, PeriodTiming } from "@/types";
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -189,7 +192,7 @@ export async function POST(request: Request) {
       // As many entries as this course-year actually runs (Office/Principal
       // decides the count, not fixed at 2) - "YYYY-MM-DD" strings, converted
       // to Dates below before storage.
-      semesters?: { semester?: number; startDate?: string; endDate?: string }[];
+      semesters?: { semester?: number; startDate?: string; classWorkStart?: string; classWorkEnd?: string; endDate?: string }[];
     };
 
     const {
@@ -222,80 +225,42 @@ export async function POST(request: Request) {
       );
     }
 
-    let semesters: { semester: number; startDate: Date; endDate: Date }[] = [];
-    try {
-      semesters = (body.semesters ?? []).map((s) => {
-        if (!s.semester || s.semester < 1) throw new Error("Each semester needs a valid number (1, 2, 3, …)");
-        if (!s.startDate || !s.endDate) throw new Error(`Semester ${s.semester}: both a start and end date are required`);
-        const start = new Date(s.startDate);
-        const end = new Date(s.endDate);
-        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw new Error(`Semester ${s.semester}: invalid date`);
-        if (end < start) throw new Error(`Semester ${s.semester}: end date must be after the start date`);
-        return { semester: s.semester, startDate: start, endDate: end };
-      });
-    } catch (err) {
-      const badBody = badBodyResponse(err);
-      if (badBody) return badBody;
-      return NextResponse.json({ error: err instanceof Error ? err.message : "Invalid semester dates" }, { status: 400 });
+    // Semester dates: Semester Start, Class-Work Start / End (blank = the semester's own), Semester End - checked
+    // in lib/college/semesterDates.ts. Saved below only by the Principal / College Admin (see the check there).
+    const semesterDates: SemesterDates[] = [];
+    for (const s of body.semesters ?? []) {
+      const read = readSemesterDates(s);
+      if (!read.ok) return NextResponse.json({ error: read.error }, { status: 400 });
+      semesterDates.push(read.dates);
     }
-    semesters.sort((a, b) => a.semester - b.semester);
-    const semesterNumbers = semesters.map((s) => s.semester);
-    if (new Set(semesterNumbers).size !== semesterNumbers.length) {
-      return NextResponse.json({ error: "Each semester number must be unique" }, { status: 400 });
-    }
-    // Ranges must not overlap, in semester-number order - resolveCurrentSemester
-    // (lib/college/semester.ts) walks them assuming non-overlapping ranges, and
-    // an overlap would make "which semester is it" genuinely ambiguous for the
-    // timetable to key off of.
-    for (let i = 1; i < semesters.length; i++) {
-      if (semesters[i].startDate < semesters[i - 1].endDate) {
-        return NextResponse.json(
-          { error: `Semester ${semesters[i].semester} must start on or after Semester ${semesters[i - 1].semester} ends` },
-          { status: 400 },
-        );
-      }
-    }
+    const listError = semesterListError(semesterDates);
+    if (listError) return NextResponse.json({ error: listError }, { status: 400 });
 
     const db = getAdminDb();
 
-    // Semester date ranges must not run outside the college's current
-    // academic session, when the Principal has actually set that session's
-    // own dates (AcademicSession.startDate/endDate - optional; see that
-    // type's own doc-comment on why most consumers deliberately don't
-    // compare on it, `label` being the real interop key there. This check is
-    // the exception: a semester dated into the wrong academic year by
-    // mistake is exactly the kind of gap this route's own overlap/ordering
-    // checks above exist to catch, and this is the one boundary they never
-    // covered). Skipped entirely when no current session has both dates set,
-    // same leniency every other "optional config, don't block on it" check
-    // in this codebase already gives.
-    if (semesters.length > 0) {
-      const currentSessionSnap = await db.collection("colleges").doc(session.collegeId)
-        .collection("academicSessions").where("isCurrent", "==", true).limit(1).get();
-      const currentSession = currentSessionSnap.docs[0]?.data() as
-        { label?: string; startDate?: string; endDate?: string } | undefined;
-      if (currentSession?.startDate && currentSession?.endDate) {
-        const sessionStart = new Date(currentSession.startDate);
-        const sessionEnd = new Date(currentSession.endDate);
-        const fmt = (d: Date) => d.toISOString().slice(0, 10);
-        for (const s of semesters) {
-          if (s.startDate < sessionStart || s.endDate > sessionEnd) {
-            return NextResponse.json(
-              {
-                error: `Semester ${s.semester} (${fmt(s.startDate)} to ${fmt(s.endDate)}) must fall within the ${currentSession.label ?? "current"} academic year (${currentSession.startDate} to ${currentSession.endDate})`,
-              },
-              { status: 400 },
-            );
-          }
-        }
-      }
-    }
+    // Semester dates must not run outside the college's current academic session, when the Principal has set
+    // that session's own dates (AcademicSession.startDate/endDate - optional; skipped when absent).
+    const currentSession = (await db.collection("colleges").doc(session.collegeId)
+      .collection("academicSessions").where("isCurrent", "==", true).limit(1).get()).docs[0]?.data() as
+      { label?: string; startDate?: string; endDate?: string } | undefined;
 
     const now = new Date();
     const docId = `${courseId}_year${year}`;
     const ref = db.collection("colleges").doc(session.collegeId).collection("courseYearTimings").doc(docId);
     const existing = await ref.get();
     const existingData = existing.data() as CourseYearTiming | undefined;
+
+    // Only the Principal / College Admin (normalized to PRINCIPAL) set semester dates. The College Office still
+    // saves the day's timings here - its unchanged semester dates pass; a change is refused, nothing written.
+    const datesChanged = !sameSemesterDates(fromStored(existingData?.semesters), semesterDates);
+    if (datesChanged && !canSetSemesterDates(session)) {
+      return NextResponse.json({ error: "Semester dates are set by the Principal or the College Admin. Save the timings without changing them." }, { status: 403 });
+    }
+    if (datesChanged) {
+      const outside = outsideSessionError(semesterDates, currentSession);
+      if (outside) return NextResponse.json({ error: outside }, { status: 400 });
+    }
+    const semesterWrite = planSemesterWrite(existingData, semesterDates, currentSession?.label);
 
     const nextNumberOfPeriods = Number(numberOfPeriods);
     const nextPeriodDurationMinutes = Number(periodDurationMinutes);
@@ -336,7 +301,9 @@ export async function POST(request: Request) {
       // Always overwritten with the full submitted list (never merged
       // per-entry) so removing a semester in the form actually removes it
       // here too, instead of surviving because only the others were sent.
-      semesters,
+      // Finished semesters that drop out are kept in pastSemesters.
+      semesters: semesterWrite.semesters,
+      ...(semesterWrite.pastSemesters ? { pastSemesters: semesterWrite.pastSemesters } : {}),
       updatedAt: now,
       ...(existing.exists ? {} : { createdAt: now }),
       ...(shapeChanged && hadPeriods
@@ -351,6 +318,16 @@ export async function POST(request: Request) {
           }
         : {}),
     }, { merge: true });
+
+    if (datesChanged) {
+      await writeAuditLogSafe(db, session.collegeId, {
+        action: "SEMESTER_DATES_SET", performedBy: session.uid, performedByName: await actorName(db, session), targetId: docId,
+        details: {
+          semesters: semesterDates.map((d) => `Semester ${d.semester}: ${d.start} / class work ${d.classWorkStart} to ${d.classWorkEnd} / ${d.end}`),
+          ...(semesterWrite.archived.length ? { keptAsHistory: semesterWrite.archived.map((d) => `Semester ${d.semester} (${d.start} to ${d.end})`) } : {}),
+        },
+      });
+    }
 
     return NextResponse.json({ id: docId }, { status: 201 });
   } catch (err) {

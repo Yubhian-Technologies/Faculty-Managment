@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveCurrentSemester, matchesCurrentSemester } from "@/lib/college/semester";
+import { resolveCurrentSemester, matchesCurrentSemester, semesterOnDate, SEMESTERS_ENDED } from "@/lib/college/semester";
 import type { CourseYearTiming } from "@/types";
 
 function makeTiming(semesters: { semester: number; startDate: Date | string; endDate: Date | string }[]): CourseYearTiming {
@@ -22,29 +22,32 @@ describe("resolveCurrentSemester", () => {
     expect(resolveCurrentSemester(timing)).toBe(3);
   });
 
-  it("returns null when date falls between semesters", () => {
+  it("returns the next semester when the date falls between semesters (it is the one being prepared)", () => {
     const timing = makeTiming([
-      { semester: 1, startDate: "2025-06-01T00:00:00.000Z", endDate: "2025-08-31T23:59:59.000Z" },
-      { semester: 2, startDate: "2025-09-01T00:00:00.000Z", endDate: "2025-12-31T23:59:59.000Z" },
+      { semester: 1, startDate: new Date("2025-06-01T00:00:00Z"), endDate: new Date("2025-08-31T00:00:00Z") },
+      { semester: 2, startDate: new Date("2025-09-10T00:00:00Z"), endDate: new Date("2025-12-31T00:00:00Z") },
     ]);
     const gapDate = new Date("2025-09-05T12:00:00.000Z");
-    expect(resolveCurrentSemester(timing, gapDate)).toBeNull();
+    expect(resolveCurrentSemester(timing, gapDate)).toBe(2);
+    expect(semesterOnDate(timing, gapDate)).toBeNull();
   });
 
-  it("returns null for a date before all semesters", () => {
+  it("returns the first semester for a date before all semesters", () => {
     const timing = makeTiming([
-      { semester: 1, startDate: "2026-01-01T00:00:00.000Z", endDate: "2026-03-31T23:59:59.000Z" },
+      { semester: 1, startDate: new Date("2026-01-01T00:00:00Z"), endDate: new Date("2026-03-31T00:00:00Z") },
     ]);
     const pastDate = new Date("2025-12-01T00:00:00.000Z");
-    expect(resolveCurrentSemester(timing, pastDate)).toBeNull();
+    expect(resolveCurrentSemester(timing, pastDate)).toBe(1);
+    expect(semesterOnDate(timing, pastDate)).toBeNull();
   });
 
-  it("returns null for a date after all semesters", () => {
+  it("returns SEMESTERS_ENDED (nothing tagged is current) after all semesters", () => {
     const timing = makeTiming([
-      { semester: 1, startDate: "2025-01-01T00:00:00.000Z", endDate: "2025-03-31T23:59:59.000Z" },
+      { semester: 1, startDate: new Date("2025-01-01T00:00:00Z"), endDate: new Date("2025-03-31T00:00:00Z") },
     ]);
     const futureDate = new Date("2025-12-01T00:00:00.000Z");
-    expect(resolveCurrentSemester(timing, futureDate)).toBeNull();
+    expect(resolveCurrentSemester(timing, futureDate)).toBe(SEMESTERS_ENDED);
+    expect(semesterOnDate(timing, futureDate)).toBeNull();
   });
 
   it("returns first matching semester when ranges overlap", () => {

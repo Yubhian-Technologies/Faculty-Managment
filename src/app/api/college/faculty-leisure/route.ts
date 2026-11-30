@@ -9,6 +9,7 @@ import { managedCoreCandidates } from "@/lib/departments/departmentTree";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
+import { classRunsOn } from "@/lib/college/semesterPhase";
 import { loadTimingLookup, type TimingLookup } from "@/lib/timetable/facultyOverlap";
 import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
 import { isFacultyAvailable, DEFAULT_TIMETABLE_RULES } from "@/types";
@@ -188,8 +189,12 @@ export async function GET(request: Request) {
     ].filter((x) => x.courseId && x.year != null).map((x) => ({ courseId: x.courseId, year: Number(x.year) }));
     timingFor = (await loadTimingLookup(db, session.collegeId, needed, Array.from(timingByCourseYear.values()))).lookup;
     const isLive = makeLiveSlotPredicate(timingFor, currentAcademicYear);
+    // With a date picked, a class counts only on a class day of its semester (not in the exam weeks or between
+    // semesters - lib/college/semesterPhase.ts). Without a date (weekday mode) the live-semester rule alone applies.
+    const runsOnDate = (courseId: string, year: number, semester?: number | null, academicYear?: string | null) =>
+      !dateParam || classRunsOn(timingFor(courseId, year), dateParam, semester, academicYear);
     const inCurrentSemester = (courseId: string, year: number, semester: number | null | undefined, academicYear?: string | null) =>
-      isLive({ courseId, year, semester, academicYear });
+      isLive({ courseId, year, semester, academicYear }) && runsOnDate(courseId, year, semester, academicYear);
 
     const periodRange = (courseId: string, year: number, periodNumber: number): Range | null => {
       const pt = periodsFor(courseId, year).find((x) => x.period === periodNumber);
@@ -225,7 +230,7 @@ export async function GET(request: Request) {
       const slotById = new Map(slotsSnap.docs.map((d) => [d.id, d.data() as TimetableSlot]));
       for (const sub of await getActiveSubstitutionsForDates(db, session.collegeId, [dateParam])) {
         const slot = slotById.get(sub.timetableSlotId);
-        if (slot && sub.substituteFacultyId && !offLoadSubjectIds.has(slot.subjectId)) markBusy(sub.substituteFacultyId, slot.courseId, slot.year, slot.periodNumber);
+        if (slot && sub.substituteFacultyId && !offLoadSubjectIds.has(slot.subjectId) && runsOnDate(slot.courseId, slot.year, slot.semester, slot.academicYear)) markBusy(sub.substituteFacultyId, slot.courseId, slot.year, slot.periodNumber);
       }
     }
     for (const d of draftsSnap.docs) {

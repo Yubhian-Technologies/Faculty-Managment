@@ -8,7 +8,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
 import { getSectionTimetableData } from "@/lib/students/sectionTimetableData";
-import { resolveCurrentSemester, matchesCurrentSemester } from "@/lib/college/semester";
+import { resolveCurrentSemester, matchesCurrentSemester, writableSemester } from "@/lib/college/semester";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import type {
   Course,
@@ -127,7 +127,7 @@ export async function GET(request: Request) {
       slots,
       assignments,
       subjects: await withCurriculumSerial(collegeRef, Array.from(subjectMap.values()) as { id: string }[], section.department),
-      resolvedSemester: currentSemester,
+      resolvedSemester: writableSemester(currentSemester),
       availableSemesters: timing?.semesters ?? [],
       workingDays: timetableRules.workingDays,
       departments,

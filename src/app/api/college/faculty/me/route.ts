@@ -26,6 +26,7 @@ import { honorificForPhd } from "@/lib/faculty/phdHonorific";
 import { isSingleSourceCollege } from "@/lib/faculty/singleSource";
 import { resolvePreviousTeachingUpdate } from "@/lib/faculty/previousTeaching";
 import type { TrainingEntry } from "@/types";
+import { markEndedAssignments } from "@/lib/teaching/assignmentSemester";
 
 const PROMOTION_KEYS = [PROMOTION_HISTORY_KEY]; // College Office-owned - see PATCH .../promotion-salary
 const FINANCIAL_ACADEMIC_KEYS = ["monthlySalary", "grossAnnualCTC", "incrementsAwarded", "fundingConsultancyRevenueGeneration"];
@@ -83,7 +84,8 @@ export async function GET() {
         // Additive: this person's details come from a real facultyMembers record (the shared My Profile pages use it to
         // enable the self-editable Previous Teaching Assignments).
         facultyRecord: true,
-        teachingAssignments: assignmentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+        // Additive: `semesterEnded` on a finished semester's assignment (Teaching Load lists it under Previous).
+        teachingAssignments: await markEndedAssignments(db, session.collegeId, assignmentsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as { id: string; isPast?: boolean })),
         ...(editViaFacultyRecord ? { editViaFacultyRecord: true } : {}),
       });
     }

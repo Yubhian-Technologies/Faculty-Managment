@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     const sectionSnap = await collegeRef.collection("sections").doc(sectionId).get();
     if (!sectionSnap.exists) return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 404 });
     const section = sectionSnap.data() as { courseId: string; year: number; department?: string };
-    const semesterResult = await resolveRequestedSemester(db, session.collegeId, section.courseId, section.year, body.semester ?? null);
+    const semesterResult = await resolveRequestedSemester(db, session.collegeId, section.courseId, section.year, body.semester ?? null, undefined, { forWrite: true });
     if (!semesterResult.ok) return NextResponse.json({ error: semesterResult.error }, { status: 400 });
 
     // Same who-may-edit rule as the draft itself.

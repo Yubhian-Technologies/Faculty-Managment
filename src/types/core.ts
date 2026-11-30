@@ -902,10 +902,16 @@ export interface PeriodTiming {
 // date range). `semester` is a free-standing number, not fixed at 2 -
 // Office/Principal decides how many semesters a given course-year has and
 // adds/removes entries accordingly (see CourseYearTimingForm.tsx).
+// A semester's four dates (lib/college/semesterDates.ts): Semester Start <= Class-Work Start <= Class-Work End
+// <= Semester End. Class-work dates are absent only on records saved before they existed (read as the
+// semester's own start / end).
 export interface SemesterDuration {
   semester: number; // 1, 2, 3, ...
-  startDate: Timestamp;
-  endDate: Timestamp;
+  startDate: Timestamp; // Semester Start
+  classWorkStart?: Timestamp;
+  classWorkEnd?: Timestamp;
+  endDate: Timestamp; // Semester End
+  academicYear?: string; // "2026-27" - the session the dates were entered for
 }
 
 export interface CourseYearTiming {
@@ -936,6 +942,9 @@ export interface CourseYearTiming {
   // concept yet - the timetable behaves as one continuous whole-year
   // timetable until at least one semester is added.
   semesters?: SemesterDuration[];
+  // Finished semesters replaced by a later save (e.g. last year's Semester 3 when this year's is entered) - kept
+  // so a past date still knows its semester. Never edited directly; written only by the semester-date saves.
+  pastSemesters?: SemesterDuration[];
   createdAt: Timestamp;
   updatedAt?: Timestamp;
 }

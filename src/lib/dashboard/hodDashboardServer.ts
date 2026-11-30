@@ -15,7 +15,7 @@ import { isWorkingDayForRole } from "@/lib/attendance/workingDays";
 import { getHolidayNameForDate } from "@/lib/leave/holidaysCount";
 import { getNoClassReasonCached } from "@/lib/studentAttendance/classDay";
 import { toDate } from "@/lib/utils";
-import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester } from "@/lib/college/semester";
+import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester, SEMESTERS_ENDED } from "@/lib/college/semester";
 import { loadAcademicYearConfig, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { indexSessions, isOnDutyMark, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
@@ -391,11 +391,14 @@ async function computeSemester(db: Db, collegeId: string, who: DashScope) {
       const from = startKey ?? window?.from;
       if (from) q = q.where("date", ">=", from);
       q = q.where("date", "<=", today);
+      // Every semester of this course-year has ended and no next one is set: no current semester - nothing is
+      // counted (the reset state), never the whole academic year's attendance.
+      const ended = current === SEMESTERS_ENDED;
       const [snap, roster] = await Promise.all([
-        q.get(),
+        ended ? null : q.get(),
         fetchSectionStudents(collegeRef, { department: sec.department, sectionName: sec.name, year: sec.year, courseId: sec.courseId }),
       ]);
-      const list = snap.docs.map((d) => d.data() as StudentAttendanceSession)
+      const list = (snap?.docs ?? []).map((d) => d.data() as StudentAttendanceSession)
         .filter((r) => matchesCurrentSemester(r.semester, current) && sessionInAcademicYear(r, window ?? null));
       allSessions.push(...list);
       const names = new Map(list.map((r) => [r.subjectId, { code: r.subjectCode || r.subjectName || "", name: r.subjectName || "" }]));

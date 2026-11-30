@@ -51,6 +51,8 @@ async function dayContext(db: Firestore, collegeId: string, uid: string, dateISO
 }
 
 function blockFor(p: FacultyPeriodOnDate, dateISO: string, today: string, nowMinutes: number, days: number, ctx: DayContext): string | null {
+  // The class's semester has ended (Semester End passed): its attendance is history.
+  if (p.postingClosed) return p.postingClosed;
   return lateMarkBlock({
     date: dateISO, today, nowMinutes, days, closeTime: p.closeTime,
     onLeave: partCovers(ctx.leavePart, p.startTime),
@@ -76,7 +78,7 @@ export async function checkLatePeriod(
   if (periodNumber == null) return { ok: false, message: "Pick the period to mark late." };
   const today = istDateKey(now);
   const days = await lateMarkDays(db, collegeId);
-  const periods = await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, dateISO, new Map(), { semesterOnDate: dateISO !== today });
+  const periods = await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, dateISO, new Map(), { semesterOnDate: dateISO !== today, now });
   const p = periods.find((x) => x.slot.assignmentId === assignmentId && x.slot.periodNumber === periodNumber && !x.unavailableReason);
   if (!p) return { ok: false, message: "This class was not on your timetable that day." };
   const ctx = await dayContext(db, collegeId, who.uid, dateISO);
@@ -114,7 +116,7 @@ export async function missedPeriods(
   const permDocs = (await college.collection("permissionRequests").where("uid", "==", who.uid).get()).docs;
   const out: MissedPeriod[] = [];
   for (const date of lateMarkDates(today, days)) {
-    const periods = (await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, date, cache, { semesterOnDate: date !== today }))
+    const periods = (await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, date, cache, { semesterOnDate: date !== today, now }))
       .filter((p) => !p.unavailableReason && (date !== today || nowMinutes >= toMin(p.closeTime)));
     if (periods.length === 0) continue;
     const [ctx, sessions] = await Promise.all([

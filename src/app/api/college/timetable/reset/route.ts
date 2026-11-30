@@ -10,7 +10,7 @@ import type { Department } from "@/types";
 import type { DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { resolveRequestedSemester, matchesCurrentSemester } from "@/lib/college/semester";
-import { deleteAssignmentWithSlots } from "@/lib/teaching/deleteAssignment";
+import { assignmentHistoryMessage, deleteAssignmentWithSlots, findAssignmentHistory } from "@/lib/teaching/deleteAssignment";
 import { draftRef } from "@/lib/timetable/draftAccess";
 import { bumpGuards, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 
@@ -79,6 +79,10 @@ export async function DELETE(request: Request) {
       const ok = await isTimetableIncharge(db, session.collegeId, session.uid, section.courseId, section.year);
       if (!ok) return NextResponse.json({ error: "You are not the Timetable Incharge for this course and year." }, { status: 403 });
     }
+
+    // Nothing that was taught is deleted: a semester whose assignments carry attendance or marks is history.
+    const historyError = assignmentHistoryMessage(await findAssignmentHistory(db, session.collegeId, targetDocs.map((d) => d.id)));
+    if (historyError) return NextResponse.json({ error: historyError }, { status: 409 });
 
     // Open and allocated assignment requests for this section go first: the
     // "requested" badges on the Teaching Assignments page come from them, and

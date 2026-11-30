@@ -1,27 +1,26 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { Course, CourseYearTiming, Department } from "@/types";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
+import { fromStored, istDay as istDateKey } from "@/lib/college/semesterDates";
+import { displayDate } from "@/lib/college/academicSession";
 
 function toJsDate(v: unknown): Date | null {
   const ts = v as { toDate?: () => Date } | undefined;
   return ts?.toDate ? ts.toDate() : v instanceof Date ? v : null;
 }
 
+// Compared as IST calendar days ("YYYY-MM-DD"), never the machine's local day: on Vercel (UTC) the local day
+// lagged IST until 05:30, so a semester started / ended 5.5 hours late. Stored dates are UTC midnight (or, on
+// older records, IST midnight) - istDateKey gives the intended day for both.
 function withinRange(date: Date, start: Date, end: Date): boolean {
-  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  const s = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime();
-  const e = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
-  return d >= s && d <= e;
+  const d = istDateKey(date);
+  return d >= istDateKey(start) && d <= istDateKey(end);
 }
 
-// Which of a course-year's semesters `date` falls within, per its own
-// `semesters` list (see CourseYearTiming - Office/Principal decides how many
-// a given year has, not a fixed 2). Null when none are configured at all
-// (the course-year has no semester concept - every timetable/draft call
-// below then falls back to its pre-semester, single-timetable behavior), or
-// `date` falls in the gap between two configured ranges (e.g. a vacation
-// break not itself assigned to either).
-export function resolveCurrentSemester(
+// The semester whose Semester Start .. Semester End holds `date` exactly - null when none does (or none are
+// configured). For history lookups ("which semester did this date belong to"); for "what is current" use
+// resolveCurrentSemester below.
+export function semesterOnDate(
   timing: Pick<CourseYearTiming, "semesters"> | null | undefined,
   date: Date = new Date()
 ): number | null {
@@ -34,40 +33,45 @@ export function resolveCurrentSemester(
   return null;
 }
 
-// Stands for "this course-year has semesters configured and every one of them
-// has ended": no semester number can equal it, so matchesCurrentSemester keeps
-// only slots that carry no semester tag at all.
+// Stands for "this course-year has semesters configured, every one of them has ended and no next one is set":
+// no semester number can equal it, so matchesCurrentSemester keeps only items that carry no semester tag at all.
+// Never stored - see writableSemester.
 export const SEMESTERS_ENDED = -1;
 
-// Which semester a course-year's teaching should be SHOWN under today (the
-// Teaching Load grid), worked out from the semester dates alone:
-//   - one is running today -> that one
-//   - between two (a gap) or before the first starts -> the next one to start,
-//     so subjects assigned for it appear as soon as they are placed rather than
-//     the finished semester's reappearing
-//   - every semester has ended -> SEMESTERS_ENDED, so the finished semesters'
-//     subjects are gone until new ones are assigned under a new semester
-//   - no semesters configured (or no timing) -> null, "no semester concept",
-//     which matchesCurrentSemester treats as everything matches.
-// resolveCurrentSemester alone returns null in a gap, and null means
-// "everything matches" - which is how a finished semester's slots came back.
-export function resolveDisplaySemester(
+// THE "which semester is current" for a course-year (the working semester of lib/college/semesterPhase.ts):
+//   - one is running (Semester Start .. Semester End) -> that one, through class work and posting-only
+//   - between two, or before the first -> the NEXT one to start: its timetable / teaching assignments are the ones
+//     being prepared, and the finished semester's never come back (it is history)
+//   - every semester has ended, none next -> SEMESTERS_ENDED (nothing tagged is current: the reset state)
+//   - no semesters configured (or no timing) -> null, "no semester concept" (everything matches, as always)
+// Until 2026-12 a gap returned null, i.e. "everything matches" - how a finished semester's slots and
+// attendance periods stayed live during the exam weeks.
+export function resolveCurrentSemester(
   timing: Pick<CourseYearTiming, "semesters"> | null | undefined,
   date: Date = new Date()
 ): number | null {
   const semesters = timing?.semesters ?? [];
   if (semesters.length === 0) return null;
-  const current = resolveCurrentSemester(timing, date);
-  if (current !== null) return current;
-  const today = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  let upcoming: { semester: number; start: number } | null = null;
+  const running = semesterOnDate(timing, date);
+  if (running !== null) return running;
+  const today = istDateKey(date);
+  let upcoming: { semester: number; start: string } | null = null;
   for (const s of semesters) {
     const start = toJsDate(s.startDate);
     if (!start) continue;
-    const startMs = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime();
-    if (startMs > today && (!upcoming || startMs < upcoming.start)) upcoming = { semester: s.semester, start: startMs };
+    const startKey = istDateKey(start);
+    if (startKey > today && (!upcoming || startKey < upcoming.start)) upcoming = { semester: s.semester, start: startKey };
   }
   return upcoming ? upcoming.semester : SEMESTERS_ENDED;
+}
+
+// Same answer; kept under its older name for the Teaching Load callers.
+export const resolveDisplaySemester = resolveCurrentSemester;
+
+// What a write may stamp on a record: SEMESTERS_ENDED is a matching marker only, never stored - a record made
+// while no semester is set stays untagged, exactly as before.
+export function writableSemester(semester: number | null): number | null {
+  return semester === SEMESTERS_ENDED ? null : semester;
 }
 
 // Shared rule for every timetable/draft read or write that needs to decide
@@ -208,7 +212,7 @@ export async function resolveSectionCurrentSemester(
 ): Promise<number | null> {
   const timing = await loadEffectiveTiming(db, collegeId, courseId, year);
   if (!timing) return null;
-  return resolveCurrentSemester(timing, now);
+  return writableSemester(resolveCurrentSemester(timing, now));
 }
 
 // Shared resolution for any route that lets its caller deliberately pick a
@@ -230,16 +234,24 @@ export async function resolveRequestedSemester(
   courseId: string,
   year: number,
   requested: number | null | undefined,
-  now: Date = new Date()
+  now: Date = new Date(),
+  // A write (draft, publish, assignment): a semester whose Semester End has passed is history - read-only.
+  opts: { forWrite?: boolean } = {},
 ): Promise<{ ok: true; semester: number | null } | { ok: false; error: string }> {
   const timing = await loadEffectiveTiming(db, collegeId, courseId, year);
 
   if (requested == null) {
-    return { ok: true, semester: resolveCurrentSemester(timing, now) };
+    return { ok: true, semester: writableSemester(resolveCurrentSemester(timing, now)) };
   }
   const configured = (timing?.semesters ?? []).map((s) => s.semester);
   if (!configured.includes(requested)) {
     return { ok: false, error: "That semester isn't configured for this course-year" };
+  }
+  if (opts.forWrite) {
+    const entry = fromStored(timing?.semesters).find((x) => x.semester === requested);
+    if (entry && entry.end < istDateKey(now)) {
+      return { ok: false, error: `Semester ${requested} ended on ${displayDate(entry.end)}. Its timetable and teaching assignments are kept as history and can't be changed.` };
+    }
   }
   return { ok: true, semester: requested };
 }

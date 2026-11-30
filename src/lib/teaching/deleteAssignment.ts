@@ -2,7 +2,40 @@ import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { notify } from "@/lib/notify";
 import { bumpGuards, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 import { allocationFields, requestAllocations } from "@/lib/teaching/requestAllocations";
+import { getInChunks } from "@/lib/firestore/inQuery";
 import type { FacultyAssignmentRequest } from "@/types";
+
+// Records that hang off a teaching assignment's id. Deleting an assignment that has any of them strands them
+// (reports, the student's own view and the semester's history can no longer reach them), so bulk removal
+// (timetable/reset) refuses such assignments - nothing that was taught is ever deleted. An opened but empty
+// marks sheet is not history; an attendance period that was opened is.
+export interface AssignmentHistory { attendance: boolean; marks: boolean }
+
+export async function findAssignmentHistory(db: Firestore, collegeId: string, assignmentIds: string[]): Promise<AssignmentHistory> {
+  const collegeRef = db.collection("colleges").doc(collegeId);
+  if (assignmentIds.length === 0) return { attendance: false, marks: false };
+  const entered = (d: { data(): unknown }) => {
+    const x = d.data() as { enteredCount?: number; completeCount?: number; status?: string };
+    return (x.enteredCount ?? 0) > 0 || (x.completeCount ?? 0) > 0 || (!!x.status && x.status !== "DRAFT");
+  };
+  const [attendance, internal, cea, mid] = await Promise.all([
+    getInChunks(assignmentIds, (chunk) => collegeRef.collection("studentAttendance").where("assignmentId", "in", chunk).limit(1)),
+    // A marks batch's doc id IS the assignment id.
+    db.getAll(...assignmentIds.map((id) => collegeRef.collection("internalExamMarks").doc(id))),
+    getInChunks(assignmentIds, (chunk) => collegeRef.collection("ceaMarks").where("assignmentId", "in", chunk)),
+    getInChunks(assignmentIds, (chunk) => collegeRef.collection("midMarksSheets").where("assignmentId", "in", chunk)),
+  ]);
+  return {
+    attendance: attendance.length > 0,
+    marks: internal.some((d) => d.exists && entered(d)) || cea.some(entered) || mid.some(entered),
+  };
+}
+
+export function assignmentHistoryMessage(h: AssignmentHistory): string | null {
+  if (!h.attendance && !h.marks) return null;
+  const what = [h.attendance && "attendance records", h.marks && "marks"].filter(Boolean).join(" and ");
+  return `Unable to clear this timetable. Its teaching assignments have ${what}, which are kept as the semester's history. Once the semester ends, the next semester's timetable starts fresh on its own.`;
+}
 
 // Removing a teaching assignment removes its timetable slots with it. Both
 // deletes route handlers (DELETE /teaching-assignments?id= and

@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
 
 // Read-only: how many hours a week each listed faculty member already teaches
 // (current teaching assignments, same rule as the Teaching Load table: past and
@@ -24,11 +25,15 @@ export async function GET(request: Request) {
     const chunks: string[][] = [];
     for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
     const snaps = await Promise.all(chunks.map((c) => coll.where("facultyId", "in", c).get()));
+    // Only the current semester's assignments count (lib/teaching/assignmentSemester.ts): a finished semester's
+    // load is history, one assigned ahead for the next semester counts once it starts.
+    const status = assignmentSemesterClassifier(getAdminDb(), session.collegeId);
     for (const snap of snaps) {
       for (const d of snap.docs) {
-        const a = d.data() as { facultyId?: string; hoursPerWeek?: number; isPast?: boolean; excludeFromResume?: boolean; isNonTeachingLoad?: boolean; subjectType?: string };
+        const a = d.data() as { facultyId?: string; hoursPerWeek?: number; isPast?: boolean; excludeFromResume?: boolean; isNonTeachingLoad?: boolean; subjectType?: string; timetableSemester?: number; courseId?: string; year?: number };
         if (!a.facultyId || !loads[a.facultyId]) continue;
         if (a.isPast || a.excludeFromResume || a.isNonTeachingLoad || a.subjectType === "NON_TEACHING") continue;
+        if ((await status(a)) !== "CURRENT") continue;
         loads[a.facultyId].hours += Number(a.hoursPerWeek) || 0;
         loads[a.facultyId].subjects += 1;
       }

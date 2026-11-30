@@ -6,6 +6,7 @@ import { ordinalYearLabel } from "@/lib/college/courseYears";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
+import { classRunsOn } from "@/lib/college/semesterPhase";
 import { loadTimingLookup, type TimingLookup } from "@/lib/timetable/facultyOverlap";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { dayOfWeekFromISODate } from "@/lib/timetable/leisureQuery";
@@ -190,6 +191,9 @@ export async function dayClasses(db: Firestore, c: string, date: string, suspend
 
   const withTimetable = new Set<string>();
   const classes = new Map<string, TimeRange[]>();
+  // No class runs on an exam day outside its semester's class work (the exam weeks after Class-Work End): nobody
+  // is busy with classes then (lib/college/semesterPhase.ts classRunsOn).
+  const runs = (courseId: string, year: number, semester?: number | null, academicYear?: string | null) => classRunsOn(lookup(courseId, year), date, semester, academicYear);
   const add = (facultyId: string, courseId: string, year: number, n: number, label: string) => {
     if (isSuspended(courseId, year)) return;
     const r = periodRange(courseId, year, n);
@@ -202,12 +206,13 @@ export async function dayClasses(db: Firestore, c: string, date: string, suspend
     if (!s.facultyId || off.has(s.subjectId) || !isLive({ courseId: s.courseId, year: s.year, semester: s.semester, academicYear: s.academicYear })) continue;
     withTimetable.add(s.facultyId);
     if (s.day !== day || !facultyActiveOn(labWindows, s.sectionId, s.subjectId, s.facultyId, date)) continue;
+    if (!runs(s.courseId, s.year, s.semester, s.academicYear)) continue;
     add(s.facultyId, s.courseId, s.year, s.periodNumber, s.subjectName);
   }
   const slotById = new Map(slots.map((s) => [s.id, s]));
   for (const sub of await getActiveSubstitutionsForDates(db, c, [date])) {
     const s = slotById.get(sub.timetableSlotId);
-    if (s && sub.substituteFacultyId && !off.has(s.subjectId)) add(sub.substituteFacultyId, s.courseId, s.year, s.periodNumber, `covering ${s.subjectName}`);
+    if (s && sub.substituteFacultyId && !off.has(s.subjectId) && runs(s.courseId, s.year, s.semester, s.academicYear)) add(sub.substituteFacultyId, s.courseId, s.year, s.periodNumber, `covering ${s.subjectName}`);
   }
   for (const d of drafts) {
     if (!isLive({ courseId: d.courseId, year: d.year, semester: d.semester, academicYear: (d as { academicYear?: string }).academicYear })) continue;
@@ -215,6 +220,7 @@ export async function dayClasses(db: Firestore, c: string, date: string, suspend
       if (!x.facultyId || off.has(x.subjectId)) continue;
       withTimetable.add(x.facultyId);
       if (x.day !== day || !facultyActiveOn(labWindows, (x as { sectionId?: string }).sectionId ?? d.sectionId, x.subjectId, x.facultyId, date)) continue;
+      if (!runs(d.courseId, d.year, d.semester, (d as { academicYear?: string }).academicYear)) continue;
       add(x.facultyId, d.courseId, d.year, x.periodNumber, (x as { subjectName?: string }).subjectName ?? "draft timetable");
     }
   }
