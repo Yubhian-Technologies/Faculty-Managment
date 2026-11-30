@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { sectionMatchesPick } from "@/lib/departments/sectionDepartmentPick";
 import { AlertTriangle, Eye, Pencil, RefreshCw, Search, Users, CheckCircle2, Clock, BarChart3 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { SectionMidMarksReport } from "@/components/exams/SectionMidMarksReport";
 import Link from "next/link";
 import { useAuthStore } from "@/store/authStore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,7 +37,7 @@ function ordinalYear(year: number | undefined) {
   return `${year}${suffix} Year`;
 }
 
-export default function PrincipalInternalMarksPage() {
+function PrincipalInternalBatches() {
   const isCollegeAdmin = useAuthStore((st) => st.user?.realRole === "COLLEGE_ADMIN");
   const [courses, setCourses] = useState<Course[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -915,6 +916,33 @@ export default function PrincipalInternalMarksPage() {
           )}
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/** Two views: the section's FROZEN Mid marks (a column per subject, Excel / PDF) and the internal marks batches. */
+function MarksTabs({ tab, setTab }: { tab: "mid" | "internal"; setTab: (t: "mid" | "internal") => void }) {
+  return (
+    <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-sm" role="tablist" aria-label="Marks">
+      {([["mid", "Mid Marks"], ["internal", "Internal Marks"]] as const).map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+          className={`rounded-md px-4 py-1.5 font-medium ${tab === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+export default function PrincipalInternalMarksPage() {
+  const [tab, setTab] = useState<"mid" | "internal">("mid");
+  return (
+    <div className="space-y-4">
+      <MarksTabs tab={tab} setTab={setTab} />
+      {tab === "mid" ? (
+        <div className="space-y-5">
+          <PageHeader title="Mid Marks" description="Mid marks of every section once the Exam Cell freezes them - download in the college template (PDF / Excel)." />
+          <SectionMidMarksReport />
+        </div>
+      ) : <PrincipalInternalBatches />}
     </div>
   );
 }
