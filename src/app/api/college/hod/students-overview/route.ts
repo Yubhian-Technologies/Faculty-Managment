@@ -25,6 +25,13 @@ const genderOf = (g: unknown) => {
   return v === "male" || v === "m" ? "M" : v === "female" || v === "f" ? "F" : "";
 };
 
+// true = hosteller, false = day scholar, null = not recorded (stored as a boolean, or "Yes"/"No" on older records).
+const hostellerOf = (v: unknown): boolean | null => {
+  if (typeof v === "boolean") return v;
+  const t = String(v ?? "").trim().toLowerCase();
+  return t === "yes" || t === "true" ? true : t === "no" || t === "false" ? false : null;
+};
+
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("HOD");
@@ -37,11 +44,11 @@ export async function GET(request: Request) {
     if (hit && Date.now() - hit.at < 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return NextResponse.json(hit.body);
     const [all, sectionSnap] = await Promise.all([
       hodStudentsForOverview(db, session, params),
-      db.collection("colleges").doc(session.collegeId).collection("sections").select("name", "department", "year", "courseId", "facultyInchargeName").get(),
+      db.collection("colleges").doc(session.collegeId).collection("sections").select("name", "department", "year", "courseId", "courseName", "facultyInchargeName").get(),
     ]);
     const students = all.filter((s) => !LEFT.has(String(s.status ?? "").toUpperCase())).sort(compareStudentsForList);
     const sectionDoc = new Map(sectionSnap.docs.map((d) => [`${d.get("department")}|${Number(d.get("year"))}|${d.get("name")}`,
-      { id: d.id, courseId: String(d.get("courseId") ?? ""), year: Number(d.get("year")), incharge: String(d.get("facultyInchargeName") ?? "") }]));
+      { id: d.id, courseId: String(d.get("courseId") ?? ""), courseName: String(d.get("courseName") ?? ""), year: Number(d.get("year")), incharge: String(d.get("facultyInchargeName") ?? "") }]));
     const sectionIdOf = (s: { department?: string; year?: number; section?: string }) => (s.section ? sectionDoc.get(`${s.department}|${Number(s.year)}|${s.section}`)?.id ?? null : null);
     const usedSections = [...new Set(students.map(sectionIdOf).filter((x): x is string => !!x))];
     const att = await overviewAttendance(db, session.collegeId,
@@ -52,7 +59,7 @@ export async function GET(request: Request) {
 
     const k = { total: students.length, boys: 0, girls: 0, admission: {} as Record<string, number>, below75: 0, below65: 0, absentToday: 0, onDutyToday: 0, noMobile: 0, noMentor: 0, noSection: 0 };
     const bySection = new Map<string, { key: string; name: string; department: string; year: number; strength: number; mentored: number }>();
-    const rows: Record<string, { r: string; n: string; s: string; t: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string }> = {};
+    const rows: Record<string, { r: string; n: string; s: string; t: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string; h: boolean | null; y: number }> = {};
     for (const s of students) {
       const g = genderOf(s.gender);
       if (g === "M") k.boys += 1; else if (g === "F") k.girls += 1;
@@ -76,7 +83,7 @@ export async function GET(request: Request) {
         if (mentor) cur.mentored += 1;
         bySection.set(key, cur);
       }
-      rows[s.id] = { r: String(s.rollNumber ?? ""), n: String(s.name ?? ""), s: String(s.section ?? ""), t, p: pct, m: mentor, mob, adm, g };
+      rows[s.id] = { r: String(s.rollNumber ?? ""), n: String(s.name ?? ""), s: String(s.section ?? ""), t, p: pct, m: mentor, mob, adm, g, h: hostellerOf((s as { hosteller?: unknown }).hosteller), y: Number(s.year) || 0 };
     }
 
     const sections = [...bySection.values()]
@@ -89,6 +96,9 @@ export async function GET(request: Request) {
           todayPct: stat?.todayPct ?? null,
           semesterPct: stat?.pct ?? null,
           below: stat?.below ?? 0,
+          below65: stat?.below65 ?? 0,
+          semester: stat?.semester ?? null,
+          courseName: doc?.courseName ?? "",
           incharge: doc?.incharge ?? "",
         };
       });

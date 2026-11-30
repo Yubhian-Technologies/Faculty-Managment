@@ -110,7 +110,7 @@ export function LeaveProfilesRoster({ editHrefBase, title = "Leave Profiles" }: 
     <div className="space-y-6">
       <PageHeader
         title={title}
-        description="Set automatically from each person's staff details. Edit only to correct a category."
+        description="Leave balances are automatically configured based on each employee’s staff profile. Make changes only when corrections to leave balances or categories are required."
       />
 
       <SegmentedTabs

@@ -318,7 +318,7 @@ export default function LabBatchesPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Lab Batches" description="Divide your section's students into lab batches (Batch 1, Batch 2 and so on)." />
+      <PageHeader title="Lab Batches" description="Organise students from your assigned sections into lab batches (Batch 1, Batch 2, etc.) for practical sessions." />
 
       {!isLoading && sections.length === 0 ? (
         <Card>

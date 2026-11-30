@@ -44,7 +44,7 @@ export default function HodMentoringPage() {
     <div>
       <PageHeader
         title="Mentoring"
-        description="Assign faculty mentors to students and monitor their academic progress, attendance, results and internal assessment."
+        description="Assign faculty mentors to students and track their academic progress, attendance, examination results, and internal assessment performance."
       />
       <div className="flex flex-wrap gap-1 border-b mb-4">
         {VIEWS.map((v) => (
@@ -233,7 +233,7 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
             <div className="w-56">
               <p className="text-xs text-muted-foreground mb-1">Course</p>
               <Select value={courseKey} onValueChange={(v) => { setCourseKey(v); setYearKey(""); resetBelow(); }}>
-                <SelectTrigger><SelectValue placeholder="Pick a course" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                 <SelectContent>
                   {courseNames.map((c) => <SelectItem key={c} value={c}>{c === "-" ? "No course set" : c}</SelectItem>)}
                 </SelectContent>
@@ -242,7 +242,7 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
             <div className="w-36">
               <p className="text-xs text-muted-foreground mb-1">Year</p>
               <Select value={yearKey} disabled={!courseKey} onValueChange={(v) => { setYearKey(v); resetBelow(); }}>
-                <SelectTrigger><SelectValue placeholder="Pick a year" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                 <SelectContent>
                   {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{`Year ${y}`}</SelectItem>)}
                 </SelectContent>
@@ -251,7 +251,7 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
             <div className="w-56">
               <p className="text-xs text-muted-foreground mb-1">Section</p>
               <Select value={sectionId} disabled={!yearKey} onValueChange={pickSection}>
-                <SelectTrigger><SelectValue placeholder="Pick a section" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                 <SelectContent>
                   {sectionOptions.map((o) => <SelectItem key={o.id} value={o.id}>{sectionLabel(o)}</SelectItem>)}
                 </SelectContent>
@@ -260,7 +260,7 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
             <div className="w-full max-w-xs">
               <p className="text-xs text-muted-foreground mb-1">Mentor</p>
               <Select value={mentorUid} disabled={!sectionId} onValueChange={setMentorUid}>
-                <SelectTrigger><SelectValue placeholder={sectionId ? "Pick a faculty member" : "Pick the section first"} /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={sectionId ? "Select" : "Select the section first"} /></SelectTrigger>
                 <SelectContent>
                   {teachingMentors.length > 0 && <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Teaching this class</div>}
                   {teachingMentors.map((m) => <SelectItem key={m.uid} value={m.uid}>{mentorLabel(m)}</SelectItem>)}
@@ -270,7 +270,6 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
               </Select>
             </div>
           </div>
-          <p className="text-xs text-muted-foreground">Only sections of years your department runs are listed; a year run by another department (the common first year) is assigned by that department&apos;s HOD. A student who already has a mentor must be removed from that mentor first.</p>
         </CardContent>
       </Card>
 
@@ -497,7 +496,6 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
                   <thead><tr className="text-left text-muted-foreground border-b">
                     <th className="py-2 pr-3 font-medium">Regd. No</th>
                     <th className="py-2 pr-3 font-medium">Name</th>
-                    <th className="py-2 pr-3 font-medium">Branch</th>
                     <th className="py-2 pr-3 font-medium">Year</th>
                     <th className="py-2 pr-3 font-medium">Section</th>
                     <th className="py-2 font-medium">Mentor</th>
@@ -507,7 +505,6 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
                       <tr key={s.id} className="border-b last:border-0 hover:bg-muted/40">
                         <td className="py-2 pr-3 tabular-nums">{s.rollNumber || "—"}</td>
                         <td className="py-2 pr-3"><Link href={`/hod/mentoring/${s.id}`} className="font-medium text-primary hover:underline">{s.name}</Link></td>
-                        <td className="py-2 pr-3">{s.department}</td>
                         <td className="py-2 pr-3">{s.year}</td>
                         <td className="py-2 pr-3">{s.section || "—"}</td>
                         <td className="py-2">{s.mentorName ? <Badge variant="secondary">{nameFor("mentoring", { uid: s.mentorUid }, s.mentorName)}</Badge> : <span className="text-muted-foreground">Not assigned</span>}</td>

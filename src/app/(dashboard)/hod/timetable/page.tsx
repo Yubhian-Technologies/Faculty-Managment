@@ -294,7 +294,7 @@ function SectionTimetable() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Find a section</CardTitle>
-          <CardDescription>Each filter narrows the next. Nothing is loaded until you choose Load.</CardDescription>
+          <CardDescription>Choose the filters in sequence to narrow down the available sections. Click Load to retrieve the selected section&apos;s timetable.</CardDescription>
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -427,8 +427,8 @@ export default function HODTimetablePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Timetable"
-        description="Select a course, year, semester and section, then load the section's timetable to build or publish it."
+        title="Timetable Management"
+        description="Select the course, academic year, semester, and section to view, create, manage, or publish the section's timetable."
       />
 
       <div className="flex flex-wrap gap-2" role="tablist">

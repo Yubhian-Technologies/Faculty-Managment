@@ -1176,8 +1176,8 @@ const effectiveSemester = semesterOptions.length === 0
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Subject Allocation"
-        description="Find staffing gaps and assign faculty to subjects by course and year."
+        title="Faculty Subject Allocation"
+        description="Identify unassigned subjects and allocate faculty based on the course and academic year."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" onClick={handleExportPdf} disabled={isExportingPdf}>
@@ -1292,10 +1292,10 @@ const effectiveSemester = semesterOptions.length === 0
 
       <div className="grid gap-6 md:grid-cols-2">
         <Card>
-          <CardHeader className="pb-3"><CardTitle className="text-base">Unstaffed Subjects</CardTitle></CardHeader>
+          <CardHeader className="pb-3"><CardTitle className="text-base">Unassigned Subjects</CardTitle></CardHeader>
           <CardContent>
             {!applied ? (
-              <p className="text-sm text-muted-foreground text-center py-6">Select the course, year, semester and sub-department, then choose Load to see staffing gaps.</p>
+              <p className="text-sm text-muted-foreground text-center py-6">Select the course, academic year, semester, and sub-department, then click Load to view subjects that require faculty allocation.</p>
             ) : !subjectsSemesterReady ? (
               <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-14 bg-muted animate-pulse rounded-lg" />)}</div>
             ) : subjects.length === 0 ? (
@@ -1400,6 +1400,7 @@ const effectiveSemester = semesterOptions.length === 0
                   <Label>Faculty</Label>
                   <FacultySearchSelect
                     faculty={availableFacultyForAssign}
+                    showLoad
                     value={assignForm.facultyId}
                     onValueChange={(v) => { setAssignForm((f) => ({ ...f, facultyId: v })); setExtraFacultyIds((ids) => ids.filter((id) => id !== v)); }}
                     disabled={!assignForm.subjectId}
@@ -1415,6 +1416,7 @@ const effectiveSemester = semesterOptions.length === 0
                       <div key={i} className="flex items-center gap-2">
                         <FacultySearchSelect
                           faculty={availableFacultyForAssign.filter((f) => !chosenElsewhere.has(f.id))}
+                          showLoad
                           value={id}
                           onValueChange={(v) => setExtraFacultyIds((ids) => ids.map((x, j) => (j === i ? v : x)))}
                           placeholder="Select faculty"

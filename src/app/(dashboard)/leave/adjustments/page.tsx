@@ -128,7 +128,7 @@ export default function LeaveAdjustmentsPage() {
       <PageHeader
         title="Work Adjustments"
         description={teaches
-          ? "Manage class adjustments and swaps with colleagues, respond to requests for class coverage, and coordinate as a point of contact during colleagues' leave."
+          ? "Manage class adjustments and period swaps with colleagues, and respond to requests for class substitutions or leave-period responsibilities."
           : "Requests from colleagues to cover a class or act as their point of contact while they are on leave."}
       />
       {teaches && <ClassAdjustmentsPanel />}

@@ -32,7 +32,7 @@ export default function StudentMentoringPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Mentoring" description="Your mentor and your Student Mentoring Record. Your mentor maintains the record; you can add scholarships, internships, placements, competitive examinations, higher studies and achievements under Progress and Activities." />
+      <PageHeader title="Student Mentoring" description="View your assigned mentor and access your Student Mentoring Record. Your mentor maintains the record, while you can update your progress and activities, including scholarships, internships, placements, competitive examinations, higher studies, and achievements." />
 
       {error && <p className="text-sm text-muted-foreground py-6">{error}</p>}
       {!error && !data && <p className="text-sm text-muted-foreground py-6">Loading…</p>}

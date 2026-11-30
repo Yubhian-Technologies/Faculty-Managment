@@ -19,7 +19,7 @@ export function isSunday(now: Date = new Date()): boolean {
 // reachable day in the current month is automatically <= 25 once today
 // itself is <= 25, so no separate per-day-of-month check is needed on top.
 export const MANUAL_EDIT_WINDOW_CLOSED_MESSAGE =
-  "Attendance can only be corrected for the current month, up to the 25th. This month is now view-only.";
+  "Attendance corrections are permitted only for the current month until the 25th. The correction period has ended, and this month's attendance is now for viewing only.";
 
 export function isManualEditWindowOpen(recordDate: Date, now: Date = new Date()): boolean {
   const record = getISTParts(recordDate);

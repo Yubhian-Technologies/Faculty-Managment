@@ -37,8 +37,8 @@ const ALL = "__all__";
 // faculty member) with their periods and how many were not posted. Department is
 // scoped to an HOD's own department(s) when hodScoped.
 export function FacultyNotPostedView({
-  title = "Not Posted Faculty Reports",
-  description = "Faculty who did not submit student attendance — daily or for a period. For daily, also use the office correction flow.",
+  title = "Pending Faculty Attendance Reports",
+  description = "Faculty who have not submitted student attendance reports for the selected day or period. Handle daily attendance corrections through the designated office correction process.",
   hodScoped,
 }: {
   title?: string;

@@ -96,8 +96,8 @@ export function LabPeriodBatches({ sectionId }: { sectionId: string }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base"><FlaskConical className="h-4 w-4" />Labs in the Same Period</CardTitle>
         <CardDescription>
-          These periods have two labs running together. Choose which batch goes to which lab in each one; it stays the same every week.
-          Each lab&apos;s faculty then marks only their batch, and students see only their own lab.
+          Assign student batches to their respective labs for periods scheduled simultaneously. These assignments remain fixed weekly.
+          Faculty can mark attendance only for their assigned batches, and students can view only their allotted labs.
           {unset > 0 && <span className="mt-1 block font-medium text-amber-700 dark:text-amber-300">{unset} period{unset === 1 ? "" : "s"} still need a choice - until then the lab faculty can&apos;t mark attendance there.</span>}
         </CardDescription>
       </CardHeader>

@@ -628,7 +628,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
     <div className="space-y-5">
       <div>
         <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
-        <p className="text-sm text-muted-foreground">Select a course, semester and section, load the report, then refine it with filters.</p>
+        <p className="text-sm text-muted-foreground">Select the course, semester, and section to view the attendance report. Use the available filters to narrow down the results.</p>
       </div>
 
       <Card>

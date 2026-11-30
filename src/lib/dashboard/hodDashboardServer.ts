@@ -10,6 +10,10 @@ import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { isSunday } from "@/lib/attendance/attendanceWindow";
+import { isWorkingDayForRole } from "@/lib/attendance/workingDays";
+import { getHolidayNameForDate } from "@/lib/leave/holidaysCount";
+import { getNoClassReasonCached } from "@/lib/studentAttendance/classDay";
 import { toDate } from "@/lib/utils";
 import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester } from "@/lib/college/semester";
 import { loadAcademicYearConfig, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
@@ -109,6 +113,17 @@ export async function loadDashDay(db: Db, collegeId: string, who: DashScope, dat
 }
 const dayCache = new Map<string, { at: number; value: Awaited<ReturnType<typeof computeDay>> }>();
 export const loadHodToday = (db: Db, collegeId: string, uid: string) => loadDashToday(db, collegeId, { kind: "hod", uid });
+
+/** A day's faculty holiday name ("Sunday" on a Sunday no Working Day override opens), as check-in judges it; else null. */
+async function facultyHolidayOn(db: Db, collegeId: string, day: string): Promise<string | null> {
+  // The day as a Date built the way nowInIndia() builds today's (the holiday lookup reads it the same way).
+  const [y, m, d] = day.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  const name = await getHolidayNameForDate(db, collegeId, date).catch(() => null);
+  if (name) return name;
+  if (isSunday(date) && !(await isWorkingDayForRole(db, collegeId, date, "PANEL_MEMBER").catch(() => false))) return "Sunday";
+  return null;
+}
 
 async function computeDay(db: Db, collegeId: string, who: DashScope, date?: string) {
   const live = nowInIndia();
@@ -332,9 +347,15 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     .sort((a, b) => Number(b.isHod) - Number(a.isHod) || b.uncovered - a.uncovered || a.name.localeCompare(b.name));
 
   const nowCell = running.sort((a, b) => a.start.localeCompare(b.start))[0];
+  // A day off: classes (any holiday, incl. students-only, breaks, non-working days) and faculty (faculty holidays and
+  // Sundays, the check-in rule) are judged apart.
+  const [noClassReason, facultyHoliday] = await Promise.all([getNoClassReasonCached(db, collegeId, today), facultyHolidayOn(db, collegeId, today)]);
+
   return {
     date: today,
     now,
+    noClassReason,
+    facultyHoliday,
     current: nowCell ? { start: nowCell.start, end: nowCell.end } : upcoming[0] ? { next: true, start: upcoming[0].start, end: upcoming[0].end } : null,
     classes: {
       periods,
@@ -396,16 +417,24 @@ async function computeSemester(db: Db, collegeId: string, who: DashScope) {
   const belowList: { name: string; rollNumber: string; section: string; department: string; pct: number; held: number; attended: number; shortIn: string[] }[] = [];
   const subjectShort = new Map<string, { label: string; name: string; below: number }>();
   let semesterStart: string | null = null;
+  // The running semester shown on the dashboard ("Odd Sem 16 Jun to 30 Oct"): the one that started earliest.
+  let semester: { number: number; from: string; to: string } | null = null;
   const shortByDept = new Map<string, { students: number; below: number }>();
+  // Co-curricular subjects (Library, Sports, Counselling ...) stay out of the subject-wise shortage panel only.
+  const nonTeaching = new Set((await collegeRef.collection("subjects").where("isNonTeachingLoad", "==", true).select().get()).docs.map((d) => d.id));
 
   for (const group of chunk(sections, 6)) {
     await Promise.all(group.map(async (sec) => {
       const timing = await timingOf(sec.courseId, sec.year);
       const current = resolveCurrentSemester(timing, new Date());
-      const startRaw = timing?.semesters?.find((x) => x.semester === current)?.startDate;
-      const start = startRaw ? toDate(startRaw) : null;
+      const cur = timing?.semesters?.find((x) => x.semester === current);
+      const start = cur?.startDate ? toDate(cur.startDate) : null;
+      const end = cur?.endDate ? toDate(cur.endDate) : null;
       const startKey = start ? istDateKey(start) : null;
-      if (startKey && (!semesterStart || startKey < semesterStart)) semesterStart = startKey;
+      if (startKey && (!semesterStart || startKey < semesterStart)) {
+        semesterStart = startKey;
+        semester = cur && end ? { number: cur.semester, from: startKey, to: istDateKey(end) } : null;
+      }
       let q: FirebaseFirestore.Query = collegeRef.collection("studentAttendance").where("sectionId", "==", sec.id).where("status", "==", "SUBMITTED");
       const from = startKey ?? window?.from;
       if (from) q = q.where("date", ">=", from);
@@ -429,9 +458,11 @@ async function computeSemester(db: Db, collegeId: string, who: DashScope) {
           if (p != null && p < SHORT) {
             const n = names.get(sid);
             shortIn.push(n?.code || n?.name || "");
-            const cur = subjectShort.get(sid) ?? { label: n?.code ?? "", name: n?.name ?? "", below: 0 };
-            cur.below += 1;
-            subjectShort.set(sid, cur);
+            if (!nonTeaching.has(sid)) {
+              const row = subjectShort.get(sid) ?? { label: n?.code ?? "", name: n?.name ?? "", below: 0 };
+              row.below += 1;
+              subjectShort.set(sid, row);
+            }
           }
         }
         const pct = calcPercent(attended, held);
@@ -470,6 +501,7 @@ async function computeSemester(db: Db, collegeId: string, who: DashScope) {
 
   return {
     since: semesterStart ?? window?.from ?? null,
+    semester,
     trend: dailyTrend(allSessions.map((x) => ({ sectionId: x.sectionId ?? "", date: x.date, entries: x.entries ?? [] })), 14, today),
     shortage: {
       students, below, critical,

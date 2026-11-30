@@ -1,6 +1,7 @@
 "use client";
 
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
+import { toRoman } from "@/lib/academic/format";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Shuffle, Pencil, ArrowRightLeft, CalendarCheck, Search, Filter, Users } from "lucide-react";
@@ -1185,13 +1186,12 @@ function HodStudentsContent() {
     },
     { key: "rollNumber", header: "Regd. No", render: (r) => <span className="font-medium">{r.rollNumber || "—"}</span> },
     { key: "name", header: "Name" },
-    { key: "department", header: "Department", hideOnMobile: true, render: (r) => <span className="text-sm text-muted-foreground">{r.department}</span> },
     {
       key: "section",
       header: "Section",
       render: (r) =>
         r.section
-          ? <span>{r.section}</span>
+          ? <span className="whitespace-nowrap">{[toRoman(r.year), r.section].filter(Boolean).join(" - ")}</span>
           : <Badge variant="outline" className="text-amber-600 border-amber-300">Unassigned</Badge>,
     },
     // From the overview (the same figures as the HOD dashboard): today's mark, semester %, mentor, mobile.
@@ -1502,7 +1502,7 @@ function HodStudentsContent() {
           <div className="flex w-full flex-wrap items-center gap-2 border-t pt-2 mt-1">
             <span className="text-xs text-muted-foreground shrink-0">Select by Regd. No. range:</span>
             <Input
-              placeholder="From Regd. No."
+              aria-label="From Regd. No."
               value={rollFrom}
               onChange={(e) => setRollFrom(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") handleLoad(); }}
@@ -1510,7 +1510,7 @@ function HodStudentsContent() {
             />
             <span className="text-xs text-muted-foreground">to</span>
             <Input
-              placeholder="To Regd. No."
+              aria-label="To Regd. No."
               value={rollTo}
               onChange={(e) => setRollTo(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") handleLoad(); }}

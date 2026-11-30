@@ -231,9 +231,9 @@ export function FacultyProfileCompletionView({ role }: { role: "HOD" | "PRINCIPA
   return (
     <div className="space-y-6">
       <PageHeader
-        title={role === "SUPER_ADMIN" ? "Staff Profile Completion Statistics" : "Profile Completion"}
+        title={role === "SUPER_ADMIN" ? "Staff Profile Completion Statistics" : "Staff Profile Completion Report"}
         description={role === "HOD"
-          ? "Monitor faculty profile completion across your department. Select a faculty member to view detailed completion statistics."
+          ? "Track faculty profile completion across your department. Select a faculty member to view their detailed completion status and pending information."
           : "How much of each faculty member's own profile is filled in, section by section. Select a faculty record to view a detailed breakdown of profile completion."}
         actions={
           hasLoaded && rows.length > 0 ? (

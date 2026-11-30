@@ -447,8 +447,8 @@ export default function HODSubjectsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Subjects"
-        description="Subjects of the department with weekly teaching hours and credits, by course, year and semester."
+        title="Department Subjects"
+        description="Manage department subjects, along with their credits and weekly teaching hours, organised by course, academic year, and semester."
       />
 
       {isLoading ? (

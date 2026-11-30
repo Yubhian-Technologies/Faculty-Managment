@@ -295,7 +295,7 @@ export function RequestForm({
           </div>
         )}
 
-        <Section>1 · What is it for</Section>
+        <Section>1 · Permission Type</Section>
         <div className="grid gap-4 grid-cols-1 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label>
@@ -395,7 +395,7 @@ export function RequestForm({
           </p>
         </div>
 
-        <Section>2 · When</Section>
+        <Section>2 · Permission Period</Section>
         <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor="pm-from">
@@ -453,11 +453,8 @@ export function RequestForm({
             <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden />
             <p>
               {hours !== null && hours < 0
-                ? "This request starts today or has passed. "
-                : "Short notice request. "}
-              Requests are recommended at least{" "}
-              {limits?.advanceNoticeHours ?? 24} hours prior. It will be
-              submitted and flagged as short notice.
+                ? "This request is being submitted on the same day without prior notice. Please note that it will be flagged as a short-notice request."
+                : `Requests are recommended at least ${limits?.advanceNoticeHours ?? 24} hours in advance. Please note that this request will be flagged as a short-notice request.`}
             </p>
           </div>
         )}
@@ -545,7 +542,7 @@ export function RequestForm({
           )}
         </div>
 
-        <Section>3 · Proof{mode === "faculty" ? " and students" : ""}</Section>
+        <Section>3 · Proof of Permission</Section>
         <div className="space-y-2">
           <Label>
             Proof{" "}

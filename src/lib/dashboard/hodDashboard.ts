@@ -124,6 +124,15 @@ export function passRate(records: { subjects?: { isPass: boolean }[] }[]): { stu
   return { students: withSubjects.length, passed, pct: withSubjects.length ? Math.round((passed / withSubjects.length) * 1000) / 10 : null };
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dayMonth = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1] ?? ""}`;
+
+/** The running semester as "Odd Sem 16 Jun to 30 Oct" (parity from its number, dates without the year). */
+export function semesterLabel(s: { number: number; from: string; to: string } | null | undefined): string | null {
+  if (!s) return null;
+  return `${s.number % 2 === 1 ? "Odd" : "Even"} Sem ${dayMonth(s.from)} to ${dayMonth(s.to)}`;
+}
+
 /** Roman year label for a section heading ("III-A"). */
 export function yearRoman(year: number): string {
   return ["", "I", "II", "III", "IV", "V", "VI"][year] ?? String(year);

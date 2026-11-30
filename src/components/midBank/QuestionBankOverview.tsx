@@ -56,10 +56,10 @@ export function QuestionBankOverview({ base, examCell }: { base: string; examCel
   return (
     <div className="space-y-6">
       <PageHeader
-        title={papers ? "Mid Question Papers" : "Mid Question Bank"}
+        title={papers ? "Mid Question Papers" : examCell ? "Mid Question Bank" : "Mid-Examination Question Banks"}
         description={examCell
           ? `${papers ? "Question paper" : "Question bank"} deadlines and how far the faculty have got - open one to see every branch, subject and section.`
-          : papers ? "Your branches' question papers - progress, who is preparing each, and the papers waiting for your approval." : "Your branches' question banks - progress, who is preparing each, and the banks waiting for your approval."}
+          : papers ? "Your branches' question papers - progress, who is preparing each, and the papers waiting for your approval." : "Track question bank preparation progress across your branches, view assigned faculty members, and review question banks that require your approval."}
         actions={!examCell ? undefined :
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm"><Link href="/exam-cell/mid-configuration"><Settings2 className="mr-1.5 h-4 w-4" />Question rules</Link></Button>

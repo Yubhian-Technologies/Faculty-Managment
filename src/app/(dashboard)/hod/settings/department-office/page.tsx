@@ -175,8 +175,8 @@ export default function DepartmentOfficePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Department Office"
-        description="Assign a Department Office Head and manage departmental administrative access."
+        title="Department Office Management"
+        description="Assign a Department Office Head and manage administrative roles and access permissions within the department."
         actions={
           !holder && !isLoading ? (
             <Button onClick={() => setShowCreate(true)}>
@@ -230,13 +230,13 @@ export default function DepartmentOfficePage() {
 
       <Card>
         <CardContent className="p-4 text-xs text-muted-foreground space-y-1">
-          <p className="font-medium text-foreground">What they can do</p>
+          <p className="font-medium text-foreground">Responsibilities and Access</p>
           <p>
-            Manage faculty and supporting staff, sections, students, subjects, teaching assignments, timetables,
-            leave approvals, attendance, budgets, indents, and recruitment for your department.
+            Manage departmental faculty and supporting staff, sections, students, subjects, teaching assignments,
+            timetables, leave approvals, attendance, budgets, indents, and recruitment activities.
           </p>
           <p className="pt-1">
-            <span className="font-medium text-foreground">Restricted actions:</span> Only the Head of the Department can
+            <span className="font-medium text-foreground">Restricted Actions:</span> Only the Head of the Department (HOD) can
             appoint or remove the Department Office Head and assign or remove Sub-HODs.
           </p>
         </CardContent>
