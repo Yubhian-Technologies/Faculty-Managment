@@ -18,6 +18,8 @@ interface Row {
   id: string; rollNumber: string; name: string; department: string; section: string; courseName: string; batch: string; admissionType: string;
   category: "A" | "B" | "SPOT"; funding: "FR" | "NFR"; gross: number; concessionTotal: number; govtShare: number; govtReceived: number; studentShare: number; paid: number; balance: number;
   status: string; overdue: number; nextDue: string | null;
+  /** A fee payment permission still owed (lib/fees/permission.ts): its overdue is held back until its date. */
+  permission?: { status: string; until: string; next: { no: number; amount: number; date: string } | null } | null;
 }
 type Filter = "OVERDUE" | "DUE" | "CLEARED" | "ALL";
 
@@ -90,7 +92,7 @@ export function FeeDues({ collegeId, options, academicYear, setAcademicYear }: {
                   <td className="px-3 py-1.5 tabular-nums">{rupee(r.studentShare)}</td>
                   <td className="px-3 py-1.5 tabular-nums">{rupee(r.paid)}</td>
                   <td className={cn("px-3 py-1.5 font-medium tabular-nums", r.balance < 0 && "text-destructive")}>{r.balance < 0 ? `Extra ${rupee(-r.balance)}` : rupee(r.balance)}</td>
-                  <td className={cn("px-3 py-1.5 tabular-nums", r.overdue > 0 && "font-medium text-destructive")}>{r.overdue ? rupee(r.overdue) : "-"}</td>
+                  <td className={cn("px-3 py-1.5 tabular-nums", r.overdue > 0 && "font-medium text-destructive")}>{r.overdue ? rupee(r.overdue) : "-"}{r.permission?.next && <span className={cn("block text-[11px] font-normal", r.permission.status === "MISSED" ? "text-destructive" : "text-sky-700 dark:text-sky-400")}>{r.permission.status === "MISSED" ? "Permission missed" : `On permission till ${dmy(r.permission.next.date)}`}</span>}</td>
                   <td className="px-3 py-1.5">{r.nextDue ? dmy(r.nextDue) : "-"}</td>
                 </tr>
               ))}</tbody>

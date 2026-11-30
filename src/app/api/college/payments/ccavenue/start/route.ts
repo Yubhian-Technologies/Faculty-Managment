@@ -11,7 +11,10 @@ import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { CCAVENUE_CHECKOUT_URL, ccavEncrypt, ccavRequestString, ccavUrlOk } from "@/lib/payments/ccavenue";
 import { activeCcavenue, appBaseUrl, PaymentError, paymentErrorResponse, paymentRefs } from "@/lib/payments/server";
 import { feeRefs } from "@/lib/fees/server";
-import { onlineAmountError } from "@/lib/fees/online";
+import { minimumOnline, onlineAmountError } from "@/lib/fees/online";
+import { minimumOnlineWith } from "@/lib/fees/permission";
+import { currentPermissionOf } from "@/lib/fees/permissionServer";
+import { todayIst } from "@/lib/fees/server";
 import { findOwnStudent } from "@/lib/students/ownContext";
 import type { CertificateRequest, Payment, StudentFeeAccount } from "@/types";
 
@@ -97,7 +100,9 @@ async function startFee(request: Request, session: { uid: string; collegeId: str
   const own = await findOwnStudent(db, session.collegeId, session.uid);
   if (!fee || !own.ok || fee.studentId !== own.student.id) throw new PaymentError("Fee not found", 404);
   const amount = Number(purpose.amount);
-  const bad = onlineAmountError(fee, amount);
+  // A fee payment permission (split / new date) makes the part due now the minimum.
+  const perm = await currentPermissionOf(db, session.collegeId, fee.id);
+  const bad = onlineAmountError(fee, amount, perm ? minimumOnlineWith(fee, perm, todayIst(), minimumOnline(fee)) : undefined);
   if (bad) throw new PaymentError(bad, 409);
   const back = `${appBaseUrl(request)}/api/public/ccavenue_response/${encodeURIComponent(session.collegeId)}`;
   if (!ccavUrlOk(back)) {

@@ -7,6 +7,7 @@ import { requireFeesManager } from "@/lib/fees/http";
 import { FeeError, feeRefs } from "@/lib/fees/server";
 import { ACADEMIC_YEAR_RE } from "@/lib/fees/rules";
 import { buildFeeDashboard, type DashPayment } from "@/lib/fees/dashboard";
+import { currentPermissionsByAccount } from "@/lib/fees/permissionServer";
 import type { FeeConcessionRequest, FeeReceipt, StudentFeeAccount } from "@/types/fees";
 import type { Payment } from "@/types/payments";
 
@@ -25,12 +26,13 @@ export async function GET(request: Request) {
     let q = refs.accounts.where("academicYear", "==", academicYear);
     if (courseKey) q = q.where("courseKey", "==", courseKey);
     if (batch) q = q.where("batch", "==", batch);
-    const [acc, rec, pay, conc, depts] = await Promise.all([
+    const [acc, rec, pay, conc, depts, permissions] = await Promise.all([
       q.get(),
       refs.receipts.where("academicYear", "==", academicYear).get(),
       refs.college.collection("payments").where("purpose.kind", "==", "FEE").get(),
       refs.concessionRequests.where("status", "==", "PENDING").get(),
       refs.college.collection("departments").get(),
+      currentPermissionsByAccount(db, session.collegeId, academicYear),
     ]);
     const all = acc.docs.map((d) => d.data() as StudentFeeAccount);
     // Branch / year of study pickers come from the year's fees before those two filters.
@@ -49,7 +51,7 @@ export async function GET(request: Request) {
     const pendingConcessions = conc.docs.map((d) => d.data() as FeeConcessionRequest)
       .filter((r) => r.academicYear === academicYear && (!filtered || ids.has(r.accountId))).length;
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
-    return NextResponse.json({ ...buildFeeDashboard({ accounts, receipts, payments, pendingConcessions, today }), options, deptCodes });
+    return NextResponse.json({ ...buildFeeDashboard({ accounts, receipts, payments, pendingConcessions, today, permissions }), options, deptCodes });
   } catch (err) {
     return paymentErrorResponse(err, "[college/fees/dashboard GET]");
   }
