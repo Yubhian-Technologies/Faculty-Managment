@@ -75,7 +75,10 @@ export function TimetableInchargePanel({
     const map = new Map<string, Unit>();
     for (const s of sections) {
       const branchName = deptNameByCourse.get(s.courseId) ?? s.department;
-      const manager = findBranchManager(departments, branchName, catalogByCourse.get(s.courseId) ?? catalogId);
+      // A manager runs a branch only for the years it teaches (e.g. Maths runs AI's shared 1st year) - from the 2nd year
+      // on the branch is its own (resolveBranchYearOwner), so its own / parent department's faculty are offered.
+      const found = findBranchManager(departments, branchName, catalogByCourse.get(s.courseId) ?? catalogId);
+      const manager = found && found.years.includes(Number(s.year)) ? found : null;
       const ownerName = manager?.department.name ?? branchName;
       const ownerParentId = manager?.department.parentDepartmentId
         ?? departments.find((d) => d.name === branchName)?.parentDepartmentId;
