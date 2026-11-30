@@ -22,7 +22,7 @@ import { semesterLabel, type ClassCell } from "@/lib/dashboard/hodDashboard";
 import type { MidTimetable } from "@/types/midTimetable";
 import { cn } from "@/lib/utils";
 import {
-  Bar, Card, CRIT, fmtPct, getJson, GOOD, hhmm12, initials, Kpi, Legend, Panel, SectionTitle, SHORT, shortDay, Tag, TrendChart, WARN,
+  acronym, Bar, Card, CRIT, fmtPct, getJson, GOOD, hhmm12, initials, Kpi, Legend, Panel, SectionTitle, SHORT, shortDay, Tag, TrendChart, WARN,
 } from "@/components/dashboard/DashboardParts";
 import {
   ClassesTodayDetail, FacultyTodayDetail, KpiDetailDialog, ShortageDetail, StudentsTodayDetail,
@@ -203,7 +203,7 @@ function ClassGrid({ data, onMore }: { data: TodayData["classes"]; onMore?: () =
           <p className="mb-1.5 text-xs font-semibold text-red-700">Not posted yet</p>
           <ul className="grid gap-1 text-xs sm:grid-cols-2">
             {data.overdue.slice(0, 8).map((o, i) => (
-              <li key={i} className="truncate"><span className="font-medium">P{o.period} · {o.section}</span> <span className="text-muted-foreground">{o.subject} · {o.faculty}</span></li>
+              <li key={i} className="truncate"><span className="font-medium">P{o.period} · {o.section}</span> <span className="text-muted-foreground" title={o.subject}>{acronym(o.subject)} · {o.faculty}</span></li>
             ))}
           </ul>
           {data.overdue.length > 8 && (
@@ -551,7 +551,7 @@ export function HodDashboardHome() {
               <div className="space-y-2">
                 {sem.data.shortage.bySubject.map((s) => {
                   const max = Math.max(...sem.data!.shortage.bySubject.map((x) => x.below));
-                  return <Bar key={s.label + s.name} wide label={s.name || s.label} title={`${s.name}${s.label ? ` (${s.label})` : ""}: ${s.below} students below ${SHORT}%`} value={s.below} max={max} text={`${s.below}`} sub="students" />;
+                  return <Bar key={s.label + s.name} wide label={s.name ? acronym(s.name) : s.label} title={`${s.name}${s.label ? ` (${s.label})` : ""}: ${s.below} students below ${SHORT}%`} value={s.below} max={max} text={`${s.below}`} sub="students" />;
                 })}
               </div>
             ))}
