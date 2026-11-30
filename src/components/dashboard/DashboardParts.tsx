@@ -17,6 +17,13 @@ export async function getJson<T>(url: string): Promise<T> {
 }
 
 export const SHORT = 75;
+
+// "Data Structures and Algorithms" -> "DSA"; a single word stays as it is.
+export function acronym(name: string) {
+  const words = name.replace(/[()&,-]/g, " ").split(/\s+/).filter(Boolean);
+  if (words.length < 2) return name;
+  return words.filter((w) => !/^(and|of|the|for|in|to|a|an)$/i.test(w)).map((w) => (/^[IVX]+$/.test(w) || /^\d+$/.test(w) ? w : w[0].toUpperCase())).join("");
+}
 export const fmtPct = (p: number | null | undefined, digits = 1) => (p == null ? "-" : `${p.toFixed(digits)}%`);
 export const initials = (name: string) => name.replace(/^(dr|mr|mrs|ms|prof)\.?\s+/i, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
 export const shortDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });

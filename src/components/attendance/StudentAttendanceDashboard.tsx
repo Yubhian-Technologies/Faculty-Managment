@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CalendarClock, CalendarX2, Percent, RefreshCw, TrendingDown, UserX } from "lucide-react";
-import { Bar, Kpi, Panel, Tag, TrendChart, fmtPct, getJson } from "@/components/dashboard/DashboardParts";
+import { acronym, Bar, Kpi, Panel, Tag, TrendChart, fmtPct, getJson } from "@/components/dashboard/DashboardParts";
 import { StudentQuickPanel } from "@/components/students/hod/StudentsOverview";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -321,13 +321,6 @@ function Change({ value }: { value: number | null }) {
   return value > 0
     ? <Tag tone="good">Up {value.toFixed(1)}</Tag>
     : <span className="inline-flex items-center gap-1"><TrendingDown className="h-3.5 w-3.5 text-red-600" aria-hidden="true" /><Tag tone="crit">Down {Math.abs(value).toFixed(1)}</Tag></span>;
-}
-
-// "Data Structures and Algorithms" -> "DSA"; a single word stays as it is.
-function acronym(name: string) {
-  const words = name.replace(/[()&,-]/g, " ").split(/\s+/).filter(Boolean);
-  if (words.length < 2) return name;
-  return words.filter((w) => !/^(and|of|the|for|in|to|a|an)$/i.test(w)).map((w) => (/^[IVX]+$/.test(w) || /^\d+$/.test(w) ? w : w[0].toUpperCase())).join("");
 }
 
 function SubjectList({ subjects }: { subjects: DashData["subjects"] }) {
