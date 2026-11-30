@@ -89,7 +89,7 @@ async function computeHistory(db: Db, collegeId: string, uid: string, from: stri
   ]);
   const adjustments: AdjustmentRow[] = adj.flatMap((a) => (a.legs ?? []).map((l) => ({ date: a.date, kind: a.kind, status: a.status, fromName: l.fromFacultyName, toName: l.toFacultyName })));
   // Leave cover (a substitute taking a period of a colleague on leave) counts as given / taken too.
-  for (const d of days) for (const l of d.onLeave) for (const c of l.covers) adjustments.push({ date: d.date, kind: "LEAVE", status: "APPROVED", fromName: l.name, toName: c.substitute ?? "" });
+  for (const d of days) for (const l of d.onLeave) for (const c of l.covers) adjustments.push({ date: d.date, kind: "LEAVE", status: "APPROVED", fromName: l.name, toName: (c.held ? c.by : c.substitute) ?? "" });
   const permissions: PermissionRow[] = perms.map((p) => ({ date: p.date, name: p.employeeName, status: p.status }));
   const rolled = rollUpHistory(days, adjustments, permissions);
   return {

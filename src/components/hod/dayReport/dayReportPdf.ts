@@ -71,8 +71,8 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
   const adjRows: string[][] = [];
   d.adjustments.forEach((a) => a.legs.forEach((l) => adjRows.push([`P${l.period}`, l.section, `${l.toName} takes ${l.fromName}'s period`, a.kind === "SWAP" ? "Swap" : "Adjustment", l.toSubject, a.statusLabel])));
   d.onLeave.forEach((l) => {
-    l.covers.forEach((cv) => adjRows.push([`P${cv.period}`, cv.section, `${cv.substitute ?? "-"} for ${l.name}`, "Leave substitute", cv.subject || "-", "Covered"]));
-    l.uncoveredPeriods.forEach((u) => adjRows.push([`P${u.period}`, u.section, `${l.name} on leave`, "Leave substitute", u.subject, "COVER MISSING"]));
+    l.covers.forEach((cv) => adjRows.push([`P${cv.period}`, cv.section, cv.held ? `${cv.substitute} (${l.name} on leave)` : `${cv.substitute ?? "-"} for ${l.name}`, cv.held ? "Held without substitute" : "Leave substitute", cv.subject || "-", cv.held ? "Class held" : "Covered"]));
+    l.uncoveredPeriods.forEach((u) => adjRows.push([`P${u.period}`, u.section, `${l.name} on leave - no substitute, attendance not posted`, "Leave substitute", u.subject, "COVER MISSING"]));
   });
   adjRows.sort((a, b) => Number(a[0].slice(1)) - Number(b[0].slice(1)) || a[1].localeCompare(b[1]));
   const adj = adjRows.length ? table(["9%", "12%", "32%", "13%", "22%", "12%"], ["Period", "Section", "Who", "Kind", "Subject Taught", "Status"], adjRows, [2, 4])
