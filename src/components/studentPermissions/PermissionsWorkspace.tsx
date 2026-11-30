@@ -300,7 +300,7 @@ export function PermissionsWorkspace({
           <RequestList
             key="inbox"
             view="inbox"
-            empty="Nothing is waiting for your decision."
+            empty="No permissions are waiting for your approval."
           />
         )}
         {tab === "oversight" && (

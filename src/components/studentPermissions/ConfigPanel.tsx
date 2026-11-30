@@ -25,8 +25,6 @@ import { REQUESTER_ROLE_LABELS } from "@/lib/studentPermissions/roles";
 // the viewer can't change.
 
 const COLLEGE = "__college__";
-const ESCALATION_HELP =
-  "Order = who is asked first. If a level does not approve or reject within its hours, the request moves up to the next level (and that level is notified). The first approval or rejection from the level it is waiting at closes it - nobody above is asked. Approved requests lock the students' attendance as On Duty. Leave hours empty for no time limit; the last level has nobody above it. Hours apply to that level for every route in this scope.";
 const REQUESTERS: { type: "STUDENT" | "FACULTY"; label: string }[] = [
   { type: "STUDENT", label: "Raised by the student" },
   { type: "FACULTY", label: "Raised by faculty for students" },
@@ -127,7 +125,7 @@ function RuleSetEditor({ rs, onChange, data, inherited }: {
         </Select>
       </div>
 
-      {!entity && <div className="rounded-md border p-3 space-y-3"><p className="text-sm font-semibold">Default approval route</p>{chains("*", REQUESTERS)}<p className="text-xs text-muted-foreground">{ESCALATION_HELP}</p></div>}
+      {!entity && <div className="rounded-md border p-3 space-y-3"><p className="text-sm font-semibold">Default approval route</p>{chains("*", REQUESTERS)}</div>}
 
       {entity && (
         <div className="rounded-md border p-3 space-y-4">
@@ -156,9 +154,7 @@ function RuleSetEditor({ rs, onChange, data, inherited }: {
           </div>
           <div className="space-y-1">
             <p className="text-xs font-medium">Who approves, in order</p>
-            <div className="space-y-3">{chains(entity.id, REQUESTERS.filter((r) => showType(r.type)))}</div>
-            <p className="text-xs text-muted-foreground">{ESCALATION_HELP}</p>
-          </div>
+            <div className="space-y-3">{chains(entity.id, REQUESTERS.filter((r) => showType(r.type)))}</div>          </div>
         </div>
       )}
 
