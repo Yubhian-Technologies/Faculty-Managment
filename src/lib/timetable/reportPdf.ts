@@ -20,6 +20,9 @@ export interface ReportPdfOptions {
   bodyHtml: string;
   /** A4 landscape (297mm wide) instead of portrait - render with renderHtmlToPdf(..., { landscape: true }). */
   landscape?: boolean;
+  /** Text for a slim one-line header stamped on every continuation page instead of the full letterhead
+   *  (college name on the left, this on the right). */
+  runningHeader?: string;
 }
 
 /** One table cell of the report: bordered, vertically centred like the class timetable's cells. */
@@ -68,10 +71,14 @@ export function buildReportPdfHtml(opts: ReportPdfOptions): string {
     th.cell { font-weight: 700; background: #fff; }
     th.cell > .fx { min-height: 28px; }
     td.group-cell { background: #f3f3f3; font-weight: 700; }
+    .pdf-running-header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0 0 5px; margin-bottom: 0; border-bottom: 1px solid #555; font-size: 9pt; }
+    .pdf-running-header b { font-size: 10pt; }
+    .pdf-running-header + .pdf-page-header { margin-top: 0; }
   </style>
 </head>
 <body>
   <div class="page">
+    ${opts.runningHeader ? `<div class="pdf-running-header"><b>${escapeHtml(c.name ?? "")}</b><span>${escapeHtml(opts.runningHeader)}</span></div>` : ""}
     <div class="pdf-page-header">
       <table class="letterhead" cellspacing="0" cellpadding="0">
         <tr>
