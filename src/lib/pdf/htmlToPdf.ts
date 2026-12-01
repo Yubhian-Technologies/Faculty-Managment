@@ -466,9 +466,10 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
       const bottom = next && !runningEl ? next.getBoundingClientRect().top - target.getBoundingClientRect().top : top + el.getBoundingClientRect().height;
       return { top, height: Math.ceil(Math.max(bottom - top, el.getBoundingClientRect().height)) };
     };
-    // The running header is taken with the page's top margin above it and a small gap below.
+    // The running header is taken with the page's top margin above it, down to its own bottom edge (its padding is
+    // the gap) - never past it, or the top of the letterhead below (the logo) came along onto every page.
     const head = runningEl
-      ? { top: 0, height: Math.ceil(runningEl.getBoundingClientRect().bottom - target.getBoundingClientRect().top) + 10 }
+      ? { top: 0, height: Math.floor(runningEl.getBoundingClientRect().bottom - target.getBoundingClientRect().top) }
       : pageHeaderEl ? headBox(pageHeaderEl) : null;
     const pageHeaderPx = head ? head.height * RENDER_SCALE : 0;
     let pageHeaderImg: string | null = null;
