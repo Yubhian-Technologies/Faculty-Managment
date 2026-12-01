@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
-import { yearOrdinalLabel } from "@/lib/college/academicYears";
+import { classYearLabel } from "@/lib/academic/format";
 import { stripLeadingZeros, toDateInputValue, dmy } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { canSetSemesterDates } from "@/lib/college/semesterDates";
@@ -115,6 +115,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
   const canEditDates = canSetSemesterDates(useAuthStore((st) => st.user));
   const [timingForm, setTimingForm] = useState<TimingForm>(EMPTY_TIMING_FORM);
   // Default number of this year's first semester - from the course's earlier years' own semester setup.
+  const yearLabel = classYearLabel(year, courseName);
   const [firstSemester, setFirstSemester] = useState(() => firstSemesterOfYear(year));
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -281,7 +282,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
         const json = await res.json() as { error?: string };
         throw new Error(json.error ?? "Unable to save timings");
       }
-      toast({ variant: "success", title: `Timings saved for Year ${year}` });
+      toast({ variant: "success", title: `Timings saved for ${yearLabel}` });
       onSaved();
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to save timings" });
@@ -303,12 +304,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
         <GraduationCap className="h-4 w-4 shrink-0 text-primary" />
         <p className="text-sm">
-          <span className="font-semibold text-foreground">Editing Year {year}</span>
-          {courseName && <span className="text-muted-foreground"> of {courseName}</span>}
-          <span className="text-muted-foreground">
-            {" "}
-            ({yearOrdinalLabel(year)}) - the hours, breaks and semester dates below apply to this year only.
-          </span>
+          <span className="text-muted-foreground">The class timings, breaks and academic dates set below will apply only to this year.</span>
         </p>
       </div>
 
@@ -482,7 +478,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
                 Semester Calendar Ranges
               </CardTitle>
               <CardDescription>
-                Each semester of Year {year}: attendance posting runs from Semester Start to Semester End; the timetable and teaching load run from Class-Work Start to Class-Work End.{!canEditDates && " Set by the Principal or the College Admin."}
+                For each semester, set the start and end dates for semester & attendance.{!canEditDates && " Set by the Principal or the College Admin."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -493,7 +489,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
               )}
 
               <div className="space-y-1.5">
-                <Label htmlFor="num-semesters">Number of Semesters in Year {year}</Label>
+                <Label htmlFor="num-semesters">Number of Semesters in {yearLabel}</Label>
                 <Input
                   id="num-semesters"
                   type="number"
@@ -532,8 +528,8 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
 
                       <div className="grid grid-cols-2 gap-2.5 pt-1">
                         {([
-                          ["startDate", "Semester Start", ""],
-                          ["classWorkStart", "Class-Work Start", "Blank = Semester Start"],
+                          ["startDate", "Commencement of Sem", ""],
+                          ["classWorkStart", "Commencement of Classwork", "Blank = Commencement of Sem"],
                           ["classWorkEnd", "Class-Work End", "Blank = Semester End"],
                           ["endDate", "Semester End", ""],
                         ] as const).map(([key, label, hint]) => (

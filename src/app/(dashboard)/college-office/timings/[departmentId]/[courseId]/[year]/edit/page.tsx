@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { CourseYearTimingForm } from "@/components/academics/CourseYearTimingForm";
 import { toast } from "@/hooks/useToast";
+import { classYearLabel } from "@/lib/academic/format";
 import type { Course } from "@/types";
 
 export default function CollegeOfficeCourseYearTimingPage() {
@@ -27,7 +28,7 @@ export default function CollegeOfficeCourseYearTimingPage() {
   return (
     <div className="max-w-2xl">
       <PageHeader
-        title={loading ? "Course Timings" : `${course?.name ?? "Course"} - Year ${yearNum} Timings`}
+        title={loading ? "Course Timings" : `${classYearLabel(yearNum, course?.name)} Timings`}
         description="Set the college hours, periods and breaks for this course and year."
       />
       {loading ? (
