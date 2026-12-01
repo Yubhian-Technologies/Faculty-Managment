@@ -253,7 +253,14 @@ export async function PATCH(
     // dropdown restricted this.
     if (typeof updates.designation === "string") {
       const effectiveCategory = (body.staffCategory ?? currentCategory) as SupportingStaffCategory;
-      const designationResult = await resolveDesignation(db, session.collegeId, effectiveCategory, updates.designation);
+      // Department limits apply only when the designation or department is actually changing - an unchanged
+      // record never becomes unsaveable because a designation was later limited to other departments.
+      const cur = snap.data() as { designation?: string; department?: string };
+      const effectiveDepartment = (body.department ?? cur.department ?? "").trim();
+      const changing = updates.designation !== cur.designation || (body.department !== undefined && body.department !== cur.department);
+      const designationResult = await resolveDesignation(
+        db, session.collegeId, effectiveCategory, updates.designation, changing && effectiveDepartment ? effectiveDepartment : undefined,
+      );
       if ("error" in designationResult) {
         return NextResponse.json({ error: designationResult.error }, { status: 400 });
       }

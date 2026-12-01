@@ -77,17 +77,6 @@ export default function NewHodSupportingStaffPage() {
 
   const designation = watch("designation");
   const [designationOptions, setDesignationOptions] = useState<string[]>([]);
-  useEffect(() => {
-    void (async () => {
-      try {
-        const res = await fetch("/api/college/designations?category=TECHNICAL");
-        const data = await res.json() as { items?: DesignationCatalogItem[] };
-        setDesignationOptions((data.items ?? []).filter((d) => d.isActive).map((d) => d.name));
-      } catch {
-        // Non-fatal - the picker just stays empty until the admin's catalog loads.
-      }
-    })();
-  }, []);
 
   // The department the staff member is filed under: the HOD's own department or one of its sub-departments.
   // Sent explicitly - the server can't guess it for an HOD of several departments.
@@ -105,6 +94,22 @@ export default function NewHodSupportingStaffPage() {
   }, [allDepartments, ownDepartments]);
   const [pickedDepartment, setPickedDepartment] = useState("");
   const department = pickedDepartment || (departmentOptions.length === 1 ? departmentOptions[0] : "");
+
+  // Only the designations open to the chosen department (a designation can be limited to departments in Settings).
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch(`/api/college/designations?category=TECHNICAL${department ? `&department=${encodeURIComponent(department)}` : ""}`);
+        const data = await res.json() as { items?: DesignationCatalogItem[] };
+        const names = (data.items ?? []).filter((d) => d.isActive).map((d) => d.name);
+        setDesignationOptions(names);
+        if (designation && !names.includes(designation)) setValue("designation", "");
+      } catch {
+        // Non-fatal - the picker just stays empty until the admin's catalog loads.
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [department]);
 
   const steps: WizardStep[] = useMemo(() => [
     { key: "core", label: "Identity & Employment", icon: User, description: "Official ID, login credentials, designation and employment details." },
