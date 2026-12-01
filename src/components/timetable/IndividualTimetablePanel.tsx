@@ -2,7 +2,9 @@
 
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useMemo, useState } from "react";
-import { FileDown, Loader2, Search } from "lucide-react";
+import { FileDown, History, Loader2, Search } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PastSemesterTimetables } from "@/components/semester/PastSemesterTimetables";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/useToast";
@@ -28,6 +30,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department" }: 
   const [faculty, setFaculty] = useState<FacultyRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [query, setQuery] = useState("");
+  const [pastOf, setPastOf] = useState<FacultyRow | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -91,7 +94,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department" }: 
         .filter((s) => !s.id.startsWith("substitute_"))
         .filter((s) => !nonTeaching.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad);
       if (shown.length === 0) {
-        toast({ title: "No timetable yet", description: `${facultyDisplayName(f)} has no periods placed this week.` });
+        toast({ title: "No classes this week", description: `${facultyDisplayName(f)} has no classes this week - no periods are placed, or class work has ended for their semesters.` });
         return;
       }
 
@@ -146,7 +149,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department" }: 
       <CardContent className="space-y-4 p-6">
         <div>
           <h2 className="text-base font-semibold">Individual timetable</h2>
-          <p className="text-sm text-muted-foreground">Faculty {scopeLabel}. Click a name to download that faculty member&apos;s timetable as a PDF.</p>
+          <p className="text-sm text-muted-foreground">Faculty {scopeLabel}. Click a name to download that faculty member&apos;s timetable as a PDF; Past Semesters shows their earlier timetables.</p>
         </div>
         <div className="relative max-w-sm">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -161,12 +164,12 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department" }: 
             {rows.map((f) => {
               const busy = busyId === (f.id as string);
               return (
-                <li key={f.id as string}>
+                <li key={f.id as string} className="flex items-center">
                   <button
                     type="button"
                     disabled={busyId !== null}
                     onClick={() => void download(f)}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50 disabled:opacity-60"
+                    className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50 disabled:opacity-60"
                   >
                     <span className="min-w-0">
                       <span className="font-medium">{facultyDisplayName(f)}</span>
@@ -174,12 +177,25 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department" }: 
                     </span>
                     {busy ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <FileDown className="h-4 w-4 shrink-0 text-muted-foreground" />}
                   </button>
+                  <button type="button" onClick={() => setPastOf(f)} title="Past Semesters"
+                    className="flex shrink-0 items-center gap-1 border-l px-3 py-3 text-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground">
+                    <History className="h-3.5 w-3.5" />Past Semesters
+                  </button>
                 </li>
               );
             })}
           </ul>
         )}
       </CardContent>
+      <Dialog open={!!pastOf} onOpenChange={(o) => !o && setPastOf(null)}>
+        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{pastOf ? facultyDisplayName(pastOf) : ""}</DialogTitle>
+            <DialogDescription>Earlier semesters&apos; timetables and teaching load - view only.</DialogDescription>
+          </DialogHeader>
+          {pastOf && <PastSemesterTimetables facultyId={pastOf.id as string} displayName={facultyDisplayName(pastOf)} />}
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

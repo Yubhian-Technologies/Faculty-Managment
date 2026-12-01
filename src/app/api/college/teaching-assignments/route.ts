@@ -16,15 +16,16 @@ import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { facultyActiveOn, facultyActiveOnAny, loadLabWindows } from "@/lib/students/labFacultyWindow";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
-import { loadEffectiveTiming, resolveDisplaySemester, resolveRequestedSemester, matchesCurrentSemester } from "@/lib/college/semester";
+import { loadEffectiveTiming, resolveRequestedSemester, matchesCurrentSemester } from "@/lib/college/semester";
 import { inheritedAssignmentDepartmentId } from "@/lib/timetable/sharedYearTiming";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { isFacultyAvailable } from "@/types";
-import type { Department, SubjectType, TeachingAssignment, TimetableSlot } from "@/types";
+import type { CourseYearTiming, Department, SubjectType, TeachingAssignment, TimetableSlot } from "@/types";
 import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { countStudentsOfDepartment } from "@/lib/students/countStudents";
-import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
+import { assignmentSemesterClassifier, loadSemester } from "@/lib/teaching/assignmentSemester";
+import { classRunsOn } from "@/lib/college/semesterPhase";
 
 export async function GET(request: Request) {
   try {
@@ -82,6 +83,8 @@ export async function GET(request: Request) {
     // True for the "my own teaching load" view (a faculty looking at themselves, or an HOD/Principal
     // looking up one faculty) - the only view a lab's per-faculty teaching dates apply to.
     let isFacultyView = false;
+    // The faculty view's course-year timings (keyed `${courseId} ${year}`), for the week's class-day check below.
+    const timingByCourseYear = new Map<string, CourseYearTiming | null>();
     // Populated only for the deptView HOD branch below - needed to year-gate
     // childAssignmentQuery's results (a managed branch's own non-shared years
     // must never surface to its manager - see canHodEditDepartmentYear).
@@ -196,8 +199,11 @@ export async function GET(request: Request) {
       const semesterByCourseYear = new Map<string, number | null>();
       for (const [key, { courseId, year }] of distinctCourseYears) {
         // By the semester DATES, so a semester that has ended drops its subjects
-        // by itself (see resolveDisplaySemester).
-        semesterByCourseYear.set(key, resolveDisplaySemester(await loadEffectiveTiming(db, session.collegeId, courseId, year)));
+        // by itself (see loadSemester).
+        const timing = await loadEffectiveTiming(db, session.collegeId, courseId, year);
+        timingByCourseYear.set(key, timing);
+        // Until its Class-Work End; after it the next semester's (loadSemester), as the Teaching Load lists.
+        semesterByCourseYear.set(key, loadSemester(timing));
       }
       // A semester the caller explicitly picked (the Teaching Load semester
       // filter) wins over today's date, so browsing another semester shows its slots.
@@ -329,6 +335,19 @@ export async function GET(request: Request) {
         const date = weekDates[dayIndex[sl.day] ?? -1];
         return !date || facultyActiveOn(labWindows, sl.sectionId, sl.subjectId, sl.facultyId, date);
       });
+      // The week's timetable (Teaching Load, the HOD's individual timetable PDF, the faculty home): a period shows
+      // only on a class day of its semester (Class-Work Start .. End) - after Class-Work End (exam weeks, posting
+      // only) and between semesters the course-year has no classes, as the HOD dashboard and Mark Attendance
+      // already treat it. A course-year with no semester dates keeps every period (classRunsOn = true). A semester
+      // picked on the Teaching Load filter shows its whole timetable.
+      if (weekParam && requestedSemester == null) {
+        timetableSlots = timetableSlots.filter((sl) => {
+          const date = weekDates[dayIndex[sl.day] ?? -1];
+          const key = `${sl.courseId} ${sl.year}`;
+          if (!date || !timingByCourseYear.has(key) || sl.id.startsWith("substitute_")) return true;
+          return classRunsOn(timingByCourseYear.get(key), date, sl.semester ?? null, (sl as { academicYear?: string | null }).academicYear ?? null);
+        });
+      }
       assignments = assignments.filter((a) => facultyActiveOnAny(labWindows, a.sectionId, a.subjectId, a.facultyId, weekDates));
     }
 
