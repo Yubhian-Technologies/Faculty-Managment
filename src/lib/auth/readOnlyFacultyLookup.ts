@@ -48,3 +48,13 @@ export async function exitedFacultyUidsOrNone(db: Firestore, collegeId: string):
   try { return await exitedFacultyUids(db, collegeId); }
   catch (e) { console.error("[exitedFacultyUids] lookup failed - not filtering the picker:", e); return new Set(); }
 }
+
+/**
+ * Whether this STUDENT login's student record (students.uid == uid) is DETAINED - its login is read-only until the
+ * student is placed in a junior batch (lib/auth/liveRoles.ts). One single-field query, limit 1. Throws if Firestore
+ * fails; the caller decides.
+ */
+export async function isStudentDetained(db: Firestore, collegeId: string, uid: string): Promise<boolean> {
+  const snap = await db.collection("colleges").doc(collegeId).collection("students").where("uid", "==", uid).limit(1).get();
+  return !snap.empty && (snap.docs[0].data() as { status?: unknown }).status === "DETAINED";
+}

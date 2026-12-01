@@ -100,3 +100,17 @@ describe("which panel pages the UI lets a read-only person open", () => {
     for (const p of ["/panel/profile/edit", "/panel/profile/personal/edit", "/panel/leave/apply", "/panel", "/panel/students", "/panel/mark-attendance", "/hod/students", "/panel/profileX"]) expect(isAllowedReadOnlyPage(p), p).toBe(false);
   });
 });
+
+describe("detained students", () => {
+  it("read everything they could before, write only their password and fee payment", async () => {
+    const { isAllowedDetainedStudentRequest } = await import("@/lib/auth/readOnlyAccess");
+    expect(isAllowedDetainedStudentRequest("GET", "/api/college/student/me")).toBe(true);
+    expect(isAllowedDetainedStudentRequest("GET", "/api/college/student/me/results")).toBe(true);
+    expect(isAllowedDetainedStudentRequest("POST", "/api/college/student/me/password")).toBe(true);
+    expect(isAllowedDetainedStudentRequest("POST", "/api/college/payments/ccavenue/start/")).toBe(true);
+    expect(isAllowedDetainedStudentRequest("PATCH", "/api/college/student/me/profile")).toBe(false);
+    expect(isAllowedDetainedStudentRequest("POST", "/api/college/student/me/documents")).toBe(false);
+    expect(isAllowedDetainedStudentRequest("DELETE", "/api/college/student/me/password")).toBe(false);
+    expect(isAllowedDetainedStudentRequest("POST", null)).toBe(false);
+  });
+});

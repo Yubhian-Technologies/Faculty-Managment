@@ -171,7 +171,8 @@ async function loadCandidates(
       const data = d.data() as Omit<StudentRecord, "id">;
       if (classifyHodStudent(data, ctx) !== f.level) continue;
       // A discontinued student has no section by design - never part of the "unassigned" pool.
-      if (f.unassignedOnly && data.status === "DISCONTINUED") continue;
+      // Nor is a detained student taken out of their section - they are placed from the Detained & Discontinued register.
+      if (f.unassignedOnly && (data.status === "DISCONTINUED" || data.status === "DETAINED")) continue;
       if (f.coreDepartment && data.secondaryDepartment !== f.coreDepartment && data.department !== f.coreDepartment) continue;
       out.push({ id: d.id, ...data, accessLevel: f.level });
     }
@@ -205,7 +206,7 @@ export async function fetchHodStudentsPage(
   // A Regd. No range narrows the list itself (inclusive, either end may be
   // left open), so the total, the pages and "unassigned" all describe it.
   const candidates = (await loadCandidates(studentsColl, ctx, f)).filter((s) => rollInRange(s.rollNumber, opts));
-  const unassignedTotal = candidates.filter((s) => !s.section && s.status !== "DISCONTINUED").length;
+  const unassignedTotal = candidates.filter((s) => !s.section && s.status !== "DISCONTINUED" && s.status !== "DETAINED").length;
   const matching = candidates.filter((s) => matchesSearch(s, opts.search));
   const totalPages = Math.max(1, Math.ceil(matching.length / opts.pageSize));
   const page = Math.min(Math.max(1, opts.page), totalPages);
