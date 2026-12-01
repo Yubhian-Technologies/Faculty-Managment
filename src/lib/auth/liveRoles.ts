@@ -4,9 +4,9 @@ import { activeDelegatedRoles } from "@/lib/leave/roleDelegation";
 import { ROLE_SCOPE } from "@/types/core";
 import type { UserRole } from "@/types/core";
 import {
-  isAllowedReadOnlyRequest, isFacultyCapableRole, isReadMethod, METHOD_HEADER, PATH_HEADER,
+  isAllowedDetainedStudentRequest, isAllowedReadOnlyRequest, isFacultyCapableRole, isReadMethod, METHOD_HEADER, PATH_HEADER,
 } from "@/lib/auth/readOnlyAccess";
-import { isFacultyExited } from "@/lib/auth/readOnlyFacultyLookup";
+import { isFacultyExited, isStudentDetained } from "@/lib/auth/readOnlyFacultyLookup";
 import { withCollegeAdminRoles } from "@/lib/auth/collegeAdminRoles";
 
 // The roles a login can act as RIGHT NOW: its primary role plus the role of
@@ -23,7 +23,9 @@ const TTL_MS = 20_000;
 // It is absent for everyone else, so every other login/college is untouched.
 // `validAfter` (unix seconds) is users/{uid}.sessionsValidAfter: set when the login must be signed out everywhere (e.g. the
 // College Office changed the faculty member's college email) - every session cookie issued before it is refused.
-interface CacheEntry { at: number; held: string[]; realRole: string; readOnly?: "YES" | "UNKNOWN"; validAfter?: number }
+// "STUDENT_DETAINED" - a STUDENT login whose student record is DETAINED: reads as before, writes refused except
+//               the few in isAllowedDetainedStudentRequest (lib/auth/readOnlyAccess.ts).
+interface CacheEntry { at: number; held: string[]; realRole: string; readOnly?: "YES" | "UNKNOWN" | "STUDENT_DETAINED"; validAfter?: number }
 const cache = new Map<string, CacheEntry>();
 
 interface SessionLike {
@@ -94,6 +96,15 @@ async function resolveLiveRoleInfo(session: SessionLike): Promise<CacheEntry> {
           entry.readOnly = hit && Date.now() - hit.at < STALE_OK_MS ? hit.readOnly : "UNKNOWN";
         }
       }
+      // Detained students (every college): one single-field query per student login per cache window.
+      if (held.length > 0 && rawRole === "STUDENT") {
+        try {
+          if (await isStudentDetained(getAdminDb(), session.collegeId, session.uid)) entry.readOnly = "STUDENT_DETAINED";
+        } catch (statusErr) {
+          console.error("[liveRoles] student status lookup failed", statusErr);
+          entry.readOnly = hit && Date.now() - hit.at < STALE_OK_MS ? hit.readOnly : "UNKNOWN";
+        }
+      }
       cache.set(key, entry);
       return entry;
     } catch (err) {
@@ -157,6 +168,9 @@ async function currentRequest(): Promise<{ method: string; path: string } | null
 async function applyReadOnly(entry: CacheEntry): Promise<CacheEntry> {
   if (!entry.readOnly) return entry;
   const req = await currentRequest();
+  if (entry.readOnly === "STUDENT_DETAINED") {
+    return req && isAllowedDetainedStudentRequest(req.method, req.path) ? entry : { ...entry, held: [] };
+  }
   if (entry.readOnly === "YES") {
     return req && isAllowedReadOnlyRequest(req.method, req.path)
       ? { ...entry, held: ["PANEL_MEMBER"], realRole: "PANEL_MEMBER" }

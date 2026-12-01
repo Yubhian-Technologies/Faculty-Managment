@@ -24,6 +24,7 @@ interface Row {
 
 interface ProfileResponse {
   header: { name: string; rollNumber: string; photoUrl: string; status: string };
+  viewOnly?: boolean;
   identity: Row[];
   groups: { title: string; rows: Row[] }[];
   editable?: { values: Record<string, string>; mobileEditable: boolean; mobileLockedReason: string };
@@ -162,11 +163,18 @@ export default function StudentProfilePage() {
           <Card className="rounded-2xl border-border/60 bg-card/90 shadow-xs">
             <CardContent className="space-y-4 p-4 sm:p-5">
               <div className="flex items-center gap-4">
-                <ProfilePhotoUpload
-                  name={data.header.name}
-                  photoUrl={data.header.photoUrl || undefined}
-                  endpoint="/api/college/student/me/photo"
-                />
+                {data.viewOnly ? (
+                  data.header.photoUrl
+                    // eslint-disable-next-line @next/next/no-img-element
+                    ? <img src={data.header.photoUrl} alt={data.header.name} className="h-16 w-16 rounded-full object-cover" />
+                    : <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted text-lg font-semibold">{data.header.name.slice(0, 1)}</div>
+                ) : (
+                  <ProfilePhotoUpload
+                    name={data.header.name}
+                    photoUrl={data.header.photoUrl || undefined}
+                    endpoint="/api/college/student/me/photo"
+                  />
+                )}
                 <div className="min-w-0">
                   <h2 className="break-words text-lg font-semibold leading-tight">{data.header.name}</h2>
                   <p className="text-sm text-muted-foreground">{data.header.rollNumber}</p>

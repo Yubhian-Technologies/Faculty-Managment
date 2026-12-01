@@ -1,4 +1,6 @@
 import type { Section, StudentRecord } from "@/types";
+import { semesterState } from "@/lib/college/semesterPhase";
+import type { StoredSemester } from "@/lib/college/semesterDates";
 
 // Holding a student back is two steps, because the junior batch's sections may not exist yet
 // when someone is detained (e.g. mid-semester):
@@ -8,7 +10,9 @@ import type { Section, StudentRecord } from "@/types";
 //                junior batch. They are then an ordinary student of that section again.
 // Pure - it decides, the route writes.
 
-type DetainableStudent = Pick<StudentRecord, "status" | "year" | "department" | "section" | "courseId"> & { batch?: string };
+type DetainableStudent = Pick<StudentRecord, "status" | "year" | "department" | "section" | "courseId"> & {
+  batch?: string; secondaryDepartment?: string | null; detainedUntil?: string | null;
+};
 type TargetSection = Pick<Section, "name" | "year" | "department" | "courseId" | "courseName" | "secondaryDepartments"> & { batch?: string };
 
 /** First year of an admission batch ("2024-2028" / "2024-28" -> 2024); null when it has none. */
@@ -26,11 +30,42 @@ export function isJuniorBatch(studentBatch: string | undefined, targetBatch: str
 
 export type LifecyclePlan = { ok: true; update: Record<string, unknown> } | { ok: false; reason: string };
 
-/** Step 1: flag the student as detained. Placement (section, year) is untouched. */
-export function planDetain(student: DetainableStudent, opts: { now: Date; reason?: string }): LifecyclePlan {
+/**
+ * How long a detained student stays in their section: until the Class-Work End of the semester they are detained
+ * in, so that semester's attendance and marks stay complete. After it they leave the section's roster until placed.
+ *   - semester running (OPENED / CLASS_WORK)  -> stay until its Class-Work End
+ *   - class work already over (POSTING_ONLY / SETUP) -> leave now
+ *   - no semester dates (NONE) -> not known: stay; taken out by hand or by placement
+ */
+export function detainedStay(
+  timing: { semesters?: StoredSemester[] | null; pastSemesters?: StoredSemester[] | null } | null | undefined,
+  now: Date,
+): { leaveNow: boolean; until: string | null } {
+  const state = semesterState(timing, now);
+  if (state.phase === "NONE") return { leaveNow: false, until: null };
+  if ((state.phase === "OPENED" || state.phase === "CLASS_WORK") && state.current) return { leaveNow: false, until: state.current.classWorkEnd };
+  return { leaveNow: true, until: null };
+}
+
+/** The fields that take a detained student out of their section (they keep department, year and course). */
+export function leaveSectionUpdate(now: Date): Record<string, unknown> {
+  return { section: "", labBatch: "", detainedOutAt: now, updatedAt: now };
+}
+
+/** True when the daily sweep should take this detained student out of their section today ("YYYY-MM-DD", IST). */
+export function dueToLeaveSection(student: { status?: string; section?: string; detainedUntil?: string | null }, today: string): boolean {
+  return student.status === "DETAINED" && !!student.section && !!student.detainedUntil && student.detainedUntil < today;
+}
+
+/** Step 1: flag the student as detained. They stay in the section until `stay.until`, or leave at once. */
+export function planDetain(
+  student: DetainableStudent,
+  opts: { now: Date; reason?: string; stay?: { leaveNow: boolean; until: string | null } },
+): LifecyclePlan {
   if (student.status === "GRADUATED") return { ok: false, reason: "A graduated student can't be detained" };
   if (student.status === "DISCONTINUED") return { ok: false, reason: "A discontinued student can't be detained" };
   if (student.status === "DETAINED") return { ok: false, reason: "The student is already detained" };
+  const stay = opts.stay ?? { leaveNow: false, until: null };
   return {
     ok: true,
     update: {
@@ -40,7 +75,12 @@ export function planDetain(student: DetainableStudent, opts: { now: Date; reason
       detainedFromYear: student.year,
       detainedFromSection: student.section || "",
       detainedFromDepartment: student.department,
+      detainedFromSecondaryDepartment: student.secondaryDepartment ?? null,
+      detainedFromCourseId: student.courseId ?? null,
+      detainedFromBatch: student.batch ?? "",
+      detainedUntil: stay.until,
       updatedAt: opts.now,
+      ...(stay.leaveNow && student.section ? leaveSectionUpdate(opts.now) : {}),
     },
   };
 }
@@ -71,6 +111,8 @@ export function planPlacement(
       // Back to an ordinary student of the new section, so the year-end promotion picks them up.
       status: "REGULAR",
       detainedPlacedAt: opts.now,
+      repeatingFromBatch: student.batch ?? "",
+      detainedUntil: null,
       department: target.department,
       section: target.name,
       year: target.year,

@@ -1,5 +1,6 @@
 "use client";
 
+import { studentStatusLabel } from "@/lib/students/statusLabel";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Download, Search, Users } from "lucide-react";
@@ -103,7 +104,7 @@ export function SectionRoster({ sectionId: id, onBack, backLabel = "Back to Sect
     const rows = students.map((s) => [
       s.rollNumber ?? "",
       s.name ?? "",
-      s.status === "REGULAR" ? "Regular" : s.status === "DETAINED" ? "Detained" : "Graduated",
+      studentStatusLabel(s),
       s.gender ?? "",
       s.email ?? "",
     ]);
@@ -197,7 +198,7 @@ export function SectionRoster({ sectionId: id, onBack, backLabel = "Back to Sect
                       <td className="px-4 py-2.5 font-medium">{s.name}</td>
                       <td className="px-4 py-2.5">
                         <Badge variant={s.status === "REGULAR" ? "default" : "secondary"} className="text-xs">
-                          {s.status === "REGULAR" ? "Regular" : s.status === "DETAINED" ? "Detained" : "Graduated"}
+                          {studentStatusLabel(s)}
                         </Badge>
                       </td>
                       <td className="px-4 py-2.5 text-muted-foreground">{s.gender || "-"}</td>

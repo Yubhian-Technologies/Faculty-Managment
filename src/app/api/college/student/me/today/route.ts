@@ -43,7 +43,7 @@ export async function GET() {
     const today = istDateKey(now);
     const day = DAY_BY_INDEX[istDayOfWeek(now)] ?? null; // Sunday has no timetable
     const base = {
-      student: { name: student.name, rollNumber: student.rollNumber },
+      student: { name: student.name, rollNumber: student.rollNumber, ...(student.status === "DETAINED" ? { detained: { until: student.detainedUntil ?? null, inSection: !!student.section } } : {}) },
       date: today,
       day,
       hasSection: Boolean(section),

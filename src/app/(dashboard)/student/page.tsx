@@ -1,5 +1,6 @@
 "use client";
 
+import { dmy } from "@/lib/utils";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -39,7 +40,7 @@ interface TodayPeriod {
 }
 
 interface TodayResponse {
-  student: { name: string; rollNumber: string } | null;
+  student: { name: string; rollNumber: string; detained?: { until: string | null; inSection: boolean } } | null;
   message?: string;
   date?: string;
   day?: string | null;
@@ -109,6 +110,19 @@ export default function StudentDashboardPage() {
         </Card>
       ) : (
         <>
+          {student.detained && (
+            <Card className="border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40">
+              <CardContent className="p-4 text-sm">
+                <p className="font-medium">You are detained in this year.</p>
+                <p className="mt-1 text-muted-foreground">
+                  {student.detained.inSection && student.detained.until
+                    ? `You stay in your class until ${dmy(student.detained.until)}. `
+                    : ""}
+                  You will repeat the year with a junior batch. Until then your login is view only: you can see your attendance, results, fees and certificates, and pay fees online. Contact your HOD for details.
+                </p>
+              </CardContent>
+            </Card>
+          )}
           {/* Quick Overview Stats Bar */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Card className="border shadow-xs">

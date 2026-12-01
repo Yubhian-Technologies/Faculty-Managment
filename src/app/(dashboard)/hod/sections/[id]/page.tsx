@@ -1,5 +1,6 @@
 "use client";
 
+import { studentStatusLabel } from "@/lib/students/statusLabel";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -408,7 +409,7 @@ export default function SectionRosterPage() {
                         )}
                         <td className="px-4 py-2.5">
                           <Badge variant={s.status === "REGULAR" ? "default" : "secondary"} className="text-xs">
-                            {s.status === "REGULAR" ? "Regular" : s.status === "DETAINED" ? "Detained" : "Graduated"}
+                            {studentStatusLabel(s)}
                           </Badge>
                         </td>
                         <td className="px-4 py-2.5 text-muted-foreground">{s.gender || "-"}</td>

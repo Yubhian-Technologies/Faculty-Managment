@@ -125,6 +125,7 @@ export async function POST(request: Request) {
       const student = snap.data() as StudentRecord;
       const label = { id, name: student.name };
       if (student.status === "DISCONTINUED") { skipped.push({ ...label, reason: "Discontinued - reinstate the student first" }); continue; }
+      if (student.status === "DETAINED") { skipped.push({ ...label, reason: "Detained - place the student from Detained & Discontinued" }); continue; }
 
       if (scope) {
         const catalogId = student.courseId

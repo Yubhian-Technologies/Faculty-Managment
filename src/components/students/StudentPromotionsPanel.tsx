@@ -1,5 +1,6 @@
 "use client";
 
+import { studentStatusLabel } from "@/lib/students/statusLabel";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronsUpDown, GraduationCap, Users, Upload, FileSpreadsheet, AlertTriangle } from "lucide-react";
@@ -577,7 +578,7 @@ export function StudentPromotionsPanel({ showHeader = true }: { showHeader?: boo
                           <td className="px-3 py-2">{s.name}</td>
                           <td className="px-3 py-2">
                             <Badge variant={s.status === "REGULAR" ? "default" : "secondary"} className="text-xs">
-                              {s.status === "REGULAR" ? "Regular" : s.status === "DETAINED" ? "Detained" : "Graduated"}
+                              {studentStatusLabel(s)}
                             </Badge>
                           </td>
                           <td className="px-3 py-2">

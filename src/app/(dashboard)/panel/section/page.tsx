@@ -1,5 +1,6 @@
 "use client";
 
+import { studentStatusLabel } from "@/lib/students/statusLabel";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ClipboardCheck, Search, Users } from "lucide-react";
@@ -184,7 +185,7 @@ export default function MySectionPage() {
                             <td className="px-4 py-2.5 font-medium">{s.name}</td>
                             <td className="px-4 py-2.5">
                               <Badge variant={s.status === "REGULAR" ? "default" : "secondary"} className="text-xs">
-                                {s.status === "REGULAR" ? "Regular" : s.status === "DETAINED" ? "Detained" : "Graduated"}
+                                {studentStatusLabel(s)}
                               </Badge>
                             </td>
                             <td className="px-4 py-2.5 text-muted-foreground">{s.gender || "-"}</td>

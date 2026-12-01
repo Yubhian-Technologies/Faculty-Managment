@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { studentStatusLabel } from "@/lib/students/statusLabel";
 import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -17,7 +18,6 @@ import type { Course, Section, StudentRecord } from "@/types";
 const UNLINKED_MESSAGE =
   "Your login is not linked to a student record yet. Contact your College Office.";
 
-const STATUS_LABEL: Record<string, string> = { REGULAR: "Regular", DETAINED: "Detained", GRADUATED: "Graduated" };
 
 // The student's own full record, as display rows - everything the college
 // holds about them EXCEPT staff-only fields (remarks, login linkage, audit
@@ -46,7 +46,7 @@ export async function GET() {
         name: student.name,
         rollNumber: student.rollNumber,
         photoUrl: student.profilePhotoUrl ?? "",
-        status: STATUS_LABEL[student.status] ?? student.status,
+        status: studentStatusLabel(student),
       },
       // Label/value pairs in display order; empty values are dropped.
       identity: [
@@ -66,7 +66,9 @@ export async function GET() {
       groups: buildOwnProfileGroups(student),
       // What the student may edit and its current value (form strings) - only the editable fields, so nothing
       // office-managed travels here. The mobile number is editable once a Regd. No exists (see selfEdit.ts).
-      editable: {
+      // A detained student's login is view only (lib/auth/liveRoles.ts) - nothing to edit until they are placed.
+      ...(student.status === "DETAINED" ? { viewOnly: true } : {}),
+      editable: student.status === "DETAINED" ? undefined : {
         values: Object.fromEntries(
           ROSTER_FIELDS.filter((f) => STUDENT_SELF_EDITABLE_KEYS.includes(f.key)).map((f) => [f.key, rosterFieldFormValue(f, student)])
         ),

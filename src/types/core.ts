@@ -3178,12 +3178,25 @@ export interface StudentRecord {
   detainedFromSection?: string;
   detainedFromDepartment?: string;
   detainedPlacedAt?: Timestamp; // set when a detained student is later placed in the section they repeat in
+  // Where they were when detained (the register shows it after they leave the section).
+  detainedFromSecondaryDepartment?: string | null;
+  detainedFromCourseId?: string | null;
+  detainedFromBatch?: string;
+  // The last day they stay in their section: the Class-Work End of the semester they were detained in ("YYYY-MM-DD").
+  // The daily sweep (lib/students/detainedSweep.ts) takes them out of the section the day after. null = not known
+  // (no semester dates) - they stay until taken out by hand or placed.
+  detainedUntil?: string | null;
+  detainedOutAt?: Timestamp; // when they left the section (roster, attendance, marks, strength of the section)
+  // Placed to repeat: the batch they were detained from (the "Repeating" tag).
+  repeatingFromBatch?: string;
   // Discontinued: left the college. The record and its history stay, but section is cleared so
   // the student is in no roster, attendance, timetable or strength count; login is disabled.
   discontinuedAt?: Timestamp;
   discontinuedReason?: string;
   discontinuedFrom?: { department: string; secondaryDepartment: string | null; section: string; year: number; courseId: string | null; labBatch: string };
   reinstatedAt?: Timestamp;
+  // The mentor they had when discontinued (the mentor is released; kept for the record).
+  mentorBeforeDiscontinue?: { uid: string; name?: string } | null;
   // ─── Login linkage ──────────────────────────────────────────────────────
   // Absent until College Office issues this student a real login (see
   // lib/students/provisionLogin.ts) - mirrors FacultyMember.userUid's "links
@@ -3230,6 +3243,9 @@ export interface StudentDepartmentHistoryEntry {
 
 export type NotificationType =
   | "COLLEGE_EMAIL_CHANGED"
+  // Detained / discontinued students (lib/students/lifecycleServer.ts)
+  | "STUDENT_DETAINED"
+  | "STUDENT_DETAINED_PLACED"
   // Recruitment
   | "VACANCY_APPROVED"
   | "VACANCY_REJECTED"

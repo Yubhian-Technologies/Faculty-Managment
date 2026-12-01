@@ -78,6 +78,22 @@ export function isAllowedReadOnlyRequest(method: string | null | undefined, path
   return ALLOWED_GET_PATHS.has(clean) || LEAVE_APPLICATION_BY_ID.test(clean) || OWN_PAYSLIP.test(clean);
 }
 
+// ─── Detained students (StudentRecord.status === "DETAINED") ─────────────────
+// A detained student keeps their login but it is read-only until they are placed in a junior batch: every read
+// works as before (student routes only ever return the caller's own data), every write is refused except these -
+// setting their own password and paying their fees online.
+const DETAINED_STUDENT_WRITES = new Set([
+  "/api/college/student/me/password",
+  "/api/college/payments/ccavenue/start",
+]);
+
+export function isAllowedDetainedStudentRequest(method: string | null | undefined, path: string | null | undefined): boolean {
+  if (isReadMethod(method)) return true;
+  if (!path || (method ?? "").toUpperCase() !== "POST") return false;
+  const clean = path.length > 1 ? path.replace(/\/+$/, "") : path;
+  return DETAINED_STUDENT_WRITES.has(clean);
+}
+
 /** The panel pages (UI) a read-only person may open. The server is the authority; this only avoids a wall of failed calls. */
 export function isAllowedReadOnlyPage(pathname: string): boolean {
   if (/\/edit(\/|$)/.test(pathname) || pathname.startsWith("/panel/leave/apply")) return false;
