@@ -225,13 +225,13 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
   const studentSecs = Array.from(new Set([...d.students.absentees.map((x) => x.section), ...d.students.onDuty.map((x) => x.section)])).sort();
   const studentsTable = studentSecs.length === 0 ? none("Nobody was absent all day and nobody was on duty.") : `<table class="g" cellspacing="0" cellpadding="0">
     <colgroup><col style="width:10%"><col style="width:60%"><col style="width:30%"></colgroup>
-    <thead><tr><th>Section</th><th>Absent All Day</th><th>On Duty</th></tr></thead>
+    <thead><tr><th>Section</th><th>Absent All Day (Regd. No)</th><th>On Duty (Regd. No)</th></tr></thead>
     <tbody>${studentSecs.map((s) => {
       const ab = d.students.absentees.filter((x) => x.section === s);
       const od = d.students.onDuty.filter((x) => x.section === s);
       return `<tr><td class="m"><b>${e(s)}</b></td>
-        <td>${ab.length ? `<b>${ab.length}</b> - ${ab.map((x) => `${e(x.rollNumber)} ${e(x.name)}`).join(", ")}` : `<span class="muted">-</span>`}</td>
-        <td>${od.length ? `<b>${od.length}</b> - ${od.map((x) => `${e(x.rollNumber)} ${e(x.name)} (${x.periods.map((p) => `P${p}`).join(", ")})`).join(", ")}` : `<span class="muted">-</span>`}</td></tr>`;
+        <td>${ab.length ? `<b>${ab.length}</b> - ${ab.map((x) => e(x.rollNumber || x.name)).join(", ")}` : `<span class="muted">-</span>`}</td>
+        <td>${od.length ? `<b>${od.length}</b> - ${od.map((x) => `${e(x.rollNumber || x.name)} (${x.periods.map((p) => `P${p}`).join(", ")})`).join(", ")}` : `<span class="muted">-</span>`}</td></tr>`;
     }).join("")}</tbody></table>`;
 
   const day = new Date(`${d.date}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", timeZone: "UTC" });

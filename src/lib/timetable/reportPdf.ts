@@ -71,14 +71,15 @@ export function buildReportPdfHtml(opts: ReportPdfOptions): string {
     th.cell { font-weight: 700; background: #fff; }
     th.cell > .fx { min-height: 28px; }
     td.group-cell { background: #f3f3f3; font-weight: 700; }
-    .pdf-running-header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0 0 5px; margin-bottom: 0; border-bottom: 1px solid #555; font-size: 9pt; }
+    .pdf-running-header { padding-bottom: 8px; }
+    .pdf-running-header > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-bottom: 5px; border-bottom: 1px solid #555; font-size: 9pt; }
     .pdf-running-header b { font-size: 10pt; }
     .pdf-running-header + .pdf-page-header { margin-top: 0; }
   </style>
 </head>
 <body>
   <div class="page">
-    ${opts.runningHeader ? `<div class="pdf-running-header"><b>${escapeHtml(c.name ?? "")}</b><span>${escapeHtml(opts.runningHeader)}</span></div>` : ""}
+    ${opts.runningHeader ? `<div class="pdf-running-header"><div><b>${escapeHtml(c.name ?? "")}</b><span>${escapeHtml(opts.runningHeader)}</span></div></div>` : ""}
     <div class="pdf-page-header">
       <table class="letterhead" cellspacing="0" cellpadding="0">
         <tr>
