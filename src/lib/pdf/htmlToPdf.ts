@@ -310,6 +310,28 @@ function computePageBreaks(totalHeight: number, firstPageHeight: number, ranges:
   return breaks;
 }
 
+/** A copy of a table's header row for the top of a continuation page. Tables drawn with
+ *  `border-collapse: separate` often put the top line on the TABLE (cells draw only right / bottom), so a copy
+ *  placed mid-table would start the page with no top line - the table looked cut off. Each copied cell that draws
+ *  no top line of its own gets the line its table's top edge draws. */
+function headerClone(header: HTMLTableRowElement): HTMLTableRowElement {
+  const clone = header.cloneNode(true) as HTMLTableRowElement;
+  clone.classList.add("repeat-head");
+  const table = header.closest("table");
+  const win = header.ownerDocument.defaultView;
+  if (!table || !win) return clone;
+  const t = win.getComputedStyle(table);
+  if (t.borderCollapse === "collapse") return clone;
+  const line = (w: string, st: string, c: string) => (parseFloat(w) > 0 && st !== "none" ? `${w} ${st} ${c}` : "");
+  const top = line(t.borderTopWidth, t.borderTopStyle, t.borderTopColor);
+  const originals = Array.from(header.cells);
+  Array.from(clone.cells).forEach((cell, i) => {
+    const cs = originals[i] ? win.getComputedStyle(originals[i]) : null;
+    if (top && cs && parseFloat(cs.borderTopWidth) === 0) cell.style.borderTop = top;
+  });
+  return clone;
+}
+
 /** A table that continues onto another page gets its header row repeated at
  *  the top of that page, so a reader of page 2 still knows what each column is.
  *
@@ -329,10 +351,7 @@ function repeatTableHeaders(target: HTMLElement, pageHeightPx: number, laterPage
     target.querySelectorAll("tr.repeat-head").forEach((r) => r.remove());
     for (const row of applied) {
       const header = headerOf(row.closest("table") as HTMLTableElement);
-      if (!header) continue;
-      const clone = header.cloneNode(true) as HTMLTableRowElement;
-      clone.classList.add("repeat-head");
-      row.parentNode?.insertBefore(clone, row);
+      if (header) row.parentNode?.insertBefore(headerClone(header), row);
     }
 
     const total = target.getBoundingClientRect().height * RENDER_SCALE;
@@ -360,10 +379,7 @@ function repeatTableHeaders(target: HTMLElement, pageHeightPx: number, laterPage
   target.querySelectorAll("tr.repeat-head").forEach((r) => r.remove());
   for (const row of applied) {
     const header = headerOf(row.closest("table") as HTMLTableElement);
-    if (!header) continue;
-    const clone = header.cloneNode(true) as HTMLTableRowElement;
-    clone.classList.add("repeat-head");
-    row.parentNode?.insertBefore(clone, row);
+    if (header) row.parentNode?.insertBefore(headerClone(header), row);
   }
 }
 
