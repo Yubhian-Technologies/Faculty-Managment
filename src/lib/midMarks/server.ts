@@ -129,16 +129,16 @@ export async function myMidClasses(db: Db, c: string, uid: string) {
     assignmentId: string; subjectCode?: string; subjectName: string; sectionName: string; department: string; year?: number; midNumber: number;
     sheetId: string; status: "NOT_STARTED" | MidMarksSheet["status"]; changeRequested: boolean; complete: number; total: number; paperMax: number; state: EntryState;
   }[] = [];
-  const formatOf = formatCache(db, c);
   for (const a of tas) {
     let ctx: Ctx;
     try { ctx = await contextFor(db, c, a.id); } catch { continue; }
-    const usesFormat = !!(await formatOf(a.subjectId));
     for (let mid = 1; mid <= midCount; mid++) {
       const id = midMarksSheetId(a.id, mid);
       const saved = (await midMarksSheetsCol(db, c).doc(id).get()).data() as MidMarksSheet | undefined;
-      // Mid exam format: listed once the Exam Cell set the section's questions (or uploaded its marks).
-      const sheet = usesFormat ? (saved?.format ? saved.sheet : null) : await paperSheet(db, c, ctx, mid);
+      // A sheet already started keeps what it was built on; otherwise the printed paper, if the Exam Cell printed
+      // one. A Mid exam format applies only without a printed paper, once the Exam Cell set the section's questions
+      // (that writes the sheet) - a format saved later never hides a paper's sheet.
+      const sheet = saved?.sheet ?? (await paperSheet(db, c, ctx, mid));
       if (!sheet) continue;
       out.push({
         assignmentId: a.id, subjectCode: a.subjectCode, subjectName: a.subjectName, sectionName: ctx.section.name, department: ctx.section.department,
@@ -165,7 +165,8 @@ export async function openSheet(db: Db, c: string, uid: string, byName: string, 
   const ref = midMarksSheetsCol(db, c).doc(midMarksSheetId(assignmentId, mid));
   const current = (await ref.get()).data() as MidMarksSheet | undefined;
   const usesFormat = !!(await formatCache(db, c)(ctx.a.subjectId));
-  const paper = current?.sheet ?? (usesFormat ? null : await paperSheet(db, c, ctx, mid));
+  // The printed paper wins over a Mid exam format saved for the course (see myMidClasses).
+  const paper = current?.sheet ?? (await paperSheet(db, c, ctx, mid));
   if (!paper) {
     throw new MidMarksError(usesFormat ? `The Exam Cell has not set this section's Mid-${mid} questions yet.` : `The Exam Cell has not printed this subject's Mid-${mid} paper for your branch yet.`, 409);
   }
