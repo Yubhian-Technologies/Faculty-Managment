@@ -9,6 +9,8 @@ import { activeCcavenue, receiptCollege } from "@/lib/payments/server";
 import { minimumOnline } from "@/lib/fees/online";
 import { feeRefs } from "@/lib/fees/server";
 import { instalmentStates } from "@/lib/fees/rules";
+import { minimumOnlineWith, permissionState, reasonLabel } from "@/lib/fees/permission";
+import { currentPermissionOf } from "@/lib/fees/permissionServer";
 import type { FeeReceipt, StudentFeeAccount } from "@/types/fees";
 
 // The signed-in student's own fees (always resolved from the session): each academic year's account - fee by head
@@ -28,6 +30,8 @@ export async function GET() {
       receiptCollege(db, session.collegeId),
       activeCcavenue(db, session.collegeId).catch(() => null),
     ]);
+    // Each account's current fee payment permission (own accounts only).
+    const perms = new Map(await Promise.all(acc.docs.map(async (d) => [d.id, await currentPermissionOf(db, session.collegeId, d.id).catch(() => null)] as const)));
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
     const accounts = acc.docs.map((d) => d.data() as StudentFeeAccount).sort((a, b) => b.academicYear.localeCompare(a.academicYear)).map((a) => ({
       id: a.id, academicYear: a.academicYear, courseName: a.courseName, batch: a.batch, category: a.category, funding: a.funding,
@@ -35,7 +39,14 @@ export async function GET() {
       concessions: a.concessions.map((c) => ({ amount: c.amount, reason: c.reason, headName: c.headName ?? null })), concessionTotal: a.concessionTotal,
       govtShare: a.govtShare, studentShare: a.studentShare, paid: a.paid, balance: a.balance, status: a.status,
       instalments: instalmentStates(a, today),
-      minOnline: minimumOnline(a),
+      minOnline: minimumOnlineWith(a, perms.get(a.id) ?? null, today, minimumOnline(a)),
+      permission: (() => {
+        const p = perms.get(a.id);
+        if (!p) return null;
+        const s = permissionState(p, a, today);
+        if (s.owed <= 0 && s.status !== "MISSED") return null;
+        return { kind: p.kind, parts: p.parts, amount: p.amount, reason: reasonLabel(p.reason, p.reasonText), grantedBy: `${p.grantedBy.name} (${p.grantedBy.role})`, status: s.status, paidTowards: s.paidTowards, owed: s.owed, next: s.next };
+      })(),
     }));
     const receipts = rec.docs.map((d) => d.data() as FeeReceipt).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((r) => ({ id: r.id, receiptNo: r.receiptNo, academicYear: r.academicYear, amount: r.amount, mode: r.mode, reference: r.reference, paidOn: r.paidOn, allocation: r.allocation, cancelled: !!r.cancelled, source: r.source, rollNumber: r.rollNumber, name: r.name, department: r.department, section: r.section, courseName: r.courseName, bank: r.bank ?? "" }));

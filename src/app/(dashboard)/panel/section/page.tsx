@@ -1,8 +1,10 @@
 "use client";
 
+import { studentStatusLabel } from "@/lib/students/statusLabel";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Search, Users } from "lucide-react";
+import { ClipboardCheck, Search, Users } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -99,6 +101,7 @@ export default function MySectionPage() {
       <PageHeader
         title={section ? sectionTitle({ courseName: section.courseName, year: section.year, sectionName: section.name }) : "My Section"}
         description={section ? `${[shortCourseName(section.courseName), section.department].filter(Boolean).join(" · ")} · Year ${section.year}${section.batch ? ` · ${section.batch}` : ""}${section.regulation ? ` · ${section.regulation}` : ""}` : "The section you are in charge of"}
+        actions={<Button variant="outline" onClick={() => router.push("/panel/section/mid-marks")}><ClipboardCheck className="mr-1.5 h-4 w-4" />Mid Marks</Button>}
       />
 
       {sections.length > 1 && (
@@ -182,7 +185,7 @@ export default function MySectionPage() {
                             <td className="px-4 py-2.5 font-medium">{s.name}</td>
                             <td className="px-4 py-2.5">
                               <Badge variant={s.status === "REGULAR" ? "default" : "secondary"} className="text-xs">
-                                {s.status === "REGULAR" ? "Regular" : s.status === "DETAINED" ? "Detained" : "Graduated"}
+                                {studentStatusLabel(s)}
                               </Badge>
                             </td>
                             <td className="px-4 py-2.5 text-muted-foreground">{s.gender || "-"}</td>

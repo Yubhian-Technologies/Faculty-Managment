@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import { isJuniorBatch } from "@/lib/students/lifecycle";
+import { dmy } from "@/lib/utils";
 import type { StudentRecord } from "@/types";
 
 interface SectionOption {
@@ -34,7 +35,7 @@ export function StudentLifecycleActions({
   canReinstate: boolean;
   onChanged: () => void;
 }) {
-  const [dialog, setDialog] = useState<"DETAIN" | "PLACE" | "DISCONTINUE" | "REINSTATE" | null>(null);
+  const [dialog, setDialog] = useState<"DETAIN" | "PLACE" | "LEAVE_SECTION" | "DISCONTINUE" | "REINSTATE" | null>(null);
   const [reason, setReason] = useState("");
   const [sectionId, setSectionId] = useState("");
   const [sections, setSections] = useState<SectionOption[]>([]);
@@ -75,7 +76,11 @@ export function StudentLifecycleActions({
   async function submit() {
     if (!dialog) return;
     if (dialog === "PLACE" && !sectionId) {
-      toast({ variant: "destructive", title: "Pick the section the student will repeat in" });
+      toast({ variant: "destructive", title: "Select the section the student will repeat the year in." });
+      return;
+    }
+    if ((dialog === "DETAIN" || dialog === "DISCONTINUE") && !reason.trim()) {
+      toast({ variant: "destructive", title: "Enter the reason." });
       return;
     }
     setIsSaving(true);
@@ -92,7 +97,7 @@ export function StudentLifecycleActions({
       }
       toast({
         variant: json.warning ? "destructive" : "success",
-        title: dialog === "DETAIN" ? "Student detained" : dialog === "PLACE" ? "Student placed in the new section" : dialog === "DISCONTINUE" ? "Student discontinued" : "Student reinstated",
+        title: dialog === "DETAIN" ? "Student detained." : dialog === "PLACE" ? "Student placed in the new section." : dialog === "LEAVE_SECTION" ? "Student taken out of the section." : dialog === "DISCONTINUE" ? "Student discontinued." : "Student reinstated.",
         description: json.warning,
       });
       close();
@@ -111,14 +116,19 @@ export function StudentLifecycleActions({
           <h3 className="text-sm font-semibold text-foreground">Student standing</h3>
           {student.status === "DETAINED" ? (
             <p className="text-sm text-muted-foreground">
-              Detained - will repeat Year {student.year}. Still in {student.section ? `Section ${student.section}` : "no section"} until you place them
-              in a section of the junior batch (do this once the cohort is promoted or the junior batch&apos;s sections exist).
+              Detained - will repeat Year {student.year}.{" "}
+              {student.section
+                ? student.detainedUntil
+                  ? `In Section ${student.section} until ${dmy(student.detainedUntil)} (Class-Work End), then out of its class list until placed.`
+                  : `Still in Section ${student.section} (no Class-Work End set) until taken out or placed.`
+                : "Out of their section - place them in a section of the junior batch once its sections exist."}
+              {" "}Their login is view only.
               {student.detainedReason ? ` Reason: ${student.detainedReason}` : ""}
             </p>
           ) : student.detainedPlacedAt ? (
             <p className="text-sm text-muted-foreground">
               Repeating Year {student.year}
-              {student.detainedFromSection ? ` (earlier Section ${student.detainedFromSection})` : ""}.
+              {student.detainedFromSection ? ` (earlier Section ${student.detainedFromSection}${student.repeatingFromBatch ? `, ${student.repeatingFromBatch}` : ""})` : ""}.
             </p>
           ) : null}
           {isDiscontinued ? (
@@ -134,7 +144,10 @@ export function StudentLifecycleActions({
               <Button variant="outline" size="sm" onClick={() => setDialog("DETAIN")}>Detain</Button>
             )}
             {student.status === "DETAINED" && (
-              <Button variant="outline" size="sm" onClick={() => setDialog("PLACE")}>Place in junior-batch section</Button>
+              <Button variant="outline" size="sm" onClick={() => setDialog("PLACE")}>Place in Junior Batch</Button>
+            )}
+            {student.status === "DETAINED" && !!student.section && (
+              <Button variant="outline" size="sm" onClick={() => setDialog("LEAVE_SECTION")}>Take Out of Section Now</Button>
             )}
             {!isDiscontinued && (
               <Button variant="outline" size="sm" className="text-destructive" onClick={() => setDialog("DISCONTINUE")}>Discontinue</Button>
@@ -150,12 +163,13 @@ export function StudentLifecycleActions({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {dialog === "DETAIN" ? "Detain student" : dialog === "PLACE" ? "Place in a junior-batch section" : dialog === "DISCONTINUE" ? "Discontinue student" : "Reinstate student"}
+              {dialog === "DETAIN" ? "Detain Student" : dialog === "PLACE" ? "Place in Junior Batch" : dialog === "LEAVE_SECTION" ? "Take Out of Section Now" : dialog === "DISCONTINUE" ? "Discontinue Student" : "Reinstate Student"}
             </DialogTitle>
             <DialogDescription>
-              {dialog === "DETAIN" && `${student.name} will be marked Detained and will repeat Year ${student.year}. Nothing moves now: they stay in their section until you place them in the junior batch's section later.`}
+              {dialog === "DETAIN" && `${student.name} will be marked Detained and will repeat Year ${student.year}. They stay in their section until the Class-Work End of this semester (at once if class work has ended), then leave its class list until placed in a junior batch. Their login becomes view only.`}
+              {dialog === "LEAVE_SECTION" && `${student.name} will leave Section ${student.section} today instead of after the Class-Work End. Everything already recorded is kept.`}
               {dialog === "PLACE" && `${student.name} will repeat Year ${student.year} in the section you pick (any section of a junior batch) and become an ordinary student of it. Their earlier attendance and marks stay on record.`}
-              {dialog === "DISCONTINUE" && `${student.name} will be removed from their section and every future class, attendance and timetable, and their login will be switched off. Their data is kept.`}
+              {dialog === "DISCONTINUE" && `${student.name} will be removed from their section and every future class, attendance and timetable, their mentor released and their login switched off. Their data is kept.`}
               {dialog === "REINSTATE" && `${student.name} will be back on the rolls (not in a section yet) and their login switched on.`}
             </DialogDescription>
           </DialogHeader>
@@ -172,7 +186,7 @@ export function StudentLifecycleActions({
           )}
           {(dialog === "DETAIN" || dialog === "DISCONTINUE") && (
             <div className="space-y-1.5">
-              <label className="text-sm font-medium">Reason (optional)</label>
+              <label className="text-sm font-medium">Reason</label>
               <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Shortage of attendance / backlogs" />
             </div>
           )}

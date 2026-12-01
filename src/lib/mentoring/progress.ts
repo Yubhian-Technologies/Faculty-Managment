@@ -13,6 +13,8 @@ import { buildStudentResults } from "@/lib/examResults/studentResults";
 import { finalSubjectsOfSemester, loadPublishedSittings } from "@/lib/examResults/studentSittings";
 import { resolveExamConfigForBatch } from "@/lib/exams/internalExamMarks";
 import type { CourseYearTiming, ExamConfiguration, InternalExamMarksBatch, StudentRecord } from "@/types";
+import type { MidMarksSheet } from "@/types/midMarks";
+import { partMarks } from "@/lib/midMarks/sheet";
 
 // The read-only "progress" a mentor sees for one student - server only. Every
 // builder here reads existing data exactly as the student's own pages and the
@@ -228,8 +230,25 @@ export interface MenteeInternalSubject {
   maxTotal: number | null;
 }
 
+/** A Mid exam's marks for the student from a sheet the Exam Cell FROZE (the final Mid marks). */
+export interface MenteeMidMark {
+  subjectCode: string;
+  subjectName: string;
+  midNumber: number;
+  year: number | null;
+  semester: number | null;
+  facultyName: string;
+  /** Out of the paper's own marks; null = absent. */
+  total: number | null;
+  outOf: number;
+  absent: boolean;
+  parts: { name: string; max: number; marks: number | "AB" | null }[];
+}
+
 export interface MenteeInternalMarks {
   subjects: MenteeInternalSubject[];
+  /** Frozen Mid marks (Faculty Mid Marks sheets), by year, semester, subject and Mid. */
+  mids: MenteeMidMark[];
 }
 
 export async function loadMenteeInternalMarks(
@@ -256,6 +275,30 @@ export async function loadMenteeInternalMarks(
   } catch (err) {
     console.error("[mentoring/internalMarks departmentHistory]", err);
   }
+
+  // Frozen Mid marks sheets of those sections that list the student (sheets not frozen yet are not shown).
+  const midSnaps = await Promise.all(
+    [...places.values()].map((p) =>
+      collegeRef.collection("midMarksSheets").where("department", "==", p.department).where("sectionName", "==", p.section).where("status", "==", "FROZEN").get()
+        .catch((err) => { console.error("[mentoring/internalMarks midMarksSheets]", err); return null; })
+    )
+  );
+  const midSeen = new Set<string>();
+  const mids: MenteeMidMark[] = [];
+  for (const snap of midSnaps) for (const d of snap?.docs ?? []) {
+    if (midSeen.has(d.id)) continue;
+    midSeen.add(d.id);
+    const sh = d.data() as MidMarksSheet;
+    const e = (sh.entries ?? []).find((x) => x.studentId === student.id);
+    if (!e) continue;
+    const pm = partMarks(sh.sheet, e);
+    mids.push({
+      subjectCode: sh.subjectCode ?? "", subjectName: sh.subjectName, midNumber: sh.midNumber, year: sh.year ?? null, semester: sh.semester ?? null,
+      facultyName: sh.facultyName, total: e.absent ? null : e.total, outOf: sh.sheet?.paperMax ?? 0, absent: !!e.absent,
+      parts: (sh.sheet?.parts ?? []).map((p) => ({ name: p.label, max: p.max, marks: (pm[p.id] ?? null) as number | "AB" | null })),
+    });
+  }
+  mids.sort((a, b) => (a.year ?? 0) - (b.year ?? 0) || (a.semester ?? 0) - (b.semester ?? 0) || a.subjectCode.localeCompare(b.subjectCode) || a.midNumber - b.midNumber);
 
   const seen = new Set<string>();
   const batches: InternalExamMarksBatch[] = [];
@@ -313,5 +356,5 @@ export async function loadMenteeInternalMarks(
     };
   });
   subjects.sort((a, b) => (a.year ?? 0) - (b.year ?? 0) || a.subjectName.localeCompare(b.subjectName));
-  return { subjects };
+  return { subjects, mids };
 }

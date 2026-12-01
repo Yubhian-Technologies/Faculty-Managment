@@ -251,3 +251,50 @@ export interface FeeConcessionRequest {
   approvedAmount?: number;
   remarks?: string;
 }
+
+// ─── Fee payment permission (lib/fees/permission.ts) ─────────────────────────────────────────────────────────────
+//   colleges/{c}/feePermissions/{id}
+// An HOD / College Office / Principal / VP gives a student time to pay: the whole amount by one date (EXTEND) or in
+// two parts on two dates (SPLIT). In force at once. Nothing on the fee account changes - the permission is read beside
+// it: what the student pays after it was given (paid - paidAtGrant) fills its parts in order, a part whose date has
+// passed unpaid makes it MISSED, all parts paid makes it COMPLETED. While it runs, the amount still owed under it
+// (and not yet past its date) is not overdue (Defaulters, dashboard), and the online minimum is the part due now.
+export type FeePermissionKind = "EXTEND" | "SPLIT";
+export type FeePermissionReason = "UPI_LIMIT" | "LOAN_PENDING" | "SCHOLARSHIP_AWAITED" | "FINANCIAL_DIFFICULTY" | "OTHER";
+/** Worked out from payments and dates (permissionStatus), never stored - except CANCELLED / REPLACED (`closed`). */
+export type FeePermissionStatus = "ACTIVE" | "PART_PAID" | "COMPLETED" | "MISSED" | "CANCELLED" | "REPLACED";
+export interface FeePermissionPart { amount: number; /** YYYY-MM-DD */ date: string }
+export interface FeePermission {
+  id: string;
+  accountId: string;
+  academicYear: string;
+  studentId: string;
+  studentUid?: string | null;
+  rollNumber: string;
+  name: string;
+  department: string;
+  section: string;
+  courseId: string;
+  courseName: string;
+  year?: number | null;
+  kind: FeePermissionKind;
+  /** One part (EXTEND) or two (SPLIT), dates in order; the amounts add up to `amount`. */
+  parts: FeePermissionPart[];
+  amount: number;
+  reason: FeePermissionReason;
+  /** Required for OTHER; an optional note otherwise. */
+  reasonText?: string;
+  /** What the student had paid when it was given - payments after it count towards the parts. */
+  paidAtGrant: number;
+  /** Overdue and balance when it was given (for the record). */
+  overdueAtGrant: number;
+  balanceAtGrant: number;
+  grantedBy: { uid: string; name: string; role: string };
+  /** Set when it stops counting: cancelled by staff, or replaced by a newer permission. */
+  closed?: { kind: "CANCELLED" | "REPLACED"; at: string; byName: string; reason: string } | null;
+  rev: number;
+  createdAt: string;
+  updatedAt: string;
+  updatedByName: string;
+  history: { at: string; byName: string; action: string; detail?: string }[];
+}

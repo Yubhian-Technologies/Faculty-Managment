@@ -1,12 +1,11 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
-import { narrowToActiveHodDepartment } from "@/lib/roles/activeHodDepartment";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { FieldValue } from "firebase-admin/firestore";
-import { getRelatedDepartmentIds } from "@/lib/departments/scope";
+import { getHodDepartmentScope, getRelatedDepartmentIds } from "@/lib/departments/scope";
 import { fedYears, type DepartmentWithId } from "@/lib/college/academicStructure";
 import { ensureAssignedYearsOpen } from "@/lib/departments/courseScopeValidation";
 import { deriveHodScope } from "@/lib/departments/hodScope";
@@ -52,16 +51,14 @@ export async function GET(request: Request) {
     const db = getAdminDb();
 
     if (session.role === "HOD") {
-      const userSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
-      const userData = userSnap.data() as { department?: string; departments?: string[] } | undefined;
       // Every department this HOD directly heads (usually one, can be more -
       // see src/lib/departments/scope.ts) - each contributes its own course
-      // scope below, unioned together.
-      const ownDeptNames = await narrowToActiveHodDepartment(
-        session.uid,
-        (userData?.departments && userData.departments.length > 0 ? userData.departments : [userData?.department ?? ""])
-          .filter((n): n is string => !!n)
-      );
+      // scope below, unioned together. Taken from the shared scope, not the
+      // login record: a College Admin (HOD of every department) and someone
+      // covering an HOD's seat for their leave have no departments stored on
+      // the login, so reading the record gave them no courses at all. Narrowed
+      // to the "Working as" department, as before.
+      const ownDeptNames = [...(await getHodDepartmentScope(db, session.collegeId, session.uid)).ownDepartmentNames];
 
       allDepartments = ownDeptNames.length > 0
         ? (await db.collection("colleges").doc(session.collegeId).collection("departments").get())

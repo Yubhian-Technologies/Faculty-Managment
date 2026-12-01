@@ -17,6 +17,7 @@ import { buildFacultyTimetablePdfHtml } from "@/lib/timetable/facultyTimetablePd
 import { downloadFacultyTimetableXlsx } from "@/lib/timetable/timetableExport";
 import { WeekNavigator } from "@/components/timetable/WeekNavigator";
 import { TimetableSheetPreview } from "@/components/timetable/TimetableSheetPreview";
+import { PastSemesterTimetables } from "@/components/semester/PastSemesterTimetables";
 import type { TeachingAssignment, TimetableSlot, DayOfWeek, CourseYearTiming, PeriodTiming, Course, Department } from "@/types";
 
 // Grid instead of a per-subject card list: a faculty member thinks in terms
@@ -276,7 +277,7 @@ export default function TeachingLoadPage() {
 
       {filteredSlots.length === 0 ? (
         <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No timetable slots are running for you right now.
+          No classes are running for you this week. Semesters whose class work has ended are under Past Semesters below.
         </div>
       ) : (
         <>
@@ -307,6 +308,8 @@ export default function TeachingLoadPage() {
         <TimetableSheetPreview html={buildSheetHtml()} title="My Time Table" />
         </>
       )}
+
+      <PastSemesterTimetables displayName={nameFor("individualTimetable", { uid: user?.uid }, user?.name ?? "")} />
     </div>
   );
 }

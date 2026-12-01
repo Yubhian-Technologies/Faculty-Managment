@@ -310,6 +310,28 @@ function computePageBreaks(totalHeight: number, firstPageHeight: number, ranges:
   return breaks;
 }
 
+/** A copy of a table's header row for the top of a continuation page. Tables drawn with
+ *  `border-collapse: separate` often put the top line on the TABLE (cells draw only right / bottom), so a copy
+ *  placed mid-table would start the page with no top line - the table looked cut off. Each copied cell that draws
+ *  no top line of its own gets the line its table's top edge draws. */
+function headerClone(header: HTMLTableRowElement): HTMLTableRowElement {
+  const clone = header.cloneNode(true) as HTMLTableRowElement;
+  clone.classList.add("repeat-head");
+  const table = header.closest("table");
+  const win = header.ownerDocument.defaultView;
+  if (!table || !win) return clone;
+  const t = win.getComputedStyle(table);
+  if (t.borderCollapse === "collapse") return clone;
+  const line = (w: string, st: string, c: string) => (parseFloat(w) > 0 && st !== "none" ? `${w} ${st} ${c}` : "");
+  const top = line(t.borderTopWidth, t.borderTopStyle, t.borderTopColor);
+  const originals = Array.from(header.cells);
+  Array.from(clone.cells).forEach((cell, i) => {
+    const cs = originals[i] ? win.getComputedStyle(originals[i]) : null;
+    if (top && cs && parseFloat(cs.borderTopWidth) === 0) cell.style.borderTop = top;
+  });
+  return clone;
+}
+
 /** A table that continues onto another page gets its header row repeated at
  *  the top of that page, so a reader of page 2 still knows what each column is.
  *
@@ -329,10 +351,7 @@ function repeatTableHeaders(target: HTMLElement, pageHeightPx: number, laterPage
     target.querySelectorAll("tr.repeat-head").forEach((r) => r.remove());
     for (const row of applied) {
       const header = headerOf(row.closest("table") as HTMLTableElement);
-      if (!header) continue;
-      const clone = header.cloneNode(true) as HTMLTableRowElement;
-      clone.classList.add("repeat-head");
-      row.parentNode?.insertBefore(clone, row);
+      if (header) row.parentNode?.insertBefore(headerClone(header), row);
     }
 
     const total = target.getBoundingClientRect().height * RENDER_SCALE;
@@ -360,14 +379,27 @@ function repeatTableHeaders(target: HTMLElement, pageHeightPx: number, laterPage
   target.querySelectorAll("tr.repeat-head").forEach((r) => r.remove());
   for (const row of applied) {
     const header = headerOf(row.closest("table") as HTMLTableElement);
-    if (!header) continue;
-    const clone = header.cloneNode(true) as HTMLTableRowElement;
-    clone.classList.add("repeat-head");
-    row.parentNode?.insertBefore(clone, row);
+    if (header) row.parentNode?.insertBefore(headerClone(header), row);
   }
 }
 
+const FOOTER_MM = 9;
+
+/** One horizontal strip of the document (e.g. the header stamped on continuation pages) as a JPEG. */
+async function captureStrip(target: HTMLElement, widthCss: number, top: number, height: number, windowHeight?: number): Promise<string> {
+  const canvas = await withCleanTextMetrics(() => html2canvas(target, {
+    scale: RENDER_SCALE, useCORS: true, backgroundColor: "#ffffff",
+    x: 0, y: top, width: widthCss, height,
+    windowWidth: widthCss, windowHeight: windowHeight ?? Math.ceil(target.getBoundingClientRect().height), scrollX: 0, scrollY: 0,
+  }));
+  return canvas.toDataURL("image/jpeg", 0.95);
+}
+
 export interface PdfRenderOptions {
+  /** A4 landscape pages (297 x 210 mm); the HTML must be laid out 297mm wide (buildReportPdfHtml's `landscape`). */
+  landscape?: boolean;
+  /** "Page x of y" at the foot of every page (a strip at the bottom of each page is kept free for it). */
+  pageNumbers?: boolean;
   /** Keep the whole document on ONE A4 page: when it is taller than a page it is scaled down (never cut, never split),
    *  centred, instead of continuing on a second page. A document that already fits is left at full size. */
   fitOnePage?: boolean;
@@ -391,7 +423,7 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
   document.body.appendChild(container);
 
   const iframe = document.createElement("iframe");
-  iframe.style.width = "210mm";
+  iframe.style.width = opts.landscape ? "297mm" : "210mm";
   iframe.style.border = "none";
   container.appendChild(iframe);
 
@@ -414,23 +446,47 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
     // height is rounded UP rather than down - rounding down shaved the last
     // line (the footer) off the final page.
     const widthCss = Math.ceil(target.getBoundingClientRect().width);
-    const pxPerMm = (widthCss * RENDER_SCALE) / A4_WIDTH_MM;
-    const pageHeightPx = A4_HEIGHT_MM * pxPerMm;
+    const pageWmm = opts.landscape ? A4_HEIGHT_MM : A4_WIDTH_MM;
+    const pageHmm = opts.landscape ? A4_WIDTH_MM : A4_HEIGHT_MM;
+    const pxPerMm = (widthCss * RENDER_SCALE) / pageWmm;
+    const pageHeightPx = pageHmm * pxPerMm;
 
     // Repeat table headers on continuation pages BEFORE measuring the final
     // layout (it inserts rows, so the height and break positions change).
-    // An element marked .pdf-page-header (the letterhead) is stamped again at the
-    // top of every continuation page, so later pages are that much shorter.
-    const pageHeaderEl = target.querySelector<HTMLElement>(".pdf-page-header");
-    const pageHeaderPx = pageHeaderEl ? Math.ceil(pageHeaderEl.getBoundingClientRect().height) * RENDER_SCALE : 0;
-    const laterPageHeightPx = pageHeightPx - pageHeaderPx;
-    if (!opts.fitOnePage) repeatTableHeaders(target, pageHeightPx, laterPageHeightPx);
+    // What is stamped at the top of every continuation page (so later pages are that much shorter):
+    //  - a `.pdf-running-header` (a slim one-line header) when the document has one - it is captured here and then
+    //    taken out of the flow, so it never shows on page 1;
+    //  - else the `.pdf-page-header` (the letterhead), measured down to the next element so the space under it
+    //    comes along - measured without it, the first line of a continuation page sat right on the letterhead.
+    const runningEl = target.querySelector<HTMLElement>(".pdf-running-header");
+    const pageHeaderEl = runningEl ?? target.querySelector<HTMLElement>(".pdf-page-header");
+    const headBox = (el: HTMLElement) => {
+      const top = el.getBoundingClientRect().top - target.getBoundingClientRect().top;
+      const next = el.nextElementSibling as HTMLElement | null;
+      const bottom = next && !runningEl ? next.getBoundingClientRect().top - target.getBoundingClientRect().top : top + el.getBoundingClientRect().height;
+      return { top, height: Math.ceil(Math.max(bottom - top, el.getBoundingClientRect().height)) };
+    };
+    // The running header is taken with the page's top margin above it, down to its own bottom edge (its padding is
+    // the gap) - never past it, or the top of the letterhead below (the logo) came along onto every page.
+    const head = runningEl
+      ? { top: 0, height: Math.floor(runningEl.getBoundingClientRect().bottom - target.getBoundingClientRect().top) }
+      : pageHeaderEl ? headBox(pageHeaderEl) : null;
+    const pageHeaderPx = head ? head.height * RENDER_SCALE : 0;
+    let pageHeaderImg: string | null = null;
+    if (runningEl && head) {
+      pageHeaderImg = await captureStrip(target, widthCss, head.top, head.height);
+      runningEl.style.display = "none";
+    }
+    const footerPx = opts.pageNumbers ? FOOTER_MM * pxPerMm : 0;
+    const firstPageHeightPx = pageHeightPx - footerPx;
+    const laterPageHeightPx = pageHeightPx - pageHeaderPx - footerPx;
+    if (!opts.fitOnePage) repeatTableHeaders(target, firstPageHeightPx, laterPageHeightPx);
     const totalCss = Math.ceil(target.getBoundingClientRect().height);
     iframe.style.height = `${totalCss + 40}px`;
 
     // Canvas-px (CSS px x RENDER_SCALE) geometry, as the break helpers expect.
     const totalHeight = totalCss * RENDER_SCALE;
-    const breaks = opts.fitOnePage ? [totalHeight] : computePageBreaks(totalHeight, pageHeightPx, atomicRanges(target, pageHeightPx), laterPageHeightPx);
+    const breaks = opts.fitOnePage ? [totalHeight] : computePageBreaks(totalHeight, firstPageHeightPx, atomicRanges(target, pageHeightPx), laterPageHeightPx);
 
     // Extract link positions while the iframe is still in the DOM - before
     // the finally block removes it.
@@ -444,17 +500,8 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
     // Android browsers at ~16.7M pixels, i.e. only a few pages - so a long
     // resume came out blank/truncated past that point. A single page is always
     // well inside every browser's limit, so the full document is always kept.
-    const pdf = existingPdf ?? new jsPDF({ unit: "mm", format: "a4" });
-    let pageHeaderImg: string | null = null;
-    if (pageHeaderEl && breaks.length > 1) {
-      const headTop = pageHeaderEl.getBoundingClientRect().top - target.getBoundingClientRect().top;
-      const headCanvas = await withCleanTextMetrics(() => html2canvas(target, {
-        scale: RENDER_SCALE, useCORS: true, backgroundColor: "#ffffff",
-        x: 0, y: headTop, width: widthCss, height: pageHeaderPx / RENDER_SCALE,
-        windowWidth: widthCss, windowHeight: totalCss, scrollX: 0, scrollY: 0,
-      }));
-      pageHeaderImg = headCanvas.toDataURL("image/jpeg", 0.95);
-    }
+    const pdf = existingPdf ?? new jsPDF({ unit: "mm", format: "a4", orientation: opts.landscape ? "landscape" : "portrait" });
+    if (!runningEl && pageHeaderEl && head && breaks.length > 1) pageHeaderImg = await captureStrip(target, widthCss, head.top, head.height, totalCss);
     let cursor = 0;
     for (let i = 0; i < breaks.length; i++) {
       const breakAt = breaks[i];
@@ -473,15 +520,15 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
         scrollY: 0,
       }));
       const imgData = canvas.toDataURL("image/jpeg", 0.95);
-      if (existingPdf || i > 0) pdf.addPage();
+      if (existingPdf || i > 0) pdf.addPage("a4", opts.landscape ? "landscape" : "portrait");
       const offsetMm = i > 0 && pageHeaderImg ? pageHeaderMm : 0;
-      if (offsetMm > 0 && pageHeaderImg) pdf.addImage(pageHeaderImg, "JPEG", 0, 0, A4_WIDTH_MM, pageHeaderMm);
+      if (offsetMm > 0 && pageHeaderImg) pdf.addImage(pageHeaderImg, "JPEG", 0, 0, pageWmm, pageHeaderMm);
       if (opts.fitOnePage && sliceHeightPx > pageHeightPx) {
         // Taller than one page: shrink uniformly so every line still shows, centred across the page width.
         const f = pageHeightPx / sliceHeightPx;
-        pdf.addImage(imgData, "JPEG", (A4_WIDTH_MM - A4_WIDTH_MM * f) / 2, 0, A4_WIDTH_MM * f, A4_HEIGHT_MM);
+        pdf.addImage(imgData, "JPEG", (pageWmm - pageWmm * f) / 2, 0, pageWmm * f, pageHmm);
       } else {
-        pdf.addImage(imgData, "JPEG", 0, offsetMm, A4_WIDTH_MM, sliceHeightPx / pxPerMm);
+        pdf.addImage(imgData, "JPEG", 0, offsetMm, pageWmm, sliceHeightPx / pxPerMm);
       }
 
       // Stamp invisible clickable hyperlink rectangles over each link on this page
@@ -492,6 +539,17 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
       }
 
       cursor = breakAt;
+    }
+
+    if (opts.pageNumbers && !existingPdf) {
+      const n = pdf.getNumberOfPages();
+      for (let i = 1; i <= n; i++) {
+        pdf.setPage(i);
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(8);
+        pdf.setTextColor(90);
+        pdf.text(`Page ${i} of ${n}`, pageWmm - 10, pageHmm - 4, { align: "right" });
+      }
     }
 
     return pdf;
@@ -521,8 +579,8 @@ export async function renderMultiHtmlToPdf(htmls: string[], filename: string, op
 
 /** Renders `html` to a PDF and returns the raw bytes as a Blob — e.g. to attach
  *  to an outgoing email instead of downloading it to the browser. */
-export async function renderHtmlToPdfBlob(html: string): Promise<Blob> {
-  const pdf = await renderHtmlToPdfDocument(html);
+export async function renderHtmlToPdfBlob(html: string, opts?: PdfRenderOptions): Promise<Blob> {
+  const pdf = await renderHtmlToPdfDocument(html, undefined, opts);
   return pdf.output("blob");
 }
 

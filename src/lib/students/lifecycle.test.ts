@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchStartYear, isJuniorBatch, planDetain, planPlacement } from "./lifecycle";
+import { batchStartYear, detainedStay, dueToLeaveSection, isJuniorBatch, planDetain, planPlacement } from "./lifecycle";
 
 const now = new Date("2026-10-07");
 const regular = { status: "REGULAR" as const, year: 3, department: "CSE", section: "A", courseId: "c1" };
@@ -58,5 +58,44 @@ describe("batches", () => {
     expect(batchStartYear("2024-28")).toBe(2024);
     expect(batchStartYear("")).toBeNull();
     expect(isJuniorBatch(undefined, "2024-28")).toBe(true);
+  });
+});
+
+describe("detained student and their section", () => {
+  const d = (iso: string) => new Date(`${iso}T00:00:00Z`);
+  const timing = {
+    semesters: [
+      { semester: 3, startDate: d("2026-07-01"), classWorkStart: d("2026-07-06"), classWorkEnd: d("2026-11-21"), endDate: d("2026-12-12"), academicYear: "2026-27" },
+      { semester: 4, startDate: d("2026-12-21"), classWorkStart: d("2026-12-21"), classWorkEnd: d("2027-04-10"), endDate: d("2027-04-30"), academicYear: "2026-27" },
+    ],
+  } as never;
+
+  it("stays in the section until the Class-Work End of the semester they are detained in", () => {
+    expect(detainedStay(timing, new Date("2026-10-07T06:00:00Z"))).toEqual({ leaveNow: false, until: "2026-11-21" });
+    expect(detainedStay(timing, new Date("2026-07-02T06:00:00Z"))).toEqual({ leaveNow: false, until: "2026-11-21" }); // opened, before class work
+  });
+  it("leaves at once when class work is already over, and stays when no semester dates are set", () => {
+    expect(detainedStay(timing, new Date("2026-12-01T06:00:00Z"))).toEqual({ leaveNow: true, until: null }); // posting only
+    expect(detainedStay(timing, new Date("2026-12-15T06:00:00Z"))).toEqual({ leaveNow: true, until: null }); // between semesters
+    expect(detainedStay(null, now)).toEqual({ leaveNow: false, until: null });
+  });
+  it("records where they were and when they leave; leaving now empties the section", () => {
+    const stays = planDetain({ ...regular, batch: "2024-28", secondaryDepartment: null }, { now, reason: "attendance", stay: { leaveNow: false, until: "2026-11-21" } });
+    expect(stays.ok && stays.update).toMatchObject({ detainedUntil: "2026-11-21", detainedFromBatch: "2024-28", detainedFromCourseId: "c1" });
+    expect(stays.ok && stays.update).not.toHaveProperty("section");
+    const leaves = planDetain(regular, { now, reason: "attendance", stay: { leaveNow: true, until: null } });
+    expect(leaves.ok && leaves.update).toMatchObject({ section: "", labBatch: "", detainedFromSection: "A" });
+  });
+  it("is due to leave only the day after the Class-Work End, once", () => {
+    const s = { status: "DETAINED", section: "A", detainedUntil: "2026-11-21" };
+    expect(dueToLeaveSection(s, "2026-11-21")).toBe(false);
+    expect(dueToLeaveSection(s, "2026-11-22")).toBe(true);
+    expect(dueToLeaveSection({ ...s, section: "" }, "2026-11-22")).toBe(false);
+    expect(dueToLeaveSection({ ...s, detainedUntil: null }, "2027-01-01")).toBe(false);
+    expect(dueToLeaveSection({ ...s, status: "REGULAR" }, "2026-11-22")).toBe(false);
+  });
+  it("placement marks the student as repeating from their old batch", () => {
+    const p = planPlacement({ ...detained, section: "", batch: "2023-27" }, { ...target, batch: "2024-28" }, { now });
+    expect(p.ok && p.update).toMatchObject({ status: "REGULAR", repeatingFromBatch: "2023-27", batch: "2024-28", detainedUntil: null });
   });
 });

@@ -323,6 +323,7 @@ function PrincipalStudentsContent() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={setActiveTab} />
+            <Button variant="outline" asChild><Link href="/principal/detained-students">Detained &amp; Discontinued</Link></Button>
             {/* The College Admin also runs the College Office's student import (add, map Regd. Nos, update, sync with the final list). */}
             {isCollegeAdmin && activeTab === "roster" && (
               <Button variant="outline" asChild>

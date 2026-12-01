@@ -5,6 +5,7 @@ import { toRoman } from "@/lib/academic/format";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Shuffle, Pencil, ArrowRightLeft, CalendarCheck, Search, Filter, Users } from "lucide-react";
+import Link from "next/link";
 import { PageHeader } from "@/components/shared/PageHeader";
 import type { Column } from "@/components/shared/DataTable";
 import { Pagination } from "@/components/shared/Pagination";
@@ -1267,7 +1268,12 @@ function HodStudentsContent() {
     <PageHeader
       title="Students"
       description="View and manage the student records of your department and its associated branches."
-      actions={<StudentsViewTabs tabs={HOD_VIEWS} value={view} onChange={changeView} />}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <StudentsViewTabs tabs={HOD_VIEWS} value={view} onChange={changeView} />
+          <Button variant="outline" asChild><Link href="/hod/detained-students">Detained &amp; Discontinued</Link></Button>
+        </div>
+      }
     />
   );
 

@@ -237,6 +237,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Promotion and Graduated Students live as sub-tabs (top-right pills) inside the Students page itself - see
   // PrincipalStudentsPage; /principal/promotions and /principal/graduates still work as direct routes.
   { label: "Students", href: "/principal/students", iconName: "GraduationCap", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Students", movedFrom: ["Academics", "Academic Management"] },
+  { label: "Detained & Discontinued", href: "/principal/detained-students", iconName: "UserMinus", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   // Was "Attendance Reports": every class-attendance report (Students / Faculty not posted / Edit Attendance tabs) -
   // see principal/attendance-reports/page.tsx. The old routes still work standalone for existing links.
   { label: "Student Attendance", href: "/principal/attendance-reports", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
@@ -271,6 +272,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Only ever shows the Principal/VP's OWN emergency purchase requests - not something College Admin raises.
   { label: "Purchase Clearance", href: "/principal/purchase-clearance", iconName: "Receipt", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Budget & Purchase", "Payroll & Budget"] },
   { label: "Payroll", href: "/principal/payroll", iconName: "Landmark", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Budget & Purchase", "Payroll & Budget"] },
+  { label: "Fee Permissions", href: "/principal/fee-permissions", iconName: "CalendarClock", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Circulars", href: "/principal/circulars", iconName: "Megaphone", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Administration", movedFrom: ["Staff & HR", "Staff & HR Management"] },
   // Read-only list of the incidents College Office / College Admin record (red dot = not opened yet). Also what a
   // College Admin sees while working as Principal - they record incidents only from "My Work".
@@ -295,6 +297,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Grouped by who a page is about (Dec 2026): Students, Faculty, Academics, Department (its own setup), then Budget,
   // Recruitment, My Work. `movedFrom` keeps each moved page hidden for a college that hid its old group.
   { label: "Students", href: "/hod/students", iconName: "GraduationCap", roles: ["HOD"], section: "Students", module: "students", movedFrom: ["Department"] },
+  { label: "Detained & Discontinued", href: "/hod/detained-students", iconName: "UserMinus", roles: ["HOD"], module: "students" },
   // Was "Attendance Reports": every class-attendance report (Students / Faculty not posted / Edit Attendance tabs) -
   // see hod/attendance-reports/page.tsx. The old report routes still work standalone for existing links.
   { label: "Student Attendance", href: "/hod/attendance-reports", iconName: "CalendarRange", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
@@ -302,6 +305,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Import Student Attendance", href: "/hod/student-attendance-import", iconName: "Upload", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Mentoring", href: "/hod/mentoring", iconName: "UserCheck", roles: ["HOD"], module: "students", movedFrom: ["Department"] },
   { label: "Student Permissions", href: "/hod/student-permissions", iconName: "ShieldCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
+  { label: "Fee Permissions", href: "/hod/fee-permissions", iconName: "CalendarClock", roles: ["HOD"] },
   { label: "Certificate Requests", href: "/hod/certificate-requests", iconName: "FileCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
   // No separate "Supporting Staff" item: it is a tab on the Faculty page
   // (hod/faculty/page.tsx), and isNavItemActive keeps Faculty highlighted there.
@@ -357,6 +361,7 @@ export const NAV_ITEMS: NavItem[] = [
   // OfficeStudentsPage. /college-office/graduates still works as a direct
   // route for any existing bookmarks/links.
   { label: "Students", href: "/college-office/students", iconName: "GraduationCap", roles: ["COLLEGE_OFFICE"], section: "Students" },
+  { label: "Detained & Discontinued", href: "/college-office/detained-students", iconName: "UserMinus", roles: ["COLLEGE_OFFICE"] },
   { label: "Class Timings", href: "/college-office/timings", iconName: "Clock", roles: ["COLLEGE_OFFICE"] },
   { label: "Holidays", href: "/college-office/holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
   { label: "Supporting Staff", href: "/college-office/non-technical-staff", iconName: "UsersRound", roles: ["COLLEGE_OFFICE"], section: "Staff" },
@@ -367,6 +372,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Payroll", href: "/college-office/payroll", iconName: "Landmark", roles: ["COLLEGE_OFFICE"] },
   { label: "Fees", href: "/college-office/fees", iconName: "IndianRupee", roles: ["COLLEGE_OFFICE"] },
   { label: "Fee Concession Requests", href: "/college-office/fees/concessions", iconName: "HandCoins", roles: ["COLLEGE_OFFICE"] },
+  { label: "Fee Permissions", href: "/college-office/fees/permissions", iconName: "CalendarClock", roles: ["COLLEGE_OFFICE"] },
   { label: "Hiring Pipeline", href: "/college-office/pipeline", iconName: "GitBranch", roles: ["COLLEGE_OFFICE"], section: "Hiring" },
   { label: "Candidates", href: "/college-office/candidates", iconName: "UserCog", roles: ["COLLEGE_OFFICE"] },
   // Student attendance reports with filters, view-only for the whole college.
