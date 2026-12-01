@@ -237,6 +237,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Promotion and Graduated Students live as sub-tabs (top-right pills) inside the Students page itself - see
   // PrincipalStudentsPage; /principal/promotions and /principal/graduates still work as direct routes.
   { label: "Students", href: "/principal/students", iconName: "GraduationCap", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Students", movedFrom: ["Academics", "Academic Management"] },
+  { label: "Detained & Discontinued", href: "/principal/detained-students", iconName: "UserMinus", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   // Was "Attendance Reports": every class-attendance report (Students / Faculty not posted / Edit Attendance tabs) -
   // see principal/attendance-reports/page.tsx. The old routes still work standalone for existing links.
   { label: "Student Attendance", href: "/principal/attendance-reports", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
@@ -296,6 +297,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Grouped by who a page is about (Dec 2026): Students, Faculty, Academics, Department (its own setup), then Budget,
   // Recruitment, My Work. `movedFrom` keeps each moved page hidden for a college that hid its old group.
   { label: "Students", href: "/hod/students", iconName: "GraduationCap", roles: ["HOD"], section: "Students", module: "students", movedFrom: ["Department"] },
+  { label: "Detained & Discontinued", href: "/hod/detained-students", iconName: "UserMinus", roles: ["HOD"], module: "students" },
   // Was "Attendance Reports": every class-attendance report (Students / Faculty not posted / Edit Attendance tabs) -
   // see hod/attendance-reports/page.tsx. The old report routes still work standalone for existing links.
   { label: "Student Attendance", href: "/hod/attendance-reports", iconName: "CalendarRange", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
@@ -359,6 +361,7 @@ export const NAV_ITEMS: NavItem[] = [
   // OfficeStudentsPage. /college-office/graduates still works as a direct
   // route for any existing bookmarks/links.
   { label: "Students", href: "/college-office/students", iconName: "GraduationCap", roles: ["COLLEGE_OFFICE"], section: "Students" },
+  { label: "Detained & Discontinued", href: "/college-office/detained-students", iconName: "UserMinus", roles: ["COLLEGE_OFFICE"] },
   { label: "Semester Timings", href: "/college-office/timings", iconName: "Clock", roles: ["COLLEGE_OFFICE"] },
   { label: "Holidays", href: "/college-office/holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
   { label: "Supporting Staff", href: "/college-office/non-technical-staff", iconName: "UsersRound", roles: ["COLLEGE_OFFICE"], section: "Staff" },
