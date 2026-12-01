@@ -63,7 +63,7 @@ export function AttendanceTimingsCard() {
       <CardContent className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="att-start">Start Time</Label>
+            <Label htmlFor="att-start">Check-In Time</Label>
             <Input id="att-start" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
           </div>
           <div className="space-y-1.5">
@@ -71,7 +71,7 @@ export function AttendanceTimingsCard() {
             <Input id="att-grace" type="number" min={0} max={MAX_GRACE_MINUTES} value={grace} onChange={(e) => setGrace(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="att-end">End Time</Label>
+            <Label htmlFor="att-end">Check-Out Time</Label>
             <Input id="att-end" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
             <p className="text-xs text-muted-foreground">
               {endTime
