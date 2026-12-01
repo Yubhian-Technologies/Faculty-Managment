@@ -384,6 +384,8 @@ function repeatTableHeaders(target: HTMLElement, pageHeightPx: number, laterPage
 }
 
 export interface PdfRenderOptions {
+  /** A4 landscape pages (297 x 210 mm); the HTML must be laid out 297mm wide (buildReportPdfHtml's `landscape`). */
+  landscape?: boolean;
   /** Keep the whole document on ONE A4 page: when it is taller than a page it is scaled down (never cut, never split),
    *  centred, instead of continuing on a second page. A document that already fits is left at full size. */
   fitOnePage?: boolean;
@@ -407,7 +409,7 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
   document.body.appendChild(container);
 
   const iframe = document.createElement("iframe");
-  iframe.style.width = "210mm";
+  iframe.style.width = opts.landscape ? "297mm" : "210mm";
   iframe.style.border = "none";
   container.appendChild(iframe);
 
@@ -430,8 +432,10 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
     // height is rounded UP rather than down - rounding down shaved the last
     // line (the footer) off the final page.
     const widthCss = Math.ceil(target.getBoundingClientRect().width);
-    const pxPerMm = (widthCss * RENDER_SCALE) / A4_WIDTH_MM;
-    const pageHeightPx = A4_HEIGHT_MM * pxPerMm;
+    const pageWmm = opts.landscape ? A4_HEIGHT_MM : A4_WIDTH_MM;
+    const pageHmm = opts.landscape ? A4_WIDTH_MM : A4_HEIGHT_MM;
+    const pxPerMm = (widthCss * RENDER_SCALE) / pageWmm;
+    const pageHeightPx = pageHmm * pxPerMm;
 
     // Repeat table headers on continuation pages BEFORE measuring the final
     // layout (it inserts rows, so the height and break positions change).
@@ -460,7 +464,7 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
     // Android browsers at ~16.7M pixels, i.e. only a few pages - so a long
     // resume came out blank/truncated past that point. A single page is always
     // well inside every browser's limit, so the full document is always kept.
-    const pdf = existingPdf ?? new jsPDF({ unit: "mm", format: "a4" });
+    const pdf = existingPdf ?? new jsPDF({ unit: "mm", format: "a4", orientation: opts.landscape ? "landscape" : "portrait" });
     let pageHeaderImg: string | null = null;
     if (pageHeaderEl && breaks.length > 1) {
       const headTop = pageHeaderEl.getBoundingClientRect().top - target.getBoundingClientRect().top;
@@ -489,15 +493,15 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
         scrollY: 0,
       }));
       const imgData = canvas.toDataURL("image/jpeg", 0.95);
-      if (existingPdf || i > 0) pdf.addPage();
+      if (existingPdf || i > 0) pdf.addPage("a4", opts.landscape ? "landscape" : "portrait");
       const offsetMm = i > 0 && pageHeaderImg ? pageHeaderMm : 0;
-      if (offsetMm > 0 && pageHeaderImg) pdf.addImage(pageHeaderImg, "JPEG", 0, 0, A4_WIDTH_MM, pageHeaderMm);
+      if (offsetMm > 0 && pageHeaderImg) pdf.addImage(pageHeaderImg, "JPEG", 0, 0, pageWmm, pageHeaderMm);
       if (opts.fitOnePage && sliceHeightPx > pageHeightPx) {
         // Taller than one page: shrink uniformly so every line still shows, centred across the page width.
         const f = pageHeightPx / sliceHeightPx;
-        pdf.addImage(imgData, "JPEG", (A4_WIDTH_MM - A4_WIDTH_MM * f) / 2, 0, A4_WIDTH_MM * f, A4_HEIGHT_MM);
+        pdf.addImage(imgData, "JPEG", (pageWmm - pageWmm * f) / 2, 0, pageWmm * f, pageHmm);
       } else {
-        pdf.addImage(imgData, "JPEG", 0, offsetMm, A4_WIDTH_MM, sliceHeightPx / pxPerMm);
+        pdf.addImage(imgData, "JPEG", 0, offsetMm, pageWmm, sliceHeightPx / pxPerMm);
       }
 
       // Stamp invisible clickable hyperlink rectangles over each link on this page

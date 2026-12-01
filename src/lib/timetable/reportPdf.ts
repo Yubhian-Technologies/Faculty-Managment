@@ -18,6 +18,8 @@ export interface ReportPdfOptions {
   subtitle?: string;
   /** Pre-built `<table class="report">` markup (see reportTableHtml). */
   bodyHtml: string;
+  /** A4 landscape (297mm wide) instead of portrait - render with renderHtmlToPdf(..., { landscape: true }). */
+  landscape?: boolean;
 }
 
 /** One table cell of the report: bordered, vertically centred like the class timetable's cells. */
@@ -47,10 +49,10 @@ export function buildReportPdfHtml(opts: ReportPdfOptions): string {
   <meta charset="UTF-8">
   <title>${escapeHtml(opts.title)}</title>
   <style>
-    @page { size: A4 portrait; margin: 0; }
+    @page { size: A4 ${opts.landscape ? "landscape" : "portrait"}; margin: 0; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; font-size: 11px; line-height: 1.3; }
-    .page { width: 210mm; margin: 0 auto; padding: 10mm 10mm 14mm; }
+    .page { width: ${opts.landscape ? "297mm" : "210mm"}; margin: 0 auto; padding: ${opts.landscape ? "8mm 10mm 10mm" : "10mm 10mm 14mm"}; }
     .letterhead { width: 100%; border: 0; }
     .logo-cell { width: 26mm; vertical-align: middle; text-align: center; }
     .logo-cell img { max-width: 24mm; max-height: 24mm; object-fit: contain; }
