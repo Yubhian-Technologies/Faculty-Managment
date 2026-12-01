@@ -69,6 +69,9 @@ interface CurrentAssignmentLike {
   // Derived by the server (lib/teaching/assignmentSemester.ts): its semester has ended - listed under Previous,
   // kept as it was.
   semesterEnded?: boolean;
+  /** The live assignment's own semester / academic year (a finished semester's row shows them). */
+  timetableSemester?: number | null;
+  academicYear?: string;
   passPercentage?: number;
   studentFeedback?: number;
 }
@@ -81,12 +84,13 @@ interface StaticCourseLike {
 
 function toRow(a: CurrentAssignmentLike, department?: string): TeachingLoadRow {
   return {
-    academicYear: a.assignmentAcademicYear,
+    // A finished semester's live assignment (Previous) shows which semester / year it was.
+    academicYear: a.assignmentAcademicYear ?? (a.semesterEnded ? a.academicYear : undefined),
     courseName: a.courseName,
     department,
     year: a.year,
     section: a.sectionName,
-    semester: a.assignmentSemester,
+    semester: a.assignmentSemester ?? (a.semesterEnded && a.timetableSemester != null ? `Semester ${a.timetableSemester}` : undefined),
     subjectName: a.subjectName,
     shortCode: a.shortCode || a.subjectCode,
     subject: a.subjectCode ? `${a.subjectName ?? ""} (${a.subjectCode})`.trim() : a.subjectName,
