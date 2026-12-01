@@ -240,7 +240,7 @@ export function StudentFormDialog({ open, onOpenChange, student, onSaved, rollEd
           <DialogDescription>
             {editTarget
               ? "The same fields as the roster import. Department and Academic Year are shown for context - moving a student between them is done through sectioning and promotion, not here."
-              : "The same fields as the roster import. The student is added as unassigned - the department assigns their section later."}
+              : "The same fields as the roster import. The student is added without a section; the department or College Office can assign one later."}
           </DialogDescription>
         </DialogHeader>
 
