@@ -91,7 +91,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department" }: 
         .filter((s) => !s.id.startsWith("substitute_"))
         .filter((s) => !nonTeaching.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad);
       if (shown.length === 0) {
-        toast({ title: "No timetable yet", description: `${facultyDisplayName(f)} has no periods placed this week.` });
+        toast({ title: "No classes this week", description: `${facultyDisplayName(f)} has no classes this week - no periods are placed, or class work has ended for their semesters.` });
         return;
       }
 
