@@ -18,7 +18,7 @@ import { HistoryTab } from "./HistoryTab";
 
 // Day Report: any previous day (Day) and a range of days (History) - the HOD's department, or (collegeWide: Principal /
 // VP / College Admin) the whole college with a Department picker that narrows every panel, the PDF and Excel. The
-// date, tab and department sit in the URL (?date=&tab=&department=) so a day can be shared or reopened. Defaults to
+// date, tab and filter sit in the URL (?date=&tab=&course=&year=&branch=) so a day can be shared or reopened. Defaults to
 // the last weekday before today.
 
 const istToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -35,18 +35,33 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
   const asked = params.get("date") ?? "";
   const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= today ? asked : lastClassDay(today);
   const tab = params.get("tab") === "history" ? "history" : "day";
-  const pickedDept = collegeWide ? (params.get("department") ?? "") : "";
+  // Whole-college report: the dashboard's Course / Year / Branch filter (the older ?department= reads as the branch).
+  const pickedCourse = collegeWide ? (params.get("course") ?? "") : "";
+  const pickedYear = collegeWide && /^[1-6]$/.test(params.get("year") ?? "") ? (params.get("year") as string) : "";
+  const pickedDept = collegeWide ? (params.get("branch") ?? params.get("department") ?? "") : "";
+  const filterQs = [pickedCourse && `course=${encodeURIComponent(pickedCourse)}`, pickedYear && `year=${pickedYear}`, pickedDept && `branch=${encodeURIComponent(pickedDept)}`].filter(Boolean).join("&");
+  const choices = useQuery({
+    queryKey: ["dayreport", "filters"], enabled: collegeWide, staleTime: 10 * 60_000,
+    queryFn: () => getJson<{ combos: { course: string; year: number; branch: string }[]; codes: Record<string, string> }>("/api/college/principal/dashboard?part=filters"),
+  });
   const [busy, setBusy] = useState(false);
   const queryClient = useQueryClient();
   const { collegeInfo } = useCollegeInfo();
   const ownDepartment = useAuthStore((st) => st.user?.department ?? "");
-  const department = collegeWide ? (pickedDept || "Whole College") : ownDepartment;
+  const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
+  const department = collegeWide
+    ? ([pickedCourse, pickedYear && `${ROMAN[Number(pickedYear)]} Year`, pickedDept].filter(Boolean).join(" · ") || "Whole College")
+    : ownDepartment;
 
-  const go = (next: { date?: string; tab?: string; department?: string }) => {
+  const go = (next: { date?: string; tab?: string; course?: string; year?: string; branch?: string }) => {
     const sp = new URLSearchParams(params.toString());
     if (next.date) sp.set("date", next.date);
     if (next.tab) sp.set("tab", next.tab);
-    if (next.department !== undefined) { if (next.department) sp.set("department", next.department); else sp.delete("department"); }
+    for (const k of ["course", "year", "branch"] as const) {
+      const v = next[k];
+      if (v !== undefined) { if (v) sp.set(k, v); else sp.delete(k); }
+    }
+    if (next.branch !== undefined) sp.delete("department");
     router.replace(`${pathname}?${sp.toString()}`, { scroll: false });
   };
   // Once, on open: put the default date in the URL so the day can be shared / reopened.
@@ -54,13 +69,19 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
   useEffect(() => { if (!params.get("date")) go({ date }); }, []);
 
   const q = useQuery({
-    queryKey: ["dayreport", "day", api, pickedDept, date],
+    queryKey: ["dayreport", "day", api, filterQs, date],
     enabled: tab === "day",
     staleTime: date === today ? 60_000 : 10 * 60_000,
-    queryFn: () => getJson<DayData>(`${api}?date=${date}${pickedDept ? `&department=${encodeURIComponent(pickedDept)}` : ""}`),
+    queryFn: () => getJson<DayData>(`${api}?date=${date}${filterQs ? `&${filterQs}` : ""}`),
   });
-  // The Department picker's choices: every department with sections (the day keeps the full list even when narrowed).
-  const deptOptions = [...(q.data?.departments ?? [])].sort();
+  // The filter's choices: only combinations that have sections (a year once the course is picked, a branch once both).
+  const combos = choices.data?.combos ?? [];
+  const up = (x: string) => x.trim().toUpperCase().replace(/\s+/g, " ");
+  const courseOptions = [...new Map(combos.map((c) => [up(c.course), c.course])).values()].sort();
+  const yearOptions = [...new Set(combos.filter((c) => !pickedCourse || up(c.course) === up(pickedCourse)).map((c) => c.year))].sort((a, b) => a - b);
+  const branchOptions = [...new Set(combos.filter((c) => (!pickedCourse || up(c.course) === up(pickedCourse)) && (!pickedYear || c.year === Number(pickedYear))).map((c) => c.branch))]
+    .sort((a, b) => (choices.data?.codes[a] ?? a).localeCompare(choices.data?.codes[b] ?? b));
+  const selectCls = "h-10 w-full rounded-lg border bg-background px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 sm:w-auto sm:min-w-[170px]";
 
   function exportDay(kind: "xlsx" | "pdf") {
     const d = q.data;
@@ -91,18 +112,35 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
   return (
     <div className="max-w-7xl space-y-5">
       <PageHeader title="Day Report" description={collegeWide
-        ? "Everything that happened in the college on a day, or over a range of days - the whole college or one department."
+        ? "Everything that happened in the college on a day, or over a range of days - the whole college, or narrowed by course, year and branch."
         : "Everything that happened in your department on a day, or over a range of days."} />
       {collegeWide && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium">Department</span>
-          <select aria-label="Department" value={pickedDept} onChange={(e) => go({ department: e.target.value })}
-            className="h-9 min-w-[220px] rounded-md border bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30">
-            <option value="">Whole College</option>
-            {(deptOptions.length ? deptOptions : pickedDept ? [pickedDept] : []).map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-          {!pickedDept && <span className="text-xs text-muted-foreground">The whole college takes longer the first time a day is opened.</span>}
-        </div>
+        <section aria-label="Filter" className="sticky top-16 z-10 rounded-2xl border bg-card/95 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/85">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex w-full flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-auto">Course
+              <select className={selectCls} value={pickedCourse} onChange={(e) => go({ course: e.target.value, year: "", branch: "" })}>
+                <option value="">All Courses</option>
+                {courseOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            <label className="flex w-full flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-auto">Year
+              <select className={selectCls} value={pickedYear} onChange={(e) => go({ year: e.target.value, branch: "" })}>
+                <option value="">All Years</option>
+                {yearOptions.map((y) => <option key={y} value={String(y)}>{ROMAN[y] ?? y} Year</option>)}
+              </select>
+            </label>
+            <label className="flex w-full flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-auto">Branch
+              <select className={selectCls} value={pickedDept} onChange={(e) => go({ branch: e.target.value })}>
+                <option value="">All Branches</option>
+                {(branchOptions.length ? branchOptions : pickedDept ? [pickedDept] : []).map((b) => <option key={b} value={b}>{choices.data?.codes[b] ? `${choices.data.codes[b]} - ${b}` : b}</option>)}
+              </select>
+            </label>
+            <div className="flex min-h-10 flex-1 flex-wrap items-center justify-between gap-2">
+              <span className="text-sm text-muted-foreground">Showing: <b className="font-semibold text-foreground">{department}</b>{!filterQs && " · the whole college takes longer the first time a day is opened"}</span>
+              {filterQs && <Button variant="outline" size="sm" onClick={() => go({ course: "", year: "", branch: "" })}>Clear</Button>}
+            </div>
+          </div>
+        </section>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-sm" role="tablist" aria-label="Day or history">
@@ -127,7 +165,7 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
       </div>
       {tab === "day"
         ? <DayTab data={q.data} loading={q.isLoading} error={q.isError} onRetry={() => void q.refetch()} department={pickedDept} />
-        : <HistoryTab today={today} api={api} department={pickedDept} onOpenDay={(d) => go({ date: d, tab: "day" })} />}
+        : <HistoryTab today={today} api={api} filterQs={filterQs} onOpenDay={(d) => go({ date: d, tab: "day" })} />}
     </div>
   );
 }
