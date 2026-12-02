@@ -248,7 +248,7 @@ export function DetainedRegister() {
                       <th className="px-3 py-2 font-medium">Name</th>
                       <th className="px-3 py-2 font-medium">Department</th>
                       <th className="px-3 py-2 font-medium">Year</th>
-                      {tab === "TO_PLACE" && <><th className="px-3 py-2 font-medium">From Section</th><th className="px-3 py-2 font-medium">Batch</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Detained On</th><th className="px-3 py-2 font-medium">Standing</th><th className="px-3 py-2" /></>}
+                      {tab === "TO_PLACE" && <><th className="px-3 py-2 font-medium">From Section</th><th className="px-3 py-2 font-medium">Batch</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Detained On</th><th className="px-3 py-2 font-medium">Semester Missed</th><th className="px-3 py-2 font-medium">Standing</th><th className="px-3 py-2" /></>}
                       {tab === "REPEATING" && <><th className="px-3 py-2 font-medium">Section Now</th><th className="px-3 py-2 font-medium">Earlier</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Placed On</th></>}
                       {tab === "DISCONTINUED" && <><th className="px-3 py-2 font-medium">Last Section</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Discontinued On</th><th className="px-3 py-2 text-right font-medium">Fee Balance</th>{q.data?.canReinstate && <><th className="px-3 py-2" /><th className="px-3 py-2" /></>}</>}
                       {tab === "REINSTATED" && <><th className="px-3 py-2 font-medium">Section Now</th><th className="px-3 py-2 font-medium">Reason (Discontinued)</th><th className="px-3 py-2 font-medium">Reinstated On</th></>}
@@ -267,6 +267,7 @@ export function DetainedRegister() {
                           <td className="px-3 py-2">{r.batch || "-"}</td>
                           <td className="max-w-[16rem] px-3 py-2 text-muted-foreground">{r.reason || "-"}</td>
                           <td className="px-3 py-2">{r.date ? dmy(r.date) : "-"}</td>
+                          <td className="px-3 py-2">{r.detainedSemester ? `Semester ${r.detainedSemester}` : "-"}</td>
                           <td className="px-3 py-2">{r.stillInSection ? <Badge variant="outline">{standing(r)}</Badge> : <Badge variant="secondary">Out of Section</Badge>}</td>
                           <td className="px-3 py-2 text-right"><Button size="sm" variant="ghost" onClick={() => { setRemoveRow(r); setDialog("REMOVE"); }}>Remove</Button></td>
                         </>}

@@ -5,7 +5,7 @@ import type { StudentRecord } from "@/types";
 // assignments resolve to a real section (department + section + year); a shared-first-year student filed under
 // their common department carries this section's branch as `secondaryDepartment` - matched separately and merged,
 // or the roster would come up empty. Scoped by `courseId` too: a department can run a same-named section under
-// more than one course.
+// more than one course. Detained students are left out (they sit no exams of the semester).
 
 export async function sectionRoster(
   collegeRef: FirebaseFirestore.DocumentReference,
@@ -23,6 +23,8 @@ export async function sectionRoster(
   for (const d of [...a.docs, ...b.docs]) {
     if (seen.has(d.id)) continue;
     seen.add(d.id);
+    // A detained student writes none of this semester's exams and gets no marks sheet row for it.
+    if ((d.data() as { status?: string }).status === "DETAINED") continue;
     students.push({ id: d.id, ...d.data() } as StudentRecord);
   }
   return students.sort((x, y) => compareStudentsForList({ id: x.id, rollNumber: x.rollNumber, name: x.name }, { id: y.id, rollNumber: y.rollNumber, name: y.name }));

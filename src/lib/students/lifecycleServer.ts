@@ -9,7 +9,7 @@ import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 import { releaseClassRepresentative, restoreClassRepresentative, sectionOf } from "@/lib/students/sectionOfStudent";
 import { detainedStay, leaveSectionUpdate, planDetain, planPlacement } from "@/lib/students/lifecycle";
-import { loadEffectiveTiming } from "@/lib/college/semester";
+import { loadEffectiveTiming, resolveCurrentSemester } from "@/lib/college/semester";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { batchNotify } from "@/lib/notify";
 import { dmy } from "@/lib/utils";
@@ -100,7 +100,7 @@ export async function applyLifecycle(
     if (!reason) return { ok: false, status: 400, error: "Enter the reason for detaining the student." };
     const timing = await timingOf(db, actor.collegeId, cache, student.courseId, student.year);
     const stay = detainedStay(timing, now);
-    const plan = planDetain(student, { now, reason, stay });
+    const plan = planDetain(student, { now, reason, stay, semester: resolveCurrentSemester(timing, now) });
     if (!plan.ok) return { ok: false, status: 400, error: plan.reason };
     const section = await sectionOf(collegeRef, student);
     batch.update(studentRef, plan.update);
@@ -134,7 +134,9 @@ export async function applyLifecycle(
     if (cache.hodCheck && !cache.hodCheck(target.department, target.year)) {
       return { ok: false, status: 403, error: "That section is outside your department." };
     }
+    const targetTiming = await timingOf(db, actor.collegeId, cache, target.courseId, target.year);
     const plan = planPlacement(student, target, {
+      targetSemester: resolveCurrentSemester(targetTiming, now),
       studentCatalogId: student.courseId ? await catalogOf(collegeRef, cache, student.courseId) : undefined,
       targetCatalogId: target.courseId ? await catalogOf(collegeRef, cache, target.courseId) : undefined,
       now,
@@ -196,7 +198,7 @@ export async function applyLifecycle(
         status: "REGULAR", updatedAt: now,
         detainedAt: gone, detainedReason: gone, detainedFromYear: gone, detainedFromSection: gone, detainedFromDepartment: gone,
         detainedFromSecondaryDepartment: gone, detainedFromCourseId: gone, detainedFromBatch: gone, detainedUntil: gone, detainedOutAt: gone,
-        labBatchBeforeExit: gone, classRepBeforeExit: gone,
+        labBatchBeforeExit: gone, classRepBeforeExit: gone, detainedSemester: gone,
       };
       let restored = !left;
       if (left && student.detainedFromSection) {

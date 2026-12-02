@@ -99,3 +99,24 @@ describe("detained student and their section", () => {
     expect(p.ok && p.update).toMatchObject({ status: "REGULAR", repeatingFromBatch: "2023-27", batch: "2024-28", detainedUntil: null });
   });
 });
+
+describe("a detention misses one semester", () => {
+  const student = { status: "DETAINED" as const, year: 2, department: "CSE", section: "", courseId: "c", batch: "2024-2028", detainedSemester: 4 };
+  const target = { name: "A", year: 2, department: "CSE", courseId: "c", courseName: "BTech", batch: "2025-2029" };
+  const now = new Date("2026-12-01T00:00:00Z");
+
+  it("records the semester they were detained in", () => {
+    const p = planDetain({ status: "REGULAR", year: 2, department: "CSE", section: "A", courseId: "c" } as never, { now, reason: "x", semester: 4 });
+    expect(p.ok && p.update.detainedSemester).toBe(4);
+  });
+  it("refuses a placement into a batch still in an earlier semester", () => {
+    const p = planPlacement(student as never, target as never, { now, targetSemester: 3 });
+    expect(p).toMatchObject({ ok: false });
+    expect(!p.ok && p.reason).toMatch(/Semester 3.*Semester 4/);
+  });
+  it("allows it once the batch is at, or past, that semester, or when unknown", () => {
+    expect(planPlacement(student as never, target as never, { now, targetSemester: 4 }).ok).toBe(true);
+    expect(planPlacement(student as never, target as never, { now, targetSemester: null }).ok).toBe(true);
+    expect(planPlacement({ ...student, detainedSemester: undefined } as never, target as never, { now, targetSemester: 1 }).ok).toBe(true);
+  });
+});

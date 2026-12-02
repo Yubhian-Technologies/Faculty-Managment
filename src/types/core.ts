@@ -3188,6 +3188,8 @@ export interface StudentRecord {
   // The daily sweep (lib/students/detainedSweep.ts) takes them out of the section the day after. null = not known
   // (no semester dates) - they stay until taken out by hand or placed.
   detainedUntil?: string | null;
+  // The semester they were detained in (no exams or result for it; they study it again with the junior batch).
+  detainedSemester?: number;
   detainedOutAt?: Timestamp; // when they left the section (roster, attendance, marks, strength of the section)
   // Placed to repeat: the batch they were detained from (the "Repeating" tag).
   repeatingFromBatch?: string;
