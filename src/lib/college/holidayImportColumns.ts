@@ -47,7 +47,7 @@ export const HOLIDAY_IMPORT_HINTS = [
   "S.No is optional - it's just for your own reference in the file and isn't stored.",
   "Occasion and Date are required for every row.",
   "Date must be in DD/MM/YYYY format (e.g. 15/08/2026).",
-  "Type must be one of National, Regional, College or Restricted (not case-sensitive) - leave blank to default to College.",
+  "Type must be one of National, Regional, College, Restricted or Festival (not case-sensitive) - leave blank to default to College.",
   "Every imported holiday is a regular holiday for faculty and students. Compensatory holidays, classwork suspensions and sem breaks are added on the Holidays page.",
   "Hostellers Outing is optional: Yes or No - are hostellers permitted to go out on that day. Blank leaves it unstated.",
 ];

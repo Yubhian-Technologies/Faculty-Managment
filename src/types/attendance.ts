@@ -157,13 +157,14 @@ export interface AttendanceSummary {
 
 // ─── Academic Calendar Holiday ─────────────────────────────────────────────────
 
-export type HolidayType = "NATIONAL" | "REGIONAL" | "COLLEGE" | "RESTRICTED";
+export type HolidayType = "NATIONAL" | "REGIONAL" | "COLLEGE" | "RESTRICTED" | "FESTIVAL";
 
 export const HOLIDAY_TYPE_LABELS: Record<HolidayType, string> = {
   NATIONAL: "National",
   REGIONAL: "Regional",
   COLLEGE: "College",
   RESTRICTED: "Restricted",
+  FESTIVAL: "Festival",
 };
 
 // Who the holiday applies to. Only "BOTH" holidays are working-day exclusions
