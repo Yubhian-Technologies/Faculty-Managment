@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { currentTimetableAcademicYear } from "@/lib/college/academicSession";
-import { parseOutingFlag } from "@/lib/college/holidayImportColumns";
+import { parseHolidayDate, parseOutingFlag } from "@/lib/college/holidayImportColumns";
 import { HOLIDAY_TYPE_LABELS } from "@/types";
 import type { HolidayType } from "@/types";
 
@@ -66,15 +66,16 @@ export async function POST(request: Request) {
         continue;
       }
       const rawDate = row.date?.trim() ?? "";
-      const date = rawDate ? new Date(rawDate) : null;
-      if (!date || Number.isNaN(date.getTime())) {
-        failed.push({ row: rowNum, identifier, error: `Date must be a valid date (e.g. 2026-08-15), got "${rawDate}"` });
+      const isoDate = parseHolidayDate(rawDate);
+      if (!isoDate) {
+        failed.push({ row: rowNum, identifier, error: `Date must be a valid date in DD/MM/YYYY format (e.g. 15/08/2026), got "${rawDate}"` });
         continue;
       }
+      const date = new Date(isoDate); // UTC midnight, same as the single Add Holiday
       const rawType = row.type?.trim() ?? "";
       const type = rawType ? TYPE_BY_INPUT.get(rawType.toLowerCase()) : "COLLEGE";
       if (!type) {
-        failed.push({ row: rowNum, identifier, error: `Type must be National, Regional, College or Restricted, got "${rawType}"` });
+        failed.push({ row: rowNum, identifier, error: `Type must be National, Regional, College, Restricted or Festival, got "${rawType}"` });
         continue;
       }
       const outing = parseOutingFlag(row.hostelersOutingAllowed);

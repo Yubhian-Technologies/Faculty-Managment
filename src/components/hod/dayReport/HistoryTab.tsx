@@ -24,14 +24,14 @@ interface HistoryData {
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const weekday = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", timeZone: "UTC" });
 
-export function HistoryTab({ today, onOpenDay }: { today: string; onOpenDay: (date: string) => void }) {
+export function HistoryTab({ today, onOpenDay, api = "/api/college/hod/day-report", filterQs = "" }: { today: string; onOpenDay: (date: string) => void; api?: string; filterQs?: string }) {
   const [range, setRange] = useState({ from: addDays(today, -6), to: today });
   const [draft, setDraft] = useState(range);
   const [preset, setPreset] = useState<"7" | "month" | "custom">("7");
   const q = useQuery({
-    queryKey: ["dayreport", "history", range.from, range.to],
+    queryKey: ["dayreport", "history", api, filterQs, range.from, range.to],
     staleTime: 10 * 60_000,
-    queryFn: () => getJson<HistoryData>(`/api/college/hod/day-report/history?from=${range.from}&to=${range.to}`),
+    queryFn: () => getJson<HistoryData>(`${api}/history?from=${range.from}&to=${range.to}${filterQs ? `&${filterQs}` : ""}`),
   });
   const d = q.data;
   const [sortF, setSortF] = useState<keyof HistoryFaculty>("notPosted");

@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/hooks/useToast";
 import { toCSV, parseCSV, downloadCSV, matchHeaders, getUnmatchedHeaders, parseExcelFile, readFileAsText } from "@/lib/utils/csv";
-import { HOLIDAY_IMPORT_COLUMNS as COLUMNS, HOLIDAY_IMPORT_HINTS as HINTS } from "@/lib/college/holidayImportColumns";
+import { HOLIDAY_IMPORT_COLUMNS as COLUMNS, HOLIDAY_IMPORT_HINTS as HINTS, parseHolidayDate } from "@/lib/college/holidayImportColumns";
+import { dmy } from "@/lib/utils";
 import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, AlertTriangle } from "lucide-react";
 
 type ParsedRow = Record<string, string>;
@@ -209,7 +210,7 @@ export default function HolidaysImportPage() {
                         <td className="p-2 text-muted-foreground">{i + 2}</td>
                         {COLUMNS.filter((c) => rows.some((r) => r[c.key])).map((c) => (
                           <td key={c.key} className={`p-2 whitespace-nowrap ${c.required && !row[c.key]?.trim() ? "text-red-600 font-medium" : ""}`}>
-                            {row[c.key] || <span className="text-muted-foreground/40">-</span>}
+                            {(c.key === "date" && row.date ? dmy(parseHolidayDate(row.date)) || row.date : row[c.key]) || <span className="text-muted-foreground/40">-</span>}
                           </td>
                         ))}
                       </tr>
