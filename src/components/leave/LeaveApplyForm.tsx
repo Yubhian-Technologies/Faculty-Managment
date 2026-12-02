@@ -298,7 +298,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
     if (value === "SH") setFullDayMode("RANGE");
   }
 
-  // Standard leave types only (never "Other" or "Summer Vacation" - see
+  // Every leave type except Summer Vacation ("Other" included - see
   // PeriodSubstitution in types/leave.ts) - fetches which of the requester's
   // own teaching periods fall within this date range and who in their
   // department is free to cover each one. Empty for a non-teaching requester
@@ -307,7 +307,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
   // college's own declared break, there's nothing to arrange substitute
   // coverage for.
   useEffect(() => {
-    if (!leaveTypeCode || leaveTypeCode === "OTHER" || leaveTypeCode === "SH" || !fromDate || !toDate || toDate < fromDate) {
+    if (!leaveTypeCode || leaveTypeCode === "SH" || !fromDate || !toDate || toDate < fromDate) {
       setPeriods([]);
       setSubstituteByPeriod({});
       setSubstituteDeptFilter("");

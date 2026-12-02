@@ -330,13 +330,12 @@ export interface LeaveActionRecord {
 // ─── Period Substitution ───────────────────────────────────────────────────
 // Links a leave request to who covers a specific teaching period while the
 // requester is out - one entry per (date, TimetableSlot) the requester would
-// otherwise have taught. For standard types (CL/SL/SCL/EL/OD), the requester
-// must name a substitute for every affected period at submission time
-// (assignedBy: "APPLICANT") - see /api/leave/period-coverage and
-// applications/route.ts POST. For an "Other" request, the requester never
-// picks these; instead the HOD may optionally assign some/all of them
-// (assignedBy: "HOD") when tagging paid/unpaid and forwarding to the
-// Principal - see applications/[id]/route.ts PATCH. Either way, substitutes
+// otherwise have taught. For every type except Summer Vacation ("Other"
+// included), the requester must name a substitute for every affected period
+// at submission time (assignedBy: "APPLICANT") - see /api/leave/period-coverage
+// and applications/route.ts POST. The HOD may adjust them (assignedBy: "HOD")
+// before deciding - see applications/[id]/route.ts PATCH (an "Other" request
+// made before this rule may have none; the HOD assigns them). Either way, substitutes
 // are only notified once the request reaches a final APPROVED status (see
 // notifySubstitutes in lib/leave/periodCoverage.ts) - never on a tentative
 // pick or a forward that might still be rejected.
