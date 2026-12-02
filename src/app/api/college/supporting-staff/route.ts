@@ -166,12 +166,6 @@ export async function POST(request: Request) {
     // Held to this college's own admin-curated Designation Catalog for this
     // staffCategory, same check the bulk-import route runs - previously only
     // the Add Staff dropdown restricted this.
-    const designationResult = await resolveDesignation(db, collegeId, staffCategory, designation);
-    if ("error" in designationResult) {
-      return NextResponse.json({ error: designationResult.error }, { status: 400 });
-    }
-    const resolvedDesignation = designationResult.name;
-
     // Department is optional for Non-Technical (many of those roles - Librarian,
     // Accountant, centrally-hired staff - aren't owned by any single department),
     // but required and HOD-scope-validated for Technical, same as Faculty's POST.
@@ -214,6 +208,13 @@ export async function POST(request: Request) {
     if (session.role === "LIBRARY") {
       department = unitLabelForHeadRole("LIBRARY") ?? "Library";
     }
+
+    // Designation checked here, after the department is known: a Technical designation can be limited to departments.
+    const designationResult = await resolveDesignation(db, collegeId, staffCategory, designation, department || undefined);
+    if ("error" in designationResult) {
+      return NextResponse.json({ error: designationResult.error }, { status: 400 });
+    }
+    const resolvedDesignation = designationResult.name;
 
     // One employee-ID rule for faculty and staff (lib/firestore/employeeIds.ts):
     // not held by another staff member of this college, nor by any faculty member.

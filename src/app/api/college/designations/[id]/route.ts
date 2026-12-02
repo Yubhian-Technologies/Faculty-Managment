@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { designationKey } from "@/lib/designations/config";
-import { MANAGE_ROLES_BY_CATEGORY } from "../route";
+import { MANAGE_ROLES_BY_CATEGORY, cleanDepartmentNames } from "../route";
 import type { DesignationCadre, DesignationCategory } from "@/types";
 
 const CADRES: DesignationCadre[] = ["PROFESSOR", "ASSOCIATE_PROFESSOR", "ASSISTANT_PROFESSOR"];
@@ -17,7 +17,7 @@ export async function PATCH(
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD", "COLLEGE_OFFICE");
     const { id } = await params;
-    const body = (await readJsonBody(request)) as { name?: string; isActive?: boolean; cadre?: string | null };
+    const body = (await readJsonBody(request)) as { name?: string; isActive?: boolean; cadre?: string | null; departmentNames?: string[] };
 
     const db = getAdminDb();
     const coll = db.collection("colleges").doc(session.collegeId).collection("designations");
@@ -71,6 +71,14 @@ export async function PATCH(
       } else {
         return NextResponse.json({ error: "Invalid cadre" }, { status: 400 });
       }
+    }
+
+    if (body.departmentNames !== undefined) {
+      const departmentNames = cleanDepartmentNames(body.departmentNames);
+      if (departmentNames.length && existing.category !== "TECHNICAL") {
+        return NextResponse.json({ error: "Only Supporting Staff designations can be limited to departments" }, { status: 400 });
+      }
+      updates.departmentNames = departmentNames; // [] = every department
     }
 
     await ref.update(updates);

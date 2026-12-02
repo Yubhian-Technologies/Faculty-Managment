@@ -15,6 +15,7 @@ import { toast } from "@/hooks/useToast";
 import { parseCSV, matchHeaders, getUnmatchedHeaders, parseExcelFile, readFileAsText } from "@/lib/utils/csv";
 import { getSupportingStaffColumns, getSupportingStaffHints, getSupportingStaffSampleRows } from "@/lib/supportingStaff/csvColumns";
 import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, AlertTriangle, Pencil } from "lucide-react";
+import { useMyDepartments } from "@/hooks/useMyDepartments";
 import type { DesignationCatalogItem } from "@/types";
 
 type ParsedRow = Record<string, string>;
@@ -37,17 +38,19 @@ type FailedRow = { row: number; employeeId: string; error: string; data: ParsedR
 export default function HodSupportingStaffImportPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [designationOptions, setDesignationOptions] = useState<string[]>([]);
+  // Rows import into the HOD's own department, so offer only the designations open to it.
+  const ownDepartment = useMyDepartments()[0] ?? "";
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetch("/api/college/designations?category=TECHNICAL");
+        const res = await fetch(`/api/college/designations?category=TECHNICAL${ownDepartment ? `&department=${encodeURIComponent(ownDepartment)}` : ""}`);
         const data = await res.json() as { items?: DesignationCatalogItem[] };
         setDesignationOptions((data.items ?? []).filter((d) => d.isActive).map((d) => d.name));
       } catch {
         // Non-fatal - the Fix dialog's Designation field just stays empty.
       }
     })();
-  }, []);
+  }, [ownDepartment]);
   const COLUMNS = useMemo(() => getSupportingStaffColumns("supporting", designationOptions), [designationOptions]);
   const HINTS = useMemo(() => getSupportingStaffHints("supporting", designationOptions), [designationOptions]);
   const SAMPLE_ROWS = useMemo(() => getSupportingStaffSampleRows(designationOptions), [designationOptions]);

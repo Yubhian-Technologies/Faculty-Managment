@@ -16,13 +16,24 @@ const CATEGORY_LABELS: Record<DesignationCategory, string> = {
 export async function fetchActiveDesignationNames(
   db: FirebaseFirestore.Firestore,
   collegeId: string,
-  category: DesignationCategory
+  category: DesignationCategory,
+  // Given = only the designations open to that department (a designation with no `departmentNames` is open to all).
+  department?: string
 ): Promise<string[]> {
   const snap = await db.collection("colleges").doc(collegeId).collection("designations")
     .where("category", "==", category).where("isActive", "==", true).get();
   return snap.docs
-    .map((d) => (d.data() as { name?: string }).name)
+    .map((d) => d.data() as { name?: string; departmentNames?: string[] })
+    .filter((d) => !department || designationOpenTo(d.departmentNames, department))
+    .map((d) => d.name)
     .filter((n): n is string => !!n);
+}
+
+// A designation tagged with departments (Technical only) is open to those departments; untagged = open to all.
+export function designationOpenTo(departmentNames: string[] | undefined, department: string): boolean {
+  if (!departmentNames?.length) return true;
+  const want = department.trim().toLowerCase();
+  return departmentNames.some((n) => n.trim().toLowerCase() === want);
 }
 
 // Matches a raw designation string against an already-fetched catalog list -
@@ -59,8 +70,9 @@ export async function resolveDesignation(
   db: FirebaseFirestore.Firestore,
   collegeId: string,
   category: DesignationCategory,
-  raw: string
+  raw: string,
+  department?: string
 ): Promise<{ name: string } | { error: string }> {
-  const allowedDesignations = await fetchActiveDesignationNames(db, collegeId, category);
+  const allowedDesignations = await fetchActiveDesignationNames(db, collegeId, category, department);
   return matchDesignation(raw, allowedDesignations, category);
 }
