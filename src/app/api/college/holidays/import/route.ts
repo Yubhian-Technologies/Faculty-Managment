@@ -75,7 +75,7 @@ export async function POST(request: Request) {
       const rawType = row.type?.trim() ?? "";
       const type = rawType ? TYPE_BY_INPUT.get(rawType.toLowerCase()) : "COLLEGE";
       if (!type) {
-        failed.push({ row: rowNum, identifier, error: `Type must be National, Regional, College, Restricted or Festival, got "${rawType}"` });
+        failed.push({ row: rowNum, identifier, error: `Type must be National, Regional, College, Restricted, Festival or Public Holiday, got "${rawType}"` });
         continue;
       }
       const outing = parseOutingFlag(row.hostelersOutingAllowed);
