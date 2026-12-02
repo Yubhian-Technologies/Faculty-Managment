@@ -22,6 +22,8 @@ export const MANUAL_EDIT_WINDOW_CLOSED_MESSAGE =
   "Attendance corrections are permitted only for the current month until the 25th. The correction period has ended, and this month's attendance is now for viewing only.";
 
 export function isManualEditWindowOpen(recordDate: Date, now: Date = new Date()): boolean {
+  // Not a real date (e.g. built from an empty date box): nothing to correct - and Intl would throw on it.
+  if (Number.isNaN(recordDate.getTime())) return false;
   const record = getISTParts(recordDate);
   const today = getISTParts(now);
   return (

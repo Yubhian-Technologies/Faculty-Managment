@@ -209,8 +209,8 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     for (const e of s.entries ?? []) {
       c.total = (c.total ?? 0) + 1;
       if (e.status === "PRESENT" || isOnDutyMark(e.status)) c.present = (c.present ?? 0) + 1;
-      // Names only on an HOD's own grid (the college-wide one would carry every section's list).
-      else if (!college) (c.absent ??= []).push({ name: e.name, rollNumber: e.rollNumber });
+      // Who was absent - the grid's click shows them (whole college too: a few names per posted period).
+      else (c.absent ??= []).push({ name: e.name, rollNumber: e.rollNumber });
     }
     c.present ??= 0;
     c.onDuty = (s.entries ?? []).filter((e) => isOnDutyMark(e.status)).length;
