@@ -26,7 +26,8 @@ export interface ClassGridData {
 
 /** Today's classes, sections x periods. `departments` (Principal / VP, whole college) adds department chips that narrow
  *  the grid to one department's sections; an HOD's own grid leaves it out. */
-export function ClassGrid({ data, onMore, departments }: { data: ClassGridData; onMore?: () => void; departments?: { name: string; code: string }[] }) {
+/** `roomy`: taller, wider cells (the Principal's full-width grid). */
+export function ClassGrid({ data, onMore, departments, roomy = false }: { data: ClassGridData; onMore?: () => void; departments?: { name: string; code: string }[]; roomy?: boolean }) {
   // With many sections the grid scrolls inside the card (period row and section names stay in view), and the
   // viewer can narrow it to the sections with a period not posted yet (and, college-wide, to one department).
   const [onlyOverdue, setOnlyOverdue] = useState(false);
@@ -66,7 +67,7 @@ export function ClassGrid({ data, onMore, departments }: { data: ClassGridData; 
       {rows.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted-foreground">Every section has posted all its periods so far.</p>
       ) : (
-      <div className={cn("overflow-auto", many && "max-h-[340px] rounded-lg")}>
+      <div className={cn("overflow-auto", many && (roomy ? "max-h-[480px] rounded-lg" : "max-h-[340px] rounded-lg"))}>
         <table className="w-full border-separate border-spacing-1 text-xs">
           <thead className="sticky top-0 z-10 bg-card">
             <tr>
@@ -82,7 +83,7 @@ export function ClassGrid({ data, onMore, departments }: { data: ClassGridData; 
                 </th>
                 {data.periods.map((p) => {
                   const c = data.cells[`${s.id}|${p}`];
-                  if (!c) return <td key={p} className="h-7 min-w-10 text-center text-muted-foreground/60">–</td>;
+                  if (!c) return <td key={p} className={cn("min-w-10 text-center text-muted-foreground/60", roomy ? "h-9" : "h-7")}>–</td>;
                   const look = CELL[c.status];
                   const covered = c.covered && c.status !== "OVERDUE";
                   // Posted: the head-count, present / marked (below 75% shown amber); click for the absentees.
@@ -94,7 +95,7 @@ export function ClassGrid({ data, onMore, departments }: { data: ClassGridData; 
                     return (
                       <td key={p} title={title} className="p-0">
                         <button type="button" onClick={() => setPicked(picked === key ? null : key)}
-                          className={cn("h-7 w-full min-w-12 rounded-md px-1 text-center text-[11px] font-semibold tabular-nums",
+                          className={cn("w-full rounded-md px-1 text-center font-semibold tabular-nums", roomy ? "h-9 min-w-16 text-xs" : "h-7 min-w-12 text-[11px]",
                             low ? "bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-300" : "bg-emerald-500 text-white",
                             covered && "ring-2 ring-inset ring-amber-400", picked === key && "outline outline-2 outline-offset-1 outline-primary")}>
                           {c.present}/{c.total}
@@ -104,7 +105,7 @@ export function ClassGrid({ data, onMore, departments }: { data: ClassGridData; 
                   }
                   return (
                     <td key={p} title={title}
-                      className={cn("h-7 min-w-12 rounded-md text-center font-semibold", covered ? "bg-amber-400 text-amber-950" : look.cls)}>
+                      className={cn("rounded-md text-center font-semibold", roomy ? "h-9 min-w-16" : "h-7 min-w-12", covered ? "bg-amber-400 text-amber-950" : look.cls)}>
                       {covered ? "⇄" : look.mark}
                     </td>
                   );
