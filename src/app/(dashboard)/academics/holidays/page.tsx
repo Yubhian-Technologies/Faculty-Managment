@@ -27,7 +27,7 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { HOLIDAY_TYPE_LABELS, HOLIDAY_AUDIENCE_LABELS, HOLIDAY_CATEGORY_LABELS, SEM_BREAK_LABELS, ROLE_LABELS } from "@/types";
 import type { Holiday, HolidayAudience, HolidayCategory, HolidayType, SemBreak, SemBreakKind, SummerHoliday, UserRole, WorkingDayOverride } from "@/types";
 
-const HOLIDAY_TYPES: HolidayType[] = ["NATIONAL", "REGIONAL", "COLLEGE", "RESTRICTED", "FESTIVAL"];
+const HOLIDAY_TYPES: HolidayType[] = ["NATIONAL", "REGIONAL", "COLLEGE", "RESTRICTED", "FESTIVAL", "PUBLIC"];
 const HOLIDAY_AUDIENCES: HolidayAudience[] = ["BOTH", "STUDENTS"];
 const HOLIDAY_CATEGORIES: HolidayCategory[] = ["REGULAR", "BRIDGE", "CLASS_SUSPENDED"];
 const SEM_BREAK_KINDS: SemBreakKind[] = ["WINTER", "SUMMER"];
