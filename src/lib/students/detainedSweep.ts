@@ -5,6 +5,8 @@ import { detainedStay, dueToLeaveSection, leaveSectionUpdate } from "@/lib/stude
 import { loadEffectiveTiming } from "@/lib/college/semester";
 import type { CourseYearTiming } from "@/types";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
+import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
+import { releaseClassRepresentative } from "@/lib/students/sectionOfStudent";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import type { StudentRecord } from "@/types";
 
@@ -54,13 +56,19 @@ export async function releaseDetainedStudents(db: Firestore, collegeId: string, 
   for (let i = 0; i < due.length; i += 200) {
     const batch = db.batch();
     for (const s of due.slice(i, i + 200)) {
-      batch.update(collegeRef.collection("students").doc(s.id), leaveSectionUpdate(now));
+      batch.update(collegeRef.collection("students").doc(s.id), leaveSectionUpdate(now, s.labBatch));
       const h = departmentHistoryEntry(db, collegeId, s.id, s.department, "", s.year, now, s.section);
       batch.set(h.ref, h.data);
     }
     await batch.commit();
   }
+  // Each on its own write: two Class Representatives of one section leaving the same day must not overwrite each other.
+  for (const s of due) {
+    const b = db.batch();
+    if (await releaseClassRepresentative(collegeRef, b, s, now)) await b.commit();
+  }
   invalidateSectionCountCache(collegeId);
+  invalidateSectionRosterCache(collegeId);
   for (const s of due) {
     await writeAuditLog(db, collegeId, {
       action: "STUDENT_DETAINED_LEFT_SECTION", performedBy: "system", performedByName: "Daily sweep", targetId: s.id,

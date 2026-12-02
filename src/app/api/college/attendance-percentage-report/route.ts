@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getDepartmentTreeNames } from "@/lib/departments/scope";
-import { fetchSectionStudents } from "@/lib/students/sectionRoster";
+import { fetchSectionStudentsWithFormer } from "@/lib/students/sectionRoster";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { indexSessions, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
@@ -219,13 +219,12 @@ export async function GET(request: Request) {
         .where("status", "==", "SUBMITTED");
       if (rangeFrom) sessionsQuery = sessionsQuery.where("date", ">=", rangeFrom);
       if (rangeTo) sessionsQuery = sessionsQuery.where("date", "<=", rangeTo);
-      const [sessionsSnap, roster] = await Promise.all([
-        sessionsQuery.get(),
-        fetchSectionStudents(collegeRef, {
-          department: section.department, sectionName: section.name,
-          year: section.year, courseId: section.courseId,
-        }),
-      ]);
+      const sessionsSnap = await sessionsQuery.get();
+      // Reports include students who have since left the section (detained / discontinued) for the days they were in it.
+      const roster = await fetchSectionStudentsWithFormer(collegeRef, {
+        department: section.department, sectionName: section.name,
+        year: section.year, courseId: section.courseId,
+      }, sessionsSnap.docs.map((d) => d.data() as { entries?: { studentId: string }[] }));
 
       // Same leniency as sectionSubjectIds above - a session never tagged
       // with a semester still counts regardless of what was requested.

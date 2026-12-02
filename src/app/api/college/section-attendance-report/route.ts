@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
-import { fetchSectionStudents } from "@/lib/students/sectionRoster";
+import { fetchSectionStudentsWithFormer } from "@/lib/students/sectionRoster";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
 import { countsFromJoining, effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
@@ -366,12 +366,12 @@ export async function GET(request: Request) {
       // Every submitted session is one period (see lib/studentAttendance/counting.ts).
       const indexedInRange = indexSessions(inRange);
 
-      let roster = await fetchSectionStudents(collegeRef, {
+      let roster = await fetchSectionStudentsWithFormer(collegeRef, {
         department: section.department,
         sectionName: section.name,
         year: section.year,
         courseId: section.courseId,
-      });
+      }, inRange);
       roster = filterByHosteller(roster as unknown as { hosteller?: boolean }[]) as typeof roster;
 
       let students = roster
@@ -466,9 +466,9 @@ export async function GET(request: Request) {
         if (!oneStudent && (tillNow || daysInRange(fromParam!, toParam!) > MAX_REGISTER_DAYS)) {
           return NextResponse.json({ error: `Pick a date range of up to ${MAX_REGISTER_DAYS} days for the date-wise register.` }, { status: 400 });
         }
-        let regRoster = await fetchSectionStudents(collegeRef, {
+        let regRoster = await fetchSectionStudentsWithFormer(collegeRef, {
           department: section.department, sectionName: section.name, year: section.year, courseId: section.courseId,
-        });
+        }, rangeSessions);
         regRoster = filterByHosteller(regRoster as unknown as { hosteller?: boolean }[]) as typeof regRoster;
         if (oneStudent) regRoster = regRoster.filter((stu) => stu.id === oneStudent);
         if (oneStudent && regRoster.length === 0) {
@@ -500,12 +500,12 @@ export async function GET(request: Request) {
       }
       const indexedRange = indexSessions(rangeSessions);
 
-      let roster = await fetchSectionStudents(collegeRef, {
+      let roster = await fetchSectionStudentsWithFormer(collegeRef, {
         department: section.department,
         sectionName: section.name,
         year: section.year,
         courseId: section.courseId,
-      });
+      }, rangeSessions);
       roster = filterByHosteller(roster as unknown as { hosteller?: boolean }[]) as typeof roster;
 
       // Periods the timetable says were held but nobody posted (only loaded on request).
@@ -653,12 +653,12 @@ export async function GET(request: Request) {
         indexedBySubject.set(ix.session.subjectId, arr);
       }
 
-      let roster = await fetchSectionStudents(collegeRef, {
+      let roster = await fetchSectionStudentsWithFormer(collegeRef, {
         department: section.department,
         sectionName: section.name,
         year: section.year,
         courseId: section.courseId,
-      });
+      }, inMonth);
       roster = filterByHosteller(roster as unknown as { hosteller?: boolean }[]) as typeof roster;
 
       let students = roster
@@ -751,12 +751,12 @@ export async function GET(request: Request) {
         return { subjectId: s.subjectId, subjectName: s.subjectName, classNotes: r.classNotes ?? "" };
       });
 
-      let roster = await fetchSectionStudents(collegeRef, {
+      let roster = await fetchSectionStudentsWithFormer(collegeRef, {
         department: section.department,
         sectionName: section.name,
         year: section.year,
         courseId: section.courseId,
-      });
+      }, dayRecords);
       roster = filterByHosteller(roster as unknown as { hosteller?: boolean }[]) as typeof roster;
 
       let students = roster

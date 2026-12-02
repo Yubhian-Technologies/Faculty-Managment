@@ -588,7 +588,7 @@ export function LeaveApprovalQueue() {
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-3 flex-wrap">
                           <label className="text-xs text-muted-foreground">
-                            {isOtherRequest ? "Adjust / replace periods (optional)" : `Coverage - arranged by ${r.employeeName}, adjustable`}
+                            {isOtherRequest && !r.periodSubstitutions?.length ? "Adjust / replace periods (optional)" : `Coverage - arranged by ${r.employeeName}, adjustable`}
                           </label>
                           {(periodsById[r.id]?.length ?? 0) > 0 && (
                             <SegmentedTabs

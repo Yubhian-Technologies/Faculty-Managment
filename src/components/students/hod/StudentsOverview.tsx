@@ -11,7 +11,7 @@ import { formatShortCourseName, toRoman } from "@/lib/academic/format";
 // filters and - for a picked filter or section - its own focused list. The per-student figures (today, semester %,
 // mentor, mobile) also feed the main table's columns (onData). A row opens StudentQuickPanel.
 
-export interface OverviewStudent { r: string; n: string; s: string; /** undefined = not known here (the line is left out). */ t?: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string; /** true = hosteller, false = day scholar, null = not recorded. */ h?: boolean | null; /** Year of study (0 = unknown). */ y?: number }
+export interface OverviewStudent { r: string; n: string; s: string; /** undefined = not known here (the line is left out). */ t?: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string; /** true = hosteller, false = day scholar, null = not recorded. */ h?: boolean | null; /** Year of study (0 = unknown). */ y?: number; /** Section key (department|year|section; "" = none) - section cards match on it. */ k?: string }
 interface OverviewSection { key: string; name: string; department: string; year: number; strength: number; mentored: number; todayPct: number | null; semesterPct: number | null; below: number; below65: number; semester: number | null; courseName: string; incharge: string }
 interface Overview {
   kpis: { total: number; boys: number; girls: number; admission: Record<string, number>; below75: number; below65: number; absentToday: number; onDutyToday: number; noMobile: number; noMentor: number; noSection: number };
@@ -104,7 +104,7 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
     return data.order.filter((id) => {
       const s = data.students[id];
       if (!s) return false;
-      if (section && s.s !== section) return false;
+      if (section && (s.k ?? s.s) !== section) return false;
       switch (chip) {
         case "low": return s.p != null && s.p < SHORT;
         case "low65": return s.p != null && s.p < CRITICAL;
@@ -126,11 +126,14 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
   // One colour per branch (department), in the order the cards list them, so sections of a branch read as a group.
   const branchIndex = new Map<string, number>();
   for (const sec of data.sections) if (!branchIndex.has(sec.department)) branchIndex.set(sec.department, branchIndex.size);
+  // The picked section card, named like the card: "II B.Tech CSE A" (export title).
+  const pickedSection = section ? data.sections.find((x) => x.key === section) : undefined;
+  const sectionLabel = pickedSection ? [toRoman(pickedSection.year), pickedSection.department, pickedSection.name].filter(Boolean).join(" ") : section ?? "";
   // Exports exactly the rows the picked filter / section shows.
   async function exportFocused(kind: "xlsx" | "pdf") {
     const chipLabel = chip ? (chips.find(([c]) => c === chip)?.[1] ?? "") : "";
     const { downloadTableXlsx, downloadTablePdf } = await import("@/lib/attendance/tableExport");
-    const label = [chipLabel, section ? `Section ${section}` : ""].filter(Boolean).join(" · ") || "Students";
+    const label = [chipLabel, section ? `Section ${sectionLabel}` : ""].filter(Boolean).join(" · ") || "Students";
     const rows = focused.map((id, i) => {
       const s = data!.students[id];
       return [i + 1, s.r || "-", s.n, sectionText(s) || "Unassigned", s.t === "P" ? "Present" : s.t === "A" ? "Absent" : s.t === "OD" ? "On duty" : "Not yet",
@@ -176,8 +179,8 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
             const course = formatShortCourseName(s.courseName);
             const title = [toRoman(s.year), course, s.semester ? `${toRoman(s.semester)} Sem.` : "", s.name].filter(Boolean).join(" ");
             return (
-            <button key={s.key} type="button" onClick={() => setSection((cur) => (cur === s.name ? null : s.name))}
-              className={cn("flex flex-col gap-2 rounded-2xl border border-l-4 p-3.5 text-left shadow-sm transition hover:border-primary", tone.card, section === s.name && "border-primary ring-1 ring-primary")}>
+            <button key={s.key} type="button" onClick={() => setSection((cur) => (cur === s.key ? null : s.key))}
+              className={cn("flex flex-col gap-2 rounded-2xl border border-l-4 p-3.5 text-left shadow-sm transition hover:border-primary", tone.card, section === s.key && "border-primary ring-1 ring-primary")}>
               <span className={cn("font-semibold", tone.text)}>{title}</span>
               <span className="-mt-1 text-xs text-muted-foreground">Number of students : <b className="text-foreground">{s.strength}</b></span>
               <span className="grid grid-cols-4 gap-1 text-[11px] text-muted-foreground">

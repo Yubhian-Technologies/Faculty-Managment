@@ -227,6 +227,16 @@ export async function fetchMatchingStudentIds(
   return candidates.filter((d) => matchesRemaining(d.data(), params)).map((d) => d.id);
 }
 
+/** Every student record matching the given filters (full records, list order) - for the Principal / VP Students
+ *  overview (number cards, section cards, quick filters), which counts the whole filtered roster. */
+export async function fetchMatchingStudents(
+  studentsColl: FirebaseFirestore.CollectionReference,
+  params: Pick<StudentListQuery, "departments" | "year" | "years" | "course" | "search" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section">
+): Promise<StudentListItem[]> {
+  const candidates = await resolveCandidates(studentsColl, params);
+  return candidates.filter((d) => matchesRemaining(d.data(), params)).map(toListItem);
+}
+
 // ── Graduated students ───────────────────────────────────────────────────
 // The Graduated view used to download EVERY student in the college and keep
 // only status === "GRADUATED" in the browser. `status` is now the one

@@ -509,7 +509,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const totalDays = countWorkingDays(fromDate, toDate, holidayDates, !!body.isHalfDay, workingDayWeights, { firstDayHalf, lastDayHalf });
 
       let periodSubstitutions: PeriodSubstitution[] | undefined;
-      if (!req.isOtherRequest && identity.isTeachingStaff && identity.department) {
+      if (identity.isTeachingStaff && identity.department) {
         const facultyMemberId = await resolveFacultyMemberId(db, session.collegeId, req.uid);
         const unavailability = await loadUnavailability(
           db, session.collegeId, isoDateKey(fromDate), isoDateKey(toDate), { excludeRequestId: id }

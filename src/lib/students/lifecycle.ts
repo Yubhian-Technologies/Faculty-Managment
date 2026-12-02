@@ -10,7 +10,7 @@ import type { StoredSemester } from "@/lib/college/semesterDates";
 //                junior batch. They are then an ordinary student of that section again.
 // Pure - it decides, the route writes.
 
-type DetainableStudent = Pick<StudentRecord, "status" | "year" | "department" | "section" | "courseId"> & {
+type DetainableStudent = Pick<StudentRecord, "status" | "year" | "department" | "section" | "courseId" | "labBatch"> & {
   batch?: string; secondaryDepartment?: string | null; detainedUntil?: string | null;
 };
 type TargetSection = Pick<Section, "name" | "year" | "department" | "courseId" | "courseName" | "secondaryDepartments"> & { batch?: string };
@@ -48,8 +48,9 @@ export function detainedStay(
 }
 
 /** The fields that take a detained student out of their section (they keep department, year and course). */
-export function leaveSectionUpdate(now: Date): Record<string, unknown> {
-  return { section: "", labBatch: "", detainedOutAt: now, updatedAt: now };
+export function leaveSectionUpdate(now: Date, labBatch?: string | null): Record<string, unknown> {
+  // The lab batch is kept aside so Remove can put it back.
+  return { section: "", labBatch: "", detainedOutAt: now, updatedAt: now, ...(labBatch ? { labBatchBeforeExit: labBatch } : {}) };
 }
 
 /** True when the daily sweep should take this detained student out of their section today ("YYYY-MM-DD", IST). */
@@ -60,7 +61,7 @@ export function dueToLeaveSection(student: { status?: string; section?: string; 
 /** Step 1: flag the student as detained. They stay in the section until `stay.until`, or leave at once. */
 export function planDetain(
   student: DetainableStudent,
-  opts: { now: Date; reason?: string; stay?: { leaveNow: boolean; until: string | null } },
+  opts: { now: Date; reason?: string; stay?: { leaveNow: boolean; until: string | null }; semester?: number | null },
 ): LifecyclePlan {
   if (student.status === "GRADUATED") return { ok: false, reason: "A graduated student can't be detained" };
   if (student.status === "DISCONTINUED") return { ok: false, reason: "A discontinued student can't be detained" };
@@ -79,8 +80,10 @@ export function planDetain(
       detainedFromCourseId: student.courseId ?? null,
       detainedFromBatch: student.batch ?? "",
       detainedUntil: stay.until,
+      // The semester they miss: no exams or results for it; they study just that semester again with the junior batch.
+      ...(opts.semester && opts.semester > 0 ? { detainedSemester: opts.semester } : {}),
       updatedAt: opts.now,
-      ...(stay.leaveNow && student.section ? leaveSectionUpdate(opts.now) : {}),
+      ...(stay.leaveNow && student.section ? leaveSectionUpdate(opts.now, student.labBatch) : {}),
     },
   };
 }
@@ -89,7 +92,7 @@ export function planDetain(
 export function planPlacement(
   student: DetainableStudent,
   target: TargetSection,
-  opts: { studentCatalogId?: string; targetCatalogId?: string; now: Date },
+  opts: { studentCatalogId?: string; targetCatalogId?: string; now: Date; targetSemester?: number | null },
 ): LifecyclePlan {
   if (student.status !== "DETAINED") return { ok: false, reason: "Only a detained student can be placed to repeat the year" };
   if (target.year !== student.year) {
@@ -103,6 +106,12 @@ export function planPlacement(
   }
   if (opts.studentCatalogId && opts.targetCatalogId && opts.studentCatalogId !== opts.targetCatalogId) {
     return { ok: false, reason: "The section belongs to a different programme" };
+  }
+  // They repeat only the semester they were detained in, with a batch that has reached it: placing them while the
+  // junior batch is still in an earlier semester would make them sit that earlier semester (and its exams) again.
+  const missed = (student as { detainedSemester?: number }).detainedSemester;
+  if (missed && opts.targetSemester && opts.targetSemester > 0 && opts.targetSemester < missed) {
+    return { ok: false, reason: `This batch is in Semester ${opts.targetSemester} now. The student was detained in Semester ${missed} and joins the batch only when it reaches Semester ${missed}` };
   }
   const secondary = target.secondaryDepartments ?? [];
   return {

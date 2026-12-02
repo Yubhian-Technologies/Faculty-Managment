@@ -31,6 +31,8 @@ export interface RegisterRow {
   stillInSection: boolean;
   placedOn: string;
   reinstatedOn: string;
+  /** The semester they were detained in ("" when not known). */
+  detainedSemester: number | null;
   hasLogin: boolean;
   /** DISCONTINUED: fee balance still owed (all academic years), filled by the route. */
   feeBalance?: number;
@@ -79,6 +81,7 @@ export function registerRow(s: Raw): RegisterRow | null {
     stillInSection: tab === "TO_PLACE" && !!s.section,
     placedOn: ymd(s.detainedPlacedAt),
     reinstatedOn: ymd(s.reinstatedAt),
+    detainedSemester: typeof s.detainedSemester === "number" ? s.detainedSemester : null,
     hasLogin: !!s.uid,
   };
 }

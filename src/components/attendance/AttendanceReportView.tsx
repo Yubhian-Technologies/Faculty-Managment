@@ -426,6 +426,8 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   // Editing (not viewing) is only allowed for the current month, up to the
   // 25th - see isManualEditWindowOpen. "This Month"/viewing stays available
   // regardless; only the "Mark" action is gated by this.
+  // `date` is always a full YYYY-MM-DD: the box reports "" while a date is half typed or cleared, and that is not
+  // taken (an empty date made an Invalid Date here and crashed the page).
   const canEditSelectedDate = isManualEditWindowOpen(new Date(`${date}T00:00:00`));
   // Permission is the opposite direction from Mark - a forward-looking
   // exception granted BEFORE the person checks in themselves, not a
@@ -589,7 +591,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-2">
           <Label htmlFor="report-date">Date</Label>
-          <Input id="report-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-44" />
+          <Input id="report-date" type="date" value={date} onChange={(e) => { if (e.target.value) setDate(e.target.value); }} className="w-44" />
         </div>
         {!isLoading && (
           <div className="flex items-center gap-1.5 text-sm text-muted-foreground pb-2.5">

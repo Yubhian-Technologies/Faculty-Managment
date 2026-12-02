@@ -287,6 +287,7 @@ export async function POST(request: Request) {
             status: prior?.status ?? null,
             // Keep what an ON_DUTY entry remembered, so a withdrawal can restore it.
             ...(prior?.previousStatus !== undefined ? { previousStatus: prior.previousStatus } : {}),
+            ...(s.status === "DETAINED" ? { detained: true as const } : {}),
           };
         }), onDutyDay, periodNumber);
         const presentCount = presentCountOf(entries);
@@ -335,7 +336,7 @@ export async function POST(request: Request) {
       }
 
       const entries: StudentAttendanceEntry[] = applyOnDutyToEntries(
-        students.map((s) => ({ studentId: s.id, rollNumber: s.rollNumber, name: s.name, status: null })),
+        students.map((s) => ({ studentId: s.id, rollNumber: s.rollNumber, name: s.name, status: null, ...(s.status === "DETAINED" ? { detained: true as const } : {}) })),
         onDutyDay,
         periodNumber
       );

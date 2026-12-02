@@ -13,18 +13,21 @@ import { Input } from "@/components/ui/input";
 import { getJson } from "@/components/dashboard/DashboardParts";
 import { downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
 import { cn, dmy } from "@/lib/utils";
-import { DayTab, type DayData, type RosterRow } from "./DayTab";
+import { DayTab, rosterOfDepartment, type DayData, type RosterRow } from "./DayTab";
 import { HistoryTab } from "./HistoryTab";
 
-// HOD > Day Report: any previous day of the HOD's department (Day) and a range of days (History). The date and tab
-// sit in the URL (?date=&tab=) so a day can be shared or reopened. Defaults to the last weekday before today.
+// Day Report: any previous day (Day) and a range of days (History) - the HOD's department, or (collegeWide: Principal /
+// VP / College Admin) the whole college with a Department picker that narrows every panel, the PDF and Excel. The
+// date, tab and filter sit in the URL (?date=&tab=&course=&year=&branch=) so a day can be shared or reopened. Defaults to
+// the last weekday before today.
 
 const istToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const lastClassDay = (today: string) => { let d = addDays(today, -1); if (new Date(`${d}T00:00:00Z`).getUTCDay() === 0) d = addDays(d, -1); return d; };
 const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", timeZone: "UTC" });
 
-export function HodDayReport() {
+export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean }) {
+  const api = collegeWide ? "/api/college/principal/day-report" : "/api/college/hod/day-report";
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -32,15 +35,33 @@ export function HodDayReport() {
   const asked = params.get("date") ?? "";
   const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= today ? asked : lastClassDay(today);
   const tab = params.get("tab") === "history" ? "history" : "day";
+  // Whole-college report: the dashboard's Course / Year / Branch filter (the older ?department= reads as the branch).
+  const pickedCourse = collegeWide ? (params.get("course") ?? "") : "";
+  const pickedYear = collegeWide && /^[1-6]$/.test(params.get("year") ?? "") ? (params.get("year") as string) : "";
+  const pickedDept = collegeWide ? (params.get("branch") ?? params.get("department") ?? "") : "";
+  const filterQs = [pickedCourse && `course=${encodeURIComponent(pickedCourse)}`, pickedYear && `year=${pickedYear}`, pickedDept && `branch=${encodeURIComponent(pickedDept)}`].filter(Boolean).join("&");
+  const choices = useQuery({
+    queryKey: ["dayreport", "filters"], enabled: collegeWide, staleTime: 10 * 60_000,
+    queryFn: () => getJson<{ combos: { course: string; year: number; branch: string }[]; codes: Record<string, string> }>("/api/college/principal/dashboard?part=filters"),
+  });
   const [busy, setBusy] = useState(false);
   const queryClient = useQueryClient();
   const { collegeInfo } = useCollegeInfo();
-  const department = useAuthStore((st) => st.user?.department ?? "");
+  const ownDepartment = useAuthStore((st) => st.user?.department ?? "");
+  const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
+  const department = collegeWide
+    ? ([pickedCourse, pickedYear && `${ROMAN[Number(pickedYear)]} Year`, pickedDept].filter(Boolean).join(" · ") || "Whole College")
+    : ownDepartment;
 
-  const go = (next: { date?: string; tab?: string }) => {
+  const go = (next: { date?: string; tab?: string; course?: string; year?: string; branch?: string }) => {
     const sp = new URLSearchParams(params.toString());
     if (next.date) sp.set("date", next.date);
     if (next.tab) sp.set("tab", next.tab);
+    for (const k of ["course", "year", "branch"] as const) {
+      const v = next[k];
+      if (v !== undefined) { if (v) sp.set(k, v); else sp.delete(k); }
+    }
+    if (next.branch !== undefined) sp.delete("department");
     router.replace(`${pathname}?${sp.toString()}`, { scroll: false });
   };
   // Once, on open: put the default date in the URL so the day can be shared / reopened.
@@ -48,11 +69,19 @@ export function HodDayReport() {
   useEffect(() => { if (!params.get("date")) go({ date }); }, []);
 
   const q = useQuery({
-    queryKey: ["dayreport", "day", date],
+    queryKey: ["dayreport", "day", api, filterQs, date],
     enabled: tab === "day",
     staleTime: date === today ? 60_000 : 10 * 60_000,
-    queryFn: () => getJson<DayData>(`/api/college/hod/day-report?date=${date}`),
+    queryFn: () => getJson<DayData>(`${api}?date=${date}${filterQs ? `&${filterQs}` : ""}`),
   });
+  // The filter's choices: only combinations that have sections (a year once the course is picked, a branch once both).
+  const combos = choices.data?.combos ?? [];
+  const up = (x: string) => x.trim().toUpperCase().replace(/\s+/g, " ");
+  const courseOptions = [...new Map(combos.map((c) => [up(c.course), c.course])).values()].sort();
+  const yearOptions = [...new Set(combos.filter((c) => !pickedCourse || up(c.course) === up(pickedCourse)).map((c) => c.year))].sort((a, b) => a - b);
+  const branchOptions = [...new Set(combos.filter((c) => (!pickedCourse || up(c.course) === up(pickedCourse)) && (!pickedYear || c.year === Number(pickedYear))).map((c) => c.branch))]
+    .sort((a, b) => (choices.data?.codes[a] ?? a).localeCompare(choices.data?.codes[b] ?? b));
+  const selectCls = "h-10 w-full rounded-lg border bg-background px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 sm:w-auto sm:min-w-[170px]";
 
   function exportDay(kind: "xlsx" | "pdf") {
     const d = q.data;
@@ -69,19 +98,50 @@ export function HodDayReport() {
         (c.absent ?? []).map((a) => a.rollNumber).join(", "), flagText(c.flags), c.classWork ?? ""]);
     }
     const table: TableExport = {
-      title: "Day Report - Classes and Attendance", subtitle: `${longDay(d.date)}, ${dmy(d.date)}`,
+      title: "Day Report - Classes and Attendance", subtitle: `${collegeWide ? `${department} · ` : ""}${longDay(d.date)}, ${dmy(d.date)}`,
       headers: ["Section", "Period", "Subject", "Faculty", "Status", "Present", "Absent (Regd. No)", "Notes", "Class Work"], rows,
     };
     setBusy(true);
     const done = () => setBusy(false);
     if (kind === "xlsx") { void downloadTableXlsx(table, `Day_Report_${d.date}.xlsx`).finally(done); return; }
-    const roster = queryClient.getQueryData<RosterRow[]>(["dayreport", "roster", d.date]);
+    const cached = queryClient.getQueryData<RosterRow[]>(["dayreport", "roster", d.date]);
+    const roster = cached ? rosterOfDepartment(cached, pickedDept) : undefined;
     void downloadDayReportPdf(d, roster, collegeInfo ?? undefined, department).finally(done);
   }
 
   return (
     <div className="max-w-7xl space-y-5">
-      <PageHeader title="Day Report" description="Everything that happened in your department on a day, or over a range of days." />
+      <PageHeader title="Day Report" description={collegeWide
+        ? "Everything that happened in the college on a day, or over a range of days - the whole college, or narrowed by course, year and branch."
+        : "Everything that happened in your department on a day, or over a range of days."} />
+      {collegeWide && (
+        <section aria-label="Filter" className="sticky top-16 z-10 rounded-2xl border bg-card/95 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/85">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex w-full flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-auto">Course
+              <select className={selectCls} value={pickedCourse} onChange={(e) => go({ course: e.target.value, year: "", branch: "" })}>
+                <option value="">All Courses</option>
+                {courseOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            <label className="flex w-full flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-auto">Year
+              <select className={selectCls} value={pickedYear} onChange={(e) => go({ year: e.target.value, branch: "" })}>
+                <option value="">All Years</option>
+                {yearOptions.map((y) => <option key={y} value={String(y)}>{ROMAN[y] ?? y} Year</option>)}
+              </select>
+            </label>
+            <label className="flex w-full flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-auto">Branch
+              <select className={selectCls} value={pickedDept} onChange={(e) => go({ branch: e.target.value })}>
+                <option value="">All Branches</option>
+                {(branchOptions.length ? branchOptions : pickedDept ? [pickedDept] : []).map((b) => <option key={b} value={b}>{choices.data?.codes[b] ? `${choices.data.codes[b]} - ${b}` : b}</option>)}
+              </select>
+            </label>
+            <div className="flex min-h-10 flex-1 flex-wrap items-center justify-between gap-2">
+              <span className="text-sm text-muted-foreground">Showing: <b className="font-semibold text-foreground">{department}</b>{!filterQs && " · the whole college takes longer the first time a day is opened"}</span>
+              {filterQs && <Button variant="outline" size="sm" onClick={() => go({ course: "", year: "", branch: "" })}>Clear</Button>}
+            </div>
+          </div>
+        </section>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-sm" role="tablist" aria-label="Day or history">
           {([["day", "Day"], ["history", "History"]] as const).map(([k, l]) => (
@@ -104,8 +164,8 @@ export function HodDayReport() {
         )}
       </div>
       {tab === "day"
-        ? <DayTab data={q.data} loading={q.isLoading} error={q.isError} onRetry={() => void q.refetch()} />
-        : <HistoryTab today={today} onOpenDay={(d) => go({ date: d, tab: "day" })} />}
+        ? <DayTab data={q.data} loading={q.isLoading} error={q.isError} onRetry={() => void q.refetch()} department={pickedDept} />
+        : <HistoryTab today={today} api={api} filterQs={filterQs} onOpenDay={(d) => go({ date: d, tab: "day" })} />}
     </div>
   );
 }

@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     const date = sp.get("date") ?? "";
     const problem = dayError(date, nowInIndia().dateISO);
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
-    return NextResponse.json(await loadDayReport(getAdminDb(), session.collegeId, session.uid, date, sp.get("fresh") === "1"));
+    return NextResponse.json(await loadDayReport(getAdminDb(), session.collegeId, { kind: "hod", uid: session.uid }, date, sp.get("fresh") === "1"));
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

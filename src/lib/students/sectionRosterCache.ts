@@ -35,6 +35,12 @@ function keyFor(collegeId: string, identity: SectionIdentity): string {
   return `${collegeId}/${identity.department}/${identity.sectionName}/${identity.year ?? ""}/${identity.courseId ?? ""}/${identity.labBatch ?? ""}`;
 }
 
+/** Forget a college's saved rosters - a student moved out of / into a section (detained, placed, discontinued) must not stay on today's marking lists. */
+export function invalidateSectionRosterCache(collegeId?: string): void {
+  if (!collegeId) { cache.clear(); return; }
+  for (const k of Array.from(cache.keys())) if (k.startsWith(`${collegeId}/`)) cache.delete(k);
+}
+
 export async function fetchSectionStudentsCached(
   collegeRef: FirebaseFirestore.DocumentReference,
   identity: SectionIdentity,
