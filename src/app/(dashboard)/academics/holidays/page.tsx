@@ -20,6 +20,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { toast } from "@/hooks/useToast";
 import { formatDate, toDate, toDateInputValue } from "@/lib/utils";
+import { Pagination } from "@/components/shared/Pagination";
 import { academicSessionLabel, currentAcademicStartYear, recentAcademicSessions } from "@/lib/college/academicSession";
 import { WORKING_DAY_ELIGIBLE_ROLES } from "@/lib/attendance/workingDays";
 import { nextSundayAfter, suggestBridgeDays } from "@/lib/college/holidayCalendar";
@@ -98,11 +99,12 @@ export default function AcademicsHolidaysPage() {
   const [isSavingWorkingDay, setIsSavingWorkingDay] = useState(false);
   const [workingDayDeleteTarget, setWorkingDayDeleteTarget] = useState<WorkingDayOverride | null>(null);
   const [isDeletingWorkingDay, setIsDeletingWorkingDay] = useState(false);
-  // Defaults to the current session so Academics lands on "this year" - the
-  // year picker below still reaches back to any earlier session that has
-  // holidays, and "All Years" shows the full history at once.
-  const [selectedAcademicYear, setSelectedAcademicYear] = useState(academicSessionLabel(currentAcademicStartYear()));
+  // Defaults to "All Years" so every holiday (imported ones of any session included) is listed, a page at a
+  // time; the year / month pickers narrow it down.
+  const [selectedAcademicYear, setSelectedAcademicYear] = useState(ALL_SENTINEL);
   const [selectedMonth, setSelectedMonth] = useState(""); // "" = all months
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   // Summer Vacation - one continuous from/to break period per academic year,
   // distinct from the single-date holidays above (see SummerHoliday in
@@ -146,6 +148,9 @@ export default function AcademicsHolidaysPage() {
     }),
     [holidays, selectedAcademicYear, selectedMonth]
   );
+  const totalPages = Math.max(1, Math.ceil(filteredHolidays.length / pageSize));
+  const currentPage = Math.min(page, totalPages); // a filter / delete that shrinks the list never leaves an empty page
+  const pagedHolidays = filteredHolidays.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   function load() {
     setIsLoading(true);
@@ -554,7 +559,7 @@ export default function AcademicsHolidaysPage() {
         <CardContent className="p-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
             <Label>Academic Year</Label>
-            <Select value={selectedAcademicYear} onValueChange={setSelectedAcademicYear}>
+            <Select value={selectedAcademicYear} onValueChange={(v) => { setSelectedAcademicYear(v); setPage(1); }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL_SENTINEL}>All Years</SelectItem>
@@ -564,7 +569,7 @@ export default function AcademicsHolidaysPage() {
           </div>
           <div className="space-y-1.5">
             <Label>Month</Label>
-            <Select value={selectedMonth || ALL_SENTINEL} onValueChange={(v) => setSelectedMonth(v === ALL_SENTINEL ? "" : v)}>
+            <Select value={selectedMonth || ALL_SENTINEL} onValueChange={(v) => { setSelectedMonth(v === ALL_SENTINEL ? "" : v); setPage(1); }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL_SENTINEL}>All Months</SelectItem>
@@ -612,7 +617,7 @@ export default function AcademicsHolidaysPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filteredHolidays.map((h) => (
+                  {pagedHolidays.map((h) => (
                     <tr key={h.id}>
                       <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(h.date)}</td>
                       <td className="px-4 py-2.5 font-medium text-foreground">{h.name}</td>
@@ -650,6 +655,14 @@ export default function AcademicsHolidaysPage() {
                   ))}
                 </tbody>
               </table>
+              <Pagination
+                className="border-t p-3"
+                page={currentPage}
+                pageSize={pageSize}
+                total={filteredHolidays.length}
+                onPageChange={setPage}
+                onPageSizeChange={(n) => { setPageSize(n); setPage(1); }}
+              />
             </div>
           )}
         </CardContent>
