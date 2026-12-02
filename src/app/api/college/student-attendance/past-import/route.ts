@@ -16,6 +16,7 @@ import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { loadTimingLookup } from "@/lib/timetable/facultyOverlap";
 import { loadClassCalendar } from "@/lib/studentAttendance/heldDenominator";
 import { dayNameOf } from "@/lib/studentAttendance/expectedPeriods";
+import { classScopeOf } from "@/lib/college/holidayScope";
 import { noClassReason } from "@/lib/studentAttendance/classDay";
 import { loadAcademicYearConfig, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { applyOnDutyToEntries, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
@@ -152,7 +153,7 @@ export async function POST(request: Request) {
 
       if (date > today) { skip("Future date"); continue; }
       if (yearWindow && (date < yearWindow.from || date > yearWindow.to)) { skip(`Outside the current academic year (${yearWindow.label})`); continue; }
-      const closed = noClassReason({ dateISO: date, ...calendar });
+      const closed = noClassReason({ dateISO: date, ...calendar, who: classScopeOf(section) });
       if (closed) { skip(closed); continue; }
       const day = dayNameOf(date);
       const daySlots = slots.filter((s) => s.day === day);

@@ -248,7 +248,7 @@ export async function GET(request: Request) {
       let notPosted: DenominatorResult | null = null;
       if (denominator === "TIMETABLE" || compare) {
         notPosted = await loadNotPostedIndex({
-          db, collegeId: session.collegeId, section: { id: section.id, courseId: section.courseId, year: section.year },
+          db, collegeId: session.collegeId, section: { id: section.id, courseId: section.courseId, year: section.year, department: section.department, secondaryDepartments: section.secondaryDepartments },
           // The published timetable describes the CURRENT cohort, so not-posted
           // periods are only computed inside the current academic year, whatever
           // range this report covers (a past year is reported as unavailable).

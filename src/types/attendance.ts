@@ -195,6 +195,15 @@ export const HOLIDAY_CATEGORY_LABELS: Record<HolidayCategory, string> = {
   CLASS_SUSPENDED: "Classwork Suspended",
 };
 
+// General = the usual holidays; Special = unplanned ones (bandh, cyclone, classwork suspended ...). A label for
+// display and filtering only - it changes no rule. Absent = "GENERAL" (every holiday saved before it existed).
+export type HolidayKind = "GENERAL" | "SPECIAL";
+
+export const HOLIDAY_KIND_LABELS: Record<HolidayKind, string> = {
+  GENERAL: "General Holiday",
+  SPECIAL: "Special Holiday",
+};
+
 export interface Holiday {
   id: string;
   collegeId: string;
@@ -205,6 +214,7 @@ export interface Holiday {
   // everywhere it's read (holidaysCount.ts), matching their prior behavior.
   appliesTo?: HolidayAudience;
   category?: HolidayCategory;
+  holidayKind?: HolidayKind;
   // May hostellers go out (outing) on this day? Absent = not stated.
   hostelersOutingAllowed?: boolean;
   // BRIDGE only. The Sunday (YYYY-MM-DD) that makes up for this day and the
@@ -213,6 +223,12 @@ export interface Holiday {
   compensatoryDateKey?: string;
   compensatoryFollowsDay?: "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT";
   compensatoryEnabled?: boolean;
+  // Only for these years of study and / or branches (department names; a section matches by its department or
+  // the branch it feeds). Absent / empty = the whole college. Rules in lib/college/holidayScope.ts.
+  years?: number[];
+  departments?: string[];
+  /** Read-only, added by GET /api/college/holidays for staff on a scoped holiday: a day off for the caller's branch. */
+  offForMe?: boolean;
   academicYear: string;       // "2025-26"
   createdAt: Timestamp;
 }
