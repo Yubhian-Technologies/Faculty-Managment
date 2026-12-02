@@ -15,7 +15,7 @@ import {
 } from "@/lib/attendance/officeCorrectionAccess";
 import { istDateFromParts, istMidnightUTC } from "@/lib/attendance/istTime";
 import { applyOnDutyToEntries, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
-import { fetchSectionStudents } from "@/lib/students/sectionRoster";
+import { fetchSectionStudentsOn } from "@/lib/students/sectionRoster";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import type { FacultyMember, Section, StudentAttendanceSession, TeachingAssignment } from "@/types";
@@ -175,7 +175,7 @@ export async function POST(request: Request) {
       sectionId, assignment.subjectId, assignment.facultyId, matchedPeriod.slot.batchPinned, matchedPeriod.slot,
     );
     // Correcting an earlier day: a student who joined after it (Date of Joining) is not on that day's list.
-    const students = sortStudentsForList(await fetchSectionStudents(collegeRef, { department, sectionName, year, courseId, labBatch }))
+    const students = sortStudentsForList(await fetchSectionStudentsOn(collegeRef, { department, sectionName, year, courseId, labBatch }, date))
       .filter((st) => joinedBy(st, date));
 
     const markerSnap = await collegeRef.collection("users").doc(session.uid).get();

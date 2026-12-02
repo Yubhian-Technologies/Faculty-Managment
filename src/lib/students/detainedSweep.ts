@@ -5,6 +5,7 @@ import { detainedStay, dueToLeaveSection, leaveSectionUpdate } from "@/lib/stude
 import { loadEffectiveTiming } from "@/lib/college/semester";
 import type { CourseYearTiming } from "@/types";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
+import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import type { StudentRecord } from "@/types";
 
@@ -61,6 +62,7 @@ export async function releaseDetainedStudents(db: Firestore, collegeId: string, 
     await batch.commit();
   }
   invalidateSectionCountCache(collegeId);
+  invalidateSectionRosterCache(collegeId);
   for (const s of due) {
     await writeAuditLog(db, collegeId, {
       action: "STUDENT_DETAINED_LEFT_SECTION", performedBy: "system", performedByName: "Daily sweep", targetId: s.id,

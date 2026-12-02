@@ -39,6 +39,8 @@ export interface StudentAttendanceEntry {
    * been marked yet.
    */
   previousStatus?: "PRESENT" | "ABSENT" | null;
+  /** The student is detained but still in this section until the Class-Work End: marked as usual, shown with a "Detained" tag. */
+  detained?: true;
 }
 
 export interface StudentAttendanceSession {
