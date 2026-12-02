@@ -274,6 +274,10 @@ export interface TeachingAssignment {
 
   // Cell color picked in the timetable editor (key of SUBJECT_COLORS); absent = default.
   cellColor?: string;
+
+  // Who taught it before each "Replace Faculty" (lib/teaching/replaceFaculty.ts), oldest first. The assignment, its
+  // timetable and its attendance stay; classes marked before `at` keep the earlier faculty's name on them.
+  facultyHistory?: { facultyId: string; facultyName: string; replacedBy: string; replacedByName: string; at: string; reason?: string }[];
 }
 
 // ─── Faculty Assignment Request ────────────────────────────────────────────────
