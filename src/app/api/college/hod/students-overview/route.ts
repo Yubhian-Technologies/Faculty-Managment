@@ -7,11 +7,33 @@ import { overviewAttendance } from "@/lib/students/hodStudentsOverviewServer";
 import { hodStudentsForOverview } from "@/lib/students/hodPagedList";
 import { compareStudentsForList } from "@/lib/students/listOrder";
 import { ACTIVE_HOD_DEPT_COOKIE } from "@/lib/roles/activeHodDepartment";
+import { fetchMatchingStudents } from "@/lib/students/paginatedList";
+import { resolveRollupDepartmentNames } from "@/lib/students/departmentRollup";
+import type { DepartmentWithId } from "@/lib/college/academicStructure";
 
 // The HOD Students page's overview, for the students its filters show (Department / branch / Course / Year - the same
 // roster as the list): number cards, one card per section, and per student today's mark, semester %, mentor, mobile
 // - for the table's columns and the quick filters. Attendance comes from the HOD dashboard's figures
 // (today read fresh-ish, 60 s; semester kept 10 minutes), counted the same way as the reports.
+// The Principal / VP (a College Admin is normalized to Principal) get the same overview over the whole college,
+// narrowed by the Principal Students page's filters (Department rolled up like its list, branch, Course, Year).
+
+const COLLEGE_WIDE = new Set(["PRINCIPAL", "VICE_PRINCIPAL"]);
+
+async function collegeStudentsForOverview(db: FirebaseFirestore.Firestore, collegeId: string, params: URLSearchParams) {
+  const collegeRef = db.collection("colleges").doc(collegeId);
+  const picked = (params.get("department") ?? "").trim();
+  const departments = picked
+    ? await resolveRollupDepartmentNames(collegeRef,
+      (await collegeRef.collection("departments").get()).docs.map((d) => ({ id: d.id, ...(d.data() as object) })) as DepartmentWithId[], picked)
+    : [];
+  const yearParam = params.get("year");
+  const years = (params.get("years") ?? "").split(",").map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  return fetchMatchingStudents(collegeRef.collection("students"), {
+    departments, coreDepartment: (params.get("coreDepartment") ?? "").trim(), course: (params.get("course") ?? "").trim(),
+    year: yearParam && Number.isFinite(Number(yearParam)) ? Number(yearParam) : null, years, search: "", studentType: "",
+  });
+}
 
 const LEFT = new Set(["DISCONTINUED", "GRADUATED", "TRANSFERRED", "PASSED_OUT"]);
 const SHORT = 75;
@@ -34,16 +56,18 @@ const hostellerOf = (v: unknown): boolean | null => {
 
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
+    const collegeWide = COLLEGE_WIDE.has(session.role);
     const db = getAdminDb();
     const params = new URL(request.url).searchParams;
     const { cookies } = await import("next/headers");
     const pick = (await cookies()).get(ACTIVE_HOD_DEPT_COOKIE)?.value ?? "";
-    const cacheKey = `${session.collegeId}|${session.uid}|${pick}|${params.toString()}`;
+    // College-wide: one answer per college + filter (every Principal / VP sees the same), kept 5 minutes.
+    const cacheKey = collegeWide ? `${session.collegeId}|college|${params.toString()}` : `${session.collegeId}|${session.uid}|${pick}|${params.toString()}`;
     const hit = cache.get(cacheKey);
-    if (hit && Date.now() - hit.at < 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return NextResponse.json(hit.body);
+    if (hit && Date.now() - hit.at < (collegeWide ? 300_000 : 60_000) && !process.env.FIRESTORE_EMULATOR_HOST) return NextResponse.json(hit.body);
     const [all, sectionSnap] = await Promise.all([
-      hodStudentsForOverview(db, session, params),
+      collegeWide ? collegeStudentsForOverview(db, session.collegeId, params) : hodStudentsForOverview(db, session, params),
       db.collection("colleges").doc(session.collegeId).collection("sections").select("name", "department", "year", "courseId", "courseName", "facultyInchargeName").get(),
     ]);
     const students = all.filter((s) => !LEFT.has(String(s.status ?? "").toUpperCase())).sort(compareStudentsForList);
@@ -59,7 +83,7 @@ export async function GET(request: Request) {
 
     const k = { total: students.length, boys: 0, girls: 0, admission: {} as Record<string, number>, below75: 0, below65: 0, absentToday: 0, onDutyToday: 0, noMobile: 0, noMentor: 0, noSection: 0 };
     const bySection = new Map<string, { key: string; name: string; department: string; year: number; strength: number; mentored: number }>();
-    const rows: Record<string, { r: string; n: string; s: string; t: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string; h: boolean | null; y: number }> = {};
+    const rows: Record<string, { r: string; n: string; s: string; t: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string; h: boolean | null; y: number; k: string }> = {};
     for (const s of students) {
       const g = genderOf(s.gender);
       if (g === "M") k.boys += 1; else if (g === "F") k.girls += 1;
@@ -83,7 +107,7 @@ export async function GET(request: Request) {
         if (mentor) cur.mentored += 1;
         bySection.set(key, cur);
       }
-      rows[s.id] = { r: String(s.rollNumber ?? ""), n: String(s.name ?? ""), s: String(s.section ?? ""), t, p: pct, m: mentor, mob, adm, g, h: hostellerOf((s as { hosteller?: unknown }).hosteller), y: Number(s.year) || 0 };
+      rows[s.id] = { r: String(s.rollNumber ?? ""), n: String(s.name ?? ""), s: String(s.section ?? ""), t, p: pct, m: mentor, mob, adm, g, h: hostellerOf((s as { hosteller?: unknown }).hosteller), y: Number(s.year) || 0, k: s.section ? `${s.department}|${Number(s.year)}|${s.section}` : "" };
     }
 
     const sections = [...bySection.values()]

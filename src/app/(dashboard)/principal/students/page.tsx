@@ -30,6 +30,7 @@ import { sectionDepartmentNames, useCollegeSectionList } from "@/hooks/useSectio
 import { rollupDepartmentNamesForPick } from "@/lib/departments/departmentTree";
 import { keepSectionPick, sectionFilterOptions, UNASSIGNED_SECTION } from "@/lib/students/sectionFilter";
 import { useListUrlSync } from "@/hooks/useListUrlSync";
+import { StudentQuickPanel, StudentsOverview, type OverviewStudent } from "@/components/students/hod/StudentsOverview";
 import { buildListUrl, readListChoice, readListInt, readListString, withListBack } from "@/lib/listReturn";
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -68,7 +69,8 @@ function PrincipalStudentsContent() {
   // list then mirrors its own state back into the URL (listUrl below).
   const searchParams = useSearchParams();
   const [restored] = useState(() => ({
-    load: searchParams.get("load") === "1",
+    // Opens loaded (whole college), like the HOD page; ?load=0 keeps it empty.
+    load: searchParams.get("load") !== "0",
     tab: readListChoice(searchParams, "tab", STUDENT_TABS.map((t) => t.key), "roster"),
     search: readListString(searchParams, "q", ""),
     department: readListString(searchParams, "department", "all"),
@@ -112,6 +114,11 @@ function PrincipalStudentsContent() {
       : null
   );
   const hasLoaded = applied !== null;
+  // The HOD Students overview over the whole college (number cards, section cards, quick filters), for the
+  // applied Course / Year / Department; the search box and Section pick narrow only the list below.
+  const [overviewRows, setOverviewRows] = useState<Record<string, OverviewStudent> | null>(null);
+  const [overviewFocus, setOverviewFocus] = useState(false);
+  const [panelId, setPanelId] = useState<string | null>(null);
   const [page, setPage] = useState(restored.page);
   const [pageSize, setPageSize] = useState(restored.pageSize);
 
@@ -193,6 +200,20 @@ function PrincipalStudentsContent() {
     if (!hasLoaded || isMetadataLoading) return;
     void executeLoad(page, pageSize);
   }, [hasLoaded, isMetadataLoading, page, pageSize, applied, executeLoad]);
+
+  const overviewQuery = useMemo(() => {
+    if (!applied || isMetadataLoading) return null;
+    const q = new URLSearchParams();
+    if (applied.dept !== "all") q.set("department", applied.dept);
+    if (applied.core !== "all") q.set("coreDepartment", applied.core);
+    if (applied.course !== "all") q.set("course", applied.course);
+    if (applied.year !== "all") q.set("year", applied.year);
+    else if (applied.dept !== "all") {
+      const configured = yearOptionsForDepartment(departments, courses, applied.dept, applied.course === "all" ? "" : applied.course, years);
+      if (configured.length > 0) q.set("years", configured.join(","));
+    }
+    return q.toString();
+  }, [applied, isMetadataLoading, departments, courses, years]);
 
   // The list's own URL: tab, what is loaded, filters, search, page and page size.
   // Kept in the address bar so a refresh or the browser's Back button restores the
@@ -397,7 +418,11 @@ function PrincipalStudentsContent() {
             </Button>
           </div>
 
-          {!hasLoaded ? (
+          {hasLoaded && overviewQuery !== null && (
+            <StudentsOverview key={overviewQuery} query={overviewQuery} reloadKey={applied} onData={setOverviewRows} onFocusChange={setOverviewFocus} onOpen={setPanelId} />
+          )}
+
+          {overviewFocus ? null : !hasLoaded ? (
             <div className="flex flex-col items-center justify-center py-20 text-center border rounded-lg bg-card">
               <Users className="h-10 w-10 text-muted-foreground mb-3" />
               <p className="font-medium text-base">Click Load to view students</p>
@@ -465,7 +490,15 @@ function PrincipalStudentsContent() {
             </Card>
           )}
 
-          {hasLoaded && total > 0 && (
+          <StudentQuickPanel
+            studentId={panelId}
+            info={panelId ? overviewRows?.[panelId] ?? null : null}
+            onClose={() => setPanelId(null)}
+            onOpenProfile={(id) => router.push(withListBack(`/principal/students/${id}`, listUrl, LIST_PATH))}
+            onOpenAttendance={(id) => router.push(withListBack(`/principal/students/${id}/attendance?name=${encodeURIComponent(overviewRows?.[id]?.n ?? "")}`, listUrl, LIST_PATH))}
+          />
+
+          {hasLoaded && total > 0 && !overviewFocus && (
             <Pagination
               page={page}
               pageSize={pageSize}
