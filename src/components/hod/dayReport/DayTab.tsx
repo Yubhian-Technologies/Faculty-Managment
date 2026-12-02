@@ -18,6 +18,8 @@ import type { DayAdjustment, DayPermission } from "@/lib/dashboard/hodDayReportS
 
 export interface DayData {
   date: string;
+  /** Every department with sections in the report's scope (the whole-college report's Department picker). */
+  departments?: string[];
   classes: { periods: number[]; sections: { id: string; label: string; department: string }[]; cells: Record<string, ClassCell> };
   students: {
     pct: number | null; absentAllDay: number;
@@ -29,7 +31,7 @@ export interface DayData {
   adjustments: DayAdjustment[];
   permissions: DayPermission[];
 }
-export interface RosterRow { uid?: string; name?: string; designation?: string; status: string; checkIn: string | null; checkOut: string | null; permittedCheckInTime: string | null; lateAfter?: string | null; lateReason: string | null; remarks: string | null; earlyOut?: { reason: string; closingTime: string | null; withPermission: boolean; adjusted: boolean } | null }
+export interface RosterRow { uid?: string; name?: string; department?: string; designation?: string; status: string; checkIn: string | null; checkOut: string | null; permittedCheckInTime: string | null; lateAfter?: string | null; lateReason: string | null; remarks: string | null; earlyOut?: { reason: string; closingTime: string | null; withPermission: boolean; adjusted: boolean } | null }
 
 const BADGES: { key: keyof NonNullable<ClassCell["flags"]>; mark: string; label: string; cls: string }[] = [
   { key: "late", mark: "L", label: "Marked late", cls: "bg-amber-100 text-amber-900" },
@@ -41,7 +43,10 @@ const BADGES: { key: keyof NonNullable<ClassCell["flags"]>; mark: string; label:
 const leaveLabel = (code: string) => LEAVE_TYPE_LABELS[code as LeaveTypeCode] ?? code;
 const STATUS_TONE: Record<string, "good" | "warn" | "crit" | "info"> = { ACCEPTED: "good", APPROVED: "good", PENDING: "warn", DECLINED: "crit", REJECTED: "crit", CANCELLED: "info" };
 
-export function DayTab({ data, loading, error, onRetry }: { data?: DayData; loading: boolean; error: boolean; onRetry: () => void }) {
+/** Check-in rows of one department ("" = all) - the whole-college report narrowed by its Department picker. */
+export const rosterOfDepartment = (rows: RosterRow[], department: string) => (department ? rows.filter((r) => r.department === department) : rows);
+
+export function DayTab({ data, loading, error, onRetry, department = "" }: { data?: DayData; loading: boolean; error: boolean; onRetry: () => void; department?: string }) {
   const roster = useQuery({
     queryKey: ["dayreport", "roster", data?.date],
     enabled: !!data?.date,
@@ -52,10 +57,10 @@ export function DayTab({ data, loading, error, onRetry }: { data?: DayData; load
   const counts = data ? dayCounts(data) : null;
   const noClasses = !!data && data.classes.sections.length === 0;
 
-  const checkIn = useMemo(() => (roster.data ?? []).map((r) => {
+  const checkIn = useMemo(() => rosterOfDepartment(roster.data ?? [], department).map((r) => {
     const late = isLateCheckIn(r.checkIn, r.permittedCheckInTime, r.lateAfter);
     return { ...r, late };
-  }).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "")), [roster.data]);
+  }).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "")), [roster.data, department]);
   const present = checkIn.filter((r) => r.checkIn).length;
 
   return (

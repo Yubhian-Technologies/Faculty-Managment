@@ -113,3 +113,59 @@ export function rollUpHistory(days: DayLike[], adjustments: AdjustmentRow[], per
   const faculty = [...fac.values()].sort((a, b) => b.notPosted - a.notPosted || a.name.localeCompare(b.name));
   return { days: rows, faculty, totals };
 }
+
+// ── One department of a whole-college day (Principal / VP / College Admin Day Report) ─────────────────────────────
+
+export interface DeptFilterableDay {
+  classes: {
+    periods: number[]; sections: { id: string; label: string; department: string }[]; cells: Record<string, ClassCell>;
+    due?: number; posted?: number; running?: number; total?: number; overdue?: { sectionDepartment?: string; section: string }[];
+  };
+  students: {
+    pct: number | null; absentAllDay: number;
+    sections: { label: string; department?: string; counted: number; present: number; absentAllDay: number }[];
+    absentees: { section: string; department?: string }[];
+    onDuty: { section: string }[];
+  };
+  onLeave: { department?: string }[];
+  byDepartment?: { department: string }[];
+  adjustments?: { departments?: string[] }[];
+  permissions?: { department?: string }[];
+}
+
+/**
+ * The day narrowed to one department (its sections, its faculty on leave / with permission, adjustments touching it).
+ * Sections are matched by their own department; head-counts are re-added from the sections kept. "" = the whole day.
+ */
+export function dayForDepartment<T extends DeptFilterableDay>(day: T, department: string): T {
+  if (!department) return day;
+  const sections = day.classes.sections.filter((s) => s.department === department);
+  const ids = new Set(sections.map((s) => s.id));
+  const labels = new Set(sections.map((s) => s.label));
+  const cells = Object.fromEntries(Object.entries(day.classes.cells).filter(([k]) => ids.has(k.split("|")[0])));
+  const all = Object.values(cells);
+  const studentSections = day.students.sections.filter((s) => (s.department ? s.department === department : labels.has(s.label)));
+  const counted = studentSections.reduce((n, s) => n + s.counted, 0);
+  const present = studentSections.reduce((n, s) => n + s.present, 0);
+  return {
+    ...day,
+    classes: {
+      ...day.classes, sections, cells,
+      due: all.filter((c) => c.status !== "UPCOMING").length, posted: all.filter((c) => c.status === "POSTED").length,
+      running: all.filter((c) => c.status === "NOW").length, total: all.length,
+      ...(day.classes.overdue ? { overdue: day.classes.overdue.filter((o) => (o.sectionDepartment ? o.sectionDepartment === department : labels.has(o.section))) } : {}),
+    },
+    students: {
+      ...day.students,
+      sections: studentSections,
+      pct: counted ? Math.round((present / counted) * 1000) / 10 : null,
+      absentAllDay: studentSections.reduce((n, s) => n + s.absentAllDay, 0),
+      absentees: day.students.absentees.filter((a) => (a.department ? a.department === department : labels.has(a.section))),
+      onDuty: day.students.onDuty.filter((a) => labels.has(a.section)),
+    },
+    onLeave: day.onLeave.filter((l) => l.department === department),
+    ...(day.byDepartment ? { byDepartment: day.byDepartment.filter((d) => d.department === department) } : {}),
+    ...(day.adjustments ? { adjustments: day.adjustments.filter((a) => (a.departments ?? []).includes(department)) } : {}),
+    ...(day.permissions ? { permissions: day.permissions.filter((p) => p.department === department) } : {}),
+  };
+}
