@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
+import { classYearLabel } from "@/lib/academic/format";
 import { resolveDepartmentCourseScope } from "@/lib/college/academicStructure";
 import type { Course, CourseYearTiming, Department } from "@/types";
 
@@ -84,8 +85,8 @@ export default function CollegeOfficeTimingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Semester Timings"
-        description="Set the start and end of the college day, the periods and the breaks for each course and year."
+        title="Class Timings"
+        description="Set the college start and end times, period timings, and break timings for each course and year."
       />
 
       <Card>
@@ -139,7 +140,7 @@ export default function CollegeOfficeTimingsPage() {
                       >
                         <span className="flex items-center gap-1.5 font-medium">
                           <Clock className="h-3 w-3 text-muted-foreground shrink-0" />
-                          Year {y}
+                          {classYearLabel(y, c.name)}
                         </span>
                         {t ? (
                           <span className="flex items-center gap-1 text-emerald-600 font-medium">

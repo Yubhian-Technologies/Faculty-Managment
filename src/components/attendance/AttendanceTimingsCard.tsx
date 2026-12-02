@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
+import { formatTime12h } from "@/lib/utils";
 import { SelfCheckInMethodSection } from "@/components/attendance/SelfCheckInMethodSection";
 import { lateAfterOf, MAX_GRACE_MINUTES } from "@/lib/attendance/attendanceTimings";
 
@@ -75,7 +76,7 @@ export function AttendanceTimingsCard() {
             <Input id="att-end" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
             <p className="text-xs text-muted-foreground">
               {endTime
-                ? endValid ? <>A check-out before {endTime} is early: a reason is asked, and faculty with classes still left adjust them or apply for a permission first.</> : <span className="text-destructive">The end time must be after the start time.</span>
+                ? endValid ? <>A check-out before {formatTime12h(endTime)} will be marked as Early Exit, and a reason must be given. Faculty with pending classes must adjust them or get permission before leaving.</> : <span className="text-destructive">The end time must be after the start time.</span>
                 : "Not set: no early check-out rule."}
             </p>
           </div>

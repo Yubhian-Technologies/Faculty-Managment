@@ -17,14 +17,19 @@ export default function EditHodSupportingStaffPage() {
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetch("/api/college/designations?category=TECHNICAL");
+        // The record's own department decides which designations are offered (a designation can be limited to departments).
+        const rec = await fetch(`/api/college/supporting-staff/${params.id}`).then((r) => r.json() as Promise<{ staff?: { department?: string; designation?: string } }>).catch(() => ({} as { staff?: { department?: string; designation?: string } }));
+        const dept = rec.staff?.department;
+        const res = await fetch(`/api/college/designations?category=TECHNICAL${dept ? `&department=${encodeURIComponent(dept)}` : ""}`);
         const data = await res.json() as { items?: DesignationCatalogItem[] };
-        setDesignationOptions((data.items ?? []).filter((d) => d.isActive).map((d) => d.name));
+        const names = (data.items ?? []).filter((d) => d.isActive).map((d) => d.name);
+        // Keep the person's current designation selectable even if it is now limited to other departments.
+        setDesignationOptions(rec.staff?.designation && !names.includes(rec.staff.designation) ? [rec.staff.designation, ...names] : names);
       } catch {
         // Non-fatal - the picker just stays empty until the admin's catalog loads.
       }
     })();
-  }, []);
+  }, [params.id]);
 
   return (
     <SupportingStaffEditPage

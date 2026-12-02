@@ -823,6 +823,8 @@ export interface DesignationCatalogItem {
   // reporting (api/college/faculty-requirement) instead of that route needing
   // to match a fixed literal string like the old hardcoded codes did.
   cadre?: DesignationCadre;
+  // Technical only: the departments that may use it. Missing / empty = every department.
+  departmentNames?: string[];
   isActive: boolean;
   createdBy?: string;
   createdByName?: string;

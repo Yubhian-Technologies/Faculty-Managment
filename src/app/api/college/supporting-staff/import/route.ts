@@ -266,8 +266,6 @@ export async function POST(request: Request) {
     // the manual Add/Edit routes enforce (see DesignationCatalogCard and
     // resolveDesignation). Fetched once here, matched per row below via
     // matchDesignation instead of refetching the catalog on every row.
-    const allowedDesignations = await fetchActiveDesignationNames(db, collegeId, staffCategory);
-
     // HOD's imported rows are confined to their own (or owned sub-)
     // department, same as the single "Add Staff" form and the Faculty import.
     const hodScope = session.role === "HOD" ? await getHodDepartmentScope(db, collegeId, session.uid) : null;
@@ -285,6 +283,8 @@ export async function POST(request: Request) {
     // Office's Non-Technical rows import with no department and can be
     // assigned one afterward from the staff member's own Edit page.
     const department = hodScope ? hodScope.departmentName : "";
+    // Designations limited to other departments are not offered to this HOD's rows.
+    const allowedDesignations = await fetchActiveDesignationNames(db, collegeId, staffCategory, department || undefined);
 
     const now = new Date();
     const created: string[] = [];
