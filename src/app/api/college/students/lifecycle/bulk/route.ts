@@ -12,7 +12,7 @@ import { applyLifecycle, lifecycleCache, type LifecycleAction } from "@/lib/stud
 // goes through exactly the single-student rules (lib/students/lifecycleServer.ts), one at a time; a refused student
 // changes nothing and never stops the others. `dryRun: true` checks every row and writes nothing (the preview).
 
-const BULK_ACTIONS: LifecycleAction[] = ["DETAIN", "PLACE", "LEAVE_SECTION", "DISCONTINUE"];
+const BULK_ACTIONS: LifecycleAction[] = ["DETAIN", "PLACE", "LEAVE_SECTION", "DISCONTINUE", "REMOVE"];
 const MAX_ROWS = 100;
 
 interface Row { studentId: string; targetSectionId?: string }

@@ -3188,6 +3188,8 @@ export interface StudentRecord {
   // The daily sweep (lib/students/detainedSweep.ts) takes them out of the section the day after. null = not known
   // (no semester dates) - they stay until taken out by hand or placed.
   detainedUntil?: string | null;
+  // The semester they were detained in (no exams or result for it; they study it again with the junior batch).
+  detainedSemester?: number;
   detainedOutAt?: Timestamp; // when they left the section (roster, attendance, marks, strength of the section)
   // Placed to repeat: the batch they were detained from (the "Repeating" tag).
   repeatingFromBatch?: string;
@@ -3199,6 +3201,9 @@ export interface StudentRecord {
   reinstatedAt?: Timestamp;
   // The mentor they had when discontinued (the mentor is released; kept for the record).
   mentorBeforeDiscontinue?: { uid: string; name?: string } | null;
+  // Kept when a student leaves a section so Remove can put them back as they were.
+  labBatchBeforeExit?: string;
+  classRepBeforeExit?: { sectionId: string; rep?: { studentId: string; name: string; rollNumber?: string } } | null;
   // ─── Login linkage ──────────────────────────────────────────────────────
   // Absent until College Office issues this student a real login (see
   // lib/students/provisionLogin.ts) - mirrors FacultyMember.userUid's "links

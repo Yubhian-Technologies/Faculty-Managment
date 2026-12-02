@@ -92,3 +92,84 @@ export async function countSectionStudents(
 ): Promise<number> {
   return countStudentsInSection(collegeRef.collection("students"), identity);
 }
+
+type FormerStudent = StudentRecord & { id: string; formerMember: true };
+
+// Students who have left this section (detained and taken out, placed with a junior batch, discontinued), found by the
+// section they were in when it happened; `accept` decides which of them belong to the caller's list.
+async function loadFormerMembers(
+  collegeRef: FirebaseFirestore.DocumentReference,
+  identity: SectionIdentity,
+  have: Set<string>,
+  accept: (id: string, data: Record<string, unknown>) => boolean,
+): Promise<FormerStudent[]> {
+  const students = collegeRef.collection("students");
+  const [detained, discontinued] = await Promise.all([
+    students.where("detainedFromSection", "==", identity.sectionName).get(),
+    students.where("discontinuedFrom.section", "==", identity.sectionName).get(),
+  ]);
+  const former: FormerStudent[] = [];
+  for (const d of [...detained.docs, ...discontinued.docs]) {
+    if (have.has(d.id)) continue;
+    const s = d.data() as StudentRecord & {
+      detainedFromYear?: number; detainedFromDepartment?: string; detainedFromCourseId?: string | null;
+      discontinuedFrom?: { department?: string; year?: number; courseId?: string | null };
+    };
+    if (!accept(d.id, s as unknown as Record<string, unknown>)) continue;
+    const from = s.discontinuedFrom?.department
+      ? { department: s.discontinuedFrom.department, year: s.discontinuedFrom.year, courseId: s.discontinuedFrom.courseId }
+      : { department: s.detainedFromDepartment, year: s.detainedFromYear, courseId: s.detainedFromCourseId };
+    if (from.department && from.department !== identity.department) continue;
+    if (identity.year != null && from.year != null && from.year !== identity.year) continue;
+    if (identity.courseId && from.courseId && from.courseId !== identity.courseId) continue;
+    have.add(d.id);
+    former.push({ ...s, id: d.id, formerMember: true });
+  }
+  return former;
+}
+
+// REPORTS ONLY (never marking attendance, assignments or marks): the section's roster plus students who have since
+// left it, so their earlier attendance still shows in the section's history. A former member is added only when one of
+// `sessions` lists them, so a report for a period after they left carries no empty row for them. Their entries stop on
+// the day they left the section, so nothing after that counts against them. Present-day rosters keep using
+// fetchSectionStudents.
+export async function fetchSectionStudentsWithFormer(
+  collegeRef: FirebaseFirestore.DocumentReference,
+  identity: SectionIdentity,
+  sessions: { entries?: { studentId: string }[] }[],
+): Promise<(StudentRecord & { id: string; formerMember?: boolean })[]> {
+  const current = await fetchSectionStudents(collegeRef, identity);
+  const listed = new Set<string>();
+  for (const s of sessions) for (const e of s.entries ?? []) listed.add(e.studentId);
+  const have = new Set(current.map((s) => s.id));
+  if (![...listed].some((id) => !have.has(id))) return current;
+  return [...current, ...(await loadFormerMembers(collegeRef, identity, have, (id) => listed.has(id)))];
+}
+
+const istDay = (v: unknown): string => {
+  const d = v && typeof (v as { toDate?: () => Date }).toDate === "function" ? (v as { toDate: () => Date }).toDate() : v instanceof Date ? v : null;
+  return d && !Number.isNaN(d.getTime()) ? new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10) : "";
+};
+
+/** The day a former member stopped being in their section ("YYYY-MM-DD", IST): the earliest of leaving it, being placed elsewhere or being discontinued. "" = unknown. */
+export function leftSectionOn(s: Record<string, unknown>): string {
+  return [s.detainedOutAt, s.detainedPlacedAt, s.discontinuedAt].map(istDay).filter(Boolean).sort()[0] ?? "";
+}
+
+// The section's roster AS IT WAS on `date`: today's roster plus students who were still in the section that day and
+// left it later. For backfilling or correcting a PAST day's attendance - never for today's marking.
+export async function fetchSectionStudentsOn(
+  collegeRef: FirebaseFirestore.DocumentReference,
+  identity: SectionIdentity,
+  date: string,
+): Promise<(StudentRecord & { id: string; formerMember?: boolean })[]> {
+  const current = await fetchSectionStudents(collegeRef, identity);
+  // A lab-batch roster is by the batch they were set in, which leaving the section cleared.
+  if (identity.labBatch) return current;
+  const have = new Set(current.map((s) => s.id));
+  const former = await loadFormerMembers(collegeRef, identity, have, (_id, data) => {
+    const left = leftSectionOn(data);
+    return !!left && left > date;
+  });
+  return [...current, ...former];
+}

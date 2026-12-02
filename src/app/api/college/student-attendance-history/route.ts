@@ -94,12 +94,17 @@ export async function GET(request: Request) {
     if (session.role === "PANEL_MEMBER") {
       const candidateIds = await getFacultyIdCandidates(db, session.collegeId, session.uid);
       const sectionsColl = collegeRef.collection("sections");
-      const departments = [student.department, student.secondaryDepartment].filter((d): d is string => !!d);
-      const snaps = await Promise.all(
+      // A student who has left the section (detained and taken out, discontinued) is looked up by the section they
+      // were in, so their class in-charge can still read their earlier attendance.
+      const former = student as typeof student & { detainedFromSection?: string; detainedFromYear?: number; detainedFromDepartment?: string; discontinuedFrom?: { section?: string; year?: number; department?: string } };
+      const sectionName = student.section || former.discontinuedFrom?.section || former.detainedFromSection || "";
+      const sectionYear = student.section ? student.year : former.discontinuedFrom?.year ?? former.detainedFromYear ?? student.year;
+      const departments = [student.section ? student.department : former.discontinuedFrom?.department || former.detainedFromDepartment || student.department, student.secondaryDepartment].filter((d): d is string => !!d);
+      const snaps = sectionName ? await Promise.all(
         departments.map((department) =>
-          sectionsColl.where("department", "==", department).where("name", "==", student.section).where("year", "==", student.year).get()
+          sectionsColl.where("department", "==", department).where("name", "==", sectionName).where("year", "==", sectionYear).get()
         )
-      );
+      ) : [];
       const isIncharge = snaps.some((snap) =>
         snap.docs.some((d) => {
           const sec = d.data() as { courseId?: string; facultyInchargeUid?: string };

@@ -156,7 +156,7 @@ export class FakeQuery {
     for (const [path, data] of this.db.docs) {
       if (!this.pathMatches(path)) continue;
       const ok = this.filters.every(([f, op, v]) => {
-        const actual = data[f];
+        const actual = f.includes(".") ? f.split(".").reduce<unknown>((o, k) => (o as Data | undefined)?.[k], data) : data[f];
         if (op === "==") return actual === v;
         if (op === "!=") return actual !== undefined && actual !== v;
         if (op === "in") return (v as unknown[]).includes(actual);

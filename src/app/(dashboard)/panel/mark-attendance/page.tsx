@@ -53,7 +53,7 @@ interface TodayPeriod {
   /** Leave substitute in a section they don't teach: attendance only (class work not needed). */
   attendanceOnly?: boolean;
   // The period's student list, kept on the phone for marking with no internet (today-periods?withRosters=1).
-  roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null }[] | null;
+  roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; detained?: true }[] | null;
 }
 
 interface LabAllocationSummary {
@@ -264,7 +264,7 @@ function offlinePhase(p: TodayPeriod): Pick<TodayPeriod, "isOpen" | "phase"> {
 
 // A period opened from the saved day: its attendance doesn't exist on the server yet - the queue creates it on sync.
 function offlineSessionFor(p: TodayPeriod, date: string): StudentAttendanceSession {
-  const entries = (p.roster ?? []).map((r) => ({ studentId: r.studentId, rollNumber: r.rollNumber, name: r.name, status: r.status }));
+  const entries = (p.roster ?? []).map((r) => ({ studentId: r.studentId, rollNumber: r.rollNumber, name: r.name, status: r.status, ...(r.detained ? { detained: true as const } : {}) }));
   return {
     id: p.sessionId, assignmentId: p.assignmentId, date, periodNumber: p.periodNumber, sectionName: p.sectionName, subjectName: p.subjectName,
     status: "DRAFT", entries, totalStudents: entries.length, presentCount: 0, classNotes: "",
@@ -288,7 +288,7 @@ export default function MarkAttendancePage() {
   useEffect(() => { expandedGroupIdRef.current = expandedGroupId; }, [expandedGroupId]);
 
   const [groupSessions, setGroupSessions] = useState<Record<number, StudentAttendanceSession>>({});
-  const [studentRoster, setStudentRoster] = useState<{ studentId: string; name: string; rollNumber: string }[]>([]);
+  const [studentRoster, setStudentRoster] = useState<{ studentId: string; name: string; rollNumber: string; detained?: boolean }[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoadingStudents, setIsLoadingStudents] = useState(false);
 
@@ -511,7 +511,7 @@ export default function MarkAttendancePage() {
       const firstSession = Object.values(fetchedSessions)[0];
       // Sorted here as well as on the server: a sheet opened before the Regd. No order fix keeps its stored order.
       const roster = firstSession
-        ? sortStudentsForList(firstSession.entries.map((e) => ({ studentId: e.studentId, name: e.name, rollNumber: e.rollNumber })))
+        ? sortStudentsForList(firstSession.entries.map((e) => ({ studentId: e.studentId, name: e.name, rollNumber: e.rollNumber, detained: e.detained === true })))
         : [];
       setStudentRoster(roster);
 
@@ -1039,7 +1039,7 @@ export default function MarkAttendancePage() {
                     <tr key={st.studentId}>
                       <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
                       <td className="px-4 py-2.5 font-mono text-xs">{st.rollNumber}</td>
-                      <td className="px-4 py-2.5 font-medium text-foreground">{st.name}</td>
+                      <td className="px-4 py-2.5 font-medium text-foreground">{st.name}{st.detained && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800" title="Detained - stays in this section until Class-Work End">Detained</span>}</td>
                       {expandedGroup.periodNumbers.map((pNum: number) => {
                         const status = draft[st.studentId]?.[pNum] ?? null;
                         const meaning = checkedMeaningFor(mode);
