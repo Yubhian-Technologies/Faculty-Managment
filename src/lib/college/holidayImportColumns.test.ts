@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOLIDAY_IMPORT_COLUMNS, parseHolidayDate, parseOutingFlag } from "./holidayImportColumns";
+import { HOLIDAY_IMPORT_COLUMNS, parseHolidayDate, parseHolidayKind, parseOutingFlag } from "./holidayImportColumns";
 
 describe("parseHolidayDate", () => {
   it("reads day first", () => {
@@ -34,5 +34,14 @@ describe("HOLIDAY_IMPORT_COLUMNS", () => {
     const keys = HOLIDAY_IMPORT_COLUMNS.map((c) => c.key);
     expect(keys).not.toContain("category");
     expect(keys).not.toContain("appliesTo");
+  });
+});
+
+describe("parseHolidayKind", () => {
+  it("blank or General = GENERAL, Special = SPECIAL, anything else refused", () => {
+    expect(parseHolidayKind("")).toBe("GENERAL");
+    expect(parseHolidayKind("General Holiday")).toBe("GENERAL");
+    expect(parseHolidayKind(" special ")).toBe("SPECIAL");
+    expect(parseHolidayKind("Bandh")).toBeNull();
   });
 });

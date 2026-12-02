@@ -13,7 +13,7 @@ vi.mock("@/lib/auth/verifySession", () => ({
 }));
 vi.mock("@/lib/firebase/admin", () => ({ getAdminDb: () => h.db }));
 vi.mock("@/lib/faculty/resolveFacultyMemberId", () => ({ resolveFacultyMemberId: async () => "f1" }));
-vi.mock("@/lib/studentAttendance/classDay", () => ({ getNoClassReason: async () => null }));
+vi.mock("@/lib/studentAttendance/classDay", () => ({ getNoClassReason: async () => null, sectionsOffOn: async () => new Map() }));
 vi.mock("@/lib/timetable/currentPeriod", () => ({
   checkFacultyPeriodWindow: async () => ({ ok: false, reason: "WRONG_DATE" }),
   periodWindowMessage: () => "Attendance can only be marked for the current date.",

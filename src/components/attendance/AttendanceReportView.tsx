@@ -241,9 +241,12 @@ interface AttendanceReportViewProps {
   // sidebar nav, since that's where someone reviewing a month is already
   // looking when they notice a gap worth backfilling.
   importHref?: string;
+  // The College Office's college-wide views: "college" = the Principal's faculty report (?scope=college),
+  // "staff" = every supporting staff member of the college (?scope=staff; the month export follows).
+  reportScope?: "college" | "staff";
 }
 
-export function AttendanceReportView({ title, description, groupByDepartmentAndCourse, allowManualMark, monthlyViewBasePath, importHref }: AttendanceReportViewProps) {
+export function AttendanceReportView({ title, description, groupByDepartmentAndCourse, allowManualMark, monthlyViewBasePath, importHref, reportScope }: AttendanceReportViewProps) {
   const [date, setDate] = useState(todayISO());
   const [roster, setRoster] = useState<RosterEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -260,7 +263,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   // per-date "Export CSV" above, which only ever covers the single picked
   // `date`. Shared month picker for both scopes.
   const [exportMonth, setExportMonth] = useState(currentMonthValue());
-  const [exportingScope, setExportingScope] = useState<"department" | "college" | null>(null);
+  const [exportingScope, setExportingScope] = useState<"department" | "college" | "staff" | null>(null);
 
   const [markTarget, setMarkTarget] = useState<RosterEntry | null>(null);
   const [manualCheckIn, setManualCheckIn] = useState("");
@@ -282,7 +285,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   const loadRoster = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch(`/api/college/attendance/report?date=${date}`);
+      const res = await fetch(`/api/college/attendance/report?date=${date}${reportScope ? `&scope=${reportScope}` : ""}`);
       const d = await res.json() as { roster: RosterEntry[]; error?: string };
       setRoster(d.roster ?? []);
     } catch {
@@ -290,7 +293,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
     } finally {
       setIsLoading(false);
     }
-  }, [date]);
+  }, [date, reportScope]);
 
   useEffect(() => {
     // Wrapped so setState calls aren't reachable synchronously from the
@@ -550,7 +553,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
     ]);
   }
 
-  async function handleExportMonth(scope: "department" | "college") {
+  async function handleExportMonth(scope: "department" | "college" | "staff") {
     const [y, m] = exportMonth.split("-").map(Number);
     if (!y || !m) {
       toast({ variant: "destructive", title: "Select a month first" });
@@ -570,7 +573,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
         toast({ title: "Nothing to export for that month" });
         return;
       }
-      const label = scope === "college" ? "college" : (d.department || selectedDepartment?.name || "department");
+      const label = scope === "college" ? "college" : scope === "staff" ? "supporting-staff" : (d.department || selectedDepartment?.name || "department");
       exportRosterMonthlyCSV(d.rows, `attendance-${label}-${exportMonth}`);
     } catch {
       toast({ variant: "destructive", title: "Unable to export" });
@@ -744,10 +747,10 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
               variant="outline"
               size="sm"
               disabled={exportingScope !== null}
-              onClick={() => void handleExportMonth("department")}
+              onClick={() => void handleExportMonth(reportScope === "staff" ? "staff" : "department")}
             >
               <Download className="h-4 w-4 mr-1" />
-              {exportingScope === "department" ? "Exporting…" : "Export Department (Month)"}
+              {exportingScope !== null ? "Exporting…" : reportScope === "staff" ? "Export Staff (Month)" : "Export Department (Month)"}
             </Button>
             {importHref && (
               <Button variant="outline" size="sm" asChild>

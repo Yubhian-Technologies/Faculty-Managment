@@ -308,7 +308,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         const facultyMemberId = await resolveFacultyMemberId(db, session.collegeId, req.uid);
         const reqFromDate = (req.fromDate as unknown as { toDate(): Date }).toDate();
         const reqToDate = (req.toDate as unknown as { toDate(): Date }).toDate();
-        const holidayDates = await getHolidayDateKeys(db, session.collegeId, reqFromDate, reqToDate);
+        const holidayDates = await getHolidayDateKeys(db, session.collegeId, reqFromDate, reqToDate, req.department);
         const result = await validatePeriodSubstitutions({
           db, collegeId: session.collegeId, facultyMemberId, department: req.department,
           fromDate: reqFromDate, toDate: reqToDate, holidayDates,
@@ -503,7 +503,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       const [holidayDates, workingDayWeights] = await Promise.all([
-        getHolidayDateKeys(db, session.collegeId, fromDate, toDate),
+        getHolidayDateKeys(db, session.collegeId, fromDate, toDate, req.department),
         getWorkingDayWeightsForRole(db, session.collegeId, fromDate, toDate, session.role as UserRole),
       ]);
       const totalDays = countWorkingDays(fromDate, toDate, holidayDates, !!body.isHalfDay, workingDayWeights, { firstDayHalf, lastDayHalf });
@@ -653,7 +653,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const facultyMemberId = await resolveFacultyMemberId(db, session.collegeId, req.uid);
       const reqFromDate = (req.fromDate as unknown as { toDate(): Date }).toDate();
       const reqToDate = (req.toDate as unknown as { toDate(): Date }).toDate();
-      const holidayDates = await getHolidayDateKeys(db, session.collegeId, reqFromDate, reqToDate);
+      const holidayDates = await getHolidayDateKeys(db, session.collegeId, reqFromDate, reqToDate, req.department);
       const result = await validatePeriodSubstitutions({
         db, collegeId: session.collegeId, facultyMemberId, department: req.department,
         fromDate: reqFromDate, toDate: reqToDate, holidayDates,

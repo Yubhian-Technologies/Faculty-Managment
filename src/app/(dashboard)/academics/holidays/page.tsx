@@ -20,13 +20,13 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { toast } from "@/hooks/useToast";
 import { formatDate, toDate, toDateInputValue } from "@/lib/utils";
-import { Pagination } from "@/components/shared/Pagination";
+import { holidayScopeLabel } from "@/lib/college/holidayScope";
 import { academicSessionLabel, currentAcademicStartYear, recentAcademicSessions } from "@/lib/college/academicSession";
 import { WORKING_DAY_ELIGIBLE_ROLES } from "@/lib/attendance/workingDays";
 import { nextSundayAfter, suggestBridgeDays } from "@/lib/college/holidayCalendar";
 import { istDateKey } from "@/lib/attendance/istTime";
-import { HOLIDAY_TYPE_LABELS, HOLIDAY_AUDIENCE_LABELS, HOLIDAY_CATEGORY_LABELS, SEM_BREAK_LABELS, ROLE_LABELS } from "@/types";
-import type { Holiday, HolidayAudience, HolidayCategory, HolidayType, SemBreak, SemBreakKind, SummerHoliday, UserRole, WorkingDayOverride } from "@/types";
+import { HOLIDAY_TYPE_LABELS, HOLIDAY_AUDIENCE_LABELS, HOLIDAY_CATEGORY_LABELS, HOLIDAY_KIND_LABELS, SEM_BREAK_LABELS, ROLE_LABELS } from "@/types";
+import type { Holiday, HolidayAudience, HolidayCategory, HolidayKind, HolidayType, SemBreak, SemBreakKind, SummerHoliday, UserRole, WorkingDayOverride } from "@/types";
 
 const HOLIDAY_TYPES: HolidayType[] = ["NATIONAL", "REGIONAL", "COLLEGE", "RESTRICTED", "FESTIVAL", "PUBLIC"];
 const HOLIDAY_AUDIENCES: HolidayAudience[] = ["BOTH", "STUDENTS"];
@@ -49,10 +49,13 @@ const ALL_SENTINEL = "__all__"; // sentinel: Radix Select items can't use an emp
 function emptyForm() {
   return {
     date: "", name: "", type: "COLLEGE" as HolidayType, appliesTo: "BOTH" as HolidayAudience,
-    category: "REGULAR" as HolidayCategory, hostelersOutingAllowed: false,
+    category: "REGULAR" as HolidayCategory, holidayKind: "GENERAL" as HolidayKind, hostelersOutingAllowed: false,
     offerCompensatory: false, compensatoryDateKey: "",
+    years: [] as number[], departments: [] as string[],
   };
 }
+
+const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 
 function emptySemBreakForm(academicYear: string) {
   return { academicYear, kind: "WINTER" as SemBreakKind, fromDate: "", toDate: "", hostelersOutingAllowed: false };
@@ -99,12 +102,28 @@ export default function AcademicsHolidaysPage() {
   const [isSavingWorkingDay, setIsSavingWorkingDay] = useState(false);
   const [workingDayDeleteTarget, setWorkingDayDeleteTarget] = useState<WorkingDayOverride | null>(null);
   const [isDeletingWorkingDay, setIsDeletingWorkingDay] = useState(false);
-  // Defaults to "All Years" so every holiday (imported ones of any session included) is listed, a page at a
-  // time; the year / month pickers narrow it down.
+  // Defaults to "All Years" so every holiday (imported ones of any session included) is listed in one table;
+  // the year / month / General-Special pickers narrow it down once Load is pressed.
   const [selectedAcademicYear, setSelectedAcademicYear] = useState(ALL_SENTINEL);
   const [selectedMonth, setSelectedMonth] = useState(""); // "" = all months
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [selectedKind, setSelectedKind] = useState<HolidayKind | "">(""); // "" = both
+  const [applied, setApplied] = useState({ year: ALL_SENTINEL, month: "", kind: "" as HolidayKind | "" });
+  // Branches and years a holiday can be limited to (lib/college/holidayScope.ts): the college's active departments
+  // and the years they teach - never an assumed 1-4.
+  const [branchOptions, setBranchOptions] = useState<{ name: string; years: number[] }[]>([]);
+  useEffect(() => {
+    fetch("/api/college/departments")
+      .then((r) => (r.ok ? r.json() : { departments: [] }))
+      .then((d: { departments?: { name?: string; isActive?: boolean; assignedYears?: number[] }[] }) =>
+        setBranchOptions((d.departments ?? [])
+          .filter((x) => x.isActive !== false && x.name?.trim())
+          .map((x) => ({ name: x.name!.trim(), years: x.assignedYears ?? [] }))))
+      .catch(() => {});
+  }, []);
+  const yearOptions = useMemo(
+    () => [...new Set([...branchOptions.flatMap((b) => b.years), ...form.years])].sort((a, b) => a - b),
+    [branchOptions, form.years]
+  );
 
   // Summer Vacation - one continuous from/to break period per academic year,
   // distinct from the single-date holidays above (see SummerHoliday in
@@ -139,18 +158,16 @@ export default function AcademicsHolidaysPage() {
 
   const filteredHolidays = useMemo(
     () => holidays.filter((h) => {
-      if (selectedAcademicYear !== ALL_SENTINEL && h.academicYear !== selectedAcademicYear) return false;
-      if (selectedMonth) {
+      if (applied.year !== ALL_SENTINEL && h.academicYear !== applied.year) return false;
+      if (applied.month) {
         const d = toDate(h.date);
-        if (!d || d.getMonth() + 1 !== Number(selectedMonth)) return false;
+        if (!d || d.getMonth() + 1 !== Number(applied.month)) return false;
       }
+      if (applied.kind && (h.holidayKind ?? "GENERAL") !== applied.kind) return false;
       return true;
     }),
-    [holidays, selectedAcademicYear, selectedMonth]
+    [holidays, applied]
   );
-  const totalPages = Math.max(1, Math.ceil(filteredHolidays.length / pageSize));
-  const currentPage = Math.min(page, totalPages); // a filter / delete that shrinks the list never leaves an empty page
-  const pagedHolidays = filteredHolidays.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   function load() {
     setIsLoading(true);
@@ -267,8 +284,9 @@ export default function AcademicsHolidaysPage() {
     setEditing(h);
     setForm({
       date: toDateInputValue(h.date), name: h.name, type: h.type, appliesTo: h.appliesTo ?? "BOTH",
-      category: h.category ?? "REGULAR", hostelersOutingAllowed: h.hostelersOutingAllowed ?? false,
+      category: h.category ?? "REGULAR", holidayKind: h.holidayKind ?? "GENERAL", hostelersOutingAllowed: h.hostelersOutingAllowed ?? false,
       offerCompensatory: false, compensatoryDateKey: "",
+      years: h.years ?? [], departments: h.departments ?? [],
     });
     setOpen(true);
   }
@@ -292,15 +310,19 @@ export default function AcademicsHolidaysPage() {
           name: form.name.trim(),
           type: form.category === "REGULAR" ? form.type : undefined,
           appliesTo: form.category === "BRIDGE" ? undefined : form.appliesTo,
+          holidayKind: form.holidayKind,
           hostelersOutingAllowed: form.hostelersOutingAllowed,
+          ...(form.category === "BRIDGE" ? {} : { years: form.years, departments: form.departments }),
         } : {
           date: form.date,
           name: form.name.trim(),
           type: form.type,
           appliesTo: form.category === "REGULAR" || form.category === "CLASS_SUSPENDED" ? form.appliesTo : undefined,
           category: form.category,
+          holidayKind: form.holidayKind,
           hostelersOutingAllowed: form.hostelersOutingAllowed,
           compensatoryDateKey: form.category === "BRIDGE" && form.offerCompensatory ? form.compensatoryDateKey : undefined,
+          ...(form.category === "BRIDGE" ? {} : { years: form.years, departments: form.departments }),
         }),
       });
       const data = (await res.json()) as { error?: string };
@@ -446,7 +468,7 @@ export default function AcademicsHolidaysPage() {
     <div className="space-y-6">
       {inPrincipal && <PrincipalHolidaysTabs active="holidays" />}
       <PageHeader
-        title={inPrincipal ? "Academic Calendar" : "Holidays"}
+        title={inPrincipal ? "Academic Calendar" : "List of Holidays"}
         description="Holidays included in the Leave History Report."
         actions={
           <div className="flex items-center gap-2">
@@ -555,10 +577,10 @@ export default function AcademicsHolidaysPage() {
       )}
 
       <Card>
-        <CardContent className="p-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <CardContent className="p-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
             <Label>Academic Year</Label>
-            <Select value={selectedAcademicYear} onValueChange={(v) => { setSelectedAcademicYear(v); setPage(1); }}>
+            <Select value={selectedAcademicYear} onValueChange={(v) => { setSelectedAcademicYear(v); }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL_SENTINEL}>All Years</SelectItem>
@@ -568,7 +590,7 @@ export default function AcademicsHolidaysPage() {
           </div>
           <div className="space-y-1.5">
             <Label>Month</Label>
-            <Select value={selectedMonth || ALL_SENTINEL} onValueChange={(v) => { setSelectedMonth(v === ALL_SENTINEL ? "" : v); setPage(1); }}>
+            <Select value={selectedMonth || ALL_SENTINEL} onValueChange={(v) => { setSelectedMonth(v === ALL_SENTINEL ? "" : v); }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL_SENTINEL}>All Months</SelectItem>
@@ -578,6 +600,19 @@ export default function AcademicsHolidaysPage() {
               </SelectContent>
             </Select>
           </div>
+          <div className="space-y-1.5">
+            <Label>General / Special</Label>
+            <Select value={selectedKind || ALL_SENTINEL} onValueChange={(v) => setSelectedKind(v === ALL_SENTINEL ? "" : (v as HolidayKind))}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_SENTINEL}>All</SelectItem>
+                {(Object.keys(HOLIDAY_KIND_LABELS) as HolidayKind[]).map((k) => <SelectItem key={k} value={k}>{HOLIDAY_KIND_LABELS[k]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button disabled={isLoading} onClick={() => { setApplied({ year: selectedAcademicYear, month: selectedMonth, kind: selectedKind }); load(); }}>
+            Load
+          </Button>
         </CardContent>
       </Card>
 
@@ -597,7 +632,7 @@ export default function AcademicsHolidaysPage() {
                 description={
                   holidays.length === 0
                     ? "Add holidays so they count in the Leave History Report."
-                    : "Try a different academic year or month."
+                    : "Try a different academic year, month or holiday type."
                 }
               />
             </div>
@@ -610,13 +645,14 @@ export default function AcademicsHolidaysPage() {
                     <th className="px-4 py-3">Name</th>
                     <th className="px-4 py-3">Academic Year</th>
                     <th className="px-4 py-3">Type</th>
+                    <th className="px-4 py-3">General / Special</th>
                     <th className="px-4 py-3">Applies To</th>
                     <th className="px-4 py-3">Details</th>
                     <th className="px-4 py-3" />
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {pagedHolidays.map((h) => (
+                  {filteredHolidays.map((h) => (
                     <tr key={h.id}>
                       <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(h.date)}</td>
                       <td className="px-4 py-2.5 font-medium text-foreground">{h.name}</td>
@@ -627,7 +663,13 @@ export default function AcademicsHolidaysPage() {
                         </Badge>
                       </td>
                       <td className="px-4 py-2.5">
+                        <Badge variant={h.holidayKind === "SPECIAL" ? "destructive" : "outline"} className="text-xs">
+                          {HOLIDAY_KIND_LABELS[h.holidayKind ?? "GENERAL"]}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-2.5">
                         <Badge variant="outline" className="text-xs">{HOLIDAY_AUDIENCE_LABELS[h.appliesTo ?? "BOTH"]}</Badge>
+                        <p className="mt-1 text-xs text-muted-foreground">{holidayScopeLabel(h) || "Whole College"}</p>
                       </td>
                       <td className="px-4 py-2.5 text-xs text-muted-foreground space-y-0.5">
                         <p>
@@ -654,14 +696,6 @@ export default function AcademicsHolidaysPage() {
                   ))}
                 </tbody>
               </table>
-              <Pagination
-                className="border-t p-3"
-                page={currentPage}
-                pageSize={pageSize}
-                total={filteredHolidays.length}
-                onPageChange={setPage}
-                onPageSizeChange={(n) => { setPageSize(n); setPage(1); }}
-              />
             </div>
           )}
         </CardContent>
@@ -744,7 +778,7 @@ export default function AcademicsHolidaysPage() {
           <div className="space-y-4">
             <div className="space-y-2">
               <Label>Category</Label>
-              <Select disabled={!!editing} value={form.category} onValueChange={(v) => setForm((f) => ({ ...f, category: v as HolidayCategory, appliesTo: v === "CLASS_SUSPENDED" ? "STUDENTS" : "BOTH" }))}>
+              <Select disabled={!!editing} value={form.category} onValueChange={(v) => setForm((f) => ({ ...f, category: v as HolidayCategory, appliesTo: v === "CLASS_SUSPENDED" ? "STUDENTS" : "BOTH", holidayKind: v === "CLASS_SUSPENDED" ? "SPECIAL" : "GENERAL" }))}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {HOLIDAY_CATEGORIES.map((c) => (
@@ -753,6 +787,16 @@ export default function AcademicsHolidaysPage() {
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">{CATEGORY_HINT[form.category]}</p>
+            </div>
+            <div className="space-y-2">
+              <Label>General / Special</Label>
+              <Select value={form.holidayKind} onValueChange={(v) => setForm((f) => ({ ...f, holidayKind: v as HolidayKind }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(HOLIDAY_KIND_LABELS) as HolidayKind[]).map((k) => <SelectItem key={k} value={k}>{HOLIDAY_KIND_LABELS[k]}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Special = an unplanned holiday such as a bandh, a cyclone or classwork suspended.</p>
             </div>
             <div className="space-y-2">
               <Label>Date</Label>
@@ -804,6 +848,51 @@ export default function AcademicsHolidaysPage() {
               </Select>
               {form.appliesTo === "STUDENTS" && (
                 <p className="text-xs text-muted-foreground">Faculty continue to work and their leave is not affected.</p>
+              )}
+            </div>
+            )}
+            {form.category !== "BRIDGE" && (
+            <div className="space-y-3 rounded-lg border p-3">
+              <div>
+                <Label>Only For (optional)</Label>
+                <p className="text-xs text-muted-foreground">
+                  Leave both empty for the whole college. Pick years and / or branches to give the holiday to those students only;
+                  faculty of the branches picked get the day off too.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium">Years</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {yearOptions.length === 0 && <span className="text-xs text-muted-foreground">No Years Taught set for any department.</span>}
+                  {yearOptions.map((y) => {
+                    const on = form.years.includes(y);
+                    return (
+                      <Button key={y} type="button" size="sm" variant={on ? "default" : "outline"} className="h-7 px-2.5" aria-pressed={on}
+                        onClick={() => setForm((f) => ({ ...f, years: on ? f.years.filter((v) => v !== y) : [...f.years, y].sort((a, b) => a - b) }))}>
+                        Year {ROMAN[y] ?? y}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium">Branches</p>
+                <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                  {[...new Set([...branchOptions.map((b) => b.name), ...form.departments])].map((name) => {
+                    const on = form.departments.includes(name);
+                    return (
+                      <Button key={name} type="button" size="sm" variant={on ? "default" : "outline"} className="h-7 px-2.5" aria-pressed={on}
+                        onClick={() => setForm((f) => ({ ...f, departments: on ? f.departments.filter((v) => v !== name) : [...f.departments, name] }))}>
+                        {name}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+              {(form.years.length > 0 || form.departments.length > 0) && (
+                <p className="text-xs text-muted-foreground">
+                  For: {holidayScopeLabel(form)}{form.departments.length === 0 && " - students only; faculty still work."}
+                </p>
               )}
             </div>
             )}

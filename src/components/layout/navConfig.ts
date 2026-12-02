@@ -237,7 +237,6 @@ export const NAV_ITEMS: NavItem[] = [
   // Promotion and Graduated Students live as sub-tabs (top-right pills) inside the Students page itself - see
   // PrincipalStudentsPage; /principal/promotions and /principal/graduates still work as direct routes.
   { label: "Students", href: "/principal/students", iconName: "GraduationCap", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Students", movedFrom: ["Academics", "Academic Management"] },
-  { label: "Detained & Discontinued", href: "/principal/detained-students", iconName: "UserMinus", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   // Was "Attendance Reports": every class-attendance report (Students / Faculty not posted / Edit Attendance tabs) -
   // see principal/attendance-reports/page.tsx. The old routes still work standalone for existing links.
   { label: "Student Attendance", href: "/principal/attendance-reports", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
@@ -297,7 +296,6 @@ export const NAV_ITEMS: NavItem[] = [
   // Grouped by who a page is about (Dec 2026): Students, Faculty, Academics, Department (its own setup), then Budget,
   // Recruitment, My Work. `movedFrom` keeps each moved page hidden for a college that hid its old group.
   { label: "Students", href: "/hod/students", iconName: "GraduationCap", roles: ["HOD"], section: "Students", module: "students", movedFrom: ["Department"] },
-  { label: "Detained & Discontinued", href: "/hod/detained-students", iconName: "UserMinus", roles: ["HOD"], module: "students" },
   // Was "Attendance Reports": every class-attendance report (Students / Faculty not posted / Edit Attendance tabs) -
   // see hod/attendance-reports/page.tsx. The old report routes still work standalone for existing links.
   { label: "Student Attendance", href: "/hod/attendance-reports", iconName: "CalendarRange", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
@@ -350,6 +348,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Timetable", href: "/hod/teaching", iconName: "BookOpen", roles: ["HOD"], section: "My Work", module: "teaching-load" },
   { label: "My Attendance", href: "/hod/attendance", iconName: "ClipboardCheck", roles: ["HOD"] },
   { label: "My Leave", href: "/hod/leave", iconName: "CalendarClock", roles: ["HOD"] },
+  { label: "Holidays", href: "/hod/holidays", iconName: "CalendarDays", roles: ["HOD"] },
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["HOD"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["HOD"] },
   { label: "My Profile", href: "/hod/profile", iconName: "UserCircle", roles: ["HOD"], section: "Personal" },
@@ -361,9 +360,11 @@ export const NAV_ITEMS: NavItem[] = [
   // OfficeStudentsPage. /college-office/graduates still works as a direct
   // route for any existing bookmarks/links.
   { label: "Students", href: "/college-office/students", iconName: "GraduationCap", roles: ["COLLEGE_OFFICE"], section: "Students" },
-  { label: "Detained & Discontinued", href: "/college-office/detained-students", iconName: "UserMinus", roles: ["COLLEGE_OFFICE"] },
+  // Student attendance reports with filters, view-only for the whole college (was "Attendance Reports" under
+  // Leave & Attendance).
+  { label: "Student Attendance", href: "/college-office/attendance-reports", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], movedFrom: ["Leave & Attendance"] },
   { label: "Class Timings", href: "/college-office/timings", iconName: "Clock", roles: ["COLLEGE_OFFICE"] },
-  { label: "Holidays", href: "/college-office/holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
+  { label: "List of Holidays", href: "/college-office/holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
   { label: "Supporting Staff", href: "/college-office/non-technical-staff", iconName: "UsersRound", roles: ["COLLEGE_OFFICE"], section: "Staff" },
   // Only the first item of a group carries `section` - the sidebar renders a
   // header for every item that sets one, so repeating it printed "STAFF" three
@@ -375,9 +376,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Fee Permissions", href: "/college-office/fees/permissions", iconName: "CalendarClock", roles: ["COLLEGE_OFFICE"] },
   { label: "Hiring Pipeline", href: "/college-office/pipeline", iconName: "GitBranch", roles: ["COLLEGE_OFFICE"], section: "Hiring" },
   { label: "Candidates", href: "/college-office/candidates", iconName: "UserCog", roles: ["COLLEGE_OFFICE"] },
-  // Student attendance reports with filters, view-only for the whole college.
-  { label: "Attendance Reports", href: "/college-office/attendance-reports", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], section: "Leave & Attendance" },
-  { label: "Leave History", href: "/college-office/leave-history", iconName: "History", roles: ["COLLEGE_OFFICE"] },
+  { label: "Leave History", href: "/college-office/leave-history", iconName: "History", roles: ["COLLEGE_OFFICE"], section: "Leave & Attendance" },
   { label: "Leave Profiles", href: "/college-office/leave/profiles", iconName: "ClipboardList", roles: ["COLLEGE_OFFICE"] },
   // Arrange cover for supporting staff who have other work on a date or range.
   { label: "Staff Attendance", href: "/college-office/staff-attendance", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"] },
@@ -423,7 +422,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Curriculum", href: "/academics/course-structure", iconName: "Library", roles: ["ACADEMICS"], section: "Academics" },
   { label: "Syllabus Approvals", href: "/academics/syllabus-approvals", iconName: "BookOpenCheck", roles: ["ACADEMICS"] },
   { label: "Timetable View", href: "/academics/timetable-view", iconName: "CalendarDays", roles: ["ACADEMICS"], section: "Academics" },
-  { label: "Holidays", href: "/academics/holidays", iconName: "CalendarDays", roles: ["ACADEMICS"], section: "Academics" },
+  { label: "List of Holidays", href: "/academics/holidays", iconName: "CalendarDays", roles: ["ACADEMICS"], section: "Academics" },
   { label: "Incident Record", href: "/academics/incident-record", iconName: "ClipboardList", roles: ["ACADEMICS"] },
   { label: "My Profile", href: "/academics/profile", iconName: "UserCircle", roles: ["ACADEMICS"], section: "Personal" },
   { label: "My Leave", href: "/academics/leave", iconName: "CalendarClock", roles: ["ACADEMICS"] },
@@ -515,6 +514,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Apply Leave", href: "/panel/leave", iconName: "CalendarClock", roles: ["PANEL_MEMBER"], section: "My Leave & Attendance", legacyModule: "Leave & Attendance" },
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "My Attendance", href: "/panel/attendance", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], module: "attendance", legacyModule: "Leave & Attendance" },
+  { label: "Holidays", href: "/panel/holidays", iconName: "CalendarDays", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "My Profile", href: "/panel/profile", iconName: "UserCircle", roles: ["PANEL_MEMBER"], section: "Personal" },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PANEL_MEMBER"] },
 

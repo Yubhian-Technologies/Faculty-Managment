@@ -98,13 +98,16 @@ export async function GET(request: Request) {
     // grouping (neither concept applies to these units) - handled entirely
     // here and returned early rather than folded into the PANEL_MEMBER/HOD
     // logic below.
-    if (isCollegeStaffUnitHead(session.role)) {
+    // The College Office may also read the whole college's faculty report (?scope=college) - the same roster as
+    // the Principal's, read-only (marking / permissions stay with the Principal / HOD routes).
+    // ?scope=staff = every supporting staff member of the college (all units), same roster rules as a unit's.
+    const officeCollegeView = session.role === "COLLEGE_OFFICE" && searchParams.get("scope") === "college";
+    const officeAllStaff = session.role === "COLLEGE_OFFICE" && searchParams.get("scope") === "staff";
+    if (isCollegeStaffUnitHead(session.role) && !officeCollegeView) {
       const unitLabel = unitLabelForHeadRole(session.role)!;
-      const usersSnap = await collegeRef
-        .collection("users")
-        .where("role", "==", "COLLEGE_STAFF")
-        .where("department", "==", unitLabel)
-        .get();
+      let staffQuery: FirebaseFirestore.Query = collegeRef.collection("users").where("role", "==", "COLLEGE_STAFF");
+      if (!officeAllStaff) staffQuery = staffQuery.where("department", "==", unitLabel);
+      const usersSnap = await staffQuery.get();
 
       const uidToRegisteredAt = new Map<string, Date | null>();
       const roster: RosterEntry[] = usersSnap.docs.map((d) => {
@@ -123,7 +126,13 @@ export async function GET(request: Request) {
       }
 
       const rosterByUid = new Map(roster.map((r) => [r.uid, r]));
-      const recordsSnap = await collegeRef.collection("attendanceRecords").where("department", "==", unitLabel).get();
+      // All staff: this date's records when date keys are stamped, else the whole collection (records of people
+      // outside the roster are skipped below).
+      const recordsSnap = !officeAllStaff
+        ? await collegeRef.collection("attendanceRecords").where("department", "==", unitLabel).get()
+        : (await attendanceDateKeysReady(collegeRef))
+          ? await collegeRef.collection("attendanceRecords").where("dateKey", "==", docSuffix).get()
+          : await collegeRef.collection("attendanceRecords").get();
 
       const pending: {
         ref: FirebaseFirestore.DocumentReference;

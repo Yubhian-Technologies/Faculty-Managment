@@ -15,7 +15,7 @@ import type { AdjustedFrom } from "@/lib/classAdjustments/rules";
 import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
 import { checkAllocatedAccess } from "@/lib/studentAttendance/labAllocation";
 import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
-import { getNoClassReason } from "@/lib/studentAttendance/classDay";
+import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 import { applyOnDutyToEntries, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
 import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
 import { sortStudentsForList } from "@/lib/students/listOrder";
@@ -128,6 +128,11 @@ export async function POST(request: Request) {
       year = section.year;
       courseId = section.courseId;
       inchargeName = section.facultyInchargeName;
+      // A holiday given to this class's year / branch only (lib/college/holidayScope.ts).
+      const sectionOff = (await sectionsOffOn(db, session.collegeId, date, [assignment.sectionId])).get(assignment.sectionId);
+      if (sectionOff) {
+        return NextResponse.json({ error: lateMarkIn ? `No classes that day for this class - ${sectionOff}.` : `No classes today for this class - ${sectionOff}.` }, { status: 403 });
+      }
     } else {
       const sec = assignment.section?.trim();
       if (!sec) {

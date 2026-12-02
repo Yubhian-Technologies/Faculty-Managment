@@ -167,9 +167,11 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
       .then((d) => {
         // Students-only holidays don't exempt faculty - matches the server's
         // own filtering in getHolidayDateKeys (holidaysCount.ts). Absent
-        // appliesTo (legacy holidays) still counts, same as the server.
+        // appliesTo (legacy holidays) still counts, same as the server. A
+        // holiday given to some branches only counts when it is this person's
+        // (`offForMe`, set by the server from their department).
         const keys = (d.holidays ?? [])
-          .filter((h) => h.appliesTo !== "STUDENTS")
+          .filter((h) => h.appliesTo !== "STUDENTS" && (!(h.years?.length || h.departments?.length) || h.offForMe === true))
           .map((h) => toJsDate(h.date)).filter((d): d is Date => !!d).map(dateKey);
         setHolidayDates(new Set(keys));
       })

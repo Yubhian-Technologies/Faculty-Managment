@@ -133,10 +133,10 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
     const label = [chipLabel, section ? `Section ${section}` : ""].filter(Boolean).join(" · ") || "Students";
     const rows = focused.map((id, i) => {
       const s = data!.students[id];
-      return [i + 1, s.r || "-", s.n, sectionText(s) || "Unassigned",
+      return [i + 1, s.r || "-", s.n, sectionText(s) || "Unassigned", s.t === "P" ? "Present" : s.t === "A" ? "Absent" : s.t === "OD" ? "On duty" : "Not yet",
         s.p == null ? "-" : `${s.p.toFixed(1)}%`, s.m ?? "Not assigned", s.mob || "Missing"];
     });
-    const spec = { title: `Students - ${label}`, subtitle: `${rows.length} student${rows.length === 1 ? "" : "s"}`, headers: ["S.No", "Regd. No", "Name", "Section", "Attendance", "Mentor", "Mobile"], rows };
+    const spec = { title: `Students - ${label}`, subtitle: `${rows.length} student${rows.length === 1 ? "" : "s"}`, headers: ["S.No", "Regd. No", "Name", "Section", "Today", "Attendance", "Mentor", "Mobile"], rows };
     const name = `Students_${label.replace(/[^A-Za-z0-9]+/g, "_")}`;
     await (kind === "xlsx" ? downloadTableXlsx(spec, name) : downloadTablePdf(spec, name));
   }
@@ -197,10 +197,10 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
         <div className="overflow-hidden rounded-lg border">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-muted/50"><tr>{["Regd. No", "Name", "Section", "Attendance", "Mentor", "Mobile"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-3 text-left font-medium text-muted-foreground">{h}</th>)}</tr></thead>
+              <thead className="bg-muted/50"><tr>{["Regd. No", "Name", "Section", "Today", "Attendance", "Mentor", "Mobile"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-3 text-left font-medium text-muted-foreground">{h}</th>)}</tr></thead>
               <tbody className="divide-y">
                 {focused.length === 0 ? (
-                  <tr><td colSpan={6} className="px-4 py-6 text-center text-muted-foreground">No students match this filter.</td></tr>
+                  <tr><td colSpan={8} className="px-4 py-6 text-center text-muted-foreground">No students match this filter.</td></tr>
                 ) : focused.map((id) => {
                   const s = data.students[id];
                   return (
@@ -209,6 +209,7 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
                       <td className="whitespace-nowrap px-4 py-2.5 font-medium">{s.r || "-"}</td>
                       <td className="px-4 py-2.5">{s.n}</td>
                       <td className="whitespace-nowrap px-4 py-2.5">{sectionText(s) || <Missing>Unassigned</Missing>}</td>
+                      <td className="px-4 py-2.5"><TodayMark t={s.t} /></td>
                       <td className="px-4 py-2.5"><PctCell p={s.p} /></td>
                       <td className="whitespace-nowrap px-4 py-2.5">{s.m ?? <Missing>Not assigned</Missing>}</td>
                       <td className="px-4 py-2.5 tabular-nums">{s.mob || <Missing>Missing</Missing>}</td>

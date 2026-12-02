@@ -1,12 +1,24 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { dateKey } from "./dayCounter";
+import { holidayAppliesToFaculty } from "@/lib/college/holidayScope";
 
 // A students-only holiday (e.g. a study holiday) doesn't exempt faculty from
 // attendance/leave-day counting - only "BOTH" holidays do. Docs created
 // before `appliesTo` existed have no such field; treat those as "BOTH" too,
-// matching their prior (unconditional) behavior.
-function appliesToFaculty(doc: { appliesTo?: string }): boolean {
-  return doc.appliesTo !== "STUDENTS";
+// matching their prior (unconditional) behavior. A holiday given to some
+// branches only is a day off for those branches' faculty (`department`);
+// without a department only whole-college holidays count
+// (lib/college/holidayScope.ts).
+function appliesToFaculty(doc: { appliesTo?: string; years?: number[]; departments?: string[] }, department?: string | null): boolean {
+  return holidayAppliesToFaculty(doc, department);
+}
+
+/** The department of the faculty member linked to login `uid` (null when none) - for the per-branch holidays above. */
+export async function facultyDepartmentOf(db: Firestore, collegeId: string, uid: string): Promise<string | null> {
+  const snap = await db.collection("colleges").doc(collegeId).collection("facultyMembers")
+    .where("userUid", "==", uid).limit(1).get().catch(() => null);
+  const dept = snap?.docs[0]?.data().department;
+  return typeof dept === "string" && dept ? dept : null;
 }
 
 // Counts colleges/{collegeId}/holidays docs (the Academic Calendar Holiday
@@ -27,7 +39,7 @@ export async function countHolidaysInRange(
     .where("date", ">=", start)
     .where("date", "<", endExclusive)
     .get();
-  return snap.docs.filter((d) => appliesToFaculty(d.data() as { appliesTo?: string })).length;
+  return snap.docs.filter((d) => appliesToFaculty(d.data() as { appliesTo?: string; years?: number[]; departments?: string[] })).length;
 }
 
 // One query for the whole year, bucketed by month, instead of 12 separate
@@ -48,7 +60,7 @@ export async function countHolidaysPerMonth(
 
   const counts = new Array(12).fill(0) as number[];
   for (const doc of snap.docs) {
-    const data = doc.data() as { date: { toDate(): Date }; appliesTo?: string };
+    const data = doc.data() as { date: { toDate(): Date }; appliesTo?: string; years?: number[]; departments?: string[] };
     if (!appliesToFaculty(data)) continue;
     counts[data.date.toDate().getMonth()]++;
   }
@@ -67,7 +79,8 @@ export async function countHolidaysPerMonth(
 export async function getHolidayNameForDate(
   db: Firestore,
   collegeId: string,
-  date: Date
+  date: Date,
+  department?: string | null
 ): Promise<string | null> {
   const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const endExclusive = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
@@ -77,8 +90,8 @@ export async function getHolidayNameForDate(
     .where("date", "<", endExclusive)
     .get();
   const holiday = snap.docs
-    .map((d) => d.data() as { name?: string; appliesTo?: string })
-    .find(appliesToFaculty);
+    .map((d) => d.data() as { name?: string; appliesTo?: string; years?: number[]; departments?: string[] })
+    .find((h) => appliesToFaculty(h, department));
   return holiday?.name ?? null;
 }
 
@@ -86,7 +99,8 @@ export async function getHolidayDateKeys(
   db: Firestore,
   collegeId: string,
   from: Date,
-  to: Date
+  to: Date,
+  department?: string | null
 ): Promise<Set<string>> {
   const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
   const endExclusive = new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1);
@@ -97,8 +111,8 @@ export async function getHolidayDateKeys(
     .get();
   return new Set(
     snap.docs
-      .map((doc) => doc.data() as { date: { toDate(): Date }; appliesTo?: string })
-      .filter(appliesToFaculty)
+      .map((doc) => doc.data() as { date: { toDate(): Date }; appliesTo?: string; years?: number[]; departments?: string[] })
+      .filter((h) => appliesToFaculty(h, department))
       .map((data) => dateKey(data.date.toDate()))
   );
 }

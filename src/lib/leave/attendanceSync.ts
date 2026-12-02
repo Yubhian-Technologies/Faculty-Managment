@@ -27,7 +27,7 @@ export async function syncApprovedLeaveToAttendance(
 ): Promise<void> {
   const from = (req.fromDate as unknown as { toDate(): Date }).toDate();
   const to = (req.toDate as unknown as { toDate(): Date }).toDate();
-  const holidayDates = await getHolidayDateKeys(db, collegeId, from, to);
+  const holidayDates = await getHolidayDateKeys(db, collegeId, from, to, req.department);
   const dates = enumerateWorkingDates(from, to, holidayDates);
   if (dates.length === 0) return;
 
@@ -67,12 +67,12 @@ export async function syncApprovedLeaveToAttendance(
 export async function revokeFutureLeaveFromAttendance(
   db: Firestore,
   collegeId: string,
-  req: Pick<LeaveRequest, "uid" | "fromDate" | "toDate">,
+  req: Pick<LeaveRequest, "uid" | "department" | "fromDate" | "toDate">,
   leaveApplicationId: string
 ): Promise<void> {
   const from = (req.fromDate as unknown as { toDate(): Date }).toDate();
   const to = (req.toDate as unknown as { toDate(): Date }).toDate();
-  const holidayDates = await getHolidayDateKeys(db, collegeId, from, to);
+  const holidayDates = await getHolidayDateKeys(db, collegeId, from, to, req.department);
   const dates = enumerateWorkingDates(from, to, holidayDates);
   const today = todayISODate();
 

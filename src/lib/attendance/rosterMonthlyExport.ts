@@ -104,6 +104,15 @@ export async function resolveCollegeStaffUnitRoster(
   return roster;
 }
 
+/** Every supporting staff member (COLLEGE_STAFF) of the college, whatever unit - the College Office's staff export. */
+export async function resolveAllCollegeStaffRoster(db: FirebaseFirestore.Firestore, collegeId: string): Promise<ExportRosterMember[]> {
+  const snap = await db.collection("colleges").doc(collegeId).collection("users").where("role", "==", "COLLEGE_STAFF").get();
+  return snap.docs.map((d) => {
+    const u = d.data() as { name?: string; department?: string };
+    return { uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "COLLEGE_STAFF" as const };
+  });
+}
+
 // Every HOD, Faculty, Principal, Vice Principal, and unit head + staff in the
 // college - the college-wide export roster. Principal/Vice Principal/unit
 // heads have no `department` field on their own users/{uid} doc (they run

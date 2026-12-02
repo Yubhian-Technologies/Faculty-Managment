@@ -17,7 +17,7 @@ import type { DayOfWeek, FacultyMember, TimetableSlot, CourseYearTiming } from "
 import type { LeaveRequest, PeriodSubstitution, StaffAdjustment } from "@/types/leave";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { dmy } from "@/lib/utils";
-import { loadClassCalendar, noClassReason } from "@/lib/studentAttendance/classDay";
+import { loadClassCalendar, noClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 
 // Resolves, for a batch of TimetableSlots spanning possibly many course-years,
 // which ones belong to the currently-live semester/session - the same "no
@@ -239,8 +239,11 @@ export async function resolveRequiredPeriods(
     const dateISO = isoDateKey(date);
     if (classCalendar && noClassReason({ dateISO, ...classCalendar })) continue;
     const dayLegs = legsByDate.get(dateISO) ?? [];
+    // A holiday given to some years / branches only: those sections have no period to cover that day.
+    const sectionsOff = await sectionsOffOn(db, collegeId, dateISO, (slotsByDay.get(day) ?? []).map((s) => s.sectionId));
     for (const s of slotsByDay.get(day) ?? []) {
       if (isGivenAway(s, dayLegs)) continue;
+      if (sectionsOff.has(s.sectionId)) continue;
       // The exam weeks after Class-Work End and the days between semesters have no period to cover.
       if (!classRunsOn(timingOf(s.courseId, s.year), dateISO, s.semester, s.academicYear)) continue;
       required.push({

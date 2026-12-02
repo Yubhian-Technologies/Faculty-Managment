@@ -8,6 +8,10 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { notifyRole } from "@/lib/notify";
 import { academicYearForDate, syncCompensatoryWorkingDay } from "@/lib/college/compensatorySync";
 import { isDateKey, isSundayKey, weekdayOfKey } from "@/lib/college/holidayCalendar";
+import { readHolidayScope } from "@/lib/college/holidayScopeServer";
+import { holidayAppliesToClass, holidayAppliesToFaculty, isScopedHoliday } from "@/lib/college/holidayScope";
+import { facultyDepartmentOf } from "@/lib/leave/holidaysCount";
+import { ownClassScope } from "@/lib/students/ownContext";
 import type { Holiday, HolidayAudience, HolidayCategory, HolidayType } from "@/types";
 
 const HOLIDAY_TYPES: HolidayType[] = ["NATIONAL", "REGIONAL", "COLLEGE", "RESTRICTED", "FESTIVAL", "PUBLIC"];
@@ -35,7 +39,18 @@ export async function GET() {
       .collection("colleges").doc(session.collegeId).collection("holidays")
       .orderBy("date", "asc")
       .get();
-    const holidays = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Holiday);
+    let holidays = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Holiday);
+    // A student sees the whole college's holidays and the ones given to their own year / branch - never another
+    // class's (lib/college/holidayScope.ts). Staff see every holiday with its years / branches.
+    if (session.role === "STUDENT" && holidays.some(isScopedHoliday)) {
+      const who = await ownClassScope(db, session.collegeId, session.uid);
+      holidays = holidays.filter((h) => holidayAppliesToClass(h, who));
+    } else if (session.role !== "STUDENT" && holidays.some(isScopedHoliday)) {
+      // Staff: `offForMe` on a scoped holiday = a day off for the caller's own branch (the leave form's day-count
+      // preview uses it, matching getHolidayDateKeys on the server).
+      const dept = await facultyDepartmentOf(db, session.collegeId, session.uid);
+      holidays = holidays.map((h) => (isScopedHoliday(h) ? { ...h, offForMe: holidayAppliesToFaculty(h, dept) } : h));
+    }
     return NextResponse.json({ holidays });
   } catch (err) {
     const badBody = badBodyResponse(err);
@@ -55,6 +70,7 @@ export async function POST(request: Request) {
       date?: string; name?: string; type?: HolidayType; appliesTo?: HolidayAudience;
       category?: HolidayCategory; hostelersOutingAllowed?: boolean;
       compensatoryDateKey?: string; compensatoryEnabled?: boolean;
+      years?: unknown; departments?: unknown; holidayKind?: string;
     };
 
     const category: HolidayCategory = body.category ?? "REGULAR";
@@ -75,6 +91,9 @@ export async function POST(request: Request) {
     }
     if (category === "CLASS_SUSPENDED" && !body.appliesTo) {
       return NextResponse.json({ error: "Choose whether faculty are affected too" }, { status: 400 });
+    }
+    if (body.holidayKind != null && body.holidayKind !== "GENERAL" && body.holidayKind !== "SPECIAL") {
+      return NextResponse.json({ error: "Select General or Special." }, { status: 400 });
     }
     if (body.hostelersOutingAllowed != null && typeof body.hostelersOutingAllowed !== "boolean") {
       return NextResponse.json({ error: "Invalid hostellers outing value" }, { status: 400 });
@@ -105,6 +124,9 @@ export async function POST(request: Request) {
     }
 
     const db = getAdminDb();
+    // Only some years / branches (lib/college/holidayScope.ts). A compensatory (bridge) holiday is for everyone.
+    const scope = await readHolidayScope(db, session.collegeId, category === "BRIDGE" ? {} : body);
+    if (!scope.ok) return NextResponse.json({ error: scope.error }, { status: 400 });
     const now = new Date();
     const docRef = db.collection("colleges").doc(session.collegeId).collection("holidays").doc();
     await docRef.set({
@@ -114,8 +136,10 @@ export async function POST(request: Request) {
       type,
       appliesTo: category === "BRIDGE" ? "BOTH" : body.appliesTo ?? "BOTH",
       category,
+      holidayKind: body.holidayKind ?? "GENERAL",
       ...(body.hostelersOutingAllowed != null ? { hostelersOutingAllowed: body.hostelersOutingAllowed } : {}),
       ...compensatory,
+      ...scope.fields,
       academicYear: academicYearForDate(date),
       createdAt: now,
     });
