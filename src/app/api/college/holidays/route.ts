@@ -166,6 +166,7 @@ export async function POST(request: Request) {
 
     await notifyHolidayDeclared(db, session.collegeId, {
       name: body.name.trim(), dateKey, category, appliesTo: category === "BRIDGE" ? "BOTH" : body.appliesTo ?? "BOTH",
+      ...scope.fields, // only the years / branches it is for
     });
 
     return NextResponse.json({ id: docRef.id }, { status: 201 });
