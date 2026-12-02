@@ -23,8 +23,9 @@ import { LEAVE_TYPE_LABELS } from "@/types/leave";
 import type { StrengthPayload } from "@/lib/students/strength/types";
 import type { MidTimetable } from "@/types/midTimetable";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import {
-  acronym, Bar, Card, CRIT, fmtPct, getJson, GOOD, hhmm12, initials, Kpi, Legend, Panel, SectionTitle, SHORT, shortDay, Tag, TrendChart, WARN,
+  acronym, Bar, CRIT, fmtPct, getJson, GOOD, hhmm12, initials, Kpi, Legend, Panel, SectionTitle, SHORT, shortDay, Tag, WARN,
 } from "@/components/dashboard/DashboardParts";
 import { ClassGrid } from "@/components/dashboard/ClassGrid";
 import {
@@ -73,6 +74,16 @@ interface SemesterData {
   };
   results: { year: number; label: string; students: number; passed: number; pct: number | null }[];
 }
+interface Insights {
+  midMarks: { mid: number; total: number; frozen: number; submitted: number; inProgress: number; byBranch: { branch: string; total: number; frozen: number; pct: number }[] } | null;
+  syllabus: { total: number; frozen: number; submitted: number; returned: number; draft: number };
+  posting: { from: string; to: string; total: number; late: number; offline: number; byBranch: { branch: string; total: number; late: number; offline: number; onTime: number }[] };
+  leave: { month: string; days: number; people: number; byType: { type: string; days: number }[]; top: { name: string; department: string; days: number }[] };
+}
+interface FilterChoices { combos: { course: string; year: number; branch: string }[]; codes: Record<string, string> }
+interface Filter { course: string; year: string; branch: string }
+const NO_FILTER: Filter = { course: "", year: "", branch: "" };
+const FILTER_KEY = "pdash-filter";
 interface FacultyMonth { month: string; departments: { department: string; present: number; marked: number; pct: number | null }[] }
 type Roster = (RosterRow & { uid?: string; name?: string; designation?: string })[];
 interface MyPeriod { periodNumber: number; startTime: string; endTime: string; sectionName: string; subjectName: string; sessionStatus: string | null }
@@ -95,8 +106,25 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const roleLabel = contexts.find((c) => c.key === activeContext && c.key !== "ME")?.label
     ?? (user?.realRole === "COLLEGE_ADMIN" ? "College Admin" : user?.role === "VICE_PRINCIPAL" ? "Vice Principal" : "Principal");
 
-  const day = useQuery({ queryKey: ["pdash2", "today", today], queryFn: () => getJson<TodayData>("/api/college/principal/dashboard?part=today"), staleTime: 60_000, refetchInterval: 5 * 60_000 });
-  const sem = useQuery({ queryKey: ["pdash2", "semester"], queryFn: () => getJson<SemesterData>("/api/college/principal/dashboard?part=semester"), staleTime: 10 * 60_000 });
+  // Course / Year / Branch filter: the whole college by default; kept on this device between visits.
+  const [filter, setFilterState] = useState<Filter>(() => {
+    try { const v = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "null") as Filter | null; return v && typeof v === "object" ? { ...NO_FILTER, ...v } : NO_FILTER; } catch { return NO_FILTER; }
+  });
+  const setFilter = (next: Filter) => {
+    setFilterState(next);
+    try { localStorage.setItem(FILTER_KEY, JSON.stringify(next)); } catch { /* private window - not kept */ }
+  };
+  const qs = [filter.course && `course=${encodeURIComponent(filter.course)}`, filter.year && `year=${filter.year}`, filter.branch && `branch=${encodeURIComponent(filter.branch)}`].filter(Boolean).join("&");
+  const fq = qs ? `&${qs}` : "";
+  const filtered = !!qs;
+  const choices = useQuery({ queryKey: ["pdash2", "filters"], queryFn: () => getJson<FilterChoices>("/api/college/principal/dashboard?part=filters"), staleTime: 10 * 60_000 });
+  const day = useQuery({ queryKey: ["pdash2", "today", today, qs], queryFn: () => getJson<TodayData>(`/api/college/principal/dashboard?part=today${fq}`), staleTime: 60_000, refetchInterval: 5 * 60_000 });
+  const sem = useQuery({ queryKey: ["pdash2", "semester", qs], queryFn: () => getJson<SemesterData>(`/api/college/principal/dashboard?part=semester${fq}`), staleTime: 10 * 60_000 });
+  const insights = useQuery({ queryKey: ["pdash2", "insights", qs], queryFn: () => getJson<Insights>(`/api/college/principal/dashboard?part=insights${fq}`), staleTime: 10 * 60_000 });
+  const register = useQuery({
+    queryKey: ["pdash2", "register"], staleTime: 10 * 60_000, enabled: shown("/principal/detained-students"),
+    queryFn: () => getJson<{ rows?: { tab: string; department: string; course: string; year: number }[] }>("/api/college/students/lifecycle/register").then((d) => d.rows ?? []),
+  });
   const month = useQuery({ queryKey: ["pdash2", "month"], queryFn: () => getJson<FacultyMonth>("/api/college/principal/dashboard?part=facultyMonth"), staleTime: 10 * 60_000, enabled: shown("/principal/attendance-report") });
   const strength = useQuery({ queryKey: ["pdash2", "strength"], queryFn: () => getJson<StrengthPayload>("/api/college/student-strength"), staleTime: 10 * 60_000 });
   const roster = useQuery({ queryKey: ["pdash2", "roster", today], queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${today}`).then((d) => d.roster ?? []), staleTime: 2 * 60_000 });
@@ -170,10 +198,11 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const closeDetail = () => setDetail(null);
 
   const myUid = user?.uid;
+  const branch = filter.branch;
   const rosterData = roster.data;
   const faculty = useMemo(() => {
     if (!rosterData) return null;
-    const rows = rosterData.filter((r) => r.role !== "COLLEGE_STAFF");
+    const rows = rosterData.filter((r) => r.role !== "COLLEGE_STAFF" && (!branch || r.department === branch));
     const sum = summarizeFacultyToday(rows);
     const lateRows = rows.filter((r) => r.status === "PRESENT" && isLateCheckIn(r.checkIn, r.permittedCheckInTime, r.lateAfter));
     const notInRows = rows.filter((r) => !["PRESENT", "HALF_DAY", "ON_DUTY", "ON_LEAVE", "ABSENT", "HOLIDAY", "WEEKEND"].includes(r.status));
@@ -181,19 +210,24 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
     for (const r of rows) if (r.status === "ON_LEAVE") onLeaveBy.set(r.department || "", (onLeaveBy.get(r.department || "") ?? 0) + 1);
     const me = myUid ? rosterData.find((r) => r.uid === myUid) : undefined;
     return { ...sum, late: lateRows.length, lateRows, notInRows, onLeaveBy, me };
-  }, [rosterData, myUid]);
+  }, [rosterData, myUid, branch]);
 
   const students = useMemo(() => {
     const p = strength.data;
     if (!p?.cells) return null;
-    const sum = summarize(p.cells, p.meta, "ENROLLED");
+    // The dashboard filter, matched by the programme's and branch's names.
+    const up = (x: string) => x.trim().toUpperCase().replace(/\s+/g, " ");
+    const program = filter.course ? p.meta.programs.find((x) => up(x.label) === up(filter.course))?.key ?? "\u0000" : undefined;
+    const branchKey = filter.branch ? p.meta.branches.find((x) => up(x.label) === up(filter.branch))?.key ?? "\u0000" : undefined;
+    const cells = p.cells.filter((c) => (!program || c.program === program) && (!branchKey || c.branch === branchKey) && (!filter.year || c.year === Number(filter.year)));
+    const sum = summarize(cells, p.meta, "ENROLLED");
     const years = Array.from({ length: p.meta.maxYear || 0 }, (_, i) => i + 1)
-      .map((y) => ({ year: y, count: totalFor(p.cells, { status: "ENROLLED", year: y }) }))
+      .map((y) => ({ year: y, count: totalFor(cells, { status: "ENROLLED", year: y }) }))
       .filter((y) => y.count > 0);
     // One year of study (a 1st-year HOD): its sections instead of a one-item year list.
-    const sections = new Set(p.cells.filter((c) => c.count > 0 && c.section && totalFor([c], { status: "ENROLLED" }) > 0).map((c) => `${c.branch}|${c.year}|${c.section}`)).size;
+    const sections = new Set(cells.filter((c) => c.count > 0 && c.section && totalFor([c], { status: "ENROLLED" }) > 0).map((c) => `${c.branch}|${c.year}|${c.section}`)).size;
     return { total: sum.total, years, sections };
-  }, [strength.data]);
+  }, [strength.data, filter]);
 
   const codeOf = (dept: string) => day.data?.departmentCodes?.[dept] || dept.split(/[\s-]+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(and|of|&)$/i.test(w)).map((w) => w[0]).join("").toUpperCase().slice(0, 5);
 
@@ -257,20 +291,40 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
     { key: "hiring", show: shown("/principal/vacancies"), label: "Hiring", sub: "Vacancy requests to review", href: "/principal/vacancies", count: hiring.loading ? undefined : hiring.pendingCount, hot: false, icon: Briefcase },
     { key: "incidents", show: shown("/principal/incident-record"), label: "Incident Reports", sub: "Unread", href: "/principal/incident-record", count: incidents, hot: true, icon: ShieldAlert },
   ].filter((w) => w.show);
+  const scopeLabelShort = filter.branch ? filter.branch : filter.year || filter.course ? "this selection" : "whole college";
+  // Today's problems, always listed (0 = fine), then the approvals that have something waiting.
+  const uncoveredToday = (day.data?.onLeave ?? []).reduce((n, l) => n + l.uncovered, 0);
+  const attention = [
+    { key: "notposted", label: "Periods Not Posted", sub: day.data ? `${notPosted.length} faculty · ${scopeLabelShort}` : "Ended without attendance", href: "#not-posted", count: day.data ? day.data.classes.overdue.length : undefined, hot: true },
+    { key: "nocover", label: "Periods Without Cover", sub: "Faculty on leave today", href: "#on-leave", count: day.data ? uncoveredToday : undefined, hot: true },
+    { key: "notin", label: "Faculty Not Checked In", sub: faculty ? `of ${faculty.total}${branch ? "" : " in the college"}` : "Today", href: "#faculty", count: faculty ? faculty.notIn + faculty.absent : undefined, hot: true },
+    ...waiting.filter((w) => w.count === undefined || (w.count ?? 0) > 0),
+  ];
   const waitingTotal = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingHot = waiting.filter((w) => w.hot).reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingLoading = waiting.some((w) => w.count === undefined);
-  const activeWaiting = waiting.filter((w) => (w.count ?? 0) > 0);
 
   const cls = day.data?.classes;
   const overdueFaculty = notPosted.length;
   const myName = user ? nameFor("dashboardName", { uid: user.uid }, user.name) : fallbackName;
   const roman = (y: number) => ["I", "II", "III", "IV", "V", "VI"][y - 1] ?? String(y);
 
+  // The filter's choices: only combinations that have sections (a year once the course is picked, a branch once both).
+  const combos = choices.data?.combos ?? [];
+  const upName = (x: string) => x.trim().toUpperCase().replace(/\s+/g, " ");
+  const courseOptions = [...new Map(combos.map((c) => [upName(c.course), c.course])).values()].sort();
+  const yearOptions = [...new Set(combos.filter((c) => !filter.course || upName(c.course) === upName(filter.course)).map((c) => c.year))].sort((a, b) => a - b);
+  const branchOptions = [...new Set(combos.filter((c) => (!filter.course || upName(c.course) === upName(filter.course)) && (!filter.year || c.year === Number(filter.year))).map((c) => c.branch))]
+    .sort((a, b) => (choices.data?.codes[a] ?? a).localeCompare(choices.data?.codes[b] ?? b));
+  const scopeLabel = filtered
+    ? [filter.course, filter.year && `${roman(Number(filter.year))} Year`, filter.branch && (choices.data?.codes[filter.branch] ?? filter.branch)].filter(Boolean).join(" · ")
+    : "Whole college";
+  const selectCls = "h-10 w-full rounded-lg border bg-background px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 sm:w-auto sm:min-w-[170px]";
+
   return (
     <div className="mx-auto max-w-[1320px] space-y-5 pb-10">
       {/* Banner */}
-      <section className="relative overflow-hidden rounded-[20px] bg-gradient-to-r from-[#1c5cab] to-[#2a78d6] px-5 pb-10 pt-6 text-white sm:px-7">
+      <section className="relative overflow-hidden rounded-[20px] bg-gradient-to-r from-[#1c5cab] to-[#2a78d6] px-5 pb-6 pt-6 text-white sm:px-7">
         <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/[0.07]" />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -295,8 +349,37 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
         </div>
       </section>
 
+      {/* Course / Year / Branch: a bar that stays under the top bar while scrolling; every figure follows it
+          (faculty and leave by branch). */}
+      <section aria-label="Filter" className="sticky top-16 z-10 -mx-1 rounded-2xl border bg-card/95 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/85">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex w-full flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-auto">Course
+            <select className={selectCls} value={filter.course} onChange={(e) => setFilter({ course: e.target.value, year: "", branch: "" })}>
+              <option value="">All Courses</option>
+              {courseOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          <label className="flex w-full flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-auto">Year
+            <select className={selectCls} value={filter.year} onChange={(e) => setFilter({ ...filter, year: e.target.value, branch: "" })}>
+              <option value="">All Years</option>
+              {yearOptions.map((y) => <option key={y} value={String(y)}>{roman(y)} Year</option>)}
+            </select>
+          </label>
+          <label className="flex w-full flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-auto">Branch
+            <select className={selectCls} value={filter.branch} onChange={(e) => setFilter({ ...filter, branch: e.target.value })}>
+              <option value="">All Branches</option>
+              {branchOptions.map((b) => <option key={b} value={b}>{choices.data?.codes[b] ? `${choices.data.codes[b]} - ${b}` : b}</option>)}
+            </select>
+          </label>
+          <div className="flex min-h-10 flex-1 flex-wrap items-center justify-between gap-2">
+            <span className="text-sm text-muted-foreground">Showing: <b className="font-semibold text-foreground">{scopeLabel}</b></span>
+            {filtered && <Button variant="outline" size="sm" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
+          </div>
+        </div>
+      </section>
+
       {/* Key numbers */}
-      <section aria-label="Key numbers" className="relative z-10 -mt-12 grid grid-cols-2 gap-3 sm:px-2 md:grid-cols-3 xl:grid-cols-6">
+      <section aria-label="Key numbers" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi icon={GraduationCap} label="Total Student Strength" href={shown("/principal/students") ? "/principal/students?tab=strength" : undefined} loading={strength.isLoading} error={strength.isError}
           value={students ? students.total.toLocaleString("en-IN") : "-"}
           sub={students ? (students.years.length > 1 ? students.years.map((y) => `${roman(y.year)} ${y.count.toLocaleString("en-IN")}`).join(" · ") : `${students.sections} section${students.sections === 1 ? "" : "s"}`) : undefined} />
@@ -351,31 +434,25 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
         {sem.data && <ShortageDetail showDepartment list={sem.data.shortage.belowList ?? []} critical={sem.data.shortage.critical} />}
       </KpiDetailDialog>
 
-      {/* Nothing waiting: the Pending Actions card already says "0 · Nothing urgent" - no second, empty section. */}
-      {!(activeWaiting.length === 0 && !waitingLoading) && (
+      {/* Needs your attention: today's problems first, then what is waiting for your approval - one strip. */}
       <section id="waiting" className="scroll-mt-20 space-y-2.5 rounded-2xl">
-        <SectionTitle title="Pending Actions" sub="Select an item to review and take action" />
-        {activeWaiting.length === 0 && !waitingLoading ? (
-          <Card className="flex items-center gap-3 p-4 text-sm text-muted-foreground"><ShieldCheck className="h-5 w-5 text-emerald-600" />Nothing is waiting for you right now.</Card>
-        ) : (
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {(activeWaiting.length ? activeWaiting : waiting).map((w) => (
-              <Link key={w.key} href={w.href} className="flex items-center gap-3 rounded-2xl border bg-card p-3.5 shadow-sm transition hover:border-primary">
-                <span className={cn("grid h-10 min-w-10 place-items-center rounded-xl px-2 text-base font-bold tabular-nums",
-                  w.hot && (w.count ?? 0) > 0 ? "bg-red-50 text-red-600" : "bg-primary/10 text-primary")}>
-                  {w.count === undefined ? <span className="h-4 w-4 animate-pulse rounded bg-current/20" /> : w.count}
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold">{w.label}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{w.sub}</span>
-                </span>
-                <ArrowRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
-              </Link>
-            ))}
-          </div>
-        )}
+        <SectionTitle title="Needs Your Attention" sub="Today's problems and what is waiting for your approval" />
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {attention.map((w) => (
+            <Link key={w.key} href={w.href} className="flex items-center gap-3 rounded-2xl border bg-card p-3.5 shadow-sm transition hover:border-primary">
+              <span className={cn("grid h-10 min-w-10 place-items-center rounded-xl px-2 text-base font-bold tabular-nums",
+                w.hot && (w.count ?? 0) > 0 ? "bg-red-50 text-red-600" : "bg-primary/10 text-primary")}>
+                {w.count === undefined ? <span className="h-4 w-4 animate-pulse rounded bg-current/20" /> : w.count}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">{w.label}</span>
+                <span className="block truncate text-xs text-muted-foreground">{w.sub}</span>
+              </span>
+              <ArrowRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
+            </Link>
+          ))}
+        </div>
       </section>
-      )}
 
       {/* Today */}
       <section className="space-y-3">
@@ -446,10 +523,11 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
           )}
         </Panel>
 
+        <SectionTitle title="Classes Today" sub={`${scopeLabel} · section-wise and period-wise`} />
         <div className="grid gap-3.5 lg:grid-cols-[2fr_1fr]">
           <Panel id="classes" title="Today's Class Schedule" sub="Section-wise and period-wise, whole college · pick a department to narrow it"
             href="/principal/attendance-reports" linkLabel="View Attendance Reports" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
-            {cls && <ClassGrid data={cls} departments={departmentChips} onMore={() => setDetail("classes")} />}
+            {cls && <ClassGrid data={cls} departments={departmentChips} roomy onMore={() => setDetail("classes")} />}
           </Panel>
           <Panel id="by-section" title="Section-wise Student Attendance" sub="Today's attendance – lowest first, all departments" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {day.data && ((day.data.students.sections ?? []).length === 0 ? (
@@ -469,6 +547,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
           </Panel>
         </div>
 
+        <SectionTitle title="Faculty Today" sub={branch ? `${choices.data?.codes[branch] ?? branch} faculty` : "Every department's faculty"} />
         <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
           <Panel id="faculty" title="Faculty Attendance Status" sub={faculty ? `Total Faculty: ${faculty.total}` : undefined}
             href="/principal/attendance-report" linkLabel="View Faculty Attendance" loading={roster.isLoading} error={roster.isError} onRetry={() => void roster.refetch()}>
@@ -538,7 +617,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
               </>
             )}
           </Panel>
-          <Panel title="On Leave Today" sub={day.data ? `${day.data.onLeave.length} faculty · HODs and uncovered classes first` : undefined}
+          <Panel id="on-leave" title="On Leave Today" sub={day.data ? `${day.data.onLeave.length} faculty · HODs and uncovered classes first` : undefined}
             href="/principal/leave-approvals" linkLabel="Leave" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {day.data && (day.data.onLeave.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">Nobody is on leave today.</p> : (
               <>
@@ -569,14 +648,10 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
         </div>
       </section>
 
-      {/* This semester */}
+      {/* This semester - attendance */}
       <section className="space-y-3">
-        <SectionTitle title="Current Semester Overview" sub={sem.data?.since ? `Semester Commencement: ${new Date(`${sem.data.since}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long" })} ${sem.data.since.slice(0, 4)}` : undefined} />
-        <div className="grid gap-3.5 lg:grid-cols-[2fr_1fr]">
-          <Panel title="Semester-wise Student Attendance Trends" sub="College average, last 14 class days" href="/principal/attendance-reports" linkLabel="View Detailed Reports"
-            loading={sem.isLoading} error={sem.isError} onRetry={() => void sem.refetch()}>
-            {sem.data && <TrendChart points={sem.data.trend} />}
-          </Panel>
+        <SectionTitle title="This Semester · Attendance" sub={sem.data?.since ? `Since ${new Date(`${sem.data.since}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long" })} ${sem.data.since.slice(0, 4)} · ${scopeLabel}` : scopeLabel} />
+        <div className="grid gap-3.5 lg:grid-cols-2">
           <Panel id="subject-shortage" title="Subject-wise Attendance Shortage" sub={`Students below ${SHORT}% in each subject · whole college`} loading={sem.isLoading} error={sem.isError} onRetry={() => void sem.refetch()}>
             {sem.data && ((sem.data.shortage.bySubject ?? []).length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">No subject has students below {SHORT}%.</p>
@@ -602,9 +677,6 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
               </details>
             )}
           </Panel>
-        </div>
-
-        <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
           <Panel id="shortage" title="Shortage by Department" sub={`Share of students below ${SHORT}%`} loading={sem.isLoading} error={sem.isError} onRetry={() => void sem.refetch()}>
             {sem.data && (sem.data.shortage.byDepartment.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No attendance this semester yet.</p> : (
               <div className="space-y-2">
@@ -614,6 +686,50 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
                 ))}
               </div>
             ))}
+          </Panel>
+        </div>
+      </section>
+
+      {/* This semester - exams and academics */}
+      <section className="space-y-3">
+        <SectionTitle title="This Semester · Exams and Academics" />
+        <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-4">
+          <Panel title={insights.data?.midMarks ? `Mid-${insights.data.midMarks.mid} Marks Entry` : "Mid Marks Entry"} sub={insights.data?.midMarks ? `${insights.data.midMarks.total} section sheets · ${scopeLabel}` : scopeLabel}
+            href={shown("/principal/internal-marks") ? "/principal/internal-marks" : undefined} linkLabel="Internal Marks" loading={insights.isLoading} error={insights.isError} onRetry={() => void insights.refetch()}>
+            {insights.data && (!insights.data.midMarks ? <p className="py-1 text-sm text-muted-foreground">No Mid marks sheets yet.</p> : (() => {
+              const m = insights.data.midMarks;
+              const segs = [{ n: m.frozen, c: GOOD, l: "Frozen" }, { n: m.submitted, c: "#86b6ef", l: "Submitted" }, { n: m.inProgress, c: WARN, l: "In progress" }];
+              return (
+                <>
+                  <div className="flex h-3.5 gap-0.5 overflow-hidden rounded-full bg-muted">
+                    {segs.filter((x) => x.n > 0).map((x) => <i key={x.l} className="block h-full" style={{ flex: x.n, background: x.c }} />)}
+                  </div>
+                  <Legend items={segs.map((x) => ({ color: x.c, label: `${x.l} ${x.n}` }))} />
+                  {m.byBranch.length > 1 && (
+                    <div className="mt-3 space-y-2">
+                      <p className="text-xs font-semibold">Frozen, lowest branch first</p>
+                      {m.byBranch.slice(0, 5).map((b) => <Bar key={b.branch} label={codeOf(b.branch)} title={`${b.branch}: ${b.frozen} of ${b.total} frozen`} value={b.pct} text={`${b.frozen}/${b.total}`} />)}
+                    </div>
+                  )}
+                </>
+              );
+            })())}
+          </Panel>
+          <Panel title="Syllabus Status" sub={filter.course ? `${filter.course} subjects` : "Subjects with a syllabus started"} loading={insights.isLoading} error={insights.isError} onRetry={() => void insights.refetch()}>
+            {insights.data && (insights.data.syllabus.total === 0 ? <p className="py-1 text-sm text-muted-foreground">No syllabus has been started yet.</p> : (() => {
+              const y = insights.data.syllabus;
+              const segs = [{ n: y.frozen, c: GOOD, l: "Frozen" }, { n: y.submitted, c: "#86b6ef", l: "Waiting to freeze" }, { n: y.draft, c: WARN, l: "Draft" }, { n: y.returned, c: CRIT, l: "Returned" }];
+              return (
+                <>
+                  <p className="text-2xl font-bold tabular-nums">{y.frozen}<span className="text-sm font-medium text-muted-foreground"> / {y.total} frozen</span></p>
+                  <div className="mt-2 flex h-3.5 gap-0.5 overflow-hidden rounded-full bg-muted">
+                    {segs.filter((x) => x.n > 0).map((x) => <i key={x.l} className="block h-full" style={{ flex: x.n, background: x.c }} />)}
+                  </div>
+                  <Legend items={segs.map((x) => ({ color: x.c, label: `${x.l} ${x.n}` }))} />
+                  {(filter.year || filter.branch) && <p className="mt-2 text-[11px] text-muted-foreground">A subject&apos;s syllabus serves every year and branch, so only the course narrows this.</p>}
+                </>
+              );
+            })())}
           </Panel>
           <Panel title={banks.data ? `Mid-${banks.data.deadline.midNumber ?? ""} Question Papers` : "Mid Question Papers"}
             sub={banks.data ? `Deadline ${shortDay(banks.data.deadline.deadline)} · ${banks.data.progress.subjects} subjects` : undefined}
@@ -660,7 +776,6 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
             ))}
           </Panel>
         </div>
-
         <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
           {shown("/principal/results-analysis") && (
             <Panel title="Recent Examination Results" sub="Regular Examinations · Published Results · Overall Pass Status" href="/principal/results-analysis" linkLabel="View Result Analysis"
@@ -670,6 +785,71 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
                   {sem.data.results.map((r) => <Bar key={r.year} label={r.label} value={r.pct ?? 0} text={fmtPct(r.pct)} sub={`${r.passed}/${r.students}`} />)}
                 </div>
               ))}
+            </Panel>
+          )}
+        </div>
+      </section>
+
+      {/* Institution */}
+      <section className="space-y-3">
+        <SectionTitle title="Institution" sub={scopeLabel} />
+        <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+          <Panel title="Attendance Posting This Week" sub={insights.data ? `${insights.data.posting.total.toLocaleString("en-IN")} periods posted since ${shortDay(insights.data.posting.from)}` : "Last 7 days"}
+            href="/principal/day-report?tab=history" linkLabel="Day Report" loading={insights.isLoading} error={insights.isError} onRetry={() => void insights.refetch()}>
+            {insights.data && (insights.data.posting.total === 0 ? <p className="py-1 text-sm text-muted-foreground">No attendance posted in the last 7 days.</p> : (
+              <>
+                <Legend items={[
+                  { color: GOOD, label: `On time ${insights.data.posting.total - insights.data.posting.late - insights.data.posting.offline}` },
+                  { color: WARN, label: `Marked late ${insights.data.posting.late}` },
+                  { color: "#6366f1", label: `Marked offline ${insights.data.posting.offline}` },
+                ]} />
+                <div className="mt-3 space-y-2">
+                  {insights.data.posting.byBranch.slice(0, 6).map((b) => (
+                    <div key={b.branch} className="grid grid-cols-[64px_1fr_48px] items-center gap-2 text-xs" title={`${b.branch}: ${b.onTime} on time, ${b.late} late, ${b.offline} offline`}>
+                      <span className="truncate">{codeOf(b.branch)}</span>
+                      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-muted">
+                        {[{ n: b.onTime, c: GOOD }, { n: b.late, c: WARN }, { n: b.offline, c: "#6366f1" }].filter((x) => x.n > 0).map((x, i) => <i key={i} className="block h-full" style={{ flex: x.n, background: x.c }} />)}
+                      </div>
+                      <span className="text-right font-semibold tabular-nums">{b.total}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] text-muted-foreground">Periods never posted are on the Day Report.</p>
+              </>
+            ))}
+          </Panel>
+          <Panel title="Leave This Month" sub={insights.data ? `${insights.data.leave.days} days · ${insights.data.leave.people} faculty / staff · approved` : "Approved leave"}
+            href="/principal/leave-history" linkLabel="Leave Register" loading={insights.isLoading} error={insights.isError} onRetry={() => void insights.refetch()}>
+            {insights.data && (insights.data.leave.days === 0 ? <p className="py-1 text-sm text-muted-foreground">No approved leave this month yet.</p> : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {insights.data.leave.byType.map((t) => <span key={t.type} className="rounded-lg border px-2.5 py-1.5 text-xs">{t.type} <b className="tabular-nums">{t.days}</b></span>)}
+                </div>
+                <p className="mt-3 text-xs font-semibold">Most days</p>
+                <ul className="mt-1 space-y-1 text-xs">
+                  {insights.data.leave.top.map((p) => <li key={p.name} className="flex justify-between gap-2"><span className="truncate">{p.name} <span className="text-muted-foreground">{codeOf(p.department)}</span></span><b className="tabular-nums">{p.days}</b></li>)}
+                </ul>
+              </>
+            ))}
+          </Panel>
+          {shown("/principal/detained-students") && (
+            <Panel title="Detained & Discontinued" sub={scopeLabel} href="/principal/detained-students" linkLabel="Register"
+              loading={register.isLoading} error={register.isError} onRetry={() => void register.refetch()}>
+              {register.data && (() => {
+                const rows = register.data.filter((r) => (!filter.branch || r.department === filter.branch) && (!filter.year || r.year === Number(filter.year))
+                  && (!filter.course || upName(r.course) === upName(filter.course)));
+                const n = (tab: string) => rows.filter((r) => r.tab === tab).length;
+                return (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {[{ l: "Detained, to be placed", v: n("TO_PLACE"), warn: true }, { l: "Repeating", v: n("REPEATING") }, { l: "Discontinued", v: n("DISCONTINUED") }, { l: "Reinstated", v: n("REINSTATED") }].map((x) => (
+                      <div key={x.l} className={cn("rounded-xl border px-3 py-2.5", x.warn && x.v > 0 ? "border-amber-300 bg-amber-50" : "bg-muted/30")}>
+                        <p className="text-xl font-bold tabular-nums">{x.v}</p>
+                        <p className="text-xs text-muted-foreground">{x.l}</p>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </Panel>
           )}
           {(

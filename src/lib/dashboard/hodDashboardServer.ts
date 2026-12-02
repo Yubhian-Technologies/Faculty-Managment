@@ -42,25 +42,39 @@ const MAX_DETAIL_ROWS = 3000;
 
 export interface ScopedSection { id: string; name: string; label: string; department: string; year: number; courseId: string }
 
-/** Whose dashboard: an HOD's department tree, or the whole college (Principal / VP / College Admin). */
-export type DashScope = { kind: "hod"; uid: string } | { kind: "college" };
+/** Principal / VP dashboard filter (all optional = the whole college): a programme by its Course name, a year of
+ *  study, a branch (section department). Narrows the sections - and so every class, attendance and shortage figure. */
+export interface DashFilter { course?: string; year?: number; department?: string }
+/** Whose dashboard: an HOD's department tree, or the whole college (Principal / VP / College Admin), optionally filtered. */
+export type DashScope = { kind: "hod"; uid: string } | { kind: "college"; filter?: DashFilter };
+
+const normCourse = (n: string | undefined) => (n ?? "").trim().toUpperCase().replace(/\s+/g, " ");
+const activeFilter = (who: DashScope): DashFilter | null => {
+  if (who.kind !== "college" || !who.filter) return null;
+  const f = who.filter;
+  return f.course || f.year || f.department ? f : null;
+};
 
 export async function scopedSections(db: Db, collegeId: string, who: DashScope) {
   const scope = who.kind === "hod" ? await getHodDepartmentScope(db, collegeId, who.uid) : null;
-  const canSee = (department: string) => !scope || canHodEditDepartment(scope, department);
+  const filter = activeFilter(who);
+  const canSee = (department: string) => (!scope || canHodEditDepartment(scope, department)) && (!filter?.department || department === filter.department);
   const facultyDepts = scope ? facultyManageableDepartmentNames(scope) : null;
   const college = db.collection("colleges").doc(collegeId);
   const [snap, deptSnap, courseSnap] = await Promise.all([
     college.collection("sections").get(),
     scope ? college.collection("departments").get() : null,
-    scope ? college.collection("courses").select("catalogId").get() : null,
+    scope || filter?.course ? college.collection("courses").select("catalogId", "name").get() : null,
   ]);
+  const courseNameOf = new Map((courseSnap?.docs ?? []).map((d) => [d.id, normCourse(String(d.get("name") ?? ""))]));
+  const inFilter = (year: number, courseId: string) =>
+    !filter || ((!filter.year || year === filter.year) && (!filter.course || courseNameOf.get(courseId) === normCourse(filter.course)));
   // Year by year, like the reports: a 1st-year (shared year) HOD who manages branches sees only those branches' 1st
   // year - the later years stay with each branch's own HOD (canHodEditDepartmentYear).
   const depts = (deptSnap?.docs ?? []).map((d) => ({ id: d.id, ...d.data() })) as unknown as DepartmentYearRow[];
   const catalogOf = new Map((courseSnap?.docs ?? []).map((d) => [d.id, String(d.get("catalogId") ?? "") || undefined]));
   const canSeeSection = (department: string, year: number, courseId: string) =>
-    !scope || canHodEditDepartmentYear(scope, depts, department, year, catalogOf.get(courseId));
+    (!scope || canHodEditDepartmentYear(scope, depts, department, year, catalogOf.get(courseId))) && inFilter(year, courseId);
   const sections: ScopedSection[] = snap.docs
     .map((d) => ({ ...(d.data() as Section), id: d.id }))
     .filter((s) => s.department && canSee(s.department) && canSeeSection(s.department, Number(s.year), s.courseId))
@@ -78,7 +92,10 @@ const todayCache = new Map<string, { at: number; value: Awaited<ReturnType<typeo
 // An HOD's figures depend on the department picked in "Working as" (someone holding several HOD roles - the College
 // Admin): key by it too, so a switch never serves the previous department's numbers.
 export async function cacheKey(collegeId: string, who: DashScope): Promise<string> {
-  if (who.kind !== "hod") return `${collegeId}:college`;
+  if (who.kind !== "hod") {
+    const f = activeFilter(who);
+    return f ? `${collegeId}:college:${normCourse(f.course)}|${f.year ?? ""}|${f.department ?? ""}` : `${collegeId}:college`;
+  }
   let picked = "";
   try {
     const { cookies } = await import("next/headers");
@@ -329,7 +346,7 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     // The automatic 0.5 CL deduction for 3 late check-ins is stored as an approved CL dated that day - it is a
     // balance entry, not a day away (the person is at work), so it never shows as "on leave".
     .filter((r) => !r.isLateAttendancePenalty)
-    .filter((r) => college || (!!r.department && facultyDepts!.includes(r.department)))
+    .filter((r) => (college ? !activeFilter(who)?.department || r.department === activeFilter(who)!.department : !!r.department && facultyDepts!.includes(r.department)))
     .filter((r) => {
       const from = toDate(r.fromDate), to = toDate(r.toDate);
       return !!from && !!to && istDateKey(from) <= today && istDateKey(to) >= today;
