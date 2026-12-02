@@ -4,7 +4,8 @@ import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Plus, Send, Trash2, X } from "lucide-react";
+import { ArrowLeft, Plus, Repeat2, Send, Trash2, X } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -492,6 +493,59 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
     }
   }
 
+  // Replace Faculty: someone else teaches this assignment from now on - the assignment, its timetable and its
+  // attendance stay (POST teaching-assignments/[id]/replace-faculty).
+  const [replaceTarget, setReplaceTarget] = useState<TeachingAssignment | null>(null);
+  const [replaceFacultyId, setReplaceFacultyId] = useState("");
+  const [replaceReason, setReplaceReason] = useState("");
+  const [replacing, setReplacing] = useState(false);
+
+  // Whoever is not already on this subject for this section (the current faculty included).
+  const replaceCandidates = useMemo(() => {
+    if (!replaceTarget) return [];
+    const onIt = new Set(assignments
+      .filter((a) => a.sectionId === replaceTarget.sectionId && a.subjectId === replaceTarget.subjectId && !a.isPast)
+      .map((a) => a.facultyId));
+    return faculty.filter((f) => !onIt.has(f.id));
+  }, [replaceTarget, assignments, faculty]);
+
+  function openReplace(a: TeachingAssignment) {
+    setReplaceTarget(a);
+    setReplaceFacultyId("");
+    setReplaceReason("");
+  }
+
+  async function handleReplace() {
+    if (!replaceTarget || !replaceFacultyId) return;
+    setReplacing(true);
+    try {
+      const res = await fetch(`/api/college/teaching-assignments/${replaceTarget.id}/replace-faculty`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newFacultyId: replaceFacultyId, reason: replaceReason }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string; overlaps?: string[] };
+      if (!res.ok) {
+        toast({ variant: "destructive", title: "Unable to replace faculty", description: json.error });
+        return;
+      }
+      const overlaps = json.overlaps ?? [];
+      toast({
+        variant: "success",
+        title: "Faculty replaced",
+        description: overlaps.length > 0
+          ? `The timetable and attendance carry on. The new faculty also has a class at the same period number on ${overlaps.join(", ")} in another section - check it is not a clash.`
+          : "The timetable and attendance carry on under the new faculty.",
+      });
+      setReplaceTarget(null);
+      load();
+    } catch {
+      toast({ variant: "destructive", title: "Unable to replace faculty" });
+    } finally {
+      setReplacing(false);
+    }
+  }
+
   const groups = useMemo(() => {
     const map = new Map<string, { sectionId: string; sectionName: string; items: TeachingAssignment[] }>();
     for (const a of assignments) {
@@ -787,7 +841,12 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
                             </td>
                             <td className="px-3 py-2.5">{a.facultyName}</td>
                             <td className="px-3 py-2.5">{a.hoursPerWeek} hrs/wk</td>
-                            <td className="px-3 py-2.5 text-right">
+                            <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                              {!a.isPast && (
+                                <Button size="sm" variant="ghost" title="Replace faculty" onClick={() => openReplace(a)}>
+                                  <Repeat2 className="h-4 w-4" />
+                                </Button>
+                              )}
                               <Button size="sm" variant="ghost" title="Remove assignment" onClick={() => setRemoveTarget(a)}>
                                 <Trash2 className="h-4 w-4 text-destructive" />
                               </Button>
@@ -818,6 +877,39 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
         loading={resetting}
         onConfirm={() => { if (resetTarget) void handleResetSection(resetTarget.sectionId); }}
       />
+      <ConfirmDialog
+        open={!!replaceTarget}
+        onOpenChange={(open) => { if (!open && !replacing) setReplaceTarget(null); }}
+        title="Replace Faculty"
+        description={
+          replaceTarget
+            ? `${replaceTarget.subjectName} · Section ${replaceTarget.sectionName ?? ""}. The timetable, attendance already marked and marks stay as they are; `
+              + `${replaceTarget.facultyName} stops teaching it and the new faculty carries on from here.`
+            : undefined
+        }
+        confirmLabel="Replace"
+        loading={replacing}
+        confirmDisabled={!replaceFacultyId}
+        onConfirm={() => { void handleReplace(); }}
+      >
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label>New Faculty</Label>
+            <FacultySearchSelect
+              faculty={replaceCandidates}
+              value={replaceFacultyId}
+              onValueChange={setReplaceFacultyId}
+              placeholder={replaceCandidates.length ? "Select faculty" : "No other faculty available"}
+              className="w-full"
+              showLoad
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Reason (optional)</Label>
+            <Input value={replaceReason} maxLength={300} onChange={(e) => setReplaceReason(e.target.value)} placeholder="For example, the faculty resigned" />
+          </div>
+        </div>
+      </ConfirmDialog>
       <ConfirmDialog
         open={!!removeTarget}
         onOpenChange={(open) => { if (!open && !removing) setRemoveTarget(null); }}
