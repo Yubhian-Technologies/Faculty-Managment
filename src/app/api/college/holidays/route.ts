@@ -10,7 +10,7 @@ import { academicYearForDate, syncCompensatoryWorkingDay } from "@/lib/college/c
 import { isDateKey, isSundayKey, weekdayOfKey } from "@/lib/college/holidayCalendar";
 import type { Holiday, HolidayAudience, HolidayCategory, HolidayType } from "@/types";
 
-const HOLIDAY_TYPES: HolidayType[] = ["NATIONAL", "REGIONAL", "COLLEGE", "RESTRICTED"];
+const HOLIDAY_TYPES: HolidayType[] = ["NATIONAL", "REGIONAL", "COLLEGE", "RESTRICTED", "FESTIVAL"];
 const HOLIDAY_AUDIENCES: HolidayAudience[] = ["STUDENTS", "BOTH"];
 const HOLIDAY_CATEGORIES: HolidayCategory[] = ["REGULAR", "BRIDGE", "CLASS_SUSPENDED"];
 
