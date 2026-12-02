@@ -293,10 +293,8 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   ].filter((w) => w.show);
   const scopeLabelShort = filter.branch ? filter.branch : filter.year || filter.course ? "this selection" : "whole college";
   // Today's problems, always listed (0 = fine), then the approvals that have something waiting.
-  const uncoveredToday = (day.data?.onLeave ?? []).reduce((n, l) => n + l.uncovered, 0);
   const attention = [
     { key: "notposted", label: "Periods Not Posted", sub: day.data ? `${notPosted.length} faculty · ${scopeLabelShort}` : "Ended without attendance", href: "#not-posted", count: day.data ? day.data.classes.overdue.length : undefined, hot: true },
-    { key: "nocover", label: "Periods Without Cover", sub: "Faculty on leave today", href: "#on-leave", count: day.data ? uncoveredToday : undefined, hot: true },
     { key: "notin", label: "Faculty Not Checked In", sub: faculty ? `of ${faculty.total}${branch ? "" : " in the college"}` : "Today", href: "#faculty", count: faculty ? faculty.notIn + faculty.absent : undefined, hot: true },
     ...waiting.filter((w) => w.count === undefined || (w.count ?? 0) > 0),
   ];
@@ -433,26 +431,6 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
         pageHref="/principal/attendance-reports" pageLabel="Attendance Reports">
         {sem.data && <ShortageDetail showDepartment list={sem.data.shortage.belowList ?? []} critical={sem.data.shortage.critical} />}
       </KpiDetailDialog>
-
-      {/* Needs your attention: today's problems first, then what is waiting for your approval - one strip. */}
-      <section id="waiting" className="scroll-mt-20 space-y-2.5 rounded-2xl">
-        <SectionTitle title="Needs Your Attention" sub="Today's problems and what is waiting for your approval" />
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {attention.map((w) => (
-            <Link key={w.key} href={w.href} className="flex items-center gap-3 rounded-2xl border bg-card p-3.5 shadow-sm transition hover:border-primary">
-              <span className={cn("grid h-10 min-w-10 place-items-center rounded-xl px-2 text-base font-bold tabular-nums",
-                w.hot && (w.count ?? 0) > 0 ? "bg-red-50 text-red-600" : "bg-primary/10 text-primary")}>
-                {w.count === undefined ? <span className="h-4 w-4 animate-pulse rounded bg-current/20" /> : w.count}
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold">{w.label}</span>
-                <span className="block truncate text-xs text-muted-foreground">{w.sub}</span>
-              </span>
-              <ArrowRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
-            </Link>
-          ))}
-        </div>
-      </section>
 
       {/* Today */}
       <section className="space-y-3">
@@ -876,6 +854,27 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
               ))}
             </Panel>
           )}
+        </div>
+      </section>
+
+      {/* Needs your attention (at the end of the page): periods not posted, faculty not checked in, then what is
+          waiting for your approval. The Pending Actions number card jumps here. */}
+      <section id="waiting" className="scroll-mt-20 space-y-2.5 rounded-2xl">
+        <SectionTitle title="Needs Your Attention" sub="Today's problems and what is waiting for your approval" />
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {attention.map((w) => (
+            <Link key={w.key} href={w.href} className="flex items-center gap-3 rounded-2xl border bg-card p-3.5 shadow-sm transition hover:border-primary">
+              <span className={cn("grid h-10 min-w-10 place-items-center rounded-xl px-2 text-base font-bold tabular-nums",
+                w.hot && (w.count ?? 0) > 0 ? "bg-red-50 text-red-600" : "bg-primary/10 text-primary")}>
+                {w.count === undefined ? <span className="h-4 w-4 animate-pulse rounded bg-current/20" /> : w.count}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">{w.label}</span>
+                <span className="block truncate text-xs text-muted-foreground">{w.sub}</span>
+              </span>
+              <ArrowRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
+            </Link>
+          ))}
         </div>
       </section>
 
