@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 
 // Enrolled students per (department, section, year, cross-listed department, course) for the
 // Sections list. Counting means reading every student document of the departments listed, and
@@ -12,6 +13,9 @@ const MAX_ENTRIES = 40;
 const cache = new Map<string, { at: number; value: Promise<Map<string, number>> }>();
 
 export function invalidateSectionCountCache(collegeId?: string): void {
+  // Every route that adds, moves, promotes or removes students calls this, so the saved attendance-marking lists
+  // (sectionRosterCache) are cleared at the same moment and a moved student never lingers on today's list.
+  invalidateSectionRosterCache(collegeId);
   if (!collegeId) { cache.clear(); return; }
   for (const key of cache.keys()) if (key.startsWith(`${collegeId}|`)) cache.delete(key);
 }

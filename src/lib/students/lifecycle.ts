@@ -10,7 +10,7 @@ import type { StoredSemester } from "@/lib/college/semesterDates";
 //                junior batch. They are then an ordinary student of that section again.
 // Pure - it decides, the route writes.
 
-type DetainableStudent = Pick<StudentRecord, "status" | "year" | "department" | "section" | "courseId"> & {
+type DetainableStudent = Pick<StudentRecord, "status" | "year" | "department" | "section" | "courseId" | "labBatch"> & {
   batch?: string; secondaryDepartment?: string | null; detainedUntil?: string | null;
 };
 type TargetSection = Pick<Section, "name" | "year" | "department" | "courseId" | "courseName" | "secondaryDepartments"> & { batch?: string };
@@ -48,8 +48,9 @@ export function detainedStay(
 }
 
 /** The fields that take a detained student out of their section (they keep department, year and course). */
-export function leaveSectionUpdate(now: Date): Record<string, unknown> {
-  return { section: "", labBatch: "", detainedOutAt: now, updatedAt: now };
+export function leaveSectionUpdate(now: Date, labBatch?: string | null): Record<string, unknown> {
+  // The lab batch is kept aside so Remove can put it back.
+  return { section: "", labBatch: "", detainedOutAt: now, updatedAt: now, ...(labBatch ? { labBatchBeforeExit: labBatch } : {}) };
 }
 
 /** True when the daily sweep should take this detained student out of their section today ("YYYY-MM-DD", IST). */
@@ -80,7 +81,7 @@ export function planDetain(
       detainedFromBatch: student.batch ?? "",
       detainedUntil: stay.until,
       updatedAt: opts.now,
-      ...(stay.leaveNow && student.section ? leaveSectionUpdate(opts.now) : {}),
+      ...(stay.leaveNow && student.section ? leaveSectionUpdate(opts.now, student.labBatch) : {}),
     },
   };
 }

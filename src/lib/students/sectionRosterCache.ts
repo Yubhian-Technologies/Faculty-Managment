@@ -36,7 +36,8 @@ function keyFor(collegeId: string, identity: SectionIdentity): string {
 }
 
 /** Forget a college's saved rosters - a student moved out of / into a section (detained, placed, discontinued) must not stay on today's marking lists. */
-export function invalidateSectionRosterCache(collegeId: string): void {
+export function invalidateSectionRosterCache(collegeId?: string): void {
+  if (!collegeId) { cache.clear(); return; }
   for (const k of Array.from(cache.keys())) if (k.startsWith(`${collegeId}/`)) cache.delete(k);
 }
 

@@ -3199,6 +3199,9 @@ export interface StudentRecord {
   reinstatedAt?: Timestamp;
   // The mentor they had when discontinued (the mentor is released; kept for the record).
   mentorBeforeDiscontinue?: { uid: string; name?: string } | null;
+  // Kept when a student leaves a section so Remove can put them back as they were.
+  labBatchBeforeExit?: string;
+  classRepBeforeExit?: { sectionId: string; rep?: { studentId: string; name: string; rollNumber?: string } } | null;
   // ─── Login linkage ──────────────────────────────────────────────────────
   // Absent until College Office issues this student a real login (see
   // lib/students/provisionLogin.ts) - mirrors FacultyMember.userUid's "links

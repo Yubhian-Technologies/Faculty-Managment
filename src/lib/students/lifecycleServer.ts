@@ -7,6 +7,7 @@ import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
 import { setStudentLoginActive } from "@/lib/students/provisionLogin";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
+import { releaseClassRepresentative, restoreClassRepresentative, sectionOf } from "@/lib/students/sectionOfStudent";
 import { detainedStay, leaveSectionUpdate, planDetain, planPlacement } from "@/lib/students/lifecycle";
 import { loadEffectiveTiming } from "@/lib/college/semester";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
@@ -60,19 +61,6 @@ async function catalogOf(collegeRef: FirebaseFirestore.DocumentReference, cache:
   return cache.catalogs.get(courseId);
 }
 
-/** The section doc a student sits in (for the class in-charge), or null. */
-async function sectionOf(collegeRef: FirebaseFirestore.DocumentReference, s: StudentRecord): Promise<Section | null> {
-  if (!s.section) return null;
-  let q = collegeRef.collection("sections").where("name", "==", s.section).where("year", "==", s.year);
-  if (s.courseId) q = q.where("courseId", "==", s.courseId);
-  const snap = await q.get();
-  const hit = snap.docs.find((d) => {
-    const sec = d.data() as Section;
-    return sec.department === s.department || sec.department === s.secondaryDepartment || (sec.secondaryDepartments ?? []).includes(s.department);
-  }) ?? snap.docs[0];
-  return hit ? ({ id: hit.id, ...hit.data() } as Section) : null;
-}
-
 export async function applyLifecycle(
   db: Firestore,
   actor: LifecycleActor,
@@ -119,6 +107,8 @@ export async function applyLifecycle(
     if (stay.leaveNow && student.section) {
       const h = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section);
       batch.set(h.ref, h.data);
+      // Out of the section at once: a Class Representative place there goes too.
+      await releaseClassRepresentative(collegeRef, batch, student, now, section);
     }
     auditAction = "STUDENT_DETAINED";
     details = { year: student.year, section: student.section || "", reason, inSectionUntil: stay.until, leftSection: stay.leaveNow };
@@ -130,9 +120,10 @@ export async function applyLifecycle(
   } else if (action === "LEAVE_SECTION") {
     if (student.status !== "DETAINED") return { ok: false, status: 400, error: "Only a detained student can be taken out of the section here." };
     if (!student.section) return { ok: false, status: 400, error: "The student is already out of the section." };
-    batch.update(studentRef, leaveSectionUpdate(now));
+    batch.update(studentRef, leaveSectionUpdate(now, student.labBatch));
     const h = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section);
     batch.set(h.ref, h.data);
+    await releaseClassRepresentative(collegeRef, batch, student, now);
     auditAction = "STUDENT_DETAINED_LEFT_SECTION";
     details = { year: student.year, fromSection: student.section, early: true };
   } else if (action === "PLACE") {
@@ -193,11 +184,7 @@ export async function applyLifecycle(
     const history = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section || "");
     batch.set(history.ref, history.data);
     // A Class Representative picked from the section is dropped from it.
-    const section = await sectionOf(collegeRef, student);
-    const reps = (section?.classRepresentatives ?? []) as { studentId?: string }[];
-    if (section && reps.some((r) => r.studentId === studentId)) {
-      batch.update(collegeRef.collection("sections").doc(section.id), { classRepresentatives: reps.filter((r) => r.studentId !== studentId), updatedAt: now });
-    }
+    await releaseClassRepresentative(collegeRef, batch, student, now);
     loginActive = false;
     auditAction = "STUDENT_DISCONTINUED";
     details = { fromYear: student.year, fromSection: student.section || "", reason, mentorReleased: !!student.mentorUid };
@@ -209,6 +196,7 @@ export async function applyLifecycle(
         status: "REGULAR", updatedAt: now,
         detainedAt: gone, detainedReason: gone, detainedFromYear: gone, detainedFromSection: gone, detainedFromDepartment: gone,
         detainedFromSecondaryDepartment: gone, detainedFromCourseId: gone, detainedFromBatch: gone, detainedUntil: gone, detainedOutAt: gone,
+        labBatchBeforeExit: gone, classRepBeforeExit: gone,
       };
       let restored = !left;
       if (left && student.detainedFromSection) {
@@ -223,7 +211,9 @@ export async function applyLifecycle(
             department: student.detainedFromDepartment || student.department, secondaryDepartment: student.detainedFromSecondaryDepartment ?? null,
             courseId: student.detainedFromCourseId ?? student.courseId ?? null,
             ...(student.detainedFromBatch ? { batch: student.detainedFromBatch } : {}),
+            ...(student.labBatchBeforeExit ? { labBatch: student.labBatchBeforeExit } : {}),
           });
+          await restoreClassRepresentative(collegeRef, batch, student, now);
           const h = departmentHistoryEntry(db, actor.collegeId, studentId, String(upd.department), student.detainedFromSection, Number(upd.year), now, "");
           batch.set(h.ref, h.data);
           restored = true;
@@ -241,7 +231,7 @@ export async function applyLifecycle(
       const home = !wasDetained && from?.section ? await sectionOf(collegeRef, { ...student, section: from.section, year: from.year, department: from.department, secondaryDepartment: from.secondaryDepartment, courseId: from.courseId ?? undefined } as StudentRecord) : null;
       batch.update(studentRef, {
         status: wasDetained ? "DETAINED" : "REGULAR", updatedAt: now,
-        discontinuedAt: gone, discontinuedReason: gone, discontinuedFrom: gone, mentorBeforeDiscontinue: gone,
+        discontinuedAt: gone, discontinuedReason: gone, discontinuedFrom: gone, mentorBeforeDiscontinue: gone, reinstatedAt: gone, classRepBeforeExit: gone,
         ...(from?.department ? { department: from.department } : {}),
         ...(from?.year ? { year: from.year } : {}),
         ...(from?.courseId ? { courseId: from.courseId } : {}),
@@ -252,6 +242,7 @@ export async function applyLifecycle(
       if (home) {
         const h = departmentHistoryEntry(db, actor.collegeId, studentId, from!.department, from!.section, from!.year, now, "");
         batch.set(h.ref, h.data);
+        await restoreClassRepresentative(collegeRef, batch, student, now);
       }
       loginActive = true;
       auditAction = "STUDENT_DISCONTINUED_REMOVED";

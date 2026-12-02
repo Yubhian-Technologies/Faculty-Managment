@@ -55,6 +55,7 @@ export function DetainedRegister() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<null | "DETAIN" | "PLACE" | "LEAVE" | "REINSTATE" | "REMOVE">(null);
   const [removeRow, setRemoveRow] = useState<RegisterRow | null>(null);
+  const [removeMany, setRemoveMany] = useState(false);
   const [reinstateRow, setReinstateRow] = useState<RegisterRow | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -123,17 +124,29 @@ export function DetainedRegister() {
   }
 
   async function removeFromRegister() {
-    if (!removeRow) return;
+    if (!removeRow && !removeMany) return;
     setBusy(true);
     try {
-      const res = await fetch(`/api/college/students/${removeRow.id}/lifecycle`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "REMOVE" }),
-      });
-      const d = await res.json() as { error?: string; warning?: string };
+      const res = removeMany
+        ? await fetch("/api/college/students/lifecycle/bulk", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "REMOVE", rows: selected.map((r) => ({ studentId: r.id })) }),
+        })
+        : await fetch(`/api/college/students/${removeRow!.id}/lifecycle`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "REMOVE" }),
+        });
+      const d = await res.json() as { error?: string; warning?: string; done?: number; results?: { ok: boolean; error?: string; warning?: string }[] };
       if (!res.ok) throw new Error(d.error ?? "Unable to remove the student from the register.");
-      toast({ title: "Removed from the register.", description: d.warning ?? "The student is back as before, with no record of it.", variant: d.warning ? "destructive" : "success" });
-      setDialog(null); setRemoveRow(null);
+      const refused = (d.results ?? []).filter((x) => !x.ok);
+      const warned = (d.results ?? []).find((x) => x.ok && x.warning)?.warning ?? d.warning;
+      toast({
+        title: removeMany ? `${d.done ?? 0} student${d.done === 1 ? "" : "s"} removed from the register.` : "Removed from the register.",
+        description: refused.length ? `${refused.length} not changed: ${refused[0].error}` : warned ?? "The student is back as before, with no record of it.",
+        variant: refused.length || warned ? "destructive" : "success",
+      });
+      setDialog(null); setRemoveRow(null); setRemoveMany(false);
+      if (removeMany) setPicked(new Set());
       refresh();
     } catch (e) {
       toast({ variant: "destructive", title: "Unable to remove the student from the register.", description: (e as Error).message });
@@ -209,6 +222,7 @@ export function DetainedRegister() {
               {inSectionSelected.length > 0 && (
                 <Button size="sm" variant="outline" onClick={() => setDialog("LEAVE")}><LogOut className="mr-1.5 h-3.5 w-3.5" />Take Out of Section Now ({inSectionSelected.length})</Button>
               )}
+              <Button size="sm" variant="outline" onClick={() => { setRemoveRow(null); setRemoveMany(true); setDialog("REMOVE"); }}>Remove from Register ({selected.length})</Button>
               <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>Clear</Button>
             </div>
           )}
@@ -302,19 +316,21 @@ export function DetainedRegister() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={dialog === "REMOVE"} onOpenChange={(o) => { if (!o) { setDialog(null); setRemoveRow(null); } }}>
+      <Dialog open={dialog === "REMOVE"} onOpenChange={(o) => { if (!o) { setDialog(null); setRemoveRow(null); setRemoveMany(false); } }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Remove from Register</DialogTitle>
             <DialogDescription>
-              {removeRow?.tab === "DISCONTINUED"
+              {removeMany
+                ? `${selected.length} detained student${selected.length === 1 ? "" : "s"} will be taken back exactly as before: the detention, its reason and date are erased and, if they have already left it, their section is restored.`
+                : removeRow?.tab === "DISCONTINUED"
                 ? `${removeRow?.name} will be taken back exactly as before: the discontinuation, its reason and date are erased, their last section is restored and their login switched on.`
                 : `${removeRow?.name} will be taken back exactly as before: the detention, its reason and date are erased and, if they have already left it, their section is restored.`}
               {" "}No record of it is kept here (the audit log still notes the removal). Use this to correct a mistake; to take back a genuine discontinuation, use Reinstate.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setDialog(null); setRemoveRow(null); }} disabled={busy}>Cancel</Button>
+            <Button variant="outline" onClick={() => { setDialog(null); setRemoveRow(null); setRemoveMany(false); }} disabled={busy}>Cancel</Button>
             <Button variant="destructive" onClick={() => void removeFromRegister()} loading={busy}>Remove</Button>
           </DialogFooter>
         </DialogContent>
