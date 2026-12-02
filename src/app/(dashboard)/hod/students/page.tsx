@@ -40,7 +40,7 @@ import {
   buildDepartmentPickOptions, departmentPickValue, parseDepartmentPick,
 } from "@/lib/departments/departmentPickTree";
 import { useSectionDepartmentState } from "@/hooks/useSectionDepartments";
-import { Missing, PctCell, StudentQuickPanel, StudentsOverview, TodayMark, type OverviewStudent } from "@/components/students/hod/StudentsOverview";
+import { Missing, PctCell, StudentQuickPanel, StudentsOverview, type OverviewStudent } from "@/components/students/hod/StudentsOverview";
 import {
   HOD_STUDENTS_LIST_PATH,
   buildHodStudentsListUrl,
@@ -1196,7 +1196,6 @@ function HodStudentsContent() {
           : <Badge variant="outline" className="text-amber-600 border-amber-300">Unassigned</Badge>,
     },
     // From the overview (the same figures as the HOD dashboard): today's mark, semester %, mentor, mobile.
-    { key: "today", header: "Today", excludeFromCsv: true, render: (r) => <TodayMark t={overviewRows?.[r.id]?.t} /> },
     { key: "attendancePct", header: "Attendance", excludeFromCsv: true, render: (r) => <PctCell p={overviewRows?.[r.id]?.p} /> },
     { key: "mentor", header: "Mentor", hideOnMobile: true, excludeFromCsv: true, render: (r) => !overviewRows ? <span className="text-muted-foreground/40">-</span> : overviewRows[r.id]?.m ? <span className="text-sm">{overviewRows[r.id]!.m}</span> : <Missing>Not assigned</Missing> },
     { key: "mobile", header: "Mobile", hideOnMobile: true, excludeFromCsv: true, render: (r) => !overviewRows ? <span className="text-muted-foreground/40">-</span> : overviewRows[r.id]?.mob ? <span className="text-sm tabular-nums">{overviewRows[r.id]!.mob}</span> : <Missing>Missing</Missing> },
