@@ -18,6 +18,8 @@ export interface StudentReportData {
   threshold: number;
   /** Shown when the table is narrowed by filters, so the reader knows it isn't every subject. */
   filtered?: boolean;
+  /** Mid examination marks (optional - "Include Mid marks" when downloading): per subject, each Mid's total. */
+  mids?: { code: string; name: string; mids: { midNumber: number; total: number | null; outOf: number; absent: boolean; final: boolean }[] }[];
 }
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -69,6 +71,9 @@ export function studentAttendanceReportHTML(d: StudentReportData): string {
     table.subj td.low { color: #c0262d; font-weight: bold; }
     table.subj td.ok { color: #0b7a2e; }
     table.subj tfoot td { background: #e6eaf5; font-weight: bold; border: 1px solid #13235b; }
+    .sec { margin: 20px 0 8px; font-size: 13px; font-weight: bold; letter-spacing: 1px; color: #13235b; text-transform: uppercase; border-bottom: 2px solid #13235b; padding-bottom: 4px; }
+    table.subj td.ab { color: #c0262d; font-weight: bold; }
+    .none { font-size: 11.5px; color: #4b5470; margin: 6px 0 0; }
     .note { margin-top: 10px; font-size: 10.5px; color: #4b5470; line-height: 1.5; }
     .sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 64px; text-align: center; font-size: 12px; font-weight: bold; }
     .sign div { border-top: 1px solid #1a1f36; padding-top: 6px; }
@@ -102,15 +107,35 @@ export function studentAttendanceReportHTML(d: StudentReportData): string {
       }).join("")}</tbody>
       ${d.total ? `<tfoot><tr><td></td><td>TOTAL</td><td class="n">${d.total.held}</td><td class="n">${d.total.attended}</td><td class="n">${pct(d.total.percent)}</td><td class="n">${d.total.percent < d.threshold ? "Shortage" : short.length ? `Short in ${short.length} subject${short.length === 1 ? "" : "s"}` : "Satisfactory"}</td></tr></tfoot>` : ""}
     </table>
+    ${midsHTML(d.mids)}
     <p class="note">
       Minimum attendance required: <b>${d.threshold}%</b> in each subject and overall. Percentage = classes attended / classes held x 100;
       classes are counted from the student's date of joining, and On Duty periods are left out of both.
       ${d.filtered ? "<br><b>Note:</b> this report lists only the subjects selected by the filters on screen." : ""}
+      ${d.mids?.some((x) => x.mids.some((m) => !m.final)) ? "<br><b>*</b> Mid marks submitted by the faculty, not yet finalised by the Exam Cell." : ""}
     </p>
 
     <div class="sign"><div>Class In-charge</div><div>Head of the Department</div><div>Principal</div></div>
     <div class="foot"><span>${esc(d.college.name)}</span><span>Generated on ${esc(formatDateTime(new Date()))}</span></div>
   </body></html>`;
+}
+
+/** "Mid Examination Marks": a row per subject, a column per Mid ("18 / 30", "AB", "-" = no marks yet). */
+function midsHTML(mids: StudentReportData["mids"]): string {
+  if (!mids) return "";
+  if (mids.length === 0) return `<p class="sec">Mid Examination Marks</p><p class="none">No Mid marks have been entered for this student's class yet.</p>`;
+  const nums = [...new Set(mids.flatMap((x) => x.mids.map((m) => m.midNumber)))].sort((a, b) => a - b);
+  const cell = (m: NonNullable<StudentReportData["mids"]>[number]["mids"][number] | undefined) => {
+    if (!m) return `<td class="n">-</td>`;
+    const star = m.final ? "" : "*";
+    if (m.absent) return `<td class="n ab">AB${star}</td>`;
+    return `<td class="n">${m.total == null ? "-" : `${m.total} / ${m.outOf}`}${star}</td>`;
+  };
+  return `<p class="sec">Mid Examination Marks</p>
+    <table class="subj">
+      <thead><tr><th style="width:7%">Sl. No</th><th style="width:14%">Code</th><th style="text-align:left">Subject</th>${nums.map((n) => `<th style="width:13%">Mid-${n}</th>`).join("")}</tr></thead>
+      <tbody>${mids.map((x, i) => `<tr><td class="n">${i + 1}</td><td class="n">${esc(x.code || "-")}</td><td>${esc(x.name)}</td>${nums.map((n) => cell(x.mids.find((m) => m.midNumber === n))).join("")}</tr>`).join("")}</tbody>
+    </table>`;
 }
 
 export async function downloadStudentAttendanceReport(d: StudentReportData, filename: string): Promise<void> {
