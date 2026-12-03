@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { useAppliedFilters } from "@/hooks/useAppliedFilters";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { useCallback, useEffect, useState } from "react";
@@ -52,6 +53,8 @@ interface PersonMonthlyAttendanceViewProps {
   // `uid`, already the login uid - see AttendanceReportView).
   facultyId: string;
   backHref: string;
+  /** Opened from the Principal's college-wide report: a College Office login reads anyone's month, view only. */
+  collegeWide?: boolean;
 }
 
 // Monthly per-person attendance view with inline edit, for HOD reviewing a
@@ -61,7 +64,8 @@ interface PersonMonthlyAttendanceViewProps {
 // "My Attendance" page already has, plus a "Mark" action per day so a
 // missed/incorrect day doesn't require hunting through the single-date
 // Attendance Report one day at a time.
-export function PersonMonthlyAttendanceView({ facultyId, backHref }: PersonMonthlyAttendanceViewProps) {
+export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }: PersonMonthlyAttendanceViewProps) {
+  const officeView = useCollegeViewOnly() && !!collegeWide;
   const now = new Date();
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
@@ -83,7 +87,7 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref }: PersonMonth
   const load = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch(`/api/college/attendance?year=${loadedYear}&month=${loadedMonth}&facultyId=${facultyId}`);
+      const res = await fetch(`/api/college/attendance?year=${loadedYear}&month=${loadedMonth}&facultyId=${facultyId}${collegeWide ? "&scope=college" : ""}`);
       const json = await res.json() as { personName?: string | null; registered?: boolean; records?: (AttendanceRecord & { id: string })[]; error?: string };
       if (!res.ok) {
         toast({ variant: "destructive", title: json.error ?? "Unable to load attendance" });
@@ -97,7 +101,7 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref }: PersonMonth
     } finally {
       setIsLoading(false);
     }
-  }, [loadedYear, loadedMonth, applied, facultyId]);
+  }, [loadedYear, loadedMonth, applied, facultyId, collegeWide]);
 
   useEffect(() => {
     void (async () => { await load(); })();
@@ -234,7 +238,7 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref }: PersonMonth
         <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
       </div>
 
-      {!canEditThisMonth && (
+      {!canEditThisMonth && !officeView && (
         <p className="text-xs text-muted-foreground">{MANUAL_EDIT_WINDOW_CLOSED_MESSAGE}</p>
       )}
 
@@ -306,7 +310,7 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref }: PersonMonth
                       ) : null}
                     </div>
 
-                    {canEditThisMonth && (
+                    {canEditThisMonth && !officeView && (
                       <Button variant="outline" size="sm" className="shrink-0" onClick={() => openMarkDialog(key, record)}>
                         <Pencil className="h-3.5 w-3.5 mr-1" /> Mark
                       </Button>

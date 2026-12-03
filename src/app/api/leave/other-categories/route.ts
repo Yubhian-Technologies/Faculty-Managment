@@ -12,7 +12,7 @@ import { OTHER_CATEGORIES_COL } from "@/lib/leave/otherCategories";
 // for either one employee (?uid=) or the whole college.
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const uid = new URL(request.url).searchParams.get("uid");
 
     const db = getAdminDb();

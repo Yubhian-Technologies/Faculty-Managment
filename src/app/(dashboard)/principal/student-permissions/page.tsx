@@ -1,7 +1,12 @@
 "use client";
 
 import { PermissionsWorkspace } from "@/components/studentPermissions/PermissionsWorkspace";
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 
 export default function Page() {
-  return <PermissionsWorkspace mode="faculty" tabs={["inbox", "oversight", "new", "routing"]} title="Student Permissions" description="College-wide student permission oversight and approval chain configuration." />;
+  // The College Office reads every request of the college, never raises, decides or configures one.
+  const viewOnly = useCollegeViewOnly();
+  return viewOnly
+    ? <PermissionsWorkspace mode="faculty" tabs={["oversight"]} title="Student Permissions" description="Every student permission request in the college (view only)." />
+    : <PermissionsWorkspace mode="faculty" tabs={["inbox", "oversight", "new", "routing"]} title="Student Permissions" description="College-wide student permission oversight and approval chain configuration." />;
 }

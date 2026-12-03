@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -241,9 +242,15 @@ interface AttendanceReportViewProps {
   // sidebar nav, since that's where someone reviewing a month is already
   // looking when they notice a gap worth backfilling.
   importHref?: string;
+  // The Principal's college-wide report: asks the server for the whole college (`scope=college`). For a College
+  // Office login (which otherwise gets only its own staff) that means view only - no Mark, Permission or Import.
+  collegeWide?: boolean;
 }
 
-export function AttendanceReportView({ title, description, groupByDepartmentAndCourse, allowManualMark, monthlyViewBasePath, importHref }: AttendanceReportViewProps) {
+export function AttendanceReportView({ title, description, groupByDepartmentAndCourse, allowManualMark: allowManualMarkProp, monthlyViewBasePath, importHref: importHrefProp, collegeWide }: AttendanceReportViewProps) {
+  const officeView = useCollegeViewOnly() && !!collegeWide;
+  const allowManualMark = allowManualMarkProp && !officeView;
+  const importHref = officeView ? undefined : importHrefProp;
   const [date, setDate] = useState(todayISO());
   const [roster, setRoster] = useState<RosterEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -282,7 +289,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   const loadRoster = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch(`/api/college/attendance/report?date=${date}`);
+      const res = await fetch(`/api/college/attendance/report?date=${date}${collegeWide ? "&scope=college" : ""}`);
       const d = await res.json() as { roster: RosterEntry[]; error?: string };
       setRoster(d.roster ?? []);
     } catch {
@@ -290,7 +297,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
     } finally {
       setIsLoading(false);
     }
-  }, [date]);
+  }, [date, collegeWide]);
 
   useEffect(() => {
     // Wrapped so setState calls aren't reachable synchronously from the
@@ -560,6 +567,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
     }
     const params = new URLSearchParams({ scope, year: String(y), month: String(m) });
     if (scope === "department" && selectedDepartment) params.set("department", selectedDepartment.name);
+    if (collegeWide) params.set("view", "college");
     setExportingScope(scope);
     try {
       const res = await fetch(`/api/college/attendance/monthly-export?${params.toString()}`);

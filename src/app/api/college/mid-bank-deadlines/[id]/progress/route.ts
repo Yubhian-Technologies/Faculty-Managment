@@ -25,7 +25,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
   try {
-    const session = await requireCollegeMember("HOD", ...MID_BANK_OVERSEERS);
+    const session = await requireCollegeMember("HOD", ...MID_BANK_OVERSEERS, "COLLEGE_OFFICE");
     const { id } = await params;
     const db = getAdminDb();
     // Everything that needs only the deadline id starts at once (each read is a trip to the database).

@@ -1,5 +1,6 @@
 "use client";
 
+import { MentorFilterSelect, type MentorOptions } from "@/components/students/MentorFilterSelect";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -78,6 +79,7 @@ function PrincipalStudentsContent() {
     course: readListString(searchParams, "course", "all"),
     year: /^\d+$/.test(searchParams.get("year") ?? "") ? (searchParams.get("year") as string) : "all",
     section: readListString(searchParams, "section", "all"),
+    mentor: readListString(searchParams, "mentor", "all"),
     page: readListInt(searchParams, "page", 1),
     pageSize: readListInt(searchParams, "pageSize", DEFAULT_PAGE_SIZE, { allowed: PAGE_SIZES }),
   }));
@@ -107,10 +109,14 @@ function PrincipalStudentsContent() {
   const [yearFilter, setYearFilter] = useState<string>(restored.year);
   const [courseFilter, setCourseFilter] = useState<string>(restored.course);
   const [sectionPick, setSectionPick] = useState<string>(restored.section);
-  type Applied = { search: string; dept: string; core: string; course: string; year: string; section: string; nonce: number };
+  // Mentor filter (lib/students/mentorFilter.ts): choices from the last list response.
+  const [mentorFilter, setMentorFilter] = useState<string>(restored.mentor);
+  const [mentorName, setMentorName] = useState("");
+  const [mentorOptions, setMentorOptions] = useState<MentorOptions | null>(null);
+  type Applied = { search: string; dept: string; core: string; course: string; year: string; section: string; mentor: string; nonce: number };
   const [applied, setApplied] = useState<Applied | null>(() =>
     restored.load
-      ? { search: restored.search.trim().toLowerCase(), dept: restored.department, core: restored.coreDepartment, course: restored.course, year: restored.year, section: restored.section, nonce: 0 }
+      ? { search: restored.search.trim().toLowerCase(), dept: restored.department, core: restored.coreDepartment, course: restored.course, year: restored.year, section: restored.section, mentor: restored.mentor, nonce: 0 }
       : null
   );
   const hasLoaded = applied !== null;
@@ -157,6 +163,7 @@ function PrincipalStudentsContent() {
       if (applied.core !== "all") params.set("coreDepartment", applied.core);
       if (applied.course !== "all") params.set("course", applied.course);
       if (applied.section !== "all") params.set("section", applied.section);
+      if (applied.mentor !== "all") params.set("mentor", applied.mentor);
       if (applied.year !== "all") params.set("year", applied.year);
       // "All years" for a department means the years it actually teaches - a
       // department filter matches Core Department too, so without this a branch
@@ -167,7 +174,8 @@ function PrincipalStudentsContent() {
       }
 
       const res = await fetch(`/api/college/students?${params.toString()}`);
-      const json = await res.json() as { students?: StudentListItem[]; total?: number; error?: string };
+      const json = await res.json() as { students?: StudentListItem[]; total?: number; error?: string; mentorOptions?: MentorOptions };
+      if (json.mentorOptions) setMentorOptions(json.mentorOptions);
       if (!res.ok) {
         toast({ variant: "destructive", title: json.error ?? "Unable to load students" });
         return;
@@ -223,9 +231,9 @@ function PrincipalStudentsContent() {
       LIST_PATH,
       {
         tab: activeTab, load: hasLoaded, department: applied?.dept ?? "all", coreDepartment: applied?.core ?? "all", course: applied?.course ?? "all",
-        year: applied?.year ?? "all", section: applied?.section ?? "all", q: applied?.search ?? "", page, pageSize,
+        year: applied?.year ?? "all", section: applied?.section ?? "all", mentor: applied?.mentor ?? "all", q: applied?.search ?? "", page, pageSize,
       },
-      { tab: "roster", department: "all", coreDepartment: "all", course: "all", year: "all", section: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE }
+      { tab: "roster", department: "all", coreDepartment: "all", course: "all", year: "all", section: "all", mentor: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE }
     ),
     [activeTab, hasLoaded, applied, page, pageSize]
   );
@@ -316,14 +324,14 @@ function PrincipalStudentsContent() {
 
   const filtersChanged = applied !== null && (
     applied.search !== search.trim().toLowerCase() || applied.dept !== deptFilter || applied.core !== coreDeptFilter
-    || applied.course !== courseFilter || applied.year !== yearFilter || applied.section !== sectionFilter
+    || applied.course !== courseFilter || applied.year !== yearFilter || applied.section !== sectionFilter || applied.mentor !== mentorFilter
   );
 
   // The only thing that reads: freeze the pickers as `applied`; the effect above fetches.
   function handleLoad() {
     setPage(1);
     setApplied((prev) => ({
-      search: search.trim().toLowerCase(), dept: deptFilter, core: coreDeptFilter, course: courseFilter, year: yearFilter, section: sectionFilter,
+      search: search.trim().toLowerCase(), dept: deptFilter, core: coreDeptFilter, course: courseFilter, year: yearFilter, section: sectionFilter, mentor: mentorFilter,
       nonce: (prev?.nonce ?? 0) + 1,
     }));
   }
@@ -408,6 +416,7 @@ function PrincipalStudentsContent() {
                 {sectionOptions.map((s) => <SelectItem key={s} value={s}>Section {s}</SelectItem>)}
               </SelectContent>
             </Select>
+            <MentorFilterSelect value={mentorFilter} onChange={(v, n) => { setMentorFilter(v); setMentorName(n); }} options={mentorOptions} pickedName={mentorName} />
             <Button
               type="button"
               onClick={handleLoad}

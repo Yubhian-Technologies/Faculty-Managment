@@ -14,6 +14,7 @@ export default function PrincipalAttendanceReportPage() {
       title="Attendance Report"
       description="Daily attendance across the college, verified by face and location."
       groupByDepartmentAndCourse
+      collegeWide
       allowManualMark
       monthlyViewBasePath="/principal/attendance-report"
       importHref="/principal/attendance-import"

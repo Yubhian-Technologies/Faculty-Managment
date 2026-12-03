@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
@@ -21,6 +22,7 @@ function PrincipalFacultyModuleContent() {
   const moduleKey = moduleParam as ProfileModuleKey;
   const moduleDef = PROFILE_MODULES[moduleKey];
   const { collegeType } = useCollegeType();
+  const viewOnly = useCollegeViewOnly();
 
   const { data: faculty, isLoading } = useQuery({
     queryKey: ["principal-faculty-profile", facultyId],
@@ -45,7 +47,7 @@ function PrincipalFacultyModuleContent() {
   if (!moduleDef) return <p className="text-sm text-muted-foreground">Unknown section.</p>;
 
   // Same rule as the Edit button in the header: the empty-tab message offers an edit only when the header does.
-  const editHref = moduleKey !== "research" && moduleKey !== "financial" ? withReturnTo(`/principal/faculty/${deptId}/${facultyId}/${moduleKey}/edit`, returnTo) : undefined;
+  const editHref = !viewOnly && moduleKey !== "research" && moduleKey !== "financial" ? withReturnTo(`/principal/faculty/${deptId}/${facultyId}/${moduleKey}/edit`, returnTo) : undefined;
 
   return (
     <div className="space-y-6">

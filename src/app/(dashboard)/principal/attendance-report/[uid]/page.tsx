@@ -5,5 +5,5 @@ import { PersonMonthlyAttendanceView } from "@/components/attendance/PersonMonth
 
 export default function PrincipalHodMonthlyAttendancePage() {
   const { uid } = useParams<{ uid: string }>();
-  return <PersonMonthlyAttendanceView facultyId={uid} backHref="/principal/attendance-report" />;
+  return <PersonMonthlyAttendanceView facultyId={uid} backHref="/principal/attendance-report" collegeWide />;
 }

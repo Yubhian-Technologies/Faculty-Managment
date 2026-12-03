@@ -196,6 +196,8 @@ interface FacultyProfileHubProps {
   // attendance history; other callers don't pass it, so they render exactly
   // as before.
   viewAttendanceHref?: string;
+  /** View only (the College Office on the Principal's faculty pages): the photo shows, never uploads. */
+  readOnly?: boolean;
 }
 
 interface ProfileModuleTilesProps {
@@ -235,7 +237,7 @@ export function ProfileModuleTiles({ basePath, hideFinancialModule, excludeModul
 // module (Personal, Academic Qualification, Research, ...) instead of one long
 // scrolling form - each tile routes to its own page (FacultyProfileModuleContent).
 export function FacultyProfileHub({
-  faculty, basePath, hideFinancialModule, excludeModules, linkQuery, backHref, editHref, parentDeptName, onReRegisterFace, viewAttendanceHref,
+  faculty, basePath, hideFinancialModule, excludeModules, linkQuery, backHref, editHref, parentDeptName, onReRegisterFace, viewAttendanceHref, readOnly,
 }: FacultyProfileHubProps) {
   const designationLabel = faculty.designation ? (DESIGNATION_LABELS[faculty.designation] ?? faculty.designation) : undefined;
   const seatLabels = (faculty as { seatLabels?: string[] }).seatLabels ?? [];
@@ -300,7 +302,7 @@ export function FacultyProfileHub({
       <Card>
         <CardContent className="p-5 space-y-4">
           <div className="flex items-center gap-4 flex-wrap">
-            {faculty.id ? (
+            {faculty.id && !readOnly ? (
               <AvatarUploadField
                 name={facultyDisplayName(faculty) || "?"}
                 photoUrl={photoUrl}

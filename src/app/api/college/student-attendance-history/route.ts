@@ -40,7 +40,7 @@ function earlierDate(a: string | null, b: string | null): string | null {
 // "Till now", and a mid-year section transfer doesn't silently drop history.
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "PANEL_MEMBER");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "PANEL_MEMBER", "COLLEGE_OFFICE");
     const { searchParams } = new URL(request.url);
     const studentId = searchParams.get("studentId");
     if (!studentId) {

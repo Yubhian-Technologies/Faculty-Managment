@@ -38,7 +38,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ scope: "department", department: scope.ownDepartmentNames.join(", ") || scope.departmentName, rows });
     }
 
-    if (isCollegeStaffUnitHead(session.role)) {
+    // The College Office on the Principal's college-wide report (`view=college`, view only - lib/auth/officeView.ts)
+    // exports like the Principal (college / department); without it, its own unit as before.
+    if (isCollegeStaffUnitHead(session.role) && !(session.role === "COLLEGE_OFFICE" && searchParams.get("view") === "college")) {
       const roster = await resolveCollegeStaffUnitRoster(db, session.collegeId, session.role);
       const rows = await buildRosterMonthlySummary(db, session.collegeId, roster, year, month);
       return NextResponse.json({ scope: "unit", department: unitLabelForHeadRole(session.role), rows });

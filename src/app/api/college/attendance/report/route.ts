@@ -98,7 +98,10 @@ export async function GET(request: Request) {
     // grouping (neither concept applies to these units) - handled entirely
     // here and returned early rather than folded into the PANEL_MEMBER/HOD
     // logic below.
-    if (isCollegeStaffUnitHead(session.role)) {
+    // The College Office on the Principal's college-wide report (`scope=college`, view only - lib/auth/officeView.ts)
+    // reads the whole college like the Principal; without it, its own unit's staff as before.
+    const officeCollegeView = session.role === "COLLEGE_OFFICE" && searchParams.get("scope") === "college";
+    if (isCollegeStaffUnitHead(session.role) && !officeCollegeView) {
       const unitLabel = unitLabelForHeadRole(session.role)!;
       const usersSnap = await collegeRef
         .collection("users")

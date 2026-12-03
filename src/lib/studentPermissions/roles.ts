@@ -12,7 +12,11 @@ export const REQUESTER_ROLE_LABELS: Record<string, string> = {
 };
 
 /** Who may see the department-wide (oversight) list. */
-export const OVERSIGHT_ROLES = ["HOD", "VICE_PRINCIPAL", "PRINCIPAL"] as const;
+export const OVERSIGHT_ROLES = ["HOD", "VICE_PRINCIPAL", "PRINCIPAL", "COLLEGE_OFFICE"] as const;
+
+/** Reads every request of the college (oversight list + one request), never raises or decides one. */
+export const COLLEGE_VIEW_ROLES = ["COLLEGE_OFFICE"] as const;
+export const viewsCollege = (roles: readonly string[]) => COLLEGE_VIEW_ROLES.some((r) => roles.includes(r));
 
 /** Who may decide a request at any stage; their approval completes the whole request. */
 export const OVERSEER_ROLES = ["PRINCIPAL", "VICE_PRINCIPAL"] as const;

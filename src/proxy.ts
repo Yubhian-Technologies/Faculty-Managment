@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isOfficeViewPath } from "@/lib/auth/officeView";
 import { readSession } from "@/lib/auth/sessionToken";
 import type { NextRequest } from "next/server";
 import { ROLE_DASHBOARD_PATHS, rolesInheritedBy } from "@/types/core";
@@ -180,7 +181,9 @@ export async function proxy(request: NextRequest) {
       // /pages/<id> are Super-Admin-built tabs (lib/customNav): open to every
       // signed-in role here, because who may open a given page is enforced by
       // its API (enabled + the page's roles + nav visibility), not by path.
-      const hasAccess = allowedPaths.some((p) => pathname.startsWith(p)) || pathname.startsWith("/pages/");
+      // The College Office also opens the Principal's college-wide pages, view only (lib/auth/officeView.ts).
+      const hasAccess = allowedPaths.some((p) => pathname.startsWith(p)) || pathname.startsWith("/pages/")
+        || (heldRoles.includes("COLLEGE_OFFICE") && isOfficeViewPath(pathname));
       if (!hasAccess && pathname !== "/") {
         const defaultPath =
           allowedPaths[0] ?? "/login";

@@ -36,6 +36,8 @@ export async function GET(request: Request) {
       "PANEL_MEMBER",
       "COLLEGE_STAFF",
       "VICE_PRINCIPAL",
+      // View only: a faculty member's teaching load on the Principal's faculty pages (lib/auth/officeView.ts).
+      "COLLEGE_OFFICE",
     );
 
     const { searchParams } = new URL(request.url);
@@ -165,7 +167,7 @@ export async function GET(request: Request) {
       // resolved to: a Principal/HOD/Vice Principal seat on top of a faculty
       // login can resolve to the faculty role here, and was then handed its
       // OWN teaching load for someone else's resume.
-      const VIEW_OTHERS_ROLES = ["HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"];
+      const VIEW_OTHERS_ROLES = ["HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE"];
       const canViewOthers = [session.role, ...(session.roles ?? [])].some((r) => VIEW_OTHERS_ROLES.includes(r));
       // teachingAssignments/timetableSlots key off the FacultyMember doc id, not
       // the login uid — resolve "myself" through the userUid back-link (see

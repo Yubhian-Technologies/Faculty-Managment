@@ -13,7 +13,7 @@ import { buildMentoringOverview, type OverviewEntry, type OverviewStudent } from
 // or outcome text ever leaves this route, so seniority does not open a student's confidential record.
 export async function GET() {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
 

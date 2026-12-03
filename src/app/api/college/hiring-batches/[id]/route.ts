@@ -4,7 +4,8 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
 import { NextResponse } from "next/server";
-import { isCollegeAdmin, requireCollegeMember } from "@/lib/auth/verifySession";
+import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { Firestore } from "firebase-admin/firestore";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
@@ -120,7 +121,7 @@ export async function PATCH(
     };
 
     const db = getAdminDb();
-    const actorName = await getUserName(db, session.collegeId, session.uid);
+    const actorName = actingName(session, await getUserName(db, session.collegeId, session.uid));
     const now = new Date();
 
     const batchSnap = await db
@@ -182,12 +183,11 @@ export async function PATCH(
     // only while the batch is actually sitting in PRINCIPAL_REVIEW. Without
     // this, any HOD/Panel/Office account with legitimate PATCH access to this
     // route for their own fields could flip status:"APPROVED" on their own
-    // (or anyone else's) proposal and self-approve it. College Admin's login
-    // reads as "PRINCIPAL" too, but it only enters data/settings - deciding
-    // this proposal is Principal/VP decision authority, so it's excluded here
-    // even though isPrincipalRole would otherwise match it.
+    // (or anyone else's) proposal and self-approve it. A College Admin (its
+    // login reads "PRINCIPAL") decides in the Principal's place, saved as
+    // "<name> (College Admin)".
     if (body.status !== undefined) {
-      if (!isPrincipalRole || isCollegeAdmin(session)) {
+      if (!isPrincipalRole) {
         return NextResponse.json({ error: "Only the Principal can approve, reject, or modify this proposal" }, { status: 403 });
       }
       if (batchData.currentPhase !== "PRINCIPAL_REVIEW") {

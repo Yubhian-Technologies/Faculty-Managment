@@ -13,6 +13,10 @@ export const COLLEGE_ADMIN_EXTRA_ROLES = [
   "HR",
   // The College Office too: adding / importing students and the other Office-only work ("Working as" > College Office).
   "COLLEGE_OFFICE",
+  // The Vice Principal too ("Working as" > Vice Principal): its own pages (dashboard, General Admin vacancies) and
+  // every Vice Principal decision. The Principal side it already has (its auth role), so approvals waiting on the
+  // Principal or the Vice Principal never stall.
+  "VICE_PRINCIPAL",
 ] as const;
 
 const TTL_MS = 60_000;
