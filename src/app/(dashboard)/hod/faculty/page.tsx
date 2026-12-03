@@ -4,6 +4,7 @@ import { fetchDepartments, invalidateDepartments } from "@/lib/client/department
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { UserPlus, Eye, Upload, Trash2, LogIn, FileDown, UserCog, History, Pencil, ArrowUp, ArrowDown, X, ScanEye, ListOrdered } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
@@ -802,6 +803,7 @@ function HODFacultyContent() {
           options={STATUS_OPTIONS}
           onChange={(v) => changeFilter("status", v)}
         />
+        <LoadButton dirty={false} loading={isLoading} onClick={() => void load()} className="ml-auto" />
       </div>
 
       {departmentChips.length > 1 && (

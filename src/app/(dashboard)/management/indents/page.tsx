@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ClipboardList } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -41,6 +42,7 @@ function academicYearOf(value: Parameters<typeof toDate>[0]): string {
 export default function ManagementIndentsPage() {
   const [requests, setRequests] = useState<OverviewIndent[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [colleges, setColleges] = useState<College[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
 
@@ -77,7 +79,7 @@ export default function ManagementIndentsPage() {
       .then((d) => setRequests(d.indents ?? []))
       .catch(() => toast({ variant: "destructive", title: "Unable to load indent requests" }))
       .finally(() => setIsLoading(false));
-  }, [collegeId]);
+  }, [collegeId, refreshKey]);
 
   const filtered = useMemo(() => {
     return requests.filter((r) => {
@@ -93,6 +95,7 @@ export default function ManagementIndentsPage() {
       <PageHeader
         title="Budget History"
         description="Organisation-wide view of every indent request, from submission to completion, across all colleges."
+        actions={<LoadButton dirty={false} loading={isLoading} onClick={() => setRefreshKey((k) => k + 1)} />}
       />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">

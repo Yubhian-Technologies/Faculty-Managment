@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { MenteeList } from "@/components/mentoring/MenteeList";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -360,6 +361,7 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
   const [search, setSearch] = useState("");
   const [fetched, setFetched] = useState<{ key: string; students: MenteeSummary[] } | null>(null);
   const [sectionsLoaded, setSectionsLoaded] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     getJson<{ sections: AssignSection[] }>("/api/college/mentoring/sections?for=view")
@@ -400,7 +402,7 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
         .catch((e: Error) => { if (!cancelled) { setFetched({ key: plan.key, students: [] }); toast({ variant: "destructive", title: e.message }); } });
     }, plan.key.startsWith("q:") ? 350 : 0);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [plan]);
+  }, [plan, refreshKey]);
 
   const loading = !!plan && fetched?.key !== plan.key;
   const rows = useMemo(() => {
@@ -461,6 +463,7 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
                 </SelectContent>
               </Select>
             </div>
+            <LoadButton dirty={false} loading={loading} onClick={() => { setFetched(null); setRefreshKey((k) => k + 1); }} />
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <div className="w-64">

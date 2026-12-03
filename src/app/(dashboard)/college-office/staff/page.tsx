@@ -7,6 +7,7 @@ import { Wallet, Share2, Mail, Upload } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/shared/Avatar";
@@ -53,6 +54,7 @@ export default function CollegeOfficePayPromotionsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [roleFilter, setRoleFilter] = useState("ALL");
   const [deptFilter, setDeptFilter] = useState("ALL");
+  const [refreshKey, setRefreshKey] = useState(0);
   const [emailTarget, setEmailTarget] = useState<{ id: string; employeeId: string; name: string } | null>(null);
 
   useEffect(() => {
@@ -101,7 +103,7 @@ export default function CollegeOfficePayPromotionsPage() {
       })
       .catch(() => toast({ variant: "destructive", title: "Unable to load staff" }))
       .finally(() => setIsLoading(false));
-  }, []);
+  }, [refreshKey]);
 
   function copyPublicProfileLink(row: PayrollRow) {
     if (!row.employeeId) return;
@@ -173,9 +175,12 @@ export default function CollegeOfficePayPromotionsPage() {
         title="Pay & Promotions"
         description="Update promotion history and salary details of faculty, HODs, the Vice Principal and the Principal, and change a faculty member's college email."
         actions={
-          <Button variant="outline" asChild>
-            <Link href="/college-office/faculty/college-email-import"><Upload className="mr-2 h-4 w-4" />Bulk Update College Emails</Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <LoadButton dirty={false} loading={isLoading} onClick={() => { setIsLoading(true); setRefreshKey((k) => k + 1); }} />
+            <Button variant="outline" asChild>
+              <Link href="/college-office/faculty/college-email-import"><Upload className="mr-2 h-4 w-4" />Bulk Update College Emails</Link>
+            </Button>
+          </div>
         }
       />
 

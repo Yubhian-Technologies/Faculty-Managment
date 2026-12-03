@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
@@ -40,6 +41,7 @@ function LocationStaffRosterContent() {
   const [staffList, setStaffList] = useState<LocationStaffMember[]>([]);
   const [shifts, setShifts] = useState<LocationShift[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [search, setSearch] = useState(() => readListString(searchParams, "q", ""));
   const [selectedShift, setSelectedShift] = useState(() => readListString(searchParams, "shift", "ALL"));
   const [selectedRole, setSelectedRole] = useState(() => readListString(searchParams, "role", "ALL"));
@@ -74,7 +76,7 @@ function LocationStaffRosterContent() {
     return () => {
       isCancelled = true;
     };
-  }, [activeDeptId]);
+  }, [activeDeptId, refreshKey]);
 
   // Filter staff list
   const filteredStaff = useMemo(() => {
@@ -118,6 +120,7 @@ function LocationStaffRosterContent() {
         </div>
 
         <div className="flex items-center gap-2 self-end sm:self-auto">
+          <LoadButton dirty={false} loading={isLoading} onClick={() => { setIsLoading(true); setRefreshKey((k) => k + 1); }} className="h-9 px-3 text-xs" />
           <Button
             asChild
             size="sm"

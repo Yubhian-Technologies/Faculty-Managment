@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { toast } from "@/hooks/useToast";
@@ -78,6 +79,7 @@ export default function InvigilationSchedulePage() {
         actions={
           <>
             <Button variant="outline" asChild><Link href="/exam-cell/invigilation"><ArrowLeft className="mr-1 h-4 w-4" />All schedules</Link></Button>
+            <LoadButton dirty={false} onClick={load} />
             <Button variant="outline" className="text-destructive hover:text-destructive" onClick={() => setDeleting(true)}><Trash2 className="mr-1 h-4 w-4" />Delete</Button>
           </>
         }
