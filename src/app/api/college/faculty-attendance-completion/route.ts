@@ -1,10 +1,12 @@
 export const dynamic = "force-dynamic";
 
+import { hodClassSectionIds, hodOwnsClass } from "@/lib/studentAttendance/hodClasses";
+import { scopedSections } from "@/lib/dashboard/hodDashboardServer";
 import { NextResponse } from "next/server";
 import type { Timestamp } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment, editableDepartmentNames, facultyManageableDepartmentNames } from "@/lib/departments/scope";
+import { getHodDepartmentScope, canHodEditDepartment, canHodManageFacultyDepartment, editableDepartmentNames, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { resolveMergedCourseIds } from "@/lib/departments/courseGrouping";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { isFacultyAvailable } from "@/types";
@@ -60,6 +62,49 @@ function formatISTTime(ts: Timestamp | null | undefined): string | null {
   }).format(ts.toDate());
 }
 
+type Periods = Awaited<ReturnType<typeof getFacultyPeriodsForDate>>;
+
+/**
+ * One row per period (status, late / offline / admin-updated stamps) - shared by the one-faculty and one-class views.
+ * `department` is the class's (the assignment's section department), used to keep an HOD to their own classes.
+ */
+async function periodRows(collegeRef: FirebaseFirestore.DocumentReference, date: string, slots: Periods, faculty?: { id: string; name: string }) {
+  const [sessions, assignments] = await Promise.all([
+    Promise.all(slots.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`).get())),
+    Promise.all(slots.map((p) => collegeRef.collection("teachingAssignments").doc(p.slot.assignmentId).get())),
+  ]);
+  return slots.map((p, i) => {
+    const attendanceSession = sessions[i].exists ? (sessions[i].data() as StudentAttendanceSession) : null;
+    const status = resolvePeriodCompletionStatus({ dateISO: date, endTime: p.endTime, session: attendanceSession });
+    const ta = assignments[i].exists ? (assignments[i].data() as TeachingAssignment) : null;
+    return {
+      assignmentId: p.slot.assignmentId,
+      periodNumber: p.slot.periodNumber,
+      startTime: p.startTime,
+      endTime: p.endTime,
+      courseId: p.slot.courseId,
+      year: p.slot.year,
+      sectionId: p.slot.sectionId ?? ta?.sectionId ?? null,
+      sectionName: ta?.sectionName ?? null,
+      department: ta?.department ?? "",
+      subjectName: p.slot.subjectName,
+      status,
+      submittedAtDisplay: formatISTTime(attendanceSession?.submittedAt),
+      // Marked on the faculty's phone with no internet and sent later: the phone's time at Submit.
+      markedOfflineAt: attendanceSession?.markedOffline?.markedAt ?? null,
+      // Late Marking: posted after the window closed, with the faculty's reason.
+      lateMark: attendanceSession?.lateMark?.submittedAt
+        ? { reason: attendanceSession.lateMark.reason, at: attendanceSession.lateMark.submittedAt, notCheckedIn: !!attendanceSession.lateMark.notCheckedIn }
+        : null,
+      // Corrected by the College Admin / Principal: "Updated by <name> (Admin) on <date>".
+      adminUpdated: attendanceSession?.adminUpdated
+        ? { byName: attendanceSession.adminUpdated.byName, at: (attendanceSession.adminUpdated.at as { toDate?: () => Date })?.toDate?.()?.toISOString() ?? null }
+        : null,
+      ...(faculty ? { facultyId: faculty.id, facultyName: faculty.name } : {}),
+    };
+  });
+}
+
 // "Attendance Completion": did a faculty member actually submit student
 // attendance for each of their scheduled periods on a given date, and on
 // time - distinct from /api/college/attendance/report (staff self check-in)
@@ -108,10 +153,21 @@ export async function GET(request: Request) {
       }
       const faculty = facultySnap.data() as FacultyMember;
 
+      // An HOD: their own department's faculty (every period), or - Edit Attendance, one date - someone from another
+      // department who teaches one of the HOD's classes (only those classes' periods; `onlyHodClasses`).
+      let onlyHodClasses: ((row: { sectionId: string | null; department: string }) => boolean) | null = null;
       if (session.role === "HOD") {
         const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
         if (!canHodEditDepartment(scope, faculty.department)) {
-          return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 403 });
+          const mine = hasRange ? new Set<string>() : await hodClassSectionIds(db, session.collegeId, session.uid);
+          const isMine = (row: { sectionId?: string | null; department?: string | null }) =>
+            (!!row.sectionId && mine.has(row.sectionId)) || canHodManageFacultyDepartment(scope, row.department ?? "");
+          const teachesHere = !hasRange && (await collegeRef.collection("teachingAssignments").where("facultyId", "==", facultyId).get())
+            .docs.some((d) => { const ta = d.data() as TeachingAssignment; return !ta.isPast && isMine(ta); });
+          if (!teachesHere) {
+            return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 403 });
+          }
+          onlyHodClasses = isMine;
         }
       }
 
@@ -182,59 +238,8 @@ export async function GET(request: Request) {
       }
 
       const slots = await getFacultyPeriodsForDate(db, session.collegeId, facultyId, date);
-
-      // Deterministic session doc ids (`${assignmentId}_${date}_${periodNumber}`)
-      // - direct gets, no query, same lookup StudentAttendanceSession itself
-      // documents. TimetableSlot has no sectionName of its own - resolved via
-      // the same assignmentId from teachingAssignments (which already
-      // denormalizes it) so the UI can show "which year/section" per period.
-      const [sessions, assignments] = await Promise.all([
-        Promise.all(
-          slots.map((p) =>
-            collegeRef
-              .collection("studentAttendance")
-              .doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`)
-              .get()
-          )
-        ),
-        Promise.all(slots.map((p) => collegeRef.collection("teachingAssignments").doc(p.slot.assignmentId).get())),
-      ]);
-
-      const periods = slots.map((p, i) => {
-        const sessionSnap = sessions[i];
-        const attendanceSession = sessionSnap.exists ? (sessionSnap.data() as StudentAttendanceSession) : null;
-        const status = resolvePeriodCompletionStatus({
-          dateISO: date,
-          endTime: p.endTime,
-          session: attendanceSession,
-        });
-        const assignmentSnap = assignments[i];
-        const sectionName = assignmentSnap.exists
-          ? (assignmentSnap.data() as TeachingAssignment).sectionName ?? null
-          : null;
-        return {
-          assignmentId: p.slot.assignmentId,
-          periodNumber: p.slot.periodNumber,
-          startTime: p.startTime,
-          endTime: p.endTime,
-          courseId: p.slot.courseId,
-          year: p.slot.year,
-          sectionName,
-          subjectName: p.slot.subjectName,
-          status,
-          submittedAtDisplay: formatISTTime(attendanceSession?.submittedAt),
-          // Marked on the faculty's phone with no internet and sent later: the phone's time at Submit.
-          markedOfflineAt: attendanceSession?.markedOffline?.markedAt ?? null,
-          // Late Marking: posted after the window closed, with the faculty's reason.
-          lateMark: attendanceSession?.lateMark?.submittedAt
-            ? { reason: attendanceSession.lateMark.reason, at: attendanceSession.lateMark.submittedAt, notCheckedIn: !!attendanceSession.lateMark.notCheckedIn }
-            : null,
-          // Corrected by the College Admin / Principal: "Updated by <name> (Admin) on <date>".
-          adminUpdated: attendanceSession?.adminUpdated
-            ? { byName: attendanceSession.adminUpdated.byName, at: (attendanceSession.adminUpdated.at as { toDate?: () => Date })?.toDate?.()?.toISOString() ?? null }
-            : null,
-        };
-      });
+      const all = await periodRows(collegeRef, date, slots);
+      const periods = onlyHodClasses ? all.filter((r) => onlyHodClasses!(r)) : all;
 
       return NextResponse.json({ facultyId, facultyName: facultyDisplayName(faculty), date, periods });
     }
@@ -323,19 +328,56 @@ export async function GET(request: Request) {
       return NextResponse.json({ dates, rows: rows.filter((r) => r.totalPeriods > 0 || !hodDepartments || hodDepartments.has(r.department)) });
     }
 
-    // An HOD's Edit Attendance picker needs neither: staff edit only their own department's
-    // attendance, so it lists that department tree's available faculty directly.
+    // An HOD's Edit Attendance: one CLASS's periods that date, whoever taught them (date + sectionId) - the
+    // edit itself is judged by the section's department (office-correction), so the teacher's department doesn't matter.
+    const sectionIdParam = searchParams.get("sectionId") ?? "";
+    if (sectionIdParam && session.role === "HOD" && DATE_RE.test(date)) {
+      const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
+      const secSnap = await collegeRef.collection("sections").doc(sectionIdParam).get();
+      if (!secSnap.exists) return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 404 });
+      if (!(await hodOwnsClass(db, session.collegeId, session.uid, scope, { sectionId: sectionIdParam, department: String(secSnap.get("department") ?? "") }))) {
+        return NextResponse.json({ error: "That class is not in your department" }, { status: 403 });
+      }
+      const taSnap = await collegeRef.collection("teachingAssignments").where("sectionId", "==", sectionIdParam).get();
+      const facultyIds = [...new Set(taSnap.docs.map((d) => d.data() as TeachingAssignment).filter((ta) => !ta.isPast && ta.facultyId).map((ta) => ta.facultyId))];
+      const people = await Promise.all(facultyIds.map((id) => collegeRef.collection("facultyMembers").doc(id).get()));
+      const timingCache = new Map();
+      const perFaculty = await Promise.all(people.filter((f) => f.exists).map(async (f) => {
+        const slots = (await getFacultyPeriodsForDate(db, session.collegeId, f.id, date, timingCache)).filter((p) => p.slot.sectionId === sectionIdParam);
+        return slots.length ? periodRows(collegeRef, date, slots, { id: f.id, name: facultyDisplayName(f.data() as FacultyMember) }) : [];
+      }));
+      const periods = perFaculty.flat().sort((a, b) => a.periodNumber - b.periodNumber || String(a.facultyName).localeCompare(String(b.facultyName)));
+      return NextResponse.json({ sectionId: sectionIdParam, date, periods });
+    }
+
+    // An HOD's Edit Attendance picker: their department tree's available faculty, plus anyone from another department
+    // who teaches one of their classes (`outside`, only those classes' periods are shown for them), and the HOD's
+    // classes for the By Class picker.
     if (!department && !courseId && session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
       const names = facultyManageableDepartmentNames(scope);
-      if (names.length === 0) return NextResponse.json({ faculty: [] });
-      const snap = await whereIn(collegeRef.collection("facultyMembers"), "department", names).get();
-      const faculty = snap.docs
-        .map((d) => ({ ...(d.data() as FacultyMember), id: d.id }))
-        .filter((f) => isFacultyAvailable(f.status))
-        .map((f) => ({ facultyId: f.id, name: facultyDisplayName(f), designation: f.designation }))
-        .sort((a, b) => a.name.localeCompare(b.name));
-      return NextResponse.json({ faculty });
+      const classDepts = editableDepartmentNames(scope);
+      const [ownSnap, taSnap, scoped] = await Promise.all([
+        names.length ? whereIn(collegeRef.collection("facultyMembers"), "department", names).get() : Promise.resolve(null),
+        classDepts.length ? whereIn(collegeRef.collection("teachingAssignments"), "department", classDepts).get() : Promise.resolve(null),
+        scopedSections(db, session.collegeId, { kind: "hod", uid: session.uid }),
+      ]);
+      // The HOD's classes: the HOD dashboard's sections (a coordinated branch's shared year only).
+      const mine = new Set(scoped.sections.map((x) => x.id));
+      const own = (ownSnap?.docs ?? []).map((d) => ({ ...(d.data() as FacultyMember), id: d.id })).filter((f) => isFacultyAvailable(f.status));
+      const ownIds = new Set(own.map((f) => f.id));
+      const outsideIds = [...new Set((taSnap?.docs ?? []).map((d) => d.data() as TeachingAssignment)
+        .filter((ta) => !ta.isPast && ta.facultyId && !ownIds.has(ta.facultyId) && !!ta.sectionId && mine.has(ta.sectionId))
+        .map((ta) => ta.facultyId))];
+      const outsideDocs = await Promise.all(outsideIds.map((id) => collegeRef.collection("facultyMembers").doc(id).get()));
+      const outside = outsideDocs.filter((d) => d.exists).map((d) => ({ ...(d.data() as FacultyMember), id: d.id })).filter((f) => isFacultyAvailable(f.status));
+      const row = (f: FacultyMember & { id: string }, isOutside: boolean) => ({ facultyId: f.id, name: facultyDisplayName(f), designation: f.designation, department: f.department ?? "", ...(isOutside ? { outside: true } : {}) });
+      const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+      const faculty = [...own.map((f) => row(f, false)).sort(byName), ...outside.map((f) => row(f, true)).sort((a, b) => a.department.localeCompare(b.department) || byName(a, b))];
+      const sections = scoped.sections
+        .slice().sort((a, b) => a.year - b.year || a.department.localeCompare(b.department) || a.name.localeCompare(b.name, undefined, { numeric: true }))
+        .map((x) => ({ id: x.id, label: x.label, department: x.department, year: x.year }));
+      return NextResponse.json({ faculty, sections });
     }
 
     if (!department || !courseId) {

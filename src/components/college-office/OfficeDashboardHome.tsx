@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowRight, CalendarDays, ClipboardCheck, FileCheck, GraduationCap, HandCoins, IndianRupee, Receipt, Upload, UsersRound, Wallet,
+  CalendarDays, ClipboardCheck, FileCheck, GraduationCap, HandCoins, IndianRupee, Receipt, Upload, UsersRound, Wallet,
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
@@ -19,10 +19,9 @@ import type { FeeDashboard } from "@/lib/fees/dashboard";
 import { rupee, type FeeOptions } from "@/components/fees/feeApi";
 import { Bar, CRIT, fmtPct, getJson, GOOD, hhmm12, Kpi, Panel, SectionTitle, shortDay, Tag, WARN } from "@/components/dashboard/DashboardParts";
 import { formatDate } from "@/lib/utils";
-import type { Candidate, CandidateApplication } from "@/types";
 
 // College Office home: what the Office looks after, at a glance - students, fees (the year's position and money in
-// today), its own staff today, the college's classes today, and candidates sent to Accounts - with the everyday
+// today), its own staff today, the college's classes today - with the everyday
 // actions one tap away. Every card loads / fails on its own; a card whose page Nav Visibility hides is left out.
 // Figures come from the APIs the linked pages use (fees: /api/college/fees/dashboard, own college; students:
 // student-strength; today: principal/dashboard?part=today, which the Office reads college-wide).
@@ -60,18 +59,6 @@ export function OfficeDashboardHome() {
     queryKey: ["odash", "staff", today], staleTime: 2 * 60_000, enabled: shown("/college-office/staff-attendance"),
     queryFn: () => getJson<{ roster: StaffRow[] }>(`/api/college/attendance/report?date=${today}`).then((d) => d.roster ?? []),
   });
-  const sent = useQuery({
-    queryKey: ["odash", "sent"], staleTime: 5 * 60_000, enabled: shown("/college-office/candidates"),
-    queryFn: async () => {
-      const [apps, cands] = await Promise.all([
-        getJson<{ applications?: CandidateApplication[] }>("/api/college/candidate-applications?stage=DECISION"),
-        getJson<{ candidates?: Candidate[] }>("/api/college/candidates"),
-      ]);
-      const person = new Map((cands.candidates ?? []).map((c) => [c.id, c]));
-      return (apps.applications ?? []).map((a) => ({ id: a.id, name: person.get(a.candidateId)?.name ?? "Unknown", position: a.position, department: a.department }));
-    },
-  });
-
   const enrolled = useMemo(() => (strength.data?.cells ? summarize(strength.data.cells, strength.data.meta, "ENROLLED") : null), [strength.data]);
   const staffToday = useMemo(() => {
     const rows = staff.data;
@@ -221,22 +208,6 @@ export function OfficeDashboardHome() {
           )}
         </Panel>
       </div>
-
-      {/* Hiring */}
-      {shown("/college-office/candidates") && (
-        <Panel title="Sent to Accounts" sub="Candidates approved by the Principal" href="/college-office/candidates" linkLabel="Candidates" loading={sent.isLoading} error={sent.isError} onRetry={() => void sent.refetch()}>
-          {sent.data && (sent.data.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No candidates have been sent to Accounts yet.</p> : (
-            <ul className="divide-y text-sm">
-              {sent.data.slice(0, 5).map((c) => (
-                <li key={c.id} className="flex items-center justify-between gap-2 py-2.5">
-                  <span className="min-w-0"><span className="block truncate font-medium">{c.name}</span><span className="block truncate text-xs text-muted-foreground">{c.position} · {c.department}</span></span>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                </li>
-              ))}
-            </ul>
-          ))}
-        </Panel>
-      )}
 
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Receipt className="h-3.5 w-3.5" />Figures as on {formatDate(new Date())}{showFees && options.data ? ` · fees for ${options.data.academicYear}` : ""}.

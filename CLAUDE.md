@@ -143,6 +143,17 @@ There is **no env switch** (the old `READ_ONLY_FACULTY_COLLEGES` is gone and ign
 - **Faculty attendance reads** `attendance/report`, `attendance` (month) and `monthly-export` (`view=college`) give the College Office the whole college ONLY with `scope=college`, sent by the Principal pages, dashboard and Day Report. Without it, its own unit's staff as before (`/college-office/staff-attendance`).
 - **Students:** the College Office's own Students page shows the same `StudentsOverview` + quick panel (`/college-office/students/[id]/attendance`).
 
+### HOD Edit Attendance: any class of the department, whoever taught it
+
+- **Which classes:** HOD > Student Attendance > Edit Attendance offers **By Class** (default) and **By Faculty**.
+  - By Class takes the HOD's sections, the same list the HOD dashboard uses (`scopedSections`: own departments, sub-departments, and a coordinated branch's shared year only).
+- **What a class shows:** every period that day with its teacher, whatever the teacher's department (`faculty-attendance-completion?date&sectionId`; one row per teacher, so a shared lab has one row each).
+- **By Faculty:** lists the HOD's own faculty plus a "Teaching Your Classes" group (faculty of other departments with a current assignment in one of those sections). For those, only their periods in the HOD's classes are shown.
+- **The rule:** "is this class the HOD's" is `hodOwnsClass` (`lib/studentAttendance/hodClasses.ts`), which goes by the section, never the teacher.
+  - Applied when opening a class and in `office-correction` POST / PATCH.
+  - Before, the save used `canHodManageFacultyDepartment` on the section's department, which refused a coordinated branch (1st-year CSBS for the Chemistry HOD).
+- **Unchanged:** every other rule (period ended, edit window, mandatory reason, audit).
+
 ### College Admin / Principal edits timetables and student attendance ("Updated by <name> (Admin)")
 
 - **Student attendance:** the office-correction routes (`student-attendance/office-correction`, `[id]`) also accept PRINCIPAL (a College Admin is normalized to it; not the VP), for every department (the HOD-only scope branch doesn't apply). Same rules as the HOD: only once the period has ended, inside the edit window, reason required. A save by them stamps the session `adminUpdated` {byUid, byName, at}; Attendance Completion shows "Updated by <name> (Admin) on <date>" (the Principal's Attendance Completion page already had "Edit Attendance").
