@@ -55,7 +55,7 @@ interface TodayData {
     periods: number[];
     sections: { id: string; label: string; department: string }[];
     cells: Record<string, ClassCell>;
-    overdue: { section: string; sectionDepartment: string; period: number; subject: string; faculty: string; facultyId: string; facultyDepartment: string; end: string }[];
+    overdue: { section: string; sectionDepartment: string; period: number; subject: string; faculty: string; teachers?: string[]; facultyId: string; facultyDepartment: string; end: string }[];
   };
   students: { pct: number | null; absentAllDay: number; sections?: SectionTodayRow[]; absentees?: AbsenteeRow[] };
   onLeave: { name: string; department: string; isHod: boolean; handoverTo: string | null; leaveType: string; halfDay: string | null; covers: { period: number; section: string; substitute: string }[]; uncovered: number;
@@ -278,10 +278,14 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const notPosted = useMemo(() => {
     const by = new Map<string, { name: string; department: string; items: string[] }>();
     for (const o of day.data?.classes.overdue ?? []) {
-      const k = o.facultyId || o.faculty;
-      const cur = by.get(k) ?? { name: o.faculty, department: o.facultyDepartment, items: [] };
-      cur.items.push(`P${o.period} · ${o.section} ${o.subject}`);
-      by.set(k, cur);
+      // A lab several teach: listed under each of them (the first by id, the others by name).
+      const teachers = o.teachers?.length ? o.teachers : [o.faculty];
+      teachers.forEach((name, i) => {
+        const k = (i === 0 && o.facultyId) || name;
+        const cur = by.get(k) ?? { name, department: i === 0 ? o.facultyDepartment : "", items: [] };
+        cur.items.push(`P${o.period} · ${o.section} ${o.subject}`);
+        by.set(k, cur);
+      });
     }
     return [...by.values()].sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
   }, [day.data]);

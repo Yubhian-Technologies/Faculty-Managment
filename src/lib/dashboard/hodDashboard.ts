@@ -14,6 +14,8 @@ export interface ClassCell {
   faculty: string;
   facultyId?: string;
   facultyDepartment?: string;
+  /** The other faculty timetabled in the same section + period (a lab several teach together). */
+  sharedWith?: string[];
   start: string;
   end: string;
   /** A posted period: students present / marked (on duty counts as present; the "/" number is everyone marked). */
@@ -51,7 +53,19 @@ export function classStatus(posted: boolean, start: string, end: string, nowHHMM
 export function mergeCell(a: ClassCell | undefined, b: ClassCell): ClassCell {
   if (!a) return b;
   const pick = RANK[b.status] > RANK[a.status] ? b : a;
-  return { ...pick, covered: a.covered || b.covered };
+  // Every teacher of the period is kept: the one standing for it + the others (never the same name twice).
+  const names = [...new Set([a.faculty, ...(a.sharedWith ?? []), b.faculty, ...(b.sharedWith ?? [])].filter(Boolean))];
+  const sharedWith = names.filter((n) => n !== pick.faculty);
+  return { ...pick, covered: a.covered || b.covered, ...(sharedWith.length ? { sharedWith } : {}) };
+}
+
+/**
+ * The name a class cell shows: a posted period = who marked it (the server puts them in `faculty`; with a lab
+ * several teach, not whichever was timetabled first); otherwise every teacher timetabled in it ("A, B, C").
+ */
+export function cellFacultyLabel(cell: Pick<ClassCell, "faculty" | "sharedWith" | "status">): string {
+  if (cell.status === "POSTED") return cell.faculty;
+  return [cell.faculty, ...(cell.sharedWith ?? [])].filter(Boolean).join(", ");
 }
 
 export interface TodaySession {

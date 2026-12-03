@@ -26,7 +26,7 @@ import type { CourseYearTiming, FacultyMember, Section, StudentAttendanceSession
 import type { LeaveRequest } from "@/types/leave";
 import type { ExamResultBatch, ExamResultRecord } from "@/types/examResults";
 import {
-  classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, yearRoman, type ClassCell,
+  cellFacultyLabel, classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, yearRoman, type ClassCell,
 } from "./hodDashboard";
 
 // Loads the HOD dashboard (GET /api/college/hod/dashboard). Everything is limited to the HOD's own department tree:
@@ -223,6 +223,12 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
   for (const s of sessions) {
     const c = cells[`${s.sectionId}|${s.periodNumber}`];
     if (!c) continue;
+    // Shown as the teacher who marked it (a lab several teach: the one who posted, the others kept in sharedWith).
+    if (s.facultyName && s.facultyName !== c.faculty) {
+      c.sharedWith = [...new Set([c.faculty, ...(c.sharedWith ?? [])].filter((n) => n && n !== s.facultyName))];
+      c.faculty = s.facultyName;
+      if (s.facultyId) c.facultyId = s.facultyId;
+    }
     for (const e of s.entries ?? []) {
       c.total = (c.total ?? 0) + 1;
       if (e.status === "PRESENT" || isOnDutyMark(e.status)) c.present = (c.present ?? 0) + 1;
@@ -254,7 +260,8 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     .map(([k, c]) => {
       const [sid, p] = k.split("|");
       const sec = sections.find((s) => s.id === sid);
-      return { section: sec?.label ?? "", sectionDepartment: sec?.department ?? "", period: Number(p), subject: c.subject, faculty: c.faculty, facultyId: c.facultyId ?? "", facultyDepartment: c.facultyDepartment ?? "", end: c.end };
+      // `faculty` = every teacher of the period ("A, B, C" for a lab several teach); `teachers` one by one.
+      return { section: sec?.label ?? "", sectionDepartment: sec?.department ?? "", period: Number(p), subject: c.subject, faculty: cellFacultyLabel(c), teachers: [c.faculty, ...(c.sharedWith ?? [])].filter(Boolean), facultyId: c.facultyId ?? "", facultyDepartment: c.facultyDepartment ?? "", end: c.end };
     })
     .sort((a, b) => a.period - b.period || a.section.localeCompare(b.section));
 

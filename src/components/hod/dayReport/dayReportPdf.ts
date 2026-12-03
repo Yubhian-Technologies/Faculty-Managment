@@ -1,4 +1,5 @@
 import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
+import { cellFacultyLabel } from "@/lib/dashboard/hodDashboard";
 import { buildReportPdfHtml, type ReportCollege } from "@/lib/timetable/reportPdf";
 import { escapeHtml } from "@/lib/timetable/facultyTimetablePdf";
 import { dayCounts } from "@/lib/dashboard/hodDayReport";
@@ -151,7 +152,7 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
       const low = st?.pct != null && st.pct < 75;
       return `<tr><td class="sec">${e(s.label)}</td>${row.map((x) => {
         if (!x) return `<td class="none">-</td>`;
-        const head = `<b>${e(shorts.get(x.subject) ?? x.subject)}</b><div class="f">${e(x.faculty)}</div>`;
+        const head = `<b>${e(shorts.get(x.subject) ?? x.subject)}</b><div class="f">${e(cellFacultyLabel(x))}</div>`;
         if (x.status === "POSTED") {
           const pp = x.total ? Math.round(((x.present ?? 0) / x.total) * 100) : null;
           const work = x.classWork?.trim() ? `<div class="w">${e(x.classWork)}</div>` : `<div class="w miss">No class work</div>`;
