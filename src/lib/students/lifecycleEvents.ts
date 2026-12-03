@@ -1,5 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import type { LifecycleAction, LifecycleActor } from "@/lib/students/lifecycle";
+import type { LifecycleAction, LifecycleActor } from "@/lib/students/lifecycleServer";
 
 // Append-only trail of every detain / place / discontinue / reinstate, one document per step:
 // colleges/{c}/students/{id}/lifecycleEvents/{auto}. The student document only holds the LATEST step
