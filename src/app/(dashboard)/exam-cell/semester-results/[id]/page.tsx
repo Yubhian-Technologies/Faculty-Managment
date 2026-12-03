@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Plus, Send, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -133,6 +134,7 @@ export default function SemesterResultBatchPage({ params }: { params: Promise<{ 
         actions={
           <>
             <Button variant="outline" asChild><Link href="/exam-cell/semester-results"><ArrowLeft className="mr-1.5 h-4 w-4" />All results</Link></Button>
+            <LoadButton dirty={false} onClick={() => setReloadKey((k) => k + 1)} />
             {batch && !isDraft && (
               <Button variant="outline" className="text-destructive hover:text-destructive" onClick={() => setConfirm("delete")}><Trash2 className="mr-1.5 h-4 w-4" />Delete sheet</Button>
             )}

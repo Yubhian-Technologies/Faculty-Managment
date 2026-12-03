@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { designationKey } from "@/lib/designations/config";
+import { designationOpenTo } from "@/lib/designations/validate";
 import type { DesignationCadre, DesignationCategory } from "@/types";
 
 const CATEGORIES: DesignationCategory[] = ["FACULTY", "TECHNICAL", "NON_TECHNICAL"];
@@ -26,6 +27,11 @@ export const MANAGE_ROLES_BY_CATEGORY: Record<DesignationCategory, string[]> = {
   NON_TECHNICAL: ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "SUPER_ADMIN"],
 };
 
+export function cleanDepartmentNames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(new Set(raw.filter((n): n is string => typeof n === "string").map((n) => n.trim()).filter(Boolean)));
+}
+
 // colleges/{collegeId}/designations - each college's own admin-curated list of
 // job titles, same "add it here once, pick it everywhere else" model as
 // course-catalog. Nothing hardcoded per college type any more.
@@ -42,6 +48,7 @@ export async function GET(request: Request) {
     );
     const { searchParams } = new URL(request.url);
     const category = searchParams.get("category");
+    const department = searchParams.get("department")?.trim();
 
     const db = getAdminDb();
     let query: FirebaseFirestore.Query = db.collection("colleges").doc(session.collegeId).collection("designations");
@@ -50,6 +57,8 @@ export async function GET(request: Request) {
     const snap = await query.get();
     const items = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
+      // `department` = the department picking one (HOD forms): leave out designations tagged for other departments.
+      .filter((d) => !department || designationOpenTo((d as { departmentNames?: string[] }).departmentNames, department))
       .sort((a, b) => ((a as { name?: string }).name ?? "").localeCompare((b as { name?: string }).name ?? ""));
 
     return NextResponse.json({ items });
@@ -67,7 +76,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD", "COLLEGE_OFFICE");
-    const body = (await readJsonBody(request)) as { name?: string; category?: string; cadre?: string };
+    const body = (await readJsonBody(request)) as { name?: string; category?: string; cadre?: string; departmentNames?: string[] };
 
     const name = body.name?.trim();
     const category = body.category as DesignationCategory | undefined;
@@ -80,6 +89,11 @@ export async function POST(request: Request) {
     const cadre = body.cadre?.trim();
     if (cadre && (category !== "FACULTY" || !CADRES.includes(cadre as DesignationCadre))) {
       return NextResponse.json({ error: "Invalid cadre" }, { status: 400 });
+    }
+
+    const departmentNames = cleanDepartmentNames(body.departmentNames);
+    if (departmentNames.length && category !== "TECHNICAL") {
+      return NextResponse.json({ error: "Only Supporting Staff designations can be limited to departments" }, { status: 400 });
     }
 
     const db = getAdminDb();
@@ -108,6 +122,7 @@ export async function POST(request: Request) {
         name,
         category,
         ...(cadre ? { cadre } : {}),
+        ...(departmentNames.length ? { departmentNames } : {}),
         isActive: true,
         createdBy: session.uid,
         createdByName: actorName,

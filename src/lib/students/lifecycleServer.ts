@@ -6,8 +6,10 @@ import { canHodEditDepartmentYear, type DepartmentYearRow } from "@/lib/departme
 import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
 import { setStudentLoginActive } from "@/lib/students/provisionLogin";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
+import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
+import { releaseClassRepresentative, restoreClassRepresentative, sectionOf } from "@/lib/students/sectionOfStudent";
 import { detainedStay, leaveSectionUpdate, planDetain, planPlacement } from "@/lib/students/lifecycle";
-import { loadEffectiveTiming } from "@/lib/college/semester";
+import { loadEffectiveTiming, resolveCurrentSemester } from "@/lib/college/semester";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { batchNotify } from "@/lib/notify";
 import { dmy } from "@/lib/utils";
@@ -16,10 +18,11 @@ import type { CourseYearTiming, Section, StudentRecord } from "@/types";
 // The writes behind a student's lifecycle (api/college/students/[id]/lifecycle and the bulk route): DETAIN (flag;
 // they stay in the section until the Class-Work End of the semester they are detained in, then leave its roster),
 // LEAVE_SECTION (take a detained student out of the section now), PLACE (into a junior batch's section of the same
-// year), DISCONTINUE, REINSTATE (Principal / VP only). One student at a time; a refusal writes nothing.
+// year), DISCONTINUE, REINSTATE (Principal / VP only), REMOVE (undo a detention or a discontinuation as if it never
+// happened; undoing a discontinuation is Principal / VP only like Reinstate). One student at a time; a refusal writes nothing.
 
-export type LifecycleAction = "DETAIN" | "LEAVE_SECTION" | "PLACE" | "DISCONTINUE" | "REINSTATE";
-export const LIFECYCLE_ACTIONS: LifecycleAction[] = ["DETAIN", "LEAVE_SECTION", "PLACE", "DISCONTINUE", "REINSTATE"];
+export type LifecycleAction = "DETAIN" | "LEAVE_SECTION" | "PLACE" | "DISCONTINUE" | "REINSTATE" | "REMOVE";
+export const LIFECYCLE_ACTIONS: LifecycleAction[] = ["DETAIN", "LEAVE_SECTION", "PLACE", "DISCONTINUE", "REINSTATE", "REMOVE"];
 
 export interface LifecycleActor { collegeId: string; uid: string; role: string; name: string }
 
@@ -58,19 +61,6 @@ async function catalogOf(collegeRef: FirebaseFirestore.DocumentReference, cache:
   return cache.catalogs.get(courseId);
 }
 
-/** The section doc a student sits in (for the class in-charge), or null. */
-async function sectionOf(collegeRef: FirebaseFirestore.DocumentReference, s: StudentRecord): Promise<Section | null> {
-  if (!s.section) return null;
-  let q = collegeRef.collection("sections").where("name", "==", s.section).where("year", "==", s.year);
-  if (s.courseId) q = q.where("courseId", "==", s.courseId);
-  const snap = await q.get();
-  const hit = snap.docs.find((d) => {
-    const sec = d.data() as Section;
-    return sec.department === s.department || sec.department === s.secondaryDepartment || (sec.secondaryDepartments ?? []).includes(s.department);
-  }) ?? snap.docs[0];
-  return hit ? ({ id: hit.id, ...hit.data() } as Section) : null;
-}
-
 export async function applyLifecycle(
   db: Firestore,
   actor: LifecycleActor,
@@ -81,6 +71,13 @@ export async function applyLifecycle(
   const { action } = input;
   if (action === "REINSTATE" && !["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"].includes(actor.role)) {
     return { ok: false, status: 403, error: "Only the Principal can reinstate a discontinued student." };
+  }
+  if (action === "REMOVE" && !["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"].includes(actor.role)) {
+    // Detentions may be removed by whoever may detain; a discontinuation only by those who may reinstate (checked below).
+    const pre = await db.collection("colleges").doc(actor.collegeId).collection("students").doc(studentId).get();
+    if (pre.exists && (pre.data() as { status?: string }).status === "DISCONTINUED") {
+      return { ok: false, status: 403, error: "Only the Principal can remove a discontinued student from the register." };
+    }
   }
   const reason = (input.reason ?? "").trim().slice(0, 500);
   const collegeRef = db.collection("colleges").doc(actor.collegeId);
@@ -103,13 +100,15 @@ export async function applyLifecycle(
     if (!reason) return { ok: false, status: 400, error: "Enter the reason for detaining the student." };
     const timing = await timingOf(db, actor.collegeId, cache, student.courseId, student.year);
     const stay = detainedStay(timing, now);
-    const plan = planDetain(student, { now, reason, stay });
+    const plan = planDetain(student, { now, reason, stay, semester: resolveCurrentSemester(timing, now) });
     if (!plan.ok) return { ok: false, status: 400, error: plan.reason };
     const section = await sectionOf(collegeRef, student);
     batch.update(studentRef, plan.update);
     if (stay.leaveNow && student.section) {
       const h = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section);
       batch.set(h.ref, h.data);
+      // Out of the section at once: a Class Representative place there goes too.
+      await releaseClassRepresentative(collegeRef, batch, student, now, section);
     }
     auditAction = "STUDENT_DETAINED";
     details = { year: student.year, section: student.section || "", reason, inSectionUntil: stay.until, leftSection: stay.leaveNow };
@@ -121,9 +120,10 @@ export async function applyLifecycle(
   } else if (action === "LEAVE_SECTION") {
     if (student.status !== "DETAINED") return { ok: false, status: 400, error: "Only a detained student can be taken out of the section here." };
     if (!student.section) return { ok: false, status: 400, error: "The student is already out of the section." };
-    batch.update(studentRef, leaveSectionUpdate(now));
+    batch.update(studentRef, leaveSectionUpdate(now, student.labBatch));
     const h = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section);
     batch.set(h.ref, h.data);
+    await releaseClassRepresentative(collegeRef, batch, student, now);
     auditAction = "STUDENT_DETAINED_LEFT_SECTION";
     details = { year: student.year, fromSection: student.section, early: true };
   } else if (action === "PLACE") {
@@ -134,7 +134,9 @@ export async function applyLifecycle(
     if (cache.hodCheck && !cache.hodCheck(target.department, target.year)) {
       return { ok: false, status: 403, error: "That section is outside your department." };
     }
+    const targetTiming = await timingOf(db, actor.collegeId, cache, target.courseId, target.year);
     const plan = planPlacement(student, target, {
+      targetSemester: resolveCurrentSemester(targetTiming, now),
       studentCatalogId: student.courseId ? await catalogOf(collegeRef, cache, student.courseId) : undefined,
       targetCatalogId: target.courseId ? await catalogOf(collegeRef, cache, target.courseId) : undefined,
       now,
@@ -184,14 +186,73 @@ export async function applyLifecycle(
     const history = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section || "");
     batch.set(history.ref, history.data);
     // A Class Representative picked from the section is dropped from it.
-    const section = await sectionOf(collegeRef, student);
-    const reps = (section?.classRepresentatives ?? []) as { studentId?: string }[];
-    if (section && reps.some((r) => r.studentId === studentId)) {
-      batch.update(collegeRef.collection("sections").doc(section.id), { classRepresentatives: reps.filter((r) => r.studentId !== studentId), updatedAt: now });
-    }
+    await releaseClassRepresentative(collegeRef, batch, student, now);
     loginActive = false;
     auditAction = "STUDENT_DISCONTINUED";
     details = { fromYear: student.year, fromSection: student.section || "", reason, mentorReleased: !!student.mentorUid };
+  } else if (action === "REMOVE") {
+    const gone = FieldValue.delete();
+    if (student.status === "DETAINED") {
+      const left = !student.section;
+      const upd: Record<string, unknown> = {
+        status: "REGULAR", updatedAt: now,
+        detainedAt: gone, detainedReason: gone, detainedFromYear: gone, detainedFromSection: gone, detainedFromDepartment: gone,
+        detainedFromSecondaryDepartment: gone, detainedFromCourseId: gone, detainedFromBatch: gone, detainedUntil: gone, detainedOutAt: gone,
+        labBatchBeforeExit: gone, classRepBeforeExit: gone, detainedSemester: gone,
+      };
+      let restored = !left;
+      if (left && student.detainedFromSection) {
+        const home = await sectionOf(collegeRef, {
+          ...student, section: student.detainedFromSection, year: student.detainedFromYear ?? student.year,
+          department: student.detainedFromDepartment || student.department, secondaryDepartment: student.detainedFromSecondaryDepartment ?? null,
+          courseId: student.detainedFromCourseId ?? student.courseId,
+        } as StudentRecord);
+        if (home) {
+          Object.assign(upd, {
+            section: student.detainedFromSection, year: student.detainedFromYear ?? student.year,
+            department: student.detainedFromDepartment || student.department, secondaryDepartment: student.detainedFromSecondaryDepartment ?? null,
+            courseId: student.detainedFromCourseId ?? student.courseId ?? null,
+            ...(student.detainedFromBatch ? { batch: student.detainedFromBatch } : {}),
+            ...(student.labBatchBeforeExit ? { labBatch: student.labBatchBeforeExit } : {}),
+          });
+          await restoreClassRepresentative(collegeRef, batch, student, now);
+          const h = departmentHistoryEntry(db, actor.collegeId, studentId, String(upd.department), student.detainedFromSection, Number(upd.year), now, "");
+          batch.set(h.ref, h.data);
+          restored = true;
+        }
+      }
+      batch.update(studentRef, upd);
+      auditAction = "STUDENT_DETAINED_REMOVED";
+      details = { year: student.year, section: student.detainedFromSection || student.section || "", restoredToSection: restored };
+      if (!restored) {
+        details.warning = "Detention removed, but their old section no longer exists - place them in a section from the Students page.";
+      }
+    } else if (student.status === "DISCONTINUED") {
+      const from = student.discontinuedFrom;
+      const wasDetained = !!student.detainedAt && !student.detainedPlacedAt;
+      const home = !wasDetained && from?.section ? await sectionOf(collegeRef, { ...student, section: from.section, year: from.year, department: from.department, secondaryDepartment: from.secondaryDepartment, courseId: from.courseId ?? undefined } as StudentRecord) : null;
+      batch.update(studentRef, {
+        status: wasDetained ? "DETAINED" : "REGULAR", updatedAt: now,
+        discontinuedAt: gone, discontinuedReason: gone, discontinuedFrom: gone, mentorBeforeDiscontinue: gone, reinstatedAt: gone, classRepBeforeExit: gone,
+        ...(from?.department ? { department: from.department } : {}),
+        ...(from?.year ? { year: from.year } : {}),
+        ...(from?.courseId ? { courseId: from.courseId } : {}),
+        secondaryDepartment: from?.secondaryDepartment ?? null,
+        ...(home ? { section: from!.section, labBatch: from!.labBatch || "" } : {}),
+        ...(student.mentorBeforeDiscontinue?.uid ? { mentorUid: student.mentorBeforeDiscontinue.uid, mentorName: student.mentorBeforeDiscontinue.name ?? "" } : {}),
+      });
+      if (home) {
+        const h = departmentHistoryEntry(db, actor.collegeId, studentId, from!.department, from!.section, from!.year, now, "");
+        batch.set(h.ref, h.data);
+        await restoreClassRepresentative(collegeRef, batch, student, now);
+      }
+      loginActive = true;
+      auditAction = "STUDENT_DISCONTINUED_REMOVED";
+      details = { year: from?.year ?? student.year, section: from?.section || "", restoredToSection: !!home, backToDetained: wasDetained };
+      if (!home && !wasDetained) details.warning = "Discontinuation removed, but their old section could not be restored - place them in a section from the Students page.";
+    } else {
+      return { ok: false, status: 400, error: "Only a detained or discontinued student can be removed from this register." };
+    }
   } else {
     if (student.status !== "DISCONTINUED") return { ok: false, status: 400, error: "Only a discontinued student can be reinstated." };
     const from = student.discontinuedFrom;
@@ -214,6 +275,7 @@ export async function applyLifecycle(
   if (input.dryRun) return { ok: true, details };
   await batch.commit();
   invalidateSectionCountCache(actor.collegeId);
+  invalidateSectionRosterCache(actor.collegeId);
 
   let warning: string | undefined;
   if (loginActive !== null && student.uid) {
@@ -232,5 +294,7 @@ export async function applyLifecycle(
     targetId: studentId,
     details: { name: student.name, rollNumber: student.rollNumber, ...details },
   });
+  const detailWarning = typeof details.warning === "string" ? details.warning : undefined;
+  warning = warning ?? detailWarning;
   return { ok: true, ...(warning ? { warning } : {}) };
 }

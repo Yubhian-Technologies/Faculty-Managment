@@ -110,6 +110,11 @@ export function formatStudentClass({
   return [first, section].filter(Boolean).join(", ");
 }
 
+/** A course-year as the college writes it: "I B.Tech." (course known) or "I Year" (not). */
+export function classYearLabel(year: number, courseName?: string | null): string {
+  return courseName?.trim() ? formatStudentClass({ year, courseName }) : `${toRoman(year)} Year`;
+}
+
 /**
  * A semester number written the way the college actually says it: "2-1" for
  * the first semester of second year, rather than the flat "Semester 3" the

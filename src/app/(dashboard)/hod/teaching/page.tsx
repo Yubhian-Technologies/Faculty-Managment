@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FileDown, FileSpreadsheet, Printer } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
@@ -43,6 +44,7 @@ export default function HODTeachingPage() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [typeFilter, setTypeFilter] = useState<"ALL" | "THEORY" | "PRACTICAL">("ALL");
+  const [refreshKey, setRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   // Monday of the week currently on screen - navigable via WeekNavigator,
   // defaulting to this calendar week. weekDates pairs positionally with
@@ -119,7 +121,7 @@ export default function HODTeachingPage() {
         setIsLoading(false);
       }
     })();
-  }, [weekStart]);
+  }, [weekStart, refreshKey]);
 
   const nonTeachingAssignmentIds = new Set(
     assignments
@@ -294,6 +296,7 @@ export default function HODTeachingPage() {
              ))}
 
 
+             <LoadButton dirty={false} loading={isLoading} onClick={() => setRefreshKey((k) => k + 1)} className="h-9 px-3 text-xs" />
              <Button size="sm" variant="outline" onClick={downloadPdf} disabled={isExportingPdf}>
                <FileDown className="h-3.5 w-3.5 mr-1.5" />
                {isExportingPdf ? "Generating PDF..." : "PDF"}

@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
-import { resolveDepartmentRoster, resolveCollegeRoster, resolveCollegeStaffUnitRoster, buildRosterMonthlySummary } from "@/lib/attendance/rosterMonthlyExport";
+import { resolveDepartmentRoster, resolveCollegeRoster, resolveCollegeStaffUnitRoster, resolveAllCollegeStaffRoster, buildRosterMonthlySummary } from "@/lib/attendance/rosterMonthlyExport";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { getISTParts } from "@/lib/attendance/istTime";
 
@@ -38,9 +38,16 @@ export async function GET(request: Request) {
       return NextResponse.json({ scope: "department", department: scope.ownDepartmentNames.join(", ") || scope.departmentName, rows });
     }
 
-    // The College Office on the Principal's college-wide report (`view=college`, view only - lib/auth/officeView.ts)
-    // exports like the Principal (college / department); without it, its own unit as before.
-    if (isCollegeStaffUnitHead(session.role) && !(session.role === "COLLEGE_OFFICE" && searchParams.get("view") === "college")) {
+    // The College Office's college-wide views: faculty export like the Principal's (college or one department),
+    // and every supporting staff member of the college (scope=staff).
+    if (session.role === "COLLEGE_OFFICE" && requestedScope === "staff") {
+      const roster = await resolveAllCollegeStaffRoster(db, session.collegeId);
+      const rows = await buildRosterMonthlySummary(db, session.collegeId, roster, year, month);
+      return NextResponse.json({ scope: "staff", department: "supporting-staff", rows });
+    }
+    // `view=college` = sent by the Principal's college-wide report the College Office opens view only (lib/auth/officeView.ts).
+    const officeCollegeView = session.role === "COLLEGE_OFFICE" && (requestedScope === "college" || requestedScope === "department" || searchParams.get("view") === "college");
+    if (isCollegeStaffUnitHead(session.role) && !officeCollegeView) {
       const roster = await resolveCollegeStaffUnitRoster(db, session.collegeId, session.role);
       const rows = await buildRosterMonthlySummary(db, session.collegeId, roster, year, month);
       return NextResponse.json({ scope: "unit", department: unitLabelForHeadRole(session.role), rows });

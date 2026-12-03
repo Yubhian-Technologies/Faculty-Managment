@@ -7,7 +7,8 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { currentTimetableAcademicYear } from "@/lib/college/academicSession";
-import { parseOutingFlag } from "@/lib/college/holidayImportColumns";
+import { parseBranchesCell, parseHolidayDate, parseHolidayKind, parseOutingFlag, parseYearsCell } from "@/lib/college/holidayImportColumns";
+import { cleanHolidayScope } from "@/lib/college/holidayScope";
 import { HOLIDAY_TYPE_LABELS } from "@/types";
 import type { HolidayType } from "@/types";
 
@@ -17,6 +18,9 @@ interface ImportRow {
   occasion?: string;
   date?: string;
   type?: string;
+  holidayKind?: string;
+  years?: string;
+  departments?: string;
 }
 
 // code (NATIONAL) or label (National) accepted, case-insensitive - matches
@@ -51,9 +55,15 @@ export async function POST(request: Request) {
 
     const failed: { row: number; identifier: string; error: string }[] = [];
     const toCreate: {
-      date: Date; name: string; type: HolidayType;
+      date: Date; name: string; type: HolidayType; holidayKind: "GENERAL" | "SPECIAL";
       hostelersOutingAllowed?: boolean; academicYear: string;
+      years: number[]; departments: string[];
     }[] = [];
+    // Branch names are checked against the college's departments - read once, only when a row names one.
+    const departmentNames = records.some((r) => r.departments?.trim())
+      ? (await db.collection("colleges").doc(collegeId).collection("departments").get()).docs
+          .map((d) => d.data().name).filter((n): n is string => typeof n === "string" && !!n.trim())
+      : [];
 
     for (let i = 0; i < records.length; i++) {
       const row = records[i];
@@ -66,15 +76,16 @@ export async function POST(request: Request) {
         continue;
       }
       const rawDate = row.date?.trim() ?? "";
-      const date = rawDate ? new Date(rawDate) : null;
-      if (!date || Number.isNaN(date.getTime())) {
-        failed.push({ row: rowNum, identifier, error: `Date must be a valid date (e.g. 2026-08-15), got "${rawDate}"` });
+      const isoDate = parseHolidayDate(rawDate);
+      if (!isoDate) {
+        failed.push({ row: rowNum, identifier, error: `Date must be a valid date in DD/MM/YYYY format (e.g. 15/08/2026), got "${rawDate}"` });
         continue;
       }
+      const date = new Date(isoDate); // UTC midnight, same as the single Add Holiday
       const rawType = row.type?.trim() ?? "";
       const type = rawType ? TYPE_BY_INPUT.get(rawType.toLowerCase()) : "COLLEGE";
       if (!type) {
-        failed.push({ row: rowNum, identifier, error: `Type must be National, Regional, College or Restricted, got "${rawType}"` });
+        failed.push({ row: rowNum, identifier, error: `Type must be National, Regional, College, Restricted, Festival or Public Holiday, got "${rawType}"` });
         continue;
       }
       const outing = parseOutingFlag(row.hostelersOutingAllowed);
@@ -82,8 +93,24 @@ export async function POST(request: Request) {
         failed.push({ row: rowNum, identifier, error: `Hostellers Outing must be Yes or No, got "${row.hostelersOutingAllowed?.trim()}"` });
         continue;
       }
+      const holidayKind = parseHolidayKind(row.holidayKind);
+      if (!holidayKind) {
+        failed.push({ row: rowNum, identifier, error: `General / Special must be General or Special, got "${row.holidayKind?.trim()}"` });
+        continue;
+      }
+      const years = parseYearsCell(row.years);
+      if (years === null) {
+        failed.push({ row: rowNum, identifier, error: `Years must be years of study such as "I, III" or "1, 3", got "${row.years?.trim()}"` });
+        continue;
+      }
+      const scope = cleanHolidayScope({ years, departments: parseBranchesCell(row.departments) }, departmentNames);
+      if (!scope.ok) {
+        failed.push({ row: rowNum, identifier, error: scope.error });
+        continue;
+      }
       toCreate.push({
-        date, name: occasion, type,
+        years: scope.years, departments: scope.departments,
+        date, name: occasion, type, holidayKind,
         ...(outing !== undefined ? { hostelersOutingAllowed: outing } : {}),
         academicYear: currentTimetableAcademicYear(date),
       });
@@ -100,7 +127,10 @@ export async function POST(request: Request) {
         type: h.type,
         appliesTo: "BOTH",
         category: "REGULAR",
+        holidayKind: h.holidayKind,
         ...(h.hostelersOutingAllowed !== undefined ? { hostelersOutingAllowed: h.hostelersOutingAllowed } : {}),
+        ...(h.years.length ? { years: h.years } : {}),
+        ...(h.departments.length ? { departments: h.departments } : {}),
         academicYear: h.academicYear,
         createdAt: now,
       });

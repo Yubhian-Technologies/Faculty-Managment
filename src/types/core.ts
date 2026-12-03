@@ -823,6 +823,8 @@ export interface DesignationCatalogItem {
   // reporting (api/college/faculty-requirement) instead of that route needing
   // to match a fixed literal string like the old hardcoded codes did.
   cadre?: DesignationCadre;
+  // Technical only: the departments that may use it. Missing / empty = every department.
+  departmentNames?: string[];
   isActive: boolean;
   createdBy?: string;
   createdByName?: string;
@@ -3186,6 +3188,8 @@ export interface StudentRecord {
   // The daily sweep (lib/students/detainedSweep.ts) takes them out of the section the day after. null = not known
   // (no semester dates) - they stay until taken out by hand or placed.
   detainedUntil?: string | null;
+  // The semester they were detained in (no exams or result for it; they study it again with the junior batch).
+  detainedSemester?: number;
   detainedOutAt?: Timestamp; // when they left the section (roster, attendance, marks, strength of the section)
   // Placed to repeat: the batch they were detained from (the "Repeating" tag).
   repeatingFromBatch?: string;
@@ -3197,6 +3201,9 @@ export interface StudentRecord {
   reinstatedAt?: Timestamp;
   // The mentor they had when discontinued (the mentor is released; kept for the record).
   mentorBeforeDiscontinue?: { uid: string; name?: string } | null;
+  // Kept when a student leaves a section so Remove can put them back as they were.
+  labBatchBeforeExit?: string;
+  classRepBeforeExit?: { sectionId: string; rep?: { studentId: string; name: string; rollNumber?: string } } | null;
   // ─── Login linkage ──────────────────────────────────────────────────────
   // Absent until College Office issues this student a real login (see
   // lib/students/provisionLogin.ts) - mirrors FacultyMember.userUid's "links
@@ -3348,6 +3355,7 @@ export type NotificationType =
   | "FACULTY_ASSIGNMENT_REQUESTED"
   | "FACULTY_ASSIGNMENT_ALLOCATED"
   | "FACULTY_ASSIGNMENT_DECLINED"
+  | "TEACHING_ASSIGNMENT_REPLACED"
   // Library
   | "BOOK_BORROWED"
   | "BOOK_DUE_SOON"
@@ -3453,6 +3461,7 @@ export type AuditAction =
   | "TEACHING_ASSIGNMENT_CREATED"
   | "TEACHING_ASSIGNMENT_UPDATED"
   | "TEACHING_ASSIGNMENT_DELETED"
+  | "TEACHING_ASSIGNMENT_FACULTY_REPLACED"
   | "TIMETABLE_PUBLISHED"
   | "TIMETABLE_RESET"
   | "LAB_ATTENDANCE_ALLOCATED"

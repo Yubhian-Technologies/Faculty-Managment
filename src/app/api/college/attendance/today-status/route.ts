@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHolidayNameForDate } from "@/lib/leave/holidaysCount";
+import { facultyDepartmentOf, getHolidayNameForDate } from "@/lib/leave/holidaysCount";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
 import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
@@ -25,7 +25,7 @@ export async function GET() {
     const today = new Date();
 
     const [holidayName, leavePart, isWorkingSunday] = await Promise.all([
-      getHolidayNameForDate(db, session.collegeId, today),
+      facultyDepartmentOf(db, session.collegeId, session.uid).then((dept) => getHolidayNameForDate(db, session.collegeId, today, dept)),
       approvedLeavePartOn(db, session.collegeId, session.uid, today),
       isSunday() ? isWorkingDayForRole(db, session.collegeId, today, session.role as UserRole) : Promise.resolve(false),
     ]);

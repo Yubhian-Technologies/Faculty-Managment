@@ -53,7 +53,9 @@ export function DetainedRegister() {
   const [dept, setDept] = useState("");
   const [year, setYear] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [dialog, setDialog] = useState<null | "DETAIN" | "PLACE" | "LEAVE" | "REINSTATE">(null);
+  const [dialog, setDialog] = useState<null | "DETAIN" | "PLACE" | "LEAVE" | "REINSTATE" | "REMOVE">(null);
+  const [removeRow, setRemoveRow] = useState<RegisterRow | null>(null);
+  const [removeMany, setRemoveMany] = useState(false);
   const [reinstateRow, setReinstateRow] = useState<RegisterRow | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -118,6 +120,36 @@ export function DetainedRegister() {
       refresh();
     } catch (e) {
       toast({ variant: "destructive", title: "Unable to reinstate the student.", description: (e as Error).message });
+    } finally { setBusy(false); }
+  }
+
+  async function removeFromRegister() {
+    if (!removeRow && !removeMany) return;
+    setBusy(true);
+    try {
+      const res = removeMany
+        ? await fetch("/api/college/students/lifecycle/bulk", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "REMOVE", rows: selected.map((r) => ({ studentId: r.id })) }),
+        })
+        : await fetch(`/api/college/students/${removeRow!.id}/lifecycle`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "REMOVE" }),
+        });
+      const d = await res.json() as { error?: string; warning?: string; done?: number; results?: { ok: boolean; error?: string; warning?: string }[] };
+      if (!res.ok) throw new Error(d.error ?? "Unable to remove the student from the register.");
+      const refused = (d.results ?? []).filter((x) => !x.ok);
+      const warned = (d.results ?? []).find((x) => x.ok && x.warning)?.warning ?? d.warning;
+      toast({
+        title: removeMany ? `${d.done ?? 0} student${d.done === 1 ? "" : "s"} removed from the register.` : "Removed from the register.",
+        description: refused.length ? `${refused.length} not changed: ${refused[0].error}` : warned ?? "The student is back as before, with no record of it.",
+        variant: refused.length || warned ? "destructive" : "success",
+      });
+      setDialog(null); setRemoveRow(null); setRemoveMany(false);
+      if (removeMany) setPicked(new Set());
+      refresh();
+    } catch (e) {
+      toast({ variant: "destructive", title: "Unable to remove the student from the register.", description: (e as Error).message });
     } finally { setBusy(false); }
   }
 
@@ -190,6 +222,7 @@ export function DetainedRegister() {
               {inSectionSelected.length > 0 && (
                 <Button size="sm" variant="outline" onClick={() => setDialog("LEAVE")}><LogOut className="mr-1.5 h-3.5 w-3.5" />Take Out of Section Now ({inSectionSelected.length})</Button>
               )}
+              <Button size="sm" variant="outline" onClick={() => { setRemoveRow(null); setRemoveMany(true); setDialog("REMOVE"); }}>Remove from Register ({selected.length})</Button>
               <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>Clear</Button>
             </div>
           )}
@@ -215,9 +248,9 @@ export function DetainedRegister() {
                       <th className="px-3 py-2 font-medium">Name</th>
                       <th className="px-3 py-2 font-medium">Department</th>
                       <th className="px-3 py-2 font-medium">Year</th>
-                      {tab === "TO_PLACE" && <><th className="px-3 py-2 font-medium">From Section</th><th className="px-3 py-2 font-medium">Batch</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Detained On</th><th className="px-3 py-2 font-medium">Standing</th></>}
+                      {tab === "TO_PLACE" && <><th className="px-3 py-2 font-medium">From Section</th><th className="px-3 py-2 font-medium">Batch</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Detained On</th><th className="px-3 py-2 font-medium">Semester Missed</th><th className="px-3 py-2 font-medium">Standing</th><th className="px-3 py-2" /></>}
                       {tab === "REPEATING" && <><th className="px-3 py-2 font-medium">Section Now</th><th className="px-3 py-2 font-medium">Earlier</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Placed On</th></>}
-                      {tab === "DISCONTINUED" && <><th className="px-3 py-2 font-medium">Last Section</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Discontinued On</th><th className="px-3 py-2 text-right font-medium">Fee Balance</th>{q.data?.canReinstate && <th className="px-3 py-2" />}</>}
+                      {tab === "DISCONTINUED" && <><th className="px-3 py-2 font-medium">Last Section</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Discontinued On</th><th className="px-3 py-2 text-right font-medium">Fee Balance</th>{q.data?.canReinstate && <><th className="px-3 py-2" /><th className="px-3 py-2" /></>}</>}
                       {tab === "REINSTATED" && <><th className="px-3 py-2 font-medium">Section Now</th><th className="px-3 py-2 font-medium">Reason (Discontinued)</th><th className="px-3 py-2 font-medium">Reinstated On</th></>}
                     </tr>
                   </thead>
@@ -234,7 +267,9 @@ export function DetainedRegister() {
                           <td className="px-3 py-2">{r.batch || "-"}</td>
                           <td className="max-w-[16rem] px-3 py-2 text-muted-foreground">{r.reason || "-"}</td>
                           <td className="px-3 py-2">{r.date ? dmy(r.date) : "-"}</td>
+                          <td className="px-3 py-2">{r.detainedSemester ? `Semester ${r.detainedSemester}` : "-"}</td>
                           <td className="px-3 py-2">{r.stillInSection ? <Badge variant="outline">{standing(r)}</Badge> : <Badge variant="secondary">Out of Section</Badge>}</td>
+                          <td className="px-3 py-2 text-right"><Button size="sm" variant="ghost" onClick={() => { setRemoveRow(r); setDialog("REMOVE"); }}>Remove</Button></td>
                         </>}
                         {tab === "REPEATING" && <>
                           <td className="px-3 py-2">{r.section}{r.batch ? <span className="text-muted-foreground"> · {r.batch}</span> : null}</td>
@@ -248,6 +283,7 @@ export function DetainedRegister() {
                           <td className="px-3 py-2">{r.date ? dmy(r.date) : "-"}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{r.feeBalance ? <span className="font-medium text-destructive">{money(r.feeBalance)} due</span> : "-"}</td>
                           {q.data?.canReinstate && <td className="px-3 py-2 text-right"><Button size="sm" variant="outline" onClick={() => { setReinstateRow(r); setDialog("REINSTATE"); }}>Reinstate</Button></td>}
+                          {q.data?.canReinstate && <td className="px-3 py-2 text-right"><Button size="sm" variant="ghost" onClick={() => { setRemoveRow(r); setDialog("REMOVE"); }}>Remove</Button></td>}
                         </>}
                         {tab === "REINSTATED" && <>
                           <td className="px-3 py-2">{r.section || <span className="text-muted-foreground">Not placed</span>}</td>
@@ -277,6 +313,26 @@ export function DetainedRegister() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialog(null)} disabled={busy}>Cancel</Button>
             <Button onClick={() => void leaveSection()} loading={busy}>Take Out of Section</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={dialog === "REMOVE"} onOpenChange={(o) => { if (!o) { setDialog(null); setRemoveRow(null); setRemoveMany(false); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove from Register</DialogTitle>
+            <DialogDescription>
+              {removeMany
+                ? `${selected.length} detained student${selected.length === 1 ? "" : "s"} will be taken back exactly as before: the detention, its reason and date are erased and, if they have already left it, their section is restored.`
+                : removeRow?.tab === "DISCONTINUED"
+                ? `${removeRow?.name} will be taken back exactly as before: the discontinuation, its reason and date are erased, their last section is restored and their login switched on.`
+                : `${removeRow?.name} will be taken back exactly as before: the detention, its reason and date are erased and, if they have already left it, their section is restored.`}
+              {" "}No record of it is kept here (the audit log still notes the removal). Use this to correct a mistake; to take back a genuine discontinuation, use Reinstate.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setDialog(null); setRemoveRow(null); setRemoveMany(false); }} disabled={busy}>Cancel</Button>
+            <Button variant="destructive" onClick={() => void removeFromRegister()} loading={busy}>Remove</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

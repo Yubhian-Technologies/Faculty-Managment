@@ -8,7 +8,7 @@ import { checkCampusGeofence } from "@/lib/attendance/geofence";
 import { SUNDAY_HOLIDAY_MESSAGE, isSunday } from "@/lib/attendance/attendanceWindow";
 import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { isWorkingDayForRole } from "@/lib/attendance/workingDays";
-import { getHolidayNameForDate } from "@/lib/leave/holidaysCount";
+import { facultyDepartmentOf, getHolidayNameForDate } from "@/lib/leave/holidaysCount";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
 import { HALF_DAY_SPLIT } from "@/lib/leave/leaveDayParts";
 import { lateAfterOf } from "@/lib/attendance/attendanceTimings";
@@ -43,7 +43,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: SUNDAY_HOLIDAY_MESSAGE }, { status: 403 });
     }
 
-    const holidayName = await getHolidayNameForDate(db, session.collegeId, today);
+    // A holiday given to some branches only is a day off for that branch's faculty (lib/college/holidayScope.ts).
+    const holidayName = await getHolidayNameForDate(db, session.collegeId, today, await facultyDepartmentOf(db, session.collegeId, session.uid));
     if (holidayName) {
       return NextResponse.json({ error: `Today is a holiday — ${holidayName}. No attendance required.` }, { status: 403 });
     }

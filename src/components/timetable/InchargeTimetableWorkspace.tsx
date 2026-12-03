@@ -49,18 +49,23 @@ export function InchargeTimetableWorkspace({ basePath }: { basePath: string }) {
   // 1st Year"), worked out from each SECTION's own branch - the Incharge record
   // only names the course's department ("BASIC SCIENCE"), which is the core
   // department and says nothing about which sub-department a branch sits under.
-  const ownerOf = (sec: Section) => findBranchManager(departments, sec.department)?.department.name ?? sec.department;
+  // A manager runs a branch only for the years it teaches (e.g. BS-Chemistry runs CSBS's shared 1st year); from the
+  // 2nd year on the branch owns its own sections - same rule as TimetableInchargePanel and the incharges POST.
+  const ownerOf = useCallback((sec: Section) => {
+    const found = findBranchManager(departments, sec.department);
+    return found && found.years.includes(Number(sec.year)) ? found.department.name : sec.department;
+  }, [departments]);
   const units = useMemo(() => {
     const map = new Map<string, { key: string; ownerName: string; year: number; courseIds: string[] }>();
     for (const sec of allSections) {
-      const ownerName = findBranchManager(departments, sec.department)?.department.name ?? sec.department;
+      const ownerName = ownerOf(sec);
       const key = `${ownerName}|${sec.year}`;
       const existing = map.get(key);
       if (existing) { if (!existing.courseIds.includes(sec.courseId)) existing.courseIds.push(sec.courseId); }
       else map.set(key, { key, ownerName, year: Number(sec.year), courseIds: [sec.courseId] });
     }
     return Array.from(map.values()).sort((a, b) => a.ownerName.localeCompare(b.ownerName) || a.year - b.year);
-  }, [allSections, departments]);
+  }, [allSections, ownerOf]);
 
   async function loadSections(key: string) {
     const target = units.find((u) => u.key === key);

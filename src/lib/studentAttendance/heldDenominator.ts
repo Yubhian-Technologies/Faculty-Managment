@@ -3,6 +3,7 @@ import type { DayOfWeek } from "@/types";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { loadClassCalendar as loadCalendar } from "@/lib/studentAttendance/classDay";
 import { matchesCurrentSemester } from "@/lib/college/semester";
+import { classScopeOf } from "@/lib/college/holidayScope";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { loadTimingLookup, periodInterval, formatInterval } from "@/lib/timetable/facultyOverlap";
@@ -79,7 +80,7 @@ export const loadClassCalendar: (db: Firestore, collegeId: string, fromISO: stri
 export async function loadNotPostedIndex(args: {
   db: Firestore;
   collegeId: string;
-  section: { id: string; courseId: string; year: number };
+  section: { id: string; courseId: string; year: number; department?: string; secondaryDepartments?: string[] };
   from: string;
   to: string;
   window: AcademicYearWindow | null;
@@ -125,7 +126,8 @@ export async function loadNotPostedIndex(args: {
   }
   if (slots.length === 0) return { index: EMPTY, unavailable: "NO_TIMETABLE", from, to };
 
-  const calendar = await loadClassCalendar(db, collegeId, from, to);
+  // A holiday given to this class's year / branch only counts here too (lib/college/holidayScope.ts).
+  const calendar = { ...(await loadClassCalendar(db, collegeId, from, to)), who: classScopeOf(section) };
   // Mid windows are read only when the section actually has a mid-scoped slot.
   const midWindows = midScopedSemester === undefined
     ? undefined

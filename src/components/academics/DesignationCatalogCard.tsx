@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Plus, Pencil, Trash2, Check, X, BadgeCheck } from "lucide-react";
 import { toast } from "@/hooks/useToast";
+import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { designationLabel } from "@/lib/designations/config";
 import type { DesignationCadre, DesignationCategory, DesignationCatalogItem } from "@/types";
 
@@ -20,8 +21,8 @@ const CADRE_OPTIONS: { value: DesignationCadre; label: string }[] = [
 ];
 const NO_CADRE = "__none__"; // sentinel - Radix Select rejects "" as a value
 
-type Draft = { name: string; cadre: string };
-const EMPTY_DRAFT: Draft = { name: "", cadre: NO_CADRE };
+type Draft = { name: string; cadre: string; departments: string[] };
+const EMPTY_DRAFT: Draft = { name: "", cadre: NO_CADRE, departments: [] };
 
 const TITLE_BY_CATEGORY: Record<DesignationCategory, string> = {
   FACULTY: "Faculty Designations",
@@ -33,6 +34,27 @@ const DESCRIPTION_BY_CATEGORY: Record<DesignationCategory, string> = {
   TECHNICAL: "Define the designations available for supporting staff. Departments can select from these predefined options.",
   NON_TECHNICAL: "The job titles Non-Technical Staff can be added under.",
 };
+
+function DepartmentPicker({ all, value, onChange }: { all: string[]; value: string[]; onChange: (v: string[]) => void }) {
+  if (all.length === 0) return null;
+  return (
+    <div className="basis-full space-y-1.5">
+      <Label className="text-xs">Departments (none ticked = all departments)</Label>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {all.map((n) => (
+          <label key={n} className="flex items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={value.includes(n)}
+              onChange={(e) => onChange(e.target.checked ? [...value, n] : value.filter((x) => x !== n))}
+            />
+            {n}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 interface DesignationCatalogCardProps {
   category: DesignationCategory;
@@ -46,6 +68,15 @@ interface DesignationCatalogCardProps {
 export function DesignationCatalogCard({ category }: DesignationCatalogCardProps) {
   const [items, setItems] = useState<DesignationCatalogItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // Supporting Staff (Technical) designations can be limited to departments; none ticked = every department.
+  const [departmentNames, setDepartmentNames] = useState<string[]>([]);
+  useEffect(() => {
+    if (category !== "TECHNICAL") return;
+    fetchDepartments()
+      .then((r) => r.json() as Promise<{ departments?: { name: string; isActive?: boolean }[] }>)
+      .then((d) => setDepartmentNames((d.departments ?? []).filter((x) => x.isActive !== false).map((x) => x.name).sort((a, b) => a.localeCompare(b))))
+      .catch(() => {});
+  }, [category]);
 
   const [newDraft, setNewDraft] = useState<Draft>(EMPTY_DRAFT);
   const [isAdding, setIsAdding] = useState(false);
@@ -87,6 +118,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
           name,
           category,
           ...(newDraft.cadre !== NO_CADRE ? { cadre: newDraft.cadre } : {}),
+          ...(category === "TECHNICAL" && newDraft.departments.length ? { departmentNames: newDraft.departments } : {}),
         }),
       });
       if (!res.ok) {
@@ -105,7 +137,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
 
   function startEdit(item: DesignationCatalogItem) {
     setEditingId(item.id);
-    setEditDraft({ name: item.name, cadre: item.cadre ?? NO_CADRE });
+    setEditDraft({ name: item.name, cadre: item.cadre ?? NO_CADRE, departments: item.departmentNames ?? [] });
   }
 
   async function saveEdit(id: string) {
@@ -116,7 +148,11 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
       const res = await fetch(`/api/college/designations/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, cadre: editDraft.cadre === NO_CADRE ? null : editDraft.cadre }),
+        body: JSON.stringify({
+          name,
+          cadre: editDraft.cadre === NO_CADRE ? null : editDraft.cadre,
+          ...(category === "TECHNICAL" ? { departmentNames: editDraft.departments } : {}),
+        }),
       });
       if (!res.ok) {
         const j = await res.json() as { error?: string };
@@ -198,6 +234,9 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
               </Select>
             </div>
           )}
+          {category === "TECHNICAL" && (
+            <DepartmentPicker all={departmentNames} value={newDraft.departments} onChange={(v) => setNewDraft((d) => ({ ...d, departments: v }))} />
+          )}
           <Button onClick={() => void addItem()} loading={isAdding}>
             <Plus className="h-4 w-4 mr-1" /> Add
           </Button>
@@ -238,6 +277,9 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
                           </SelectContent>
                         </Select>
                       )}
+                      {category === "TECHNICAL" && (
+                        <DepartmentPicker all={departmentNames} value={editDraft.departments} onChange={(v) => setEditDraft((d) => ({ ...d, departments: v }))} />
+                      )}
                       <div className="flex gap-1 ml-auto">
                         <Button size="icon" variant="ghost" onClick={() => void saveEdit(item.id)} loading={busy} aria-label="Save">
                           <Check className="h-4 w-4" />
@@ -254,6 +296,11 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
                           {designationLabel(item.name)}
                           {!item.isActive && <Badge variant="secondary" className="ml-2 text-[10px]">Inactive</Badge>}
                         </p>
+                        {category === "TECHNICAL" && (
+                          <p className="text-xs text-muted-foreground">
+                            {item.departmentNames?.length ? `Only for: ${item.departmentNames.join(", ")}` : "All departments"}
+                          </p>
+                        )}
                         {item.cadre && (
                           <p className="text-xs text-muted-foreground">
                             Counts as {CADRE_OPTIONS.find((c) => c.value === item.cadre)?.label ?? item.cadre} cadre

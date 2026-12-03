@@ -582,7 +582,7 @@ export async function POST(request: Request) {
     // other working day - at full weight, or half if that override is itself
     // a half day.
     const [holidayDates, workingDayWeights] = await Promise.all([
-      getHolidayDateKeys(db, session.collegeId, fromDate, toDate),
+      getHolidayDateKeys(db, session.collegeId, fromDate, toDate, identity.department),
       getWorkingDayWeightsForRole(db, session.collegeId, fromDate, toDate, session.role as UserRole),
     ]);
     const totalDays = countWorkingDays(fromDate, toDate, holidayDates, body.isHalfDay, workingDayWeights, { firstDayHalf, lastDayHalf });

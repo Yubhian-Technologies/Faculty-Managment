@@ -883,7 +883,7 @@ function OfficeStudentsContent() {
           <SelectContent>
             <SelectItem value="all">All sections</SelectItem>
             <SelectItem value={UNASSIGNED_SECTION}>Unassigned</SelectItem>
-            {sectionOptions.map((s) => <SelectItem key={s} value={s}>Section {s}</SelectItem>)}
+            {sectionOptions.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={studentTypeFilter} onValueChange={onStudentTypeFilterChange}>

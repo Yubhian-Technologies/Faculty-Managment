@@ -18,6 +18,6 @@ export async function loadSectionStudents(
   const label = sectionLabel(section);
   return snap.docs
     .map((d) => ({ id: d.id, ...d.data() }) as StudentRecord)
-    .filter((st) => st.status !== "GRADUATED" && st.rollNumber)
+    .filter((st) => st.status !== "GRADUATED" && st.status !== "DETAINED" && st.rollNumber)
     .map((st): SeatingStudent => ({ id: st.id, rollNumber: st.rollNumber, name: st.name, sectionId: section.id, sectionLabel: label }));
 }

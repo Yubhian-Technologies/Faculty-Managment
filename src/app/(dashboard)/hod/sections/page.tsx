@@ -4,6 +4,7 @@ import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Suspense, useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Users, Pencil, Trash2, Plus, GraduationCap, UserCog, Eye } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -617,7 +618,7 @@ function HODSectionsContent() {
     <div className="space-y-6">
       <PageHeader
         title="Section Management"
-        description="Create and manage class sections, assign faculty in-charges, and monitor student enrolment across sections."
+        description="Create and manage sections, assign faculty in-charges, and monitor student enrolment."
         actions={
           <Button onClick={openCreate} disabled={courses.length === 0}>
             <Plus className="h-4 w-4 mr-2" />Add Section
@@ -820,6 +821,10 @@ function HODSectionsContent() {
           ))}
         </div>
       )}
+
+      <div className="flex justify-end">
+        <LoadButton dirty={false} loading={isLoading} onClick={() => void load()} />
+      </div>
 
       {/* Loading */}
       {isLoading && (

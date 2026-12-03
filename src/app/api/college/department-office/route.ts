@@ -146,6 +146,10 @@ export async function POST(request: Request) {
     if ((target.seatRoles ?? []).includes(SEAT)) {
       return NextResponse.json({ error: `${target.name ?? "They"} already holds this post` }, { status: 409 });
     }
+    // The HOD already has every power of the post; holding it too would make them read as the office head.
+    if (uid === session.uid || (target.seatRoles ?? []).includes("HOD")) {
+      return NextResponse.json({ error: "The HOD can't be the Department Office head. Select another faculty member." }, { status: 400 });
+    }
 
     // A RESIGNED/RETIRED faculty member is read-only and can't be appointed (switch-gated; this route grants
     // the seat directly rather than through assignSeat, so it needs its own check).

@@ -4,6 +4,7 @@ import { loadEffectiveTiming, resolveCurrentSemester } from "@/lib/college/semes
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
 import type { Course, CourseYearTiming, Section, StudentRecord, TimetableSlot } from "@/types";
+import { classScopeOf, type ClassScope } from "@/lib/college/holidayScope";
 
 export type StudentLookup =
   | { ok: true; student: StudentRecord & { id: string } }
@@ -62,4 +63,17 @@ export function slotVisibleToStudent(slot: Pick<TimetableSlot, "labBatch">, stud
   const mine = studentLabBatch?.trim().toLowerCase();
   if (!slot.labBatch || !mine) return true;
   return slot.labBatch.trim().toLowerCase() === mine;
+}
+
+/**
+ * The signed-in student's class for holidays given to some years / branches only (lib/college/holidayScope.ts):
+ * their current section, else their record's year + branch. Null when the login has no student record.
+ */
+export async function ownClassScope(db: Firestore, collegeId: string, uid: string): Promise<ClassScope | null> {
+  const own = await findOwnStudent(db, collegeId, uid).catch(() => null);
+  if (!own?.ok) return null;
+  const sectionDoc = await findCurrentSectionDoc(db, collegeId, own.student).catch(() => null);
+  if (sectionDoc) return classScopeOf(sectionDoc.data() as Section);
+  const s = own.student as StudentRecord & { year?: number; department?: string; secondaryDepartment?: string };
+  return classScopeOf({ year: s.year, department: s.department, secondaryDepartments: s.secondaryDepartment ? [s.secondaryDepartment] : [] });
 }
