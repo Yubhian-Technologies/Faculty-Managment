@@ -5,7 +5,7 @@ import { formatDateTime } from "@/lib/utils";
 // One student's attendance report (Student Attendance > Individual Student, and the student history page) as a
 // formal A4 document: college letterhead, the student's particulars, the period, a summary strip (classes held /
 // attended / overall % / subjects short), the subject-wise table with a remark per subject, the attendance rule,
-// and signature lines. Built in the browser from the rows on screen (filters applied).
+// and signature lines - always on ONE A4 page (scaled down when long). Built in the browser from the rows on screen (filters applied).
 
 export interface StudentReportData {
   college: { name: string; logoUrl?: string; affiliation?: string; address?: string };
@@ -44,7 +44,7 @@ export function studentAttendanceReportHTML(d: StudentReportData): string {
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>Student Attendance Report</title><style>
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 28px 34px; font-family: Arial, Helvetica, sans-serif; color: #1a1f36; font-size: 12px; width: 210mm; }
+    body { margin: 0; padding: 24px 32px; font-family: Arial, Helvetica, sans-serif; color: #1a1f36; font-size: 12px; width: 210mm; }
     .lh { display: grid; grid-template-columns: 78px 1fr 78px; align-items: center; }
     .lh img { height: 66px; }
     .lh-c { text-align: center; }
@@ -65,19 +65,19 @@ export function studentAttendanceReportHTML(d: StudentReportData): string {
     .tile.good .tv { color: #0b7a2e; } .tile.bad .tv { color: #c0262d; }
     table.subj { width: 100%; border-collapse: collapse; }
     table.subj th { background: #13235b; color: #fff; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; padding: 7px 8px; border: 1px solid #13235b; }
-    table.subj td { border: 1px solid #c9cfe0; padding: 6px 8px; font-size: 12px; }
+    table.subj td { border: 1px solid #c9cfe0; padding: 5px 8px; font-size: 12px; }
     table.subj tbody tr:nth-child(even) td { background: #f7f8fc; }
     table.subj td.n { text-align: center; font-variant-numeric: tabular-nums; }
     table.subj td.low { color: #c0262d; font-weight: bold; }
     table.subj td.ok { color: #0b7a2e; }
     table.subj tfoot td { background: #e6eaf5; font-weight: bold; border: 1px solid #13235b; }
-    .sec { margin: 20px 0 8px; font-size: 13px; font-weight: bold; letter-spacing: 1px; color: #13235b; text-transform: uppercase; border-bottom: 2px solid #13235b; padding-bottom: 4px; }
+    .sec { margin: 16px 0 6px; font-size: 13px; font-weight: bold; letter-spacing: 1px; color: #13235b; text-transform: uppercase; border-bottom: 2px solid #13235b; padding-bottom: 4px; }
     table.subj td.ab { color: #c0262d; font-weight: bold; }
     .none { font-size: 11.5px; color: #4b5470; margin: 6px 0 0; }
     .note { margin-top: 10px; font-size: 10.5px; color: #4b5470; line-height: 1.5; }
-    .sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 64px; text-align: center; font-size: 12px; font-weight: bold; }
+    .sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 48px; text-align: center; font-size: 12px; font-weight: bold; }
     .sign div { border-top: 1px solid #1a1f36; padding-top: 6px; }
-    .foot { margin-top: 26px; display: flex; justify-content: space-between; font-size: 9.5px; color: #8a91a8; border-top: 1px solid #e1e5ef; padding-top: 6px; }
+    .foot { margin-top: 20px; display: flex; justify-content: space-between; font-size: 9.5px; color: #8a91a8; border-top: 1px solid #e1e5ef; padding-top: 6px; }
   </style></head><body>
     <div class="lh"><img src="${logoSrc(d.college.logoUrl)}" alt="" /><div class="lh-c">
       <p class="lh-name">${esc(d.college.name)}</p>
@@ -139,5 +139,6 @@ function midsHTML(mids: StudentReportData["mids"]): string {
 }
 
 export async function downloadStudentAttendanceReport(d: StudentReportData, filename: string): Promise<void> {
-  await renderHtmlToPdf(studentAttendanceReportHTML(d), filename.endsWith(".pdf") ? filename : `${filename}.pdf`, { pageNumbers: true });
+  // Always ONE A4 page: a long report (many subjects + Mid marks) is scaled down to fit, never split.
+  await renderHtmlToPdf(studentAttendanceReportHTML(d), filename.endsWith(".pdf") ? filename : `${filename}.pdf`, { fitOnePage: true });
 }
