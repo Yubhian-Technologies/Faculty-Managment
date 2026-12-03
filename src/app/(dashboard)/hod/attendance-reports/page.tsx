@@ -56,7 +56,7 @@ export default function HodAttendanceReportsPage() {
       ) : active === "edit" ? (
         <FacultyAttendanceCompletionView
           title="Edit Attendance"
-          description="Select a date and faculty member to modify department-wise student attendance after the class period ends. All changes are logged with the specified reason for accountability."
+          description="Select a date and a class (or a faculty member) to correct the student attendance of your department's classes after the period ends, whoever taught them. Every change is logged with its reason."
           hodScoped
         />
       ) : (

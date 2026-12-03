@@ -1,10 +1,11 @@
 export const dynamic = "force-dynamic";
 
+import { hodOwnsClass } from "@/lib/studentAttendance/hodClasses";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { isStudentAttendanceEditOpen, STUDENT_EDIT_WINDOW_CLOSED_MESSAGE } from "@/lib/studentAttendance/editWindow";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import {
@@ -61,8 +62,9 @@ export async function PATCH(
 
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodManageFacultyDepartment(scope, existing.department)) {
-        return NextResponse.json({ error: "That faculty is not in your department" }, { status: 403 });
+      // The class's section decides (own departments, sub-departments, a coordinated branch's shared year).
+      if (!(await hodOwnsClass(db, session.collegeId, session.uid, scope, { sectionId: existing.sectionId, department: existing.department }))) {
+        return NextResponse.json({ error: "That class is not in your department" }, { status: 403 });
       }
       // A Department Office head holds the HOD's authority except here: the HOD must have switched this on.
       if (await departmentOfficeBlocked(db, session.collegeId, session, scope.ownDepartmentNames)) {

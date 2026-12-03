@@ -1,6 +1,6 @@
 "use client";
 
-import { formatDateTime } from "@/lib/utils";
+import { dmy, formatDateTime } from "@/lib/utils";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useEffect, useState } from "react";
@@ -11,7 +11,8 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { TableSkeleton } from "@/components/shared/SkeletonLoader";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
@@ -29,7 +30,13 @@ interface FacultyOption {
   facultyId: string;
   name: string;
   designation: string;
+  department?: string;
+  /** From another department, teaching one of the HOD's classes - only those classes' periods are listed. */
+  outside?: boolean;
 }
+
+/** One of the HOD's classes (Edit Attendance > By Class). */
+interface SectionOption { id: string; label: string; department: string; year: number }
 
 type PeriodStatus = "ON_TIME" | "LATE" | "NOT_MARKED" | "PENDING";
 
@@ -49,15 +56,22 @@ interface PeriodRow {
   /** Late Marking: posted after the posting window closed, with the faculty's reason. */
   lateMark?: { reason: string; at: string; notCheckedIn: boolean } | null;
   adminUpdated?: { byName: string; at: string | null } | null;
+  /** By Class: who teaches this period (each row carries its own teacher). */
+  facultyId?: string;
+  facultyName?: string;
 }
 
-// Back-to-back periods of one class (same assignment, next period number) are one card.
+// Back-to-back periods of one class (same assignment, same teacher, next period number) are one card.
 function groupConsecutive(rows: PeriodRow[]): PeriodRow[][] {
   const groups: PeriodRow[][] = [];
   for (const p of [...rows].sort((a, b) => a.periodNumber - b.periodNumber)) {
-    const last = groups[groups.length - 1];
-    const prev = last?.[last.length - 1];
-    if (prev && prev.assignmentId === p.assignmentId && p.periodNumber === prev.periodNumber + 1) last.push(p);
+    // The group this period continues - searched among all groups, since By Class lists several teachers' rows for
+    // the same periods (a lab several teach) side by side.
+    const last = groups.find((g) => {
+      const prev = g[g.length - 1];
+      return prev.assignmentId === p.assignmentId && prev.facultyId === p.facultyId && p.periodNumber === prev.periodNumber + 1;
+    });
+    if (last) last.push(p);
     else groups.push([p]);
   }
   return groups;
@@ -118,14 +132,19 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
   const [selectedFacultyId, setSelectedFacultyId] = useState("");
 
   const [periods, setPeriods] = useState<PeriodRow[]>([]);
+  // HOD: By Class (one of their sections, whoever taught it - the default) or By Faculty.
+  const [mode, setMode] = useState<"class" | "faculty">(hodScoped ? "class" : "faculty");
+  const byClass = !!hodScoped && mode === "class";
+  const [sections, setSections] = useState<SectionOption[]>([]);
+  const [selectedSectionId, setSelectedSectionId] = useState("");
   const [isLoadingPeriods, setIsLoadingPeriods] = useState(false);
   const [editingGroup, setEditingGroup] = useState<PeriodRow[] | null>(null);
 
   async function refetchPeriods() {
-    if (!selectedFacultyId || !date) return;
+    if (!date || (byClass ? !selectedSectionId : !selectedFacultyId)) { setPeriods([]); return; }
     setIsLoadingPeriods(true);
     try {
-      const params = new URLSearchParams({ date, facultyId: selectedFacultyId });
+      const params = byClass ? new URLSearchParams({ date, sectionId: selectedSectionId }) : new URLSearchParams({ date, facultyId: selectedFacultyId });
       const res = await fetch(`/api/college/faculty-attendance-completion?${params.toString()}`);
       const d = await res.json() as { periods?: PeriodRow[]; error?: string };
       setPeriods(d.periods ?? []);
@@ -203,8 +222,9 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
           ? new URLSearchParams({ date })
           : new URLSearchParams({ date, department: selectedDepartment!.name, courseId: selectedCourseId });
         const res = await fetch(`/api/college/faculty-attendance-completion?${params.toString()}`);
-        const d = await res.json() as { faculty?: FacultyOption[]; error?: string };
+        const d = await res.json() as { faculty?: FacultyOption[]; sections?: SectionOption[]; error?: string };
         setFaculty(d.faculty ?? []);
+        if (hodScoped) setSections(d.sections ?? []);
       } catch {
         toast({ variant: "destructive", title: "Unable to load faculty" });
       } finally {
@@ -220,7 +240,7 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
       await refetchPeriods();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedFacultyId, date]);
+  }, [selectedFacultyId, selectedSectionId, mode, date]);
 
   const selectedFaculty = faculty.find((f) => f.facultyId === selectedFacultyId) ?? null;
   const markedOnTimeCount = periods.filter((p) => p.status === "ON_TIME").length;
@@ -267,7 +287,31 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
           </div>
         )}
 
-        {(hodScoped || selectedCourseId) && (
+        {hodScoped && (
+          <SegmentedTabs value={mode} onChange={(k) => { setMode(k as "class" | "faculty"); setPeriods([]); }}
+            options={[{ key: "class", label: "By Class" }, { key: "faculty", label: "By Faculty" }]} />
+        )}
+
+        {byClass && (
+          <div className="space-y-2">
+            <Label htmlFor="completion-class">Class</Label>
+            <Select value={selectedSectionId} onValueChange={setSelectedSectionId} disabled={isLoadingFaculty}>
+              <SelectTrigger id="completion-class" className="w-72">
+                <SelectValue placeholder={isLoadingFaculty ? "Loading classes…" : "Select Class"} />
+              </SelectTrigger>
+              <SelectContent>
+                {[...new Set(sections.map((x) => x.department))].map((dept) => (
+                  <SelectGroup key={dept}>
+                    <SelectLabel>{dept}</SelectLabel>
+                    {sections.filter((x) => x.department === dept).map((x) => <SelectItem key={x.id} value={x.id}>{x.label}</SelectItem>)}
+                  </SelectGroup>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
+        {!byClass && (hodScoped || selectedCourseId) && (
           <div className="space-y-2">
             <Label htmlFor="completion-faculty">Faculty</Label>
             <Select value={selectedFacultyId} onValueChange={setSelectedFacultyId} disabled={isLoadingFaculty}>
@@ -275,7 +319,22 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
                 <SelectValue placeholder={isLoadingFaculty ? "Loading faculty…" : "Select Faculty"} />
               </SelectTrigger>
               <SelectContent>
-                {faculty.map((f) => (
+                {hodScoped && faculty.some((f) => f.outside) ? (
+                  <>
+                    <SelectGroup>
+                      <SelectLabel>Your Department</SelectLabel>
+                      {faculty.filter((f) => !f.outside).map((f) => (
+                        <SelectItem key={f.facultyId} value={f.facultyId}>{nameFor("attendanceLeave", { facultyId: f.facultyId }, f.name)}</SelectItem>
+                      ))}
+                    </SelectGroup>
+                    <SelectGroup>
+                      <SelectLabel>Teaching Your Classes</SelectLabel>
+                      {faculty.filter((f) => f.outside).map((f) => (
+                        <SelectItem key={f.facultyId} value={f.facultyId}>{nameFor("attendanceLeave", { facultyId: f.facultyId }, f.name)}{f.department ? ` · ${f.department}` : ""}</SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </>
+                ) : faculty.map((f) => (
                   <SelectItem key={f.facultyId} value={f.facultyId}>{nameFor("attendanceLeave", { facultyId: f.facultyId }, f.name)}</SelectItem>
                 ))}
               </SelectContent>
@@ -284,9 +343,9 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
         )}
       </div>
 
-      {editingGroup && selectedFaculty ? (
+      {editingGroup && (editingGroup[0].facultyId || selectedFaculty) ? (
         <OfficeAttendanceEditor
-          facultyId={selectedFaculty.facultyId}
+          facultyId={editingGroup[0].facultyId ?? selectedFaculty!.facultyId}
           date={date}
           subjectName={editingGroup[0].subjectName}
           sectionLabel={`Year ${editingGroup[0].year}${editingGroup[0].sectionName ? ` / ${editingGroup[0].sectionName}` : ""}`}
@@ -300,16 +359,22 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
         <EmptyState title="Select a course to view its faculty." />
       ) : isLoadingFaculty ? (
         <TableSkeleton rows={3} cols={3} />
-      ) : faculty.length === 0 ? (
+      ) : byClass && sections.length === 0 ? (
+        <EmptyState title="No classes found in your department" />
+      ) : byClass && !selectedSectionId ? (
+        <EmptyState title="Select a class to view its periods for this date." />
+      ) : !byClass && faculty.length === 0 ? (
         <EmptyState title={hodScoped ? "No faculty found in your department" : "No faculty found for this course"} />
-      ) : !selectedFacultyId ? (
+      ) : !byClass && !selectedFacultyId ? (
         <EmptyState title="Select a faculty member to view their periods for this date." />
       ) : isLoadingPeriods ? (
         <TableSkeleton rows={5} cols={5} />
       ) : periods.length === 0 ? (
         <EmptyState
           title="No scheduled periods"
-          description={`${selectedFaculty ? nameFor("attendanceLeave", { facultyId: selectedFaculty.facultyId }, selectedFaculty.name) : "This faculty member"} has no published timetable periods on ${date}.`}
+          description={byClass
+            ? `${sections.find((x) => x.id === selectedSectionId)?.label ?? "This class"} has no published timetable periods on ${dmy(date)}.`
+            : `${selectedFaculty ? nameFor("attendanceLeave", { facultyId: selectedFaculty.facultyId }, selectedFaculty.name) : "This faculty member"} has no published timetable periods on ${dmy(date)}.`}
         />
       ) : (
         <div className="space-y-3">
@@ -328,13 +393,14 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
                   <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(status)}`}>{text}</span>
                 );
                 return (
-                  <Card key={first.periodNumber}>
+                  <Card key={`${first.facultyId ?? ""}-${first.assignmentId}-${first.periodNumber}`}>
                     <CardContent className="space-y-2 p-4 text-sm">
                       <div className="flex items-start justify-between gap-2">
                         <p className="font-medium">{group.length > 1 ? `Periods ${first.periodNumber}-${last.periodNumber}` : `Period ${first.periodNumber}`}</p>
                         <span className="whitespace-nowrap text-xs text-muted-foreground">{first.startTime}–{last.endTime}</span>
                       </div>
                       <p>{first.subjectName}</p>
+                      {first.facultyName && <p className="text-xs font-medium">{nameFor("attendanceLeave", { facultyId: first.facultyId }, first.facultyName)}</p>}
                       <p className="text-xs text-muted-foreground">Year {first.year}{first.sectionName ? ` / ${first.sectionName}` : ""}</p>
                       <div className="flex flex-wrap gap-1.5">
                         {sameStatus
