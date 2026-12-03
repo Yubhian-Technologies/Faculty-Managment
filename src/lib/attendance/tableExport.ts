@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { escapeHtml } from "@/lib/timetable/facultyTimetablePdf";
-import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
+import { renderHtmlToPdf, type PdfRenderOptions } from "@/lib/pdf/htmlToPdf";
 import { EXAM_HEADER_STYLE, examHeaderHTML } from "@/lib/pdf/examHeader";
 import { dmy } from "@/lib/utils";
 
@@ -59,7 +59,7 @@ export async function downloadTableXlsx({ title, subtitle, headers, rows, colleg
   URL.revokeObjectURL(url);
 }
 
-export async function downloadTablePdf({ title, subtitle, headers, rows, college }: TableExport, filename: string): Promise<void> {
+export async function downloadTablePdf({ title, subtitle, headers, rows, college }: TableExport, filename: string, opts?: PdfRenderOptions): Promise<void> {
   const cell = "border:1px solid #999;padding:5px;text-align:left";
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>${college ? `<style>${EXAM_HEADER_STYLE}</style>` : ""}</head>
     <body style="font-family:Arial,sans-serif;padding:24px;color:#111">
@@ -70,5 +70,5 @@ export async function downloadTablePdf({ title, subtitle, headers, rows, college
         <tbody>${rows.map((r) => `<tr>${r.map((v) => `<td style="${cell}">${escapeHtml(String(shown(v) ?? ""))}</td>`).join("")}</tr>`).join("")}</tbody>
       </table>
     </body></html>`;
-  await renderHtmlToPdf(html, filename.endsWith(".pdf") ? filename : `${filename}.pdf`);
+  await renderHtmlToPdf(html, filename.endsWith(".pdf") ? filename : `${filename}.pdf`, opts);
 }

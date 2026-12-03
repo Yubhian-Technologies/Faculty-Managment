@@ -371,6 +371,7 @@ export const NAV_ITEMS: NavItem[] = [
   // header for every item that sets one, so repeating it printed "STAFF" three
   // times over.
   { label: "Pay & Promotions", href: "/college-office/staff", iconName: "Wallet", roles: ["COLLEGE_OFFICE"] },
+  { label: "Staff Holidays", href: "/college-office/staff-holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
   { label: "Payroll", href: "/college-office/payroll", iconName: "Landmark", roles: ["COLLEGE_OFFICE"] },
   { label: "Fees", href: "/college-office/fees", iconName: "IndianRupee", roles: ["COLLEGE_OFFICE"] },
   { label: "Fee Concession Requests", href: "/college-office/fees/concessions", iconName: "HandCoins", roles: ["COLLEGE_OFFICE"] },
