@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Download, FileText } from "lucide-react";
+import { useCollegeInfo } from "@/hooks/useCollegeInfo";
+import { downloadTablePdf, downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -134,6 +136,25 @@ export function StudentAttendanceHistoryReport({
   const [shownRangeLabel, setShownRangeLabel] = useState("");
 
   const yearOptions = [now.getFullYear(), now.getFullYear() - 1, now.getFullYear() - 2, now.getFullYear() - 3];
+
+  // Excel / PDF of the table on screen (filters applied), with the college letterhead and the student's details.
+  const { collegeInfo } = useCollegeInfo();
+  function exportData(): TableExport {
+    const who = student
+      ? [`Regd. No ${student.rollNumber || "-"}`, student.name, student.course, student.department, `Year ${student.year}`, student.section ? `Section ${student.section}` : ""].filter(Boolean).join(" · ")
+      : studentName;
+    return {
+      title: `Student Attendance Report - ${shownRangeLabel}`,
+      subtitle: who,
+      headers: ["Sl.No.", "Subject", "Held", "Attended", "%"],
+      rows: [
+        ...subjects.map((x, i) => [i + 1, x.subjectName, x.held, x.attend, `${x.percent.toFixed(2)}`]),
+        ...(total ? [["", "Total", total.held, total.attend, `${total.percent.toFixed(2)}`]] : []),
+      ],
+      ...(collegeInfo?.name ? { college: { name: collegeInfo.name, logoUrl: collegeInfo.logoUrl } } : {}),
+    };
+  }
+  const fileName = `Attendance_${(student?.rollNumber || studentName).replace(/[^A-Za-z0-9]+/g, "_")}`;
 
   async function handleShow() {
     if (mode === "period") {
@@ -305,9 +326,17 @@ export function StudentAttendanceHistoryReport({
           </Card>
         ) : (
           <Card className="overflow-hidden">
-            <p className="border-b bg-muted/50 px-4 py-2.5 text-sm font-semibold uppercase tracking-wide text-foreground">
-              Attendance Report for {shownRangeLabel}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/50 px-4 py-2">
+              <p className="text-sm font-semibold uppercase tracking-wide text-foreground">Attendance Report for {shownRangeLabel}</p>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => void downloadTableXlsx(exportData(), `${fileName}.xlsx`).catch(() => toast({ variant: "destructive", title: "Unable to download the Excel file" }))}>
+                  <Download className="mr-1.5 h-3.5 w-3.5" />Excel
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void downloadTablePdf(exportData(), `${fileName}.pdf`).catch(() => toast({ variant: "destructive", title: "Unable to download the PDF" }))}>
+                  <FileText className="mr-1.5 h-3.5 w-3.5" />PDF
+                </Button>
+              </div>
+            </div>
             {student && (
               <div className="grid grid-cols-2 gap-x-6 gap-y-1 border-b bg-muted/30 p-4 text-sm sm:grid-cols-4">
                 <div><span className="text-muted-foreground">Regd. No.</span> <span className="font-medium">{student.rollNumber || "—"}</span></div>
