@@ -23,7 +23,7 @@ import type { FacultyMember } from "@/types";
 // must pass `?collegeId=`.
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
+    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE");
     const { searchParams } = new URL(request.url);
     const deptFilter = searchParams.get("department");
 

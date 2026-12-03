@@ -18,7 +18,7 @@ import type { DepartmentWithId } from "@/lib/college/academicStructure";
 // The Principal / VP (a College Admin is normalized to Principal) get the same overview over the whole college,
 // narrowed by the Principal Students page's filters (Department rolled up like its list, branch, Course, Year).
 
-const COLLEGE_WIDE = new Set(["PRINCIPAL", "VICE_PRINCIPAL"]);
+const COLLEGE_WIDE = new Set(["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"]);
 
 async function collegeStudentsForOverview(db: FirebaseFirestore.Firestore, collegeId: string, params: URLSearchParams) {
   const collegeRef = db.collection("colleges").doc(collegeId);
@@ -56,7 +56,7 @@ const hostellerOf = (v: unknown): boolean | null => {
 
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const collegeWide = COLLEGE_WIDE.has(session.role);
     const db = getAdminDb();
     const params = new URL(request.url).searchParams;

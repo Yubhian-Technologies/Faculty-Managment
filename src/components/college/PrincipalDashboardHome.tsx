@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -103,7 +104,9 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   // Same label as the sidebar's "Working As" (a Principal login working as Vice Principal shows Vice Principal).
   const { active: activeContext, contexts } = useWorkContext();
-  const roleLabel = contexts.find((c) => c.key === activeContext && c.key !== "ME")?.label
+  // The College Office reads this page view only: nothing waits for its approval here and it has no classes.
+  const viewOnly = useCollegeViewOnly();
+  const roleLabel = viewOnly ? "College Office" : contexts.find((c) => c.key === activeContext && c.key !== "ME")?.label
     ?? (user?.realRole === "COLLEGE_ADMIN" ? "College Admin" : user?.role === "VICE_PRINCIPAL" ? "Vice Principal" : "Principal");
 
   // Course / Year / Branch filter: the whole college by default; kept on this device between visits.
@@ -127,19 +130,19 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   });
   const month = useQuery({ queryKey: ["pdash2", "month"], queryFn: () => getJson<FacultyMonth>("/api/college/principal/dashboard?part=facultyMonth"), staleTime: 10 * 60_000, enabled: shown("/principal/attendance-report") });
   const strength = useQuery({ queryKey: ["pdash2", "strength"], queryFn: () => getJson<StrengthPayload>("/api/college/student-strength"), staleTime: 10 * 60_000 });
-  const roster = useQuery({ queryKey: ["pdash2", "roster", today], queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${today}`).then((d) => d.roster ?? []), staleTime: 2 * 60_000 });
+  const roster = useQuery({ queryKey: ["pdash2", "roster", today], queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${today}&scope=college`).then((d) => d.roster ?? []), staleTime: 2 * 60_000 });
 
   // Waiting for you - each count from the list its own page shows.
-  const leave = useQuery({ queryKey: ["pdash2", "leave"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/leave/applications?scope=approvals").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/principal/leave-approvals") });
-  const certs = useQuery({ queryKey: ["pdash2", "certs"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/certificate-requests?view=inbox").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/certificates") });
+  const leave = useQuery({ queryKey: ["pdash2", "leave"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/leave/applications?scope=approvals").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/principal/leave-approvals") });
+  const certs = useQuery({ queryKey: ["pdash2", "certs"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/certificate-requests?view=inbox").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/certificates") });
   const budget = useQuery({
-    queryKey: ["pdash2", "budget"], staleTime: 60_000, enabled: shown("/principal/budget"),
+    queryKey: ["pdash2", "budget"], staleTime: 60_000, enabled: !viewOnly && shown("/principal/budget"),
     queryFn: () => getJson<{ requests?: { status?: string; totalAmount?: number; amount?: number }[] }>("/api/college/budget-requests").then((d) => {
       const list = (d.requests ?? []).filter((r) => r.status === "PENDING_PRINCIPAL_VERIFICATION");
       return { count: list.length, amount: list.reduce((n, r) => n + (Number(r.totalAmount ?? r.amount) || 0), 0) };
     }),
   });
-  const perms = useQuery({ queryKey: ["pdash2", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/principal/student-permissions") });
+  const perms = useQuery({ queryKey: ["pdash2", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/principal/student-permissions") });
   const hiring = usePrincipalPendingHiring();
   const incidents = useIncidentUnread();
 
@@ -184,7 +187,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   });
 
   // The viewer's own classes today (a Principal / VP who teaches); the College Admin has no personal day here.
-  const personal = user?.realRole !== "COLLEGE_ADMIN";
+  const personal = user?.realRole !== "COLLEGE_ADMIN" && !viewOnly;
   const myDay = useQuery({
     queryKey: ["pdash2", "mine", today], enabled: personal, staleTime: 2 * 60_000, refetchInterval: 2 * 60_000, retry: false,
     queryFn: () => getJson<{ periods?: MyPeriod[] }>("/api/college/student-attendance/today-periods").then((d) => d.periods ?? []),
@@ -290,7 +293,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
     { key: "perms", show: shown("/principal/student-permissions"), label: "Student Permissions", sub: "On duty requests", href: "/principal/student-permissions", count: perms.data, hot: false, icon: ShieldCheck },
     { key: "hiring", show: shown("/principal/vacancies"), label: "Hiring", sub: "Vacancy requests to review", href: "/principal/vacancies", count: hiring.loading ? undefined : hiring.pendingCount, hot: false, icon: Briefcase },
     { key: "incidents", show: shown("/principal/incident-record"), label: "Incident Reports", sub: "Unread", href: "/principal/incident-record", count: incidents, hot: true, icon: ShieldAlert },
-  ].filter((w) => w.show);
+  ].filter((w) => w.show && !viewOnly);
   const scopeLabelShort = filter.branch ? filter.branch : filter.year || filter.course ? "this selection" : "whole college";
   // Today's problems, always listed (0 = fine), then the approvals that have something waiting.
   const attention = [
@@ -405,8 +408,8 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
         <Kpi icon={AlertTriangle} tone="crit" label={`Students Below ${SHORT}% Attendance`} onOpen={() => setDetail("shortage")} loading={sem.isLoading} error={sem.isError}
           value={sem.data ? sem.data.shortage.below.toLocaleString("en-IN") : "-"}
           sub={sem.data && sem.data.shortage.students ? <>{((sem.data.shortage.below / sem.data.shortage.students) * 100).toFixed(1)}% of students{sem.data.shortage.critical > 0 && <> · <Tag tone="crit">{sem.data.shortage.critical} below 65%</Tag></>}</> : undefined} />
-        <Kpi icon={Inbox} label="Pending Actions" href="#waiting" loading={waitingLoading && waitingTotal === 0} error={false}
-          value={waitingTotal} sub={waitingHot ? `${waitingHot} need you today` : "Nothing urgent"} />
+        {!viewOnly && <Kpi icon={Inbox} label="Pending Actions" href="#waiting" loading={waitingLoading && waitingTotal === 0} error={false}
+          value={waitingTotal} sub={waitingHot ? `${waitingHot} need you today` : "Nothing urgent"} />}
       </section>
 
       {/* Waiting */}
@@ -860,7 +863,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
       {/* Needs your attention (at the end of the page): periods not posted, faculty not checked in, then what is
           waiting for your approval. The Pending Actions number card jumps here. */}
       <section id="waiting" className="scroll-mt-20 space-y-2.5 rounded-2xl">
-        <SectionTitle title="Needs Your Attention" sub="Today's problems and what is waiting for your approval" />
+        <SectionTitle title="Needs Your Attention" sub={viewOnly ? "Today's problems" : "Today's problems and what is waiting for your approval"} />
         <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {attention.map((w) => (
             <Link key={w.key} href={w.href} className="flex items-center gap-3 rounded-2xl border bg-card p-3.5 shadow-sm transition hover:border-primary">

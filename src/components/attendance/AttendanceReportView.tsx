@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -244,9 +245,16 @@ interface AttendanceReportViewProps {
   // The College Office's college-wide views: "college" = the Principal's faculty report (?scope=college),
   // "staff" = every supporting staff member of the college (?scope=staff; the month export follows).
   reportScope?: "college" | "staff";
+  // The Principal's college-wide report: asks the server for the whole college (`scope=college`). For a College
+  // Office login (which otherwise gets only its own staff) that means view only - no Mark, Permission or Import.
+  collegeWide?: boolean;
 }
 
-export function AttendanceReportView({ title, description, groupByDepartmentAndCourse, allowManualMark, monthlyViewBasePath, importHref, reportScope }: AttendanceReportViewProps) {
+export function AttendanceReportView({ title, description, groupByDepartmentAndCourse, allowManualMark: allowManualMarkProp, monthlyViewBasePath, importHref: importHrefProp, reportScope: reportScopeProp, collegeWide }: AttendanceReportViewProps) {
+  const officeView = useCollegeViewOnly() && !!collegeWide;
+  const allowManualMark = allowManualMarkProp && !officeView;
+  const importHref = officeView ? undefined : importHrefProp;
+  const reportScope = reportScopeProp ?? (collegeWide ? "college" : undefined);
   const [date, setDate] = useState(todayISO());
   const [roster, setRoster] = useState<RosterEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -563,6 +571,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
     }
     const params = new URLSearchParams({ scope, year: String(y), month: String(m) });
     if (scope === "department" && selectedDepartment) params.set("department", selectedDepartment.name);
+    if (collegeWide) params.set("view", "college");
     setExportingScope(scope);
     try {
       const res = await fetch(`/api/college/attendance/monthly-export?${params.toString()}`);

@@ -15,7 +15,7 @@ import type { StudentRecord } from "@/types";
 // remarks, mentoring notes stay with the mentor and HOD). Nothing here writes.
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const { id } = await params;
     const { searchParams } = new URL(request.url);
     const part = searchParams.get("part") ?? "summary";

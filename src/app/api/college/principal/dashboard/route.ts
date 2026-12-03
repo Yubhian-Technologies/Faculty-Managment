@@ -15,7 +15,7 @@ import { loadDashFilters, loadDashInsights, loadFacultyMonth } from "@/lib/dashb
 // today, semester and insights take an optional filter: &course=<Course name>&year=<n>&branch=<department> (none = whole college).
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const { searchParams } = new URL(request.url);
     const part = searchParams.get("part");
     const db = getAdminDb();

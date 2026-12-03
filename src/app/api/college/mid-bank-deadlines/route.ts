@@ -16,7 +16,8 @@ import type { MidBankDeadline } from "@/types";
 
 export async function GET() {
   try {
-    const session = await requireCollegeMember(...MID_BANK_READ_ROLES);
+    // + the College Office: reads the deadlines (dashboard "Mid papers" card), view only.
+    const session = await requireCollegeMember(...MID_BANK_READ_ROLES, "COLLEGE_OFFICE");
     const snap = await midBankRefs(getAdminDb(), session.collegeId).deadlines.get();
     const today = istDateKey();
     const deadlines = snap.docs

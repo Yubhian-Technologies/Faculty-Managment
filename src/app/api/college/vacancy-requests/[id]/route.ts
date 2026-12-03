@@ -3,7 +3,8 @@ export const dynamic = "force-dynamic";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
-import { isCollegeAdmin, requireCollegeMember } from "@/lib/auth/verifySession";
+import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { Firestore } from "firebase-admin/firestore";
 import { getDepartmentHeadUids } from "@/lib/notify";
@@ -55,12 +56,6 @@ export async function PATCH(
 ) {
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
-    // College Admin's login reads as "PRINCIPAL" (see isCollegeAdmin), but
-    // deciding a hiring request is Principal/VP decision authority, not
-    // College Admin's - it only enters data, adds users, and manages settings.
-    if (isCollegeAdmin(session)) {
-      return NextResponse.json({ error: "Only the Principal or Vice Principal can decide a hiring request" }, { status: 403 });
-    }
     const { id } = await params;
     const body = (await readJsonBody(request)) as {
       status: string;
@@ -79,7 +74,7 @@ export async function PATCH(
     }
 
     const db = getAdminDb();
-    const principalName = await getUserName(db, session.collegeId, session.uid);
+    const principalName = actingName(session, await getUserName(db, session.collegeId, session.uid));
     const now = new Date();
 
     const vacancySnap = await db

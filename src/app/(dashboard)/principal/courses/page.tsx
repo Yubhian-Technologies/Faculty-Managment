@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -18,6 +19,8 @@ type TabKey = (typeof TABS)[number]["key"];
 // local state for instant switching and syncs with `?tab=` in the URL.
 function CoursesTabs() {
   const router = useRouter();
+  // The College Office reads the courses (lib/auth/officeView.ts).
+  const viewOnly = useCollegeViewOnly();
   const searchParams = useSearchParams();
   const param = searchParams.get("tab");
   const [active, setActive] = useState<TabKey>(() =>
@@ -56,7 +59,7 @@ function CoursesTabs() {
       {active === "courses" && (
         <div className="space-y-6">
           <PageHeader title="Courses" />
-          <CourseCatalogSettingsCard showDepartments />
+          <CourseCatalogSettingsCard showDepartments readOnly={viewOnly} />
         </div>
       )}
       {active === "departments" && <DepartmentsPanel />}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -81,6 +82,8 @@ function sessionStartYear(label: string): number {
 // used to just show "-" since nothing ever populated this collection.
 export default function AcademicsHolidaysPage() {
   const holidaysBase = holidaysBaseFor(usePathname());
+  // The College Office reads the Principal's Academic Calendar (lib/auth/officeView.ts): nothing to add, edit or delete.
+  const viewOnly = useCollegeViewOnly() && holidaysBase.startsWith("/principal");
   const inPrincipal = holidaysBase.startsWith("/principal");
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -471,7 +474,7 @@ export default function AcademicsHolidaysPage() {
       <PageHeader
         title={inPrincipal ? "Academic Calendar" : "List of Holidays"}
         description="Holidays included in the Leave History Report."
-        actions={
+        actions={viewOnly ? undefined :
           <div className="flex items-center gap-2">
             <Button variant="outline" asChild>
               <Link href={`${holidaysBase}/import`}><Upload className="h-4 w-4 mr-2" />Import</Link>
@@ -493,9 +496,9 @@ export default function AcademicsHolidaysPage() {
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">One summer break per academic year. A notice appears on everyone&apos;s Leave page from the day before it starts.</p>
             </div>
-            <Button variant="outline" size="sm" onClick={() => openSummerDialog()}>
+            {!viewOnly && <Button variant="outline" size="sm" onClick={() => openSummerDialog()}>
               <Plus className="h-3.5 w-3.5 mr-1.5" />Set Summer Vacation
-            </Button>
+            </Button>}
           </div>
           {isSummerLoading ? (
             <div className="h-10 bg-muted animate-pulse rounded-lg" />
@@ -510,12 +513,12 @@ export default function AcademicsHolidaysPage() {
                     <span className="text-muted-foreground"> &middot; {formatDate(s.fromDate)} &ndash; {formatDate(s.toDate)}</span>
                   </div>
                   <div className="flex items-center gap-1">
-                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openSummerDialog(s)}>
+                    {!viewOnly && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openSummerDialog(s)}>
                       <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setSummerDeleteTarget(s)}>
+                    </Button>}
+                    {!viewOnly && <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setSummerDeleteTarget(s)}>
                       <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    </Button>}
                   </div>
                 </div>
               ))}
@@ -534,9 +537,9 @@ export default function AcademicsHolidaysPage() {
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">Winter and summer semester breaks. Classes are suspended for students; faculty continue to work.</p>
             </div>
-            <Button variant="outline" size="sm" onClick={() => { setSemBreakForm(emptySemBreakForm(academicSessionLabel(currentAcademicStartYear()))); setSemBreakOpen(true); }}>
+            {!viewOnly && <Button variant="outline" size="sm" onClick={() => { setSemBreakForm(emptySemBreakForm(academicSessionLabel(currentAcademicStartYear()))); setSemBreakOpen(true); }}>
               <Plus className="h-3.5 w-3.5 mr-1.5" />Set Sem Break
-            </Button>
+            </Button>}
           </div>
           {isSemBreaksLoading ? (
             <div className="h-10 bg-muted animate-pulse rounded-lg" />
@@ -551,9 +554,9 @@ export default function AcademicsHolidaysPage() {
                     <span className="text-muted-foreground"> &middot; {s.academicYear} &middot; {formatDate(s.fromDate)} &ndash; {formatDate(s.toDate)}</span>
                     <span className="text-xs text-muted-foreground"> &middot; {s.hostelersOutingAllowed ? "hostellers: outing permitted" : "hostellers: no outing"}</span>
                   </div>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setSemBreakDeleteTarget(s)}>
+                  {!viewOnly && <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setSemBreakDeleteTarget(s)}>
                     <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  </Button>}
                 </div>
               ))}
             </div>
@@ -561,7 +564,7 @@ export default function AcademicsHolidaysPage() {
         </CardContent>
       </Card>
 
-      {bridgeSuggestions.length > 0 && (
+      {!viewOnly && bridgeSuggestions.length > 0 && (
         <Card>
           <CardContent className="p-4 space-y-2">
             <p className="text-sm font-medium">Possible compensatory holidays</p>
@@ -686,12 +689,12 @@ export default function AcademicsHolidaysPage() {
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Edit holiday" onClick={() => openEdit(h)}>
+                        {!viewOnly && <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Edit holiday" onClick={() => openEdit(h)}>
                           <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setDeleteTarget(h)}>
+                        </Button>}
+                        {!viewOnly && <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setDeleteTarget(h)}>
                           <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        </Button>}
                       </td>
                     </tr>
                   ))}
@@ -710,9 +713,9 @@ export default function AcademicsHolidaysPage() {
             </CardTitle>
             <CardDescription>Make a Sunday a working day for selected roles. It remains a holiday for everyone else.</CardDescription>
           </div>
-          <Button size="sm" onClick={() => setWorkingDayOpen(true)}>
+          {!viewOnly && <Button size="sm" onClick={() => setWorkingDayOpen(true)}>
             <Plus className="h-4 w-4 mr-2" />Add Working Day
-          </Button>
+          </Button>}
         </CardHeader>
         <CardContent className="p-0">
           {isLoadingWorkingDays ? (
@@ -757,9 +760,9 @@ export default function AcademicsHolidaysPage() {
                         </div>
                       </td>
                       <td className="px-4 py-2.5 text-right">
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setWorkingDayDeleteTarget(w)}>
+                        {!viewOnly && <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setWorkingDayDeleteTarget(w)}>
                           <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        </Button>}
                       </td>
                     </tr>
                   ))}

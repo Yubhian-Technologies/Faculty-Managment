@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ApprovalError } from "@/lib/approvals";
 import { actingUser, ANY_PERMISSION_ROLE, authenticate, failure, OVERSIGHT_ROLES, pageOptions, readJson, STUDENT_ROLE } from "@/lib/studentPermissions/http";
+import { COLLEGE_VIEW_ROLES } from "@/lib/studentPermissions/roles";
 import { createFacultyRequests, createStudentRequest, FACULTY_RAISER_ROLES, listForOversight, listInbox, listMine } from "@/lib/studentPermissions/service";
 
 // Student permission requests.
@@ -14,7 +15,8 @@ import { createFacultyRequests, createStudentRequest, FACULTY_RAISER_ROLES, list
 
 export async function GET(request: Request) {
   try {
-    const session = await authenticate(...ANY_PERMISSION_ROLE);
+    // + the College Office: reads the whole college's requests (oversight), never raises or decides one.
+    const session = await authenticate(...ANY_PERMISSION_ROLE, ...COLLEGE_VIEW_ROLES);
     const db = getAdminDb();
     const user = await actingUser(db, session);
     const url = new URL(request.url);

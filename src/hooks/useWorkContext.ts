@@ -5,10 +5,11 @@ import { usePathname } from "next/navigation";
 import { useAuthStore } from "@/store/authStore";
 import { useWorkContextStore } from "@/store/workContextStore";
 import {
-  getCollegeAdminNavItems, getNavItemsForContext, getWorkContexts, resolveWorkContext,
+  getCollegeAdminNavItems, getNavItemsForContext, getNavItemsForRole, getWorkContexts, isPersonalNavItem, isProfileNavItem, resolveWorkContext,
   type NavItem, type WorkContext, type WorkContextKey,
 } from "@/components/layout/navConfig";
-import { isCollegeAdminRole } from "@/lib/auth/collegeAdminPaths";
+import { fromCollegeAdminPath, isCollegeAdminRole } from "@/lib/auth/collegeAdminPaths";
+import type { UserRole } from "@/types/core";
 import { ACTIVE_HOD_DEPT_COOKIE, departmentOfContext, encodeActiveHodDepartment } from "@/lib/roles/activeHodDepartment";
 
 // Tells the server which department a multi-department HOD is working in (see
@@ -24,6 +25,24 @@ export function syncActiveHodCookie(uid: string, active: string | null | undefin
 // What the sidebar / drawer show for the signed-in login: the items of the
 // context it is working as, plus the contexts it can switch between (empty when
 // it holds no seats).
+// A College Admin can also work as the Principal and the Vice Principal: each one's own menu, drawn under
+// /college-admin by the Sidebar like its own menu - INCLUDING the decision pages its own menu leaves out
+// (Leave Approvals, Hiring Requests, Budget ...; their hideForRealRoles is dropped here), so it can approve
+// in their place. No personal items (the College Admin is a role-login: no profile, attendance, leave, payslips).
+const ADMIN_OFFICER_CONTEXTS: WorkContext[] = [
+  { key: "PRINCIPAL" as WorkContextKey, label: "Principal" },
+  { key: "VICE_PRINCIPAL" as WorkContextKey, label: "Vice Principal" },
+];
+
+function officerItems(role: "PRINCIPAL" | "VICE_PRINCIPAL"): NavItem[] {
+  return getNavItemsForRole(role as UserRole)
+    .filter((i) => !isPersonalNavItem(i) && !isProfileNavItem(i) && !i.label.startsWith("My "))
+    .map((i) => (i.hideForRealRoles?.includes("COLLEGE_ADMIN") ? { ...i, hideForRealRoles: i.hideForRealRoles.filter((r) => r !== "COLLEGE_ADMIN") } : i));
+}
+
+const ownsPath = (items: NavItem[], path: string) =>
+  items.some((i) => path === i.href || (i.href !== "/" && path.startsWith(i.href + "/")));
+
 export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; active: WorkContextKey | null } {
   const user = useAuthStore((s) => s.user);
   const chosen = useWorkContextStore((s) => (user ? s.chosen[user.uid] : undefined));
@@ -37,21 +56,35 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
   const collegeAdmin = isCollegeAdminRole(user?.realRole);
   // A College Admin always holds every department's HOD seat and the office roles (lib/roles/collegeAdminPowers.ts):
   // the "Working as" switcher offers "College Admin" (its own menu) plus each of them.
-  const takenOver = collegeAdmin && user ? roles.filter((r) => r !== user.role && r !== "COLLEGE_OFFICE" && r !== "PRINCIPAL") : [];
+  // Principal / Vice Principal are offered separately (ADMIN_OFFICER_CONTEXTS), not as seats.
+  const takenOver = collegeAdmin && user ? roles.filter((r) => r !== user.role && r !== "COLLEGE_OFFICE" && r !== "PRINCIPAL" && r !== "VICE_PRINCIPAL") : [];
   const switchable = !collegeAdmin || takenOver.length > 0;
-  const active = user ? (!switchable ? "ME" as WorkContextKey : resolveWorkContext(user.role, collegeAdmin ? takenOver : roles, chosen, pathname, hodDepartments)) : null;
+  let active = user ? (!switchable ? "ME" as WorkContextKey : resolveWorkContext(user.role, collegeAdmin ? takenOver : roles, chosen, pathname, hodDepartments)) : null;
+  if (collegeAdmin && user) {
+    // The page behind the URL (/college-admin/x is the Principal's /principal/x). The Vice Principal's own
+    // dashboard always means that context; otherwise a picked Principal / Vice Principal context stays while
+    // the page is one of its menu's (or no seat context owns it - e.g. the College Admin home).
+    const page = fromCollegeAdminPath(pathname);
+    const seatOwner = getWorkContexts(user.role, takenOver, hodDepartments)
+      .find((c) => c.key !== "ME" && ownsPath(getNavItemsForContext(user.role, takenOver, c.key), pathname));
+    if (page === "/vice-principal" || page.startsWith("/vice-principal/")) active = "VICE_PRINCIPAL" as WorkContextKey;
+    else if ((chosen === "PRINCIPAL" || chosen === "VICE_PRINCIPAL") && (ownsPath(officerItems(chosen), page) || !seatOwner)) active = chosen as WorkContextKey;
+  }
 
   useEffect(() => {
     if (uid) syncActiveHodCookie(uid, active);
   }, [uid, active]);
 
   if (!user) return { items: [], contexts: [], active: null };
-  if (collegeAdmin && !switchable) return { items: getCollegeAdminNavItems(), contexts: [], active };
   if (collegeAdmin) {
+    const seats = getWorkContexts(user.role, takenOver, hodDepartments).filter((c) => c.key !== "ME");
+    const current = active ?? "ME";
     return {
-      items: active === "ME" ? getCollegeAdminNavItems() : getNavItemsForContext(user.role, takenOver, active ?? "ME"),
-      contexts: getWorkContexts(user.role, takenOver, hodDepartments).map((c) => (c.key === "ME" ? { ...c, label: "College Admin" } : c)),
-      active,
+      items: current === "ME" ? getCollegeAdminNavItems()
+        : current === "PRINCIPAL" || current === "VICE_PRINCIPAL" ? officerItems(current)
+        : getNavItemsForContext(user.role, takenOver, current),
+      contexts: [{ key: "ME" as WorkContextKey, label: "College Admin" }, ...ADMIN_OFFICER_CONTEXTS, ...seats],
+      active: current,
     };
   }
   return {

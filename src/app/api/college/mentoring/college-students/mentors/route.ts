@@ -10,7 +10,7 @@ import { mentoringErrorResponse } from "@/lib/mentoring/http";
 // college). Without a department the finder uses the college-wide mentor list it already holds.
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const department = (new URL(request.url).searchParams.get("department") ?? "").trim();
     if (!department) return NextResponse.json({ mentors: [] });
 

@@ -37,7 +37,7 @@ import type { ExamConfiguration, ExamType, InternalExamMarkEntry, InternalExamMa
 // No query at all still returns everything, exactly as before.
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE");
     const { searchParams } = new URL(request.url);
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);

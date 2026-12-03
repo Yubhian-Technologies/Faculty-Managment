@@ -1,4 +1,5 @@
 "use client";
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { useOwnerRoleLabel } from "@/hooks/useOwnerRoleLabel";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -15,6 +16,8 @@ import { toast } from "@/hooks/useToast";
 export default function PrincipalCircularsPage() {
   const router = useRouter();
   const who = useOwnerRoleLabel();
+  // The College Office reads the circulars (lib/auth/officeView.ts): no new circular, settings, permissions or publish here.
+  const viewOnly = useCollegeViewOnly();
   const [circulars, setCirculars] = useState<Circular[]>([]);
   const [messageFromOptions, setMessageFromOptions] = useState<string[]>([]);
   const [newOption, setNewOption] = useState("");
@@ -50,11 +53,11 @@ export default function PrincipalCircularsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Circulars" description="Create, publish and manage circulars. The selected audience is notified when a circular is published." />
+      <PageHeader title="Circulars" description={viewOnly ? "Circulars of the college." : "Create, publish and manage circulars. The selected audience is notified when a circular is published."} />
 
-      <CircularForm onCreated={() => void load()} />
+      {!viewOnly && <CircularForm onCreated={() => void load()} />}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      {!viewOnly && <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader><CardTitle className="text-base">{`Settings — Message From options (${who})`}</CardTitle></CardHeader>
           <CardContent className="space-y-3">
@@ -79,14 +82,14 @@ export default function PrincipalCircularsPage() {
             <Button onClick={() => void savePerms()}>Save Permissions</Button>
           </CardContent>
         </Card>
-      </div>
+      </div>}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {circulars.map((c) => (
           <CircularCard
             key={c.id}
             circular={c}
-            canPublish={c.status === "DRAFT"}
+            canPublish={!viewOnly && c.status === "DRAFT"}
             onOpen={() => router.push(`/circulars/${c.id}`)}
             onPublish={async () => {
               const res = await fetch(`/api/college/circulars/${c.id}/publish`, { method: "POST" });

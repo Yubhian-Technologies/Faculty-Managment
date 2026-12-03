@@ -10,7 +10,8 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { FieldValue } from "firebase-admin/firestore";
 import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
 import { NextResponse } from "next/server";
-import { isCollegeAdmin, requireCollegeMember } from "@/lib/auth/verifySession";
+import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { canAccessLeaveProfile } from "@/lib/leave/access";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
@@ -100,14 +101,10 @@ async function assertCanReviewLeaveProof(
       }
     } else if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
       return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
-    } else if (isCollegeAdmin(session)) {
-      return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
     }
   } else if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
     // Approved at the Principal tier - or by Management, which has no
     // reviewer UI for this either (see leaveCertificateNotify.ts's scope note).
-    return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
-  } else if (isCollegeAdmin(session)) {
     return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
   }
   return null;
@@ -709,7 +706,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         ...(typeof body.isPaidLeave === "boolean" ? { isPaidLeave: body.isPaidLeave } : {}),
         updatedAt: now,
       });
-      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_COVERAGE_PROPOSED", performedBy: session.uid, performedByName: session.email || session.role, targetId: id, details: { changedCount: changed.length } });
+      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_COVERAGE_PROPOSED", performedBy: session.uid, performedByName: actingName(session, session.email) || session.role, targetId: id, details: { changedCount: changed.length } });
       await notifyAdjustmentAssignees(db, session.collegeId, { ...req, adjustmentRequests });
       return NextResponse.json({ ok: true, changed: true });
     }
@@ -758,7 +755,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         odProofReviewedByName: "",
         updatedAt: now,
       });
-      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_OD_PROOF_SUBMITTED", performedBy: session.uid, performedByName: session.email || session.role, targetId: id, details: { submissionCount } });
+      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_OD_PROOF_SUBMITTED", performedBy: session.uid, performedByName: actingName(session, session.email) || session.role, targetId: id, details: { submissionCount } });
       await notifyODProofSubmitted(db, session.collegeId, { ...req, id }, submissionCount);
       return NextResponse.json({ ok: true });
     }
@@ -785,14 +782,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           }
         } else if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
           return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
-        } else if (isCollegeAdmin(session)) {
-          return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
         }
       } else if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
         // Approved at the Principal tier - or by Management, in which case it's
         // reviewed from the management route rather than here.
-        return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
-      } else if (isCollegeAdmin(session)) {
         return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
       }
 
@@ -800,12 +793,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       await ref.update({
         odProofStatus: verified ? "VERIFIED" : "REJECTED",
         odProofReviewedBy: session.uid,
-        odProofReviewedByName: session.email || session.role,
+        odProofReviewedByName: actingName(session, session.email) || session.role,
         odProofReviewedAt: now,
         odProofRejectionReason: verified ? "" : (body.reason ?? "").trim(),
         updatedAt: now,
       });
-      await writeAuditLogSafe(db, session.collegeId, { action: verified ? "LEAVE_OD_PROOF_VERIFIED" : "LEAVE_OD_PROOF_REJECTED", performedBy: session.uid, performedByName: session.email || session.role, targetId: id, details: { reason: body.reason ?? null } });
+      await writeAuditLogSafe(db, session.collegeId, { action: verified ? "LEAVE_OD_PROOF_VERIFIED" : "LEAVE_OD_PROOF_REJECTED", performedBy: session.uid, performedByName: actingName(session, session.email) || session.role, targetId: id, details: { reason: body.reason ?? null } });
       await notifyODProofDecision(db, session.collegeId, { ...req, id }, verified, body.reason);
       return NextResponse.json({ ok: true });
     }
@@ -831,23 +824,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           }
         } else if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
           return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
-        } else if (isCollegeAdmin(session)) {
-          return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
         }
       } else if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
         return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
-      } else if (isCollegeAdmin(session)) {
-        return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
       }
 
-      const requestedByLabel = session.role === "HOD" ? "Your HOD" : (session.email || session.role);
+      const requestedByLabel = session.role === "HOD" ? "Your HOD" : (actingName(session, session.email) || session.role);
       await notify(
         db, session.collegeId, req.uid, "LEAVE_OD_PROOF_REQUESTED_BY_HOD",
         "Upload requested: On Duty proof",
         `${requestedByLabel} has requested you to upload your On Duty proof of duty document.`,
         `/leave/od-proof/${id}`
       );
-      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_OD_PROOF_REQUESTED", performedBy: session.uid, performedByName: session.email || session.role, targetId: id, details: {} });
+      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_OD_PROOF_REQUESTED", performedBy: session.uid, performedByName: actingName(session, session.email) || session.role, targetId: id, details: {} });
       return NextResponse.json({ ok: true });
     }
 
@@ -888,7 +877,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         certificateReviewedByName: "",
         updatedAt: now,
       });
-      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_CERTIFICATE_SUBMITTED", performedBy: session.uid, performedByName: session.email || session.role, targetId: id, details: { submissionCount } });
+      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_CERTIFICATE_SUBMITTED", performedBy: session.uid, performedByName: actingName(session, session.email) || session.role, targetId: id, details: { submissionCount } });
       await notifyCertificateSubmitted(db, session.collegeId, { ...req, id }, submissionCount);
       return NextResponse.json({ ok: true });
     }
@@ -904,12 +893,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       await ref.update({
         certificateStatus: verified ? "VERIFIED" : "REJECTED",
         certificateReviewedBy: session.uid,
-        certificateReviewedByName: session.email || session.role,
+        certificateReviewedByName: actingName(session, session.email) || session.role,
         certificateReviewedAt: now,
         certificateRejectionReason: verified ? "" : (body.reason ?? "").trim(),
         updatedAt: now,
       });
-      await writeAuditLogSafe(db, session.collegeId, { action: verified ? "LEAVE_CERTIFICATE_VERIFIED" : "LEAVE_CERTIFICATE_REJECTED", performedBy: session.uid, performedByName: session.email || session.role, targetId: id, details: { reason: body.reason ?? null } });
+      await writeAuditLogSafe(db, session.collegeId, { action: verified ? "LEAVE_CERTIFICATE_VERIFIED" : "LEAVE_CERTIFICATE_REJECTED", performedBy: session.uid, performedByName: actingName(session, session.email) || session.role, targetId: id, details: { reason: body.reason ?? null } });
       await notifyCertificateDecision(db, session.collegeId, { ...req, id }, verified, body.reason);
       return NextResponse.json({ ok: true });
     }
@@ -925,9 +914,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const forbidden = await assertCanReviewLeaveProof(db, session, req);
       if (forbidden) return forbidden;
 
-      const requestedByLabel = session.role === "HOD" ? "Your HOD" : (session.email || session.role);
+      const requestedByLabel = session.role === "HOD" ? "Your HOD" : (actingName(session, session.email) || session.role);
       await notifyCertificateRequested(db, session.collegeId, { ...req, id }, requestedByLabel);
-      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_CERTIFICATE_REQUESTED", performedBy: session.uid, performedByName: session.email || session.role, targetId: id, details: {} });
+      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_CERTIFICATE_REQUESTED", performedBy: session.uid, performedByName: actingName(session, session.email) || session.role, targetId: id, details: {} });
       return NextResponse.json({ ok: true });
     }
 
@@ -949,14 +938,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         }
       } else if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
         return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
-      } else if (isCollegeAdmin(session)) {
-        return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
       }
-      const decidedByLabel = session.role === "HOD" ? "HOD" : (session.email || session.role);
+      const decidedByLabel = session.role === "HOD" ? "HOD" : (actingName(session, session.email) || session.role);
 
       const actionRecord: LeaveActionRecord = {
         action: body.action === "APPROVE" ? "APPROVED" : "REJECTED",
-        by: session.uid, byName: session.email || decidedByLabel, at: now as unknown as LeaveActionRecord["at"],
+        by: session.uid, byName: actingName(session, session.email) || decidedByLabel, at: now as unknown as LeaveActionRecord["at"],
         ...(body.remarks ? { remarks: body.remarks } : {}),
       };
 
@@ -970,7 +957,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             : undefined,
           buildUpdate: () => ({ status: "REJECTED", hodAction: actionRecord, updatedAt: now }),
         });
-        await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_REJECTED", performedBy: session.uid, performedByName: session.email || decidedByLabel, targetId: id, details: {} });
+        await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_REJECTED", performedBy: session.uid, performedByName: actingName(session, session.email) || decidedByLabel, targetId: id, details: {} });
         await notify(db, session.collegeId, req.uid, "LEAVE_REJECTED", "Leave Request Rejected",
           `Your leave request for ${req.totalDays} day(s) was rejected by ${decidedByLabel === "HOD" ? "your HOD" : decidedByLabel}.`, "/panel/leave");
         return NextResponse.json({ ok: true });
@@ -1007,7 +994,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             status: "PENDING_VICE_PRINCIPAL", isPaidLeave: body.isPaidLeave, hodAction: actionRecord, updatedAt: now,
           }),
         });
-        await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_HOD_FORWARDED", performedBy: session.uid, performedByName: session.email || decidedByLabel, targetId: id, details: { isPaidLeave: body.isPaidLeave } });
+        await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_HOD_FORWARDED", performedBy: session.uid, performedByName: actingName(session, session.email) || decidedByLabel, targetId: id, details: { isPaidLeave: body.isPaidLeave } });
 
         const principalsSnap = await findUsersSnapshot(db, session.collegeId, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_ADMIN"]);
         for (const p of principalsSnap.docs) {
@@ -1052,7 +1039,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           ...(req.leaveTypeCode === "OD" ? { odProofRequired: true } : {}),
         }),
       });
-      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_HOD_APPROVED", performedBy: session.uid, performedByName: session.email || decidedByLabel, targetId: id, details: { lopDays } });
+      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_HOD_APPROVED", performedBy: session.uid, performedByName: actingName(session, session.email) || decidedByLabel, targetId: id, details: { lopDays } });
       await notify(db, session.collegeId, req.uid, "LEAVE_APPROVED", "Leave Request Approved",
         `Your leave request for ${req.totalDays} day(s) was approved by ${decidedByLabel === "HOD" ? "your HOD" : decidedByLabel}` +
           (lopDays > 0 ? ` — ${lopDays} day(s) exceed your balance and will be treated as Loss of Pay.` : "."),
@@ -1092,12 +1079,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           { status: 403 }
         );
       }
-      // College Admin's login reads as "PRINCIPAL" too (see isCollegeAdmin),
-      // but deciding a leave request is Principal/VP decision authority, not
-      // College Admin's.
-      if (isCollegeAdmin(session)) {
-        return NextResponse.json({ error: "Only the Principal or Vice Principal can decide this leave request" }, { status: 403 });
-      }
+      // A College Admin (its login reads as "PRINCIPAL") decides in the Principal's / Vice Principal's place;
+      // the decision is saved as "<name> (College Admin)" (lib/auth/adminActor.ts).
       // A Vice Principal's own leave request can never actually reach
       // PENDING_VICE_PRINCIPAL through normal routing (allowedStagesForRole
       // excludes it for their own role - see approvalRouting.ts), but this
@@ -1164,7 +1147,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       await decideFinalStageLeave({
         db, collegeId: session.collegeId, id, req,
         action: body.action, remarks: body.remarks,
-        decidedByUid: session.uid, decidedByEmail: session.email,
+        decidedByUid: session.uid, decidedByEmail: actingName(session, session.email),
         decider: "PRINCIPAL",
         isPaidLeave: body.isPaidLeave,
       });
@@ -1175,7 +1158,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           uid: req.uid,
           category: body.otherLeaveCategory,
           setBy: session.uid,
-          setByName: session.email || "Principal",
+          setByName: actingName(session, session.email) || "Principal",
           setAt: new Date(),
         });
       }

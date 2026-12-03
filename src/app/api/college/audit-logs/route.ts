@@ -10,7 +10,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 // to see another college's trail.
 export async function GET() {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
 
     const db = getAdminDb();
     const snap = await db

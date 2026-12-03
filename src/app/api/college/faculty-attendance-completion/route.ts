@@ -79,7 +79,8 @@ function formatISTTime(ts: Timestamp | null | undefined): string | null {
 export async function GET(request: Request) {
   try {
     // College Admin (session role PRINCIPAL) sees it like the Principal - its Attendance Reports page offers it.
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
+    // The College Office reads it college-wide too (view only, lib/auth/officeView.ts).
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
 
     const { searchParams } = new URL(request.url);
     const date = searchParams.get("date") ?? "";

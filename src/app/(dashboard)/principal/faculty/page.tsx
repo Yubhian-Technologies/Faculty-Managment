@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useFacultyListFilters } from "@/components/faculty/FacultyListFilters";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -67,6 +68,8 @@ function PrincipalFacultyContent() {
     nameFor("facultyLists", { facultyId: row.id as string | undefined, uid: row.userUid as string | undefined }, facultyDisplayName(row));
   const searchParams = useSearchParams();
 
+  // The College Office reads the register (view, resume, export) - no login, edit, delete, import or add.
+  const viewOnly = useCollegeViewOnly();
   // Filters state
   const [selectedDept, setSelectedDept] = useState<string>(searchParams.get("department") || ALL_DEPTS);
   const [selectedStatus, setSelectedStatus] = useState<string>(searchParams.get("status") || ALL_STATUS);
@@ -362,7 +365,7 @@ function PrincipalFacultyContent() {
         const dId = getDeptIdForRow(row);
         return (
           <div className="flex items-center gap-1">
-            {!row.userUid && (
+            {!row.userUid && !viewOnly && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -414,7 +417,7 @@ function PrincipalFacultyContent() {
               <FileDown className="h-4 w-4" />
               <span className="sr-only">Download</span>
             </Button>
-            <Button
+            {!viewOnly && <Button
               variant="ghost"
               size="sm"
               className="h-8 w-8 p-0"
@@ -426,8 +429,8 @@ function PrincipalFacultyContent() {
             >
               <Pencil className="h-4 w-4" />
               <span className="sr-only">Edit</span>
-            </Button>
-            <Button
+            </Button>}
+            {!viewOnly && <Button
               variant="ghost"
               size="sm"
               className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
@@ -439,7 +442,7 @@ function PrincipalFacultyContent() {
             >
               <Trash2 className="h-4 w-4" />
               <span className="sr-only">Delete</span>
-            </Button>
+            </Button>}
           </div>
         );
       },
@@ -469,12 +472,16 @@ function PrincipalFacultyContent() {
                 isSelection={selectedFaculty.length > 0}
               />
             )}
-            <Button variant="outline" onClick={() => router.push("/principal/faculty/import")}>
-              <Upload className="h-4 w-4 mr-2" />Import
-            </Button>
-            <Button onClick={() => router.push("/principal/faculty/new")}>
-              <UserPlus className="h-4 w-4 mr-2" />Add Faculty
-            </Button>
+            {!viewOnly && (
+              <>
+                <Button variant="outline" onClick={() => router.push("/principal/faculty/import")}>
+                  <Upload className="h-4 w-4 mr-2" />Import
+                </Button>
+                <Button onClick={() => router.push("/principal/faculty/new")}>
+                  <UserPlus className="h-4 w-4 mr-2" />Add Faculty
+                </Button>
+              </>
+            )}
           </div>
         }
       />
@@ -488,7 +495,7 @@ function PrincipalFacultyContent() {
         ]}
       />
 
-      <PeopleNotOnRoster departments={departments} />
+      {!viewOnly && <PeopleNotOnRoster departments={departments} />}
 
       {/* Filter and Load Control Bar */}
       <Card className="shadow-xs border-border/80">
@@ -612,12 +619,12 @@ function PrincipalFacultyContent() {
             onRowClick={(row) => router.push(withReturnTo(`/principal/faculty/${getDeptIdForRow(row)}/${row.id}`, listUrl))}
             emptyTitle="No faculty found"
             emptyDescription={`No faculty records found in ${deptLabel}.`}
-            emptyAction={
+            emptyAction={viewOnly ? undefined : (
               <Button onClick={() => router.push("/principal/faculty/new")}>
                 <UserPlus className="h-4 w-4 mr-2" />
                 Add Faculty
               </Button>
-            }
+            )}
           />
         </div>
       )}

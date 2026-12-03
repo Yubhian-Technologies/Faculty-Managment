@@ -17,7 +17,7 @@ describe("College Admin always has every role", () => {
   it("a College Admin login (own role or seat) gets HOD of every active department + the office roles", async () => {
     for (const uid of ["admin", "office"]) {
       const d = await activeDelegatedRoles(db(), "c1", uid);
-      expect(d.roles).toEqual(expect.arrayContaining(["HOD", "EXAM_CELL", "ACADEMICS"]));
+      expect(d.roles).toEqual(expect.arrayContaining(["HOD", "EXAM_CELL", "ACADEMICS", "VICE_PRINCIPAL"]));
       expect(d.departments.sort()).toEqual(["CSE", "ECE"]);
     }
   });

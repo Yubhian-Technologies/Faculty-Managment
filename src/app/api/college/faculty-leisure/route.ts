@@ -36,7 +36,7 @@ import type { CourseYearTiming, DayOfWeek, PeriodTiming, TimetableDraft, Timetab
 // widest period count and the configured semester numbers).
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "EXAM_CELL", "COLLEGE_ADMIN", "DIRECTOR", "SUPER_ADMIN");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "EXAM_CELL", "COLLEGE_ADMIN", "DIRECTOR", "SUPER_ADMIN", "COLLEGE_OFFICE");
     const { searchParams } = new URL(request.url);
     // The filter asks for a DATE, not a weekday - a date is what someone
     // scheduling an exam or a meeting actually has in hand. The timetable is

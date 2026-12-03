@@ -14,7 +14,8 @@ import type { DayAdjustment, DayPermission } from "@/lib/dashboard/hodDayReportS
 
 // HOD > Day Report > Day: everything in the HOD's department on one date (GET /api/college/hod/day-report) -
 // classes x periods with head-counts, class work and how each was posted; students; adjustments and leave cover;
-// faculty leave, permissions and check-in (the existing /api/college/attendance/report?date=).
+// faculty leave, permissions and check-in (the existing /api/college/attendance/report?date=; `scope=college` only
+// changes anything for a College Office login - the whole college instead of its own staff - HODs and the Principal ignore it).
 
 export interface DayData {
   date: string;
@@ -51,7 +52,7 @@ export function DayTab({ data, loading, error, onRetry, department = "" }: { dat
     queryKey: ["dayreport", "roster", data?.date],
     enabled: !!data?.date,
     staleTime: 5 * 60_000,
-    queryFn: () => getJson<{ roster: RosterRow[] }>(`/api/college/attendance/report?date=${data!.date}`).then((d) => d.roster ?? []),
+    queryFn: () => getJson<{ roster: RosterRow[] }>(`/api/college/attendance/report?date=${data!.date}&scope=college`).then((d) => d.roster ?? []),
   });
   const [picked, setPicked] = useState<{ key: string; label: string } | null>(null);
   const counts = data ? dayCounts(data) : null;

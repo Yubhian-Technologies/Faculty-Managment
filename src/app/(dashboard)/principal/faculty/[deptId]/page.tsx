@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments, invalidateDepartments } from "@/lib/client/departmentsFetch";
 import { Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -102,6 +103,8 @@ function PrincipalDepartmentFacultyContent() {
   const subDepartments = department ? departments.filter((d) => d.parentDepartmentId === department.id) : [];
   const departmentIsFacultyDestination = department ? isFacultyDestination(department, departments) : true;
 
+  // The College Office reads the department's staff (view, resume, export) - no login, edit, delete, import, add or HOD change.
+  const viewOnly = useCollegeViewOnly();
   const { data: hod } = useQuery({
     queryKey: ["principal-dept-hod", department?.hodUid],
     queryFn: () =>
@@ -332,7 +335,7 @@ function PrincipalDepartmentFacultyContent() {
       className: "whitespace-nowrap w-[130px]",
       render: (row) => (
         <div className="flex items-center gap-1">
-          {!row.userUid && (
+          {!row.userUid && !viewOnly && (
             <Button
               variant="ghost"
               size="sm"
@@ -371,7 +374,7 @@ function PrincipalDepartmentFacultyContent() {
           >
             <FileDown className="h-4 w-4" /><span className="sr-only">Download</span>
           </Button>
-          <Button
+          {!viewOnly && <Button
             variant="ghost"
             size="sm"
             className="h-8 w-8 p-0"
@@ -379,8 +382,8 @@ function PrincipalDepartmentFacultyContent() {
             onClick={(e) => { e.stopPropagation(); router.push(withReturnTo(`/principal/faculty/${deptId}/${row.id}/edit`, listUrl)); }}
           >
             <Pencil className="h-4 w-4" /><span className="sr-only">Edit</span>
-          </Button>
-          <Button
+          </Button>}
+          {!viewOnly && <Button
             variant="ghost"
             size="sm"
             className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
@@ -388,7 +391,7 @@ function PrincipalDepartmentFacultyContent() {
             onClick={(e) => { e.stopPropagation(); setDeleteTarget(row); }}
           >
             <Trash2 className="h-4 w-4" /><span className="sr-only">Delete</span>
-          </Button>
+          </Button>}
         </div>
       ),
     },
@@ -409,16 +412,16 @@ function PrincipalDepartmentFacultyContent() {
                 </Button>
               </span>
             )}
-            <Button variant="outline" onClick={() => router.push("/principal/faculty/import")}>
+            {!viewOnly && <Button variant="outline" onClick={() => router.push("/principal/faculty/import")}>
               <Upload className="h-4 w-4 mr-2" />Import
-            </Button>
+            </Button>}
             <ExportFacultyDialog
               faculty={selectedIds.size > 0 ? shownFaculty.filter((f) => selectedIds.has(f.id as string)) : shownFaculty}
               isSelection={selectedIds.size > 0}
             />
-            <Button onClick={() => router.push("/principal/faculty/new")}>
+            {!viewOnly && <Button onClick={() => router.push("/principal/faculty/new")}>
               <UserPlus className="h-4 w-4 mr-2" />Add Faculty
-            </Button>
+            </Button>}
             <Button variant="outline" onClick={() => router.push("/principal/faculty")}>
               <ArrowLeft className="h-4 w-4 mr-2" />Back
             </Button>
@@ -469,7 +472,7 @@ function PrincipalDepartmentFacultyContent() {
                 {/* Held back until the faculty-record lookup settles, so the
                     button never flashes the Add Faculty link for someone who
                     does have a record. */}
-                {!hodFacultyLoading && (
+                {!hodFacultyLoading && (hodFaculty || !viewOnly) && (
                   <Button size="sm" variant="outline" asChild>
                     <Link
                       href={
@@ -482,14 +485,14 @@ function PrincipalDepartmentFacultyContent() {
                     </Link>
                   </Button>
                 )}
-                <Button
+                {!viewOnly && <Button
                   size="sm"
                   variant="outline"
                   className="text-destructive hover:text-destructive"
                   onClick={() => setRemovingHod(true)}
                 >
                   <Trash2 className="h-3.5 w-3.5 mr-1" />Remove HOD
-                </Button>
+                </Button>}
               </div>
             </>
           ) : (

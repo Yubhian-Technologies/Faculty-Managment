@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { parseMentorParam } from "@/lib/students/mentorFilter";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
@@ -161,6 +162,8 @@ export async function GET(request: Request) {
       const rollTo = (searchParams.get("rollTo") ?? "").trim();
       // A section name, or the "unassigned" marker - narrows the other filters.
       const section = normalizeSectionFilter(searchParams.get("section"));
+      // One mentor (login uid) or "no mentor" (lib/students/mentorFilter.ts).
+      const mentor = parseMentorParam(searchParams.get("mentor"));
 
       let departments: string[] = [];
       if (pickedDepartment) {
@@ -170,15 +173,15 @@ export async function GET(request: Request) {
       }
 
       if (searchParams.get("idsOnly") === "1") {
-        const ids = await fetchMatchingStudentIds(studentsColl, { departments, coreDepartment, course, year, years, search, studentType, status, rollFrom, rollTo, section });
+        const ids = await fetchMatchingStudentIds(studentsColl, { departments, coreDepartment, course, year, years, search, studentType, status, rollFrom, rollTo, section, mentor });
         return NextResponse.json({ ids, total: ids.length });
       }
 
       const page = Math.max(1, Number(searchParams.get("page")) || 1);
       const pageSizeRaw = Number(searchParams.get("pageSize"));
       const pageSize = PAGE_SIZES.includes(pageSizeRaw) ? pageSizeRaw : 20;
-      const { students, total } = await fetchStudentsPage(studentsColl, { page, pageSize, search, departments, coreDepartment, course, year, years, studentType, status, rollFrom, rollTo, section });
-      return NextResponse.json({ students: projectStudentsForRole(session.role, students), total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) });
+      const { students, total, mentorOptions } = await fetchStudentsPage(studentsColl, { page, pageSize, search, departments, coreDepartment, course, year, years, studentType, status, rollFrom, rollTo, section, mentor });
+      return NextResponse.json({ students: projectStudentsForRole(session.role, students), total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)), mentorOptions });
     }
 
     const withCommonFilters = (q: QueryLike): QueryLike => {

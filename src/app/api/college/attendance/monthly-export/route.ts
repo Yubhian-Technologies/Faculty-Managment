@@ -45,7 +45,8 @@ export async function GET(request: Request) {
       const rows = await buildRosterMonthlySummary(db, session.collegeId, roster, year, month);
       return NextResponse.json({ scope: "staff", department: "supporting-staff", rows });
     }
-    const officeCollegeView = session.role === "COLLEGE_OFFICE" && (requestedScope === "college" || requestedScope === "department");
+    // `view=college` = sent by the Principal's college-wide report the College Office opens view only (lib/auth/officeView.ts).
+    const officeCollegeView = session.role === "COLLEGE_OFFICE" && (requestedScope === "college" || requestedScope === "department" || searchParams.get("view") === "college");
     if (isCollegeStaffUnitHead(session.role) && !officeCollegeView) {
       const roster = await resolveCollegeStaffUnitRoster(db, session.collegeId, session.role);
       const rows = await buildRosterMonthlySummary(db, session.collegeId, roster, year, month);

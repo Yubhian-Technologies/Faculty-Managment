@@ -2,7 +2,8 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
-import { isCollegeAdmin, requireCollegeContext } from "@/lib/auth/verifySession";
+import { requireCollegeContext } from "@/lib/auth/verifySession";
+import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { BudgetCycle } from "@/types";
 import { resolveUserName } from "@/lib/budget/departmentScope";
@@ -43,12 +44,6 @@ export async function PATCH(
 ) {
   try {
     const session = await requireCollegeContext(request, "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
-    // College Admin's login reads as "PRINCIPAL" too (see isCollegeAdmin), but
-    // deciding a budget cycle is Principal/VP decision authority, not College
-    // Admin's - it only enters data, adds users, and manages settings.
-    if (isCollegeAdmin(session)) {
-      return NextResponse.json({ error: "Only the Principal or Vice Principal can decide a budget cycle" }, { status: 403 });
-    }
     const { id } = await params;
     const body = (await readJsonBody(request)) as { action?: "APPROVE" | "REJECT" | "RETURN"; remarks?: string };
 
@@ -62,7 +57,7 @@ export async function PATCH(
     const db = getAdminDb();
     const cycleRef = db.collection("colleges").doc(session.collegeId).collection("budgetCycles").doc(id);
     const now = new Date();
-    const actorName = await resolveUserName(db, session.collegeId, session.uid);
+    const actorName = actingName(session, await resolveUserName(db, session.collegeId, session.uid));
     const nextStatus = body.action === "APPROVE" ? "APPROVED" : body.action === "REJECT" ? "REJECTED" : "RETURNED";
 
     // Departments created in this approval (used for notifications after commit).

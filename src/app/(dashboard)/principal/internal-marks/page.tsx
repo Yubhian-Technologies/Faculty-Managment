@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sectionMatchesPick } from "@/lib/departments/sectionDepartmentPick";
@@ -39,6 +40,8 @@ function ordinalYear(year: number | undefined) {
 
 function PrincipalInternalBatches() {
   const isCollegeAdmin = useAuthStore((st) => st.user?.realRole === "COLLEGE_ADMIN");
+  // The College Office reads the marks (lib/auth/officeView.ts): View only, no Edit.
+  const viewOnly = useCollegeViewOnly();
   const [courses, setCourses] = useState<Course[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   // ONLY the batches the last Load asked for (with their entries) - never the whole college.
@@ -707,7 +710,7 @@ function PrincipalInternalBatches() {
                               <Button variant="ghost" size="sm" onClick={() => openView(batch, entry)}>
                                 <Eye className="h-3.5 w-3.5" /> View
                               </Button>
-                              {batch.status === "SUBMITTED" && (
+                              {batch.status === "SUBMITTED" && !viewOnly && (
                                 <Button variant="ghost" size="sm" onClick={() => void openEdit(batch, entry)}>
                                   <Pencil className="h-3.5 w-3.5" /> Edit
                                 </Button>
@@ -793,7 +796,7 @@ function PrincipalInternalBatches() {
                               <Button variant="ghost" size="sm" onClick={() => openView(batch, entry)}>
                                 <Eye className="h-3.5 w-3.5" /> View
                               </Button>
-                              {batch.status === "SUBMITTED" && (
+                              {batch.status === "SUBMITTED" && !viewOnly && (
                                 <Button variant="ghost" size="sm" onClick={() => void openEdit(batch, entry)}>
                                   <Pencil className="h-3.5 w-3.5" /> Edit
                                 </Button>

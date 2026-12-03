@@ -388,6 +388,25 @@ export const NAV_ITEMS: NavItem[] = [
   // /college-office/certificates page still works for bookmarks.
   { label: "Certificates", href: "/certificates", iconName: "FileCheck", roles: ["COLLEGE_OFFICE"], section: "Certificates" },
   { label: "Import Student Attendance", href: "/college-office/student-attendance-import", iconName: "Upload", roles: ["COLLEGE_OFFICE"] },
+  // The whole college, view only (lib/auth/officeView.ts): the Principal's pages at their own URLs, every edit /
+  // approve control hidden for the College Office (useCollegeViewOnly). Not for a College Admin (hideForRealRoles):
+  // its own menu already has these pages with full rights.
+  { label: "College Dashboard", href: "/principal", iconName: "LayoutDashboard", roles: ["COLLEGE_OFFICE"], section: "College", hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Day Report", href: "/principal/day-report", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Attendance Dashboard", href: "/principal/attendance-reports", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Faculty", href: "/principal/faculty", iconName: "UsersRound", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Faculty Attendance", href: "/principal/attendance-report", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Profile Completion", href: "/principal/faculty/profile-completion", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Academic Calendar", href: "/principal/holiday-calendar", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Mentoring", href: "/principal/mentoring", iconName: "UserCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Student Permissions", href: "/principal/student-permissions", iconName: "ShieldCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Mid Timetable", href: "/principal/mid-timetable", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Internal Marks", href: "/principal/internal-marks", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Results Analysis", href: "/principal/results-analysis", iconName: "BarChart3", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Circulars", href: "/principal/circulars", iconName: "Megaphone", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Audit Logs", href: "/principal/audit-logs", iconName: "History", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   // College Admin's login has COLLEGE_OFFICE as its primary role (the seat is
   // layered on top - see api/administration/college-people), so it inherits
   // this whole section too, including these personal items - same reasoning

@@ -5,7 +5,8 @@ import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import { isCollegeAdmin, requireCollegeMember } from "@/lib/auth/verifySession";
+import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { Firestore } from "firebase-admin/firestore";
 import { excludeLeadershipUids, getDepartmentHeadUids } from "@/lib/notify";
@@ -47,7 +48,7 @@ export async function PATCH(
     };
 
     const db = getAdminDb();
-    const actorName = await getUserName(db, session.collegeId, session.uid);
+    const actorName = actingName(session, await getUserName(db, session.collegeId, session.uid));
     const now = new Date();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
 
@@ -61,11 +62,8 @@ export async function PATCH(
     const isHodRole = session.role === "HOD";
     const isCollegeOfficeRole = session.role === "COLLEGE_OFFICE";
     const isHrRole = session.role === "HR";
-    // College Admin's login reads as "PRINCIPAL" too (see isCollegeAdmin), but
-    // the final hiring decision and its negotiated terms are Principal/VP
-    // decision authority, not College Admin's - narrower than isPrincipalRole,
-    // which everything else above still uses unchanged.
-    const isPrincipalDecider = isPrincipalRole && !isCollegeAdmin(session);
+    // A College Admin (its login reads "PRINCIPAL") decides in the Principal's place, saved as "<name> (College Admin)".
+    const isPrincipalDecider = isPrincipalRole;
 
     const { isShortlisted, hasArrived, status, stage, batchId, documentVerification, joiningLetterUrl, expectedSalary, negotiatedSalary, dateOfJoining, termsAndConditions, committeeRecommendation, notifyPrincipalDocsReady, screening } = body;
 

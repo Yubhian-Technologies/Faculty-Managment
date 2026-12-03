@@ -33,7 +33,7 @@ import type { CourseYearTiming, Department, PeriodTiming, Section, TimetableRule
 // Published slots only: an unpublished draft is not a class being held.
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_ADMIN", "DIRECTOR", "SUPER_ADMIN");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_ADMIN", "DIRECTOR", "SUPER_ADMIN", "COLLEGE_OFFICE");
     const { searchParams } = new URL(request.url);
     const departmentFilter = (searchParams.get("department") ?? "").trim();
     // HOD: own department tree only (ownDepartmentNames, the narrowest scope) -
