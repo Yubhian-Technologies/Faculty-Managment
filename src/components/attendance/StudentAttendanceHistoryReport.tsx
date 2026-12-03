@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Download, FileText } from "lucide-react";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
-import { downloadTablePdf, downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
+import { downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
+import { downloadStudentAttendanceReport } from "@/lib/pdf/studentAttendanceReportTemplate";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -155,6 +156,20 @@ export function StudentAttendanceHistoryReport({
     };
   }
   const fileName = `Attendance_${(student?.rollNumber || studentName).replace(/[^A-Za-z0-9]+/g, "_")}`;
+  // The PDF is a formal report (letterhead, particulars, summary, subject-wise with remarks, signatures).
+  function downloadPdf() {
+    return downloadStudentAttendanceReport({
+      college: { name: collegeInfo?.name ?? "", logoUrl: collegeInfo?.logoUrl, affiliation: collegeInfo?.affiliation, address: collegeInfo?.address },
+      student: student
+        ? { rollNumber: student.rollNumber, name: student.name, course: student.course, department: student.department, year: student.year, section: student.section }
+        : { rollNumber: "", name: studentName, department: "", year: "" },
+      period: shownRangeLabel,
+      subjects: subjects.map((x) => ({ name: x.subjectName, held: x.held, attended: x.attend, percent: x.percent })),
+      total: total ? { held: total.held, attended: total.attend, percent: total.percent } : null,
+      threshold: DEFAULT_SHORTAGE_THRESHOLD,
+      filtered: hasSubjectFilters(filters),
+    }, `${fileName}.pdf`);
+  }
 
   async function handleShow() {
     if (mode === "period") {
@@ -332,7 +347,7 @@ export function StudentAttendanceHistoryReport({
                 <Button size="sm" variant="outline" onClick={() => void downloadTableXlsx(exportData(), `${fileName}.xlsx`).catch(() => toast({ variant: "destructive", title: "Unable to download the Excel file" }))}>
                   <Download className="mr-1.5 h-3.5 w-3.5" />Excel
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => void downloadTablePdf(exportData(), `${fileName}.pdf`).catch(() => toast({ variant: "destructive", title: "Unable to download the PDF" }))}>
+                <Button size="sm" variant="outline" onClick={() => void downloadPdf().catch(() => toast({ variant: "destructive", title: "Unable to download the PDF" }))}>
                   <FileText className="mr-1.5 h-3.5 w-3.5" />PDF
                 </Button>
               </div>
