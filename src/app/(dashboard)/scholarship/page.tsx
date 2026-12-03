@@ -5,6 +5,7 @@ import { Download, Upload } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -99,6 +100,7 @@ export default function ScholarshipHomePage() {
         <div className="w-36 space-y-1"><Label className="text-xs">Batch</Label><select className={selectClass} value={filter.batch} onChange={(e) => setFilter({ ...filter, batch: e.target.value })}><option value="">All batches</option>{batches.map((b) => <option key={b} value={b}>{b}</option>)}</select></div>
         <div className="w-32 space-y-1"><Label className="text-xs">FR / NFR</Label><select className={selectClass} value={filter.funding} onChange={(e) => setFilter({ ...filter, funding: e.target.value })}><option value="">Both</option><option value="FR">FR</option><option value="NFR">NFR</option></select></div>
         <div className="ml-auto flex gap-2">
+          <LoadButton dirty={false} onClick={() => setTick((n) => n + 1)} />
           <Button variant="outline" onClick={() => void downloadTemplate("FR_NFR_Template", ["Regd. No", "FR / NFR"], ["26BV1A0501", "FR"])}><Download className="mr-1 h-4 w-4" />Template</Button>
           <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }} />
           <Button loading={busy && !pending} onClick={() => fileRef.current?.click()}><Upload className="mr-1 h-4 w-4" />Upload FR / NFR List</Button>

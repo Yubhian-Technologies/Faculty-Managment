@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, FileDown, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -82,6 +83,7 @@ export function CertificateRegister({ canRevoke }: { canRevoke: boolean }) {
             {types.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
           </SelectContent>
         </Select>
+        <LoadButton dirty={false} onClick={() => void load()} />
         <Button variant="outline" onClick={exportCsv} disabled={shown.length === 0}><FileDown className="h-4 w-4 mr-1" /> Export</Button>
         <p className="text-sm text-muted-foreground sm:ml-auto">{shown.length} of {rows.length}</p>
       </div>

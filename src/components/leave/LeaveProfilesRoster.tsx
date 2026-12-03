@@ -9,6 +9,7 @@ import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
@@ -58,6 +59,7 @@ export function LeaveProfilesRoster({ editHrefBase, title = "Leave Profiles" }: 
   const { nameFor } = useFacultyDisplayNames();
   const [roster, setRoster] = useState<RosterEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [staffType, setStaffType] = useState<StaffType>("faculty");
   // Scoped to the current tab (a department under Faculty is meaningless once
   // you're looking at Institutional Staff) - reset whenever the tab changes.
@@ -69,7 +71,7 @@ export function LeaveProfilesRoster({ editHrefBase, title = "Leave Profiles" }: 
       .then((data) => setRoster(data.roster ?? []))
       .catch(() => toast({ variant: "destructive", title: "Unable to load leave profiles" }))
       .finally(() => setIsLoading(false));
-  }, []);
+  }, [refreshKey]);
 
   const hasInstitutionalStaff = roster.some((f) => f.staffType === "institutional");
   const staffTypeTabs = hasInstitutionalStaff ? [...BASE_STAFF_TYPE_TABS, INSTITUTIONAL_STAFF_TAB] : BASE_STAFF_TYPE_TABS;
@@ -111,6 +113,7 @@ export function LeaveProfilesRoster({ editHrefBase, title = "Leave Profiles" }: 
       <PageHeader
         title={title}
         description="Leave balances are automatically configured based on each employee’s staff profile. Make changes only when corrections to leave balances or categories are required."
+        actions={<LoadButton dirty={false} loading={isLoading} onClick={() => { setIsLoading(true); setRefreshKey((k) => k + 1); }} />}
       />
 
       <SegmentedTabs

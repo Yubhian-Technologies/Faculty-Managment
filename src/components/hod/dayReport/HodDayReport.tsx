@@ -9,6 +9,7 @@ import { downloadDayReportPdf } from "./dayReportPdf";
 import { ChevronLeft, ChevronRight, FileDown, Download } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Input } from "@/components/ui/input";
 import { getJson } from "@/components/dashboard/DashboardParts";
 import { downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
@@ -158,6 +159,7 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
             </div>
             <Button variant="outline" size="icon" aria-label="Next day" disabled={date >= today} onClick={() => go({ date: addDays(date, 1) })}><ChevronRight className="h-4 w-4" /></Button>
             <Button variant="outline" size="sm" disabled={date === today} onClick={() => go({ date: today })}>Today</Button>
+            <LoadButton dirty={false} loading={q.isFetching} onClick={() => void q.refetch()} className="h-9 px-3 text-xs" />
             <Button variant="outline" size="sm" disabled={!q.data || busy} onClick={() => exportDay("pdf")}><FileDown className="mr-1.5 h-3.5 w-3.5" />Print / PDF</Button>
             <Button variant="outline" size="sm" disabled={!q.data || busy} onClick={() => exportDay("xlsx")}><Download className="mr-1.5 h-3.5 w-3.5" />Excel</Button>
           </div>

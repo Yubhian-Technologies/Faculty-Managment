@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { whenLabel } from "@/lib/cea/rules";
@@ -44,6 +45,7 @@ export function CeaSections({ canUpload = false }: { canUpload?: boolean }) {
           <option value="">All sections</option><option value="PENDING">With units not submitted</option>
         </select>
         <span className="text-sm text-muted-foreground">{units.filter((u) => u.status === "SUBMITTED").length} of {units.length} unit sheets submitted</span>
+        <LoadButton dirty={false} onClick={() => setReload((n) => n + 1)} className="ml-auto" />
       </div>
       {rows.length === 0 ? <p className="text-sm text-muted-foreground">No sections with a CIE plan.</p> : (
         <Card className="rounded-2xl"><CardContent className="overflow-x-auto p-0">
