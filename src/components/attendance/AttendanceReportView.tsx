@@ -4,7 +4,7 @@ import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Fingerprint, ShieldCheck, Search, Download, Upload, Pencil, CalendarDays, Clock3 } from "lucide-react";
+import { CheckCircle2, RefreshCw, Fingerprint, ShieldCheck, Search, Download, Upload, Pencil, CalendarDays, Clock3 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -18,6 +18,8 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { toast } from "@/hooks/useToast";
 import { exportToCSV, exportRosterMonthlyCSV } from "@/lib/utils";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
+import { downloadTablePdf } from "@/lib/attendance/tableExport";
+import { fetchCollegeLogoUrl } from "@/lib/pdf/logo";
 import { isManualEditWindowOpen, MANUAL_EDIT_WINDOW_CLOSED_MESSAGE } from "@/lib/attendance/attendanceWindow";
 import { ATTENDANCE_STATUS_LABELS, type AttendanceStatus, type Department, type Course, type MonthlySummaryRow } from "@/types";
 
@@ -53,6 +55,8 @@ interface RosterEntry {
   remarks?: string | null;
   [key: string]: unknown;
 }
+
+const ALL = "ALL";
 
 function todayISO(): string {
   const d = new Date();
@@ -159,7 +163,7 @@ function ReasonCell({ row }: { row: RosterEntry }) {
   );
 }
 
-function RosterTable({ rows, onMark, monthlyViewBasePath }: { rows: RosterEntry[]; onMark?: (row: RosterEntry) => void; monthlyViewBasePath?: string }) {
+function RosterTable({ rows, onMark, monthlyViewBasePath, showDepartment }: { rows: RosterEntry[]; onMark?: (row: RosterEntry) => void; monthlyViewBasePath?: string; showDepartment?: boolean }) {
   const showActions = !!onMark || !!monthlyViewBasePath;
   return (
     <div className="rounded-lg border overflow-hidden">
@@ -168,6 +172,7 @@ function RosterTable({ rows, onMark, monthlyViewBasePath }: { rows: RosterEntry[
           <thead className="bg-muted/50">
             <tr>
               <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Name</th>
+              {showDepartment && <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Department</th>}
               <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Status</th>
               <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Check In</th>
               <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Check Out</th>
@@ -179,6 +184,7 @@ function RosterTable({ rows, onMark, monthlyViewBasePath }: { rows: RosterEntry[
             {rows.map((row) => (
               <tr key={row.uid} className="bg-background">
                 <td className="px-4 py-3 whitespace-nowrap">{row.name}</td>
+                {showDepartment && <td className="px-4 py-3 whitespace-nowrap">{row.department}</td>}
                 <td className="px-4 py-3 whitespace-nowrap"><StatusCell row={row} /></td>
                 <td className="px-4 py-3 whitespace-nowrap"><CheckInCell row={row} /></td>
                 <td className="px-4 py-3 whitespace-nowrap"><CheckOutCell row={row} /></td>
@@ -255,7 +261,11 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   const allowManualMark = allowManualMarkProp && !officeView;
   const importHref = officeView ? undefined : importHrefProp;
   const reportScope = reportScopeProp ?? (collegeWide ? "college" : undefined);
+  // `date` is the date the report is loaded for; `draftDate` is the (unapplied) input value.
+  // In the grouped view filters only take effect when "Load" is pressed.
   const [date, setDate] = useState(todayISO());
+  const [draftDate, setDraftDate] = useState(todayISO());
+  const [applied, setApplied] = useState<{ deptId: string; courseId: string } | null>(null);
   const [roster, setRoster] = useState<RosterEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -263,7 +273,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   const [departments, setDepartments] = useState<Department[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState("");
-  const [selectedCourseId, setSelectedCourseId] = useState("");
+  const [selectedCourseId, setSelectedCourseId] = useState(ALL);
   const [isLoadingCourses, setIsLoadingCourses] = useState(false);
 
   // Department-wide / college-wide monthly CSV export (every day of the
@@ -511,41 +521,54 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   ];
 
   const selectedDepartment = departments.find((d) => d.id === selectedDepartmentId) ?? null;
-  const selectedCourse = courses.find((c) => c.id === selectedCourseId) ?? null;
+  const appliedDepartment = departments.find((d) => d.id === applied?.deptId) ?? null;
+  const allDepartments = applied?.deptId === ALL;
 
-  const scopedRoster = selectedDepartment
-    ? roster.filter((r) =>
-        r.departments && r.departments.length > 0
-          ? r.departments.includes(selectedDepartment.name)
-          : r.department === selectedDepartment.name
-      )
-    : [];
-  const hodEntry = scopedRoster.find((r) => r.role === "HOD") ?? null;
+  const scopedRoster = !applied
+    ? []
+    : allDepartments
+      ? roster
+      : appliedDepartment
+        ? roster.filter((r) =>
+            r.departments && r.departments.length > 0
+              ? r.departments.includes(appliedDepartment.name)
+              : r.department === appliedDepartment.name
+          )
+        : [];
+  const hodEntries = scopedRoster.filter((r) => r.role === "HOD");
   // A faculty with an explicit teaching assignment must match the selected
   // course's id exactly (real signal, respected either way). One with NO
   // course-linked assignment on record at all hasn't been disambiguated yet
   // — rather than hiding a real department faculty member behind that gap in
   // the data, they're shown under any course of their department until an
   // assignment says otherwise.
-  const facultyEntries = selectedCourse
+  const facultyEntries = applied
     ? scopedRoster.filter((r) => {
         if (r.role === "HOD") return false;
+        if (applied.courseId === ALL) return true;
         const courseIds = r.courseIds ?? [];
-        return courseIds.length === 0 || courseIds.includes(selectedCourse.id);
+        return courseIds.length === 0 || courseIds.includes(applied.courseId);
       })
     : [];
 
-  const searchedHod = hodEntry && (!search || hodEntry.name.toLowerCase().includes(search.toLowerCase())) ? hodEntry : null;
-  const searchedFaculty = search
-    ? facultyEntries.filter((r) => r.name.toLowerCase().includes(search.toLowerCase()))
-    : facultyEntries;
+  const matchesSearch = (r: RosterEntry) => !search || r.name.toLowerCase().includes(search.toLowerCase());
+  const searchedHods = hodEntries.filter(matchesSearch);
+  const searchedFaculty = facultyEntries.filter(matchesSearch);
+
+  function handleLoad() {
+    if (!selectedDepartmentId || !draftDate) return;
+    setApplied({ deptId: selectedDepartmentId, courseId: selectedDepartmentId === ALL ? ALL : selectedCourseId });
+    setSearch("");
+    if (draftDate === date) void loadRoster();
+    else setDate(draftDate);
+  }
 
   function handleGroupedExport() {
     // Built explicitly rather than dumping the raw RosterEntry objects (or
     // reusing `columns` verbatim) - the display-only "actions" column has no
     // real row field, so mapping columns 1:1 would emit a spurious blank
     // column, and the raw `status` enum loses the on-screen "Late" badge.
-    const rows = [...(searchedHod ? [searchedHod] : []), ...searchedFaculty].map((r) => ({
+    const rows = [...searchedHods, ...searchedFaculty].map((r) => ({
       name: r.name,
       department: r.department,
       status: statusLabel(r.status) + (r.status === "PRESENT" && isLateCheckIn(r.checkIn, r.permittedCheckInTime, r.lateAfter) ? " (Late)" : ""),
@@ -561,6 +584,39 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
       { key: "checkOut", header: "Check Out" },
       { key: "reason", header: "Reason" },
     ]);
+  }
+
+  // One continuous page (no page breaks) with the college letterhead on top.
+  async function exportPdf(table: { headers: string[]; rows: string[][] }) {
+    try {
+      const [info, logoUrl] = await Promise.all([
+        fetch("/api/college/info").then((r) => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<{ name?: string }>,
+        fetchCollegeLogoUrl(),
+      ]);
+      const [y, m, d] = date.split("-");
+      await downloadTablePdf({
+        title: `${typeof title === "string" ? title : "Faculty Attendance Report"} - ${d}-${m}-${y}`,
+        subtitle: allDepartments ? "All Departments" : selectedDepartment?.name,
+        headers: ["S.No", ...table.headers],
+        rows: table.rows.map((r, i) => [i + 1, ...r]),
+        college: { name: info.name || "College", logoUrl },
+      }, `attendance-${date}`, { continuous: true });
+    } catch {
+      toast({ variant: "destructive", title: "Unable to export PDF" });
+    }
+  }
+
+  function handleGroupedPdf() {
+    const list = [...searchedHods, ...searchedFaculty];
+    void exportPdf({
+      headers: ["Faculty", "Department", "Status", "Check In", "Check Out", "Reason"],
+      rows: list.map((r) => [
+        r.name, r.department,
+        statusLabel(r.status) + (r.status === "PRESENT" && isLateCheckIn(r.checkIn, r.permittedCheckInTime, r.lateAfter) ? " (Late)" : ""),
+        r.checkIn ?? "", r.checkOut ?? "",
+        [r.remarks, r.lateReason ? `Late: ${r.lateReason}` : null, earlyOutOf(r) ? earlyOutText(earlyOutOf(r)!) : null].filter(Boolean).join(" | "),
+      ]),
+    });
   }
 
   async function handleExportMonth(scope: "department" | "college" | "staff") {
@@ -597,18 +653,20 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
     <div className="space-y-6">
       <PageHeader title={title} description={description} />
 
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="space-y-2">
-          <Label htmlFor="report-date">Date</Label>
-          <Input id="report-date" type="date" value={date} onChange={(e) => { if (e.target.value) setDate(e.target.value); }} className="w-44" />
-        </div>
-        {!isLoading && (
-          <div className="flex items-center gap-1.5 text-sm text-muted-foreground pb-2.5">
-            <CheckCircle2 className="h-4 w-4 text-green-600" />
-            {presentCount} of {roster.length} present
+      {!groupByDepartmentAndCourse && (
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-2">
+            <Label htmlFor="report-date">Date</Label>
+            <Input id="report-date" type="date" value={draftDate} onChange={(e) => { if (e.target.value) { setDraftDate(e.target.value); setDate(e.target.value); } }} className="w-44" />
           </div>
-        )}
-      </div>
+          {!isLoading && (
+            <div className="flex items-center gap-1.5 text-sm text-muted-foreground pb-2.5">
+              <CheckCircle2 className="h-4 w-4 text-green-600" />
+              {presentCount} of {roster.length} present
+            </div>
+          )}
+        </div>
+      )}
 
       {allowManualMark && !canEditSelectedDate && (
         <p className="text-xs text-muted-foreground">{MANUAL_EDIT_WINDOW_CLOSED_MESSAGE}</p>
@@ -616,84 +674,93 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
 
       {groupByDepartmentAndCourse ? (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-2">
-              <Label htmlFor="report-department">Department</Label>
-              <Select
-                value={selectedDepartmentId}
-                onValueChange={(v) => { setSelectedDepartmentId(v); setSelectedCourseId(""); }}
-              >
-                <SelectTrigger id="report-department" className="w-64">
-                  <SelectValue placeholder="Select Department" />
-                </SelectTrigger>
-                <SelectContent>
-                  {departments.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          <div className="rounded-xl border bg-card p-4 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Filters</h2>
+              {!isLoading && (
+                <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <CheckCircle2 className="h-4 w-4 text-green-600" />
+                  {presentCount} of {roster.length} present on {date}
+                </div>
+              )}
             </div>
-
-            {selectedDepartmentId && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[11rem_1fr_1fr_auto] lg:items-end">
               <div className="space-y-2">
-                <Label htmlFor="report-course">Course</Label>
-                <Select value={selectedCourseId} onValueChange={setSelectedCourseId} disabled={isLoadingCourses}>
-                  <SelectTrigger id="report-course" className="w-64">
-                    <SelectValue placeholder={isLoadingCourses ? "Loading courses…" : "Select Course"} />
+                <Label htmlFor="report-date">Date</Label>
+                <Input id="report-date" type="date" value={draftDate} onChange={(e) => setDraftDate(e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="report-department">Department</Label>
+                <Select
+                  value={selectedDepartmentId}
+                  onValueChange={(v) => { setSelectedDepartmentId(v); setSelectedCourseId(ALL); }}
+                >
+                  <SelectTrigger id="report-department" className="w-full">
+                    <SelectValue placeholder="Select Department" />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value={ALL}>All Departments</SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="report-course">Course</Label>
+                <Select
+                  value={selectedCourseId}
+                  onValueChange={setSelectedCourseId}
+                  disabled={!selectedDepartment || isLoadingCourses}
+                >
+                  <SelectTrigger id="report-course" className="w-full">
+                    <SelectValue placeholder={isLoadingCourses ? "Loading courses…" : "All Courses"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL}>All Courses</SelectItem>
                     {courses.map((c) => (
                       <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-muted/20 p-3">
-            <div className="space-y-2">
-              <Label htmlFor="export-month">Export month</Label>
-              <Input
-                id="export-month"
-                type="month"
-                value={exportMonth}
-                onChange={(e) => setExportMonth(e.target.value)}
-                className="w-40"
-              />
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!selectedDepartment || exportingScope !== null}
-              onClick={() => void handleExportMonth("department")}
-            >
-              <Download className="h-4 w-4 mr-1" />
-              {exportingScope === "department" ? "Exporting…" : "Export Department (Month)"}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={exportingScope !== null}
-              onClick={() => void handleExportMonth("college")}
-            >
-              <Download className="h-4 w-4 mr-1" />
-              {exportingScope === "college" ? "Exporting…" : "Export College (Month)"}
-            </Button>
-            {importHref && (
-              <Button variant="outline" size="sm" asChild>
-                <Link href={importHref}>
-                  <Upload className="h-4 w-4 mr-1" />
-                  Import CSV
-                </Link>
+              <Button onClick={handleLoad} disabled={!selectedDepartmentId || !draftDate || isLoading} className="w-full lg:w-auto">
+                <RefreshCw className={`h-4 w-4 mr-1.5 ${isLoading ? "animate-spin" : ""}`} />
+                {isLoading ? "Loading…" : "Load"}
               </Button>
-            )}
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3 border-t pt-4">
+              <div className="space-y-2">
+                <Label htmlFor="export-month">Export month</Label>
+                <Input id="export-month" type="month" value={exportMonth} onChange={(e) => setExportMonth(e.target.value)} className="w-44" />
+              </div>
+              <Button
+                variant="outline"
+                disabled={!selectedDepartment || exportingScope !== null}
+                title={!selectedDepartment ? "Pick a single department to export it" : undefined}
+                onClick={() => void handleExportMonth("department")}
+              >
+                <Download className="h-4 w-4 mr-1.5" />
+                {exportingScope === "department" ? "Exporting…" : "Export Department (Month)"}
+              </Button>
+              <Button variant="outline" disabled={exportingScope !== null} onClick={() => void handleExportMonth("college")}>
+                <Download className="h-4 w-4 mr-1.5" />
+                {exportingScope === "college" ? "Exporting…" : "Export College (Month)"}
+              </Button>
+              {importHref && (
+                <Button variant="outline" asChild>
+                  <Link href={importHref}>
+                    <Upload className="h-4 w-4 mr-1.5" />
+                    Import CSV
+                  </Link>
+                </Button>
+              )}
+            </div>
           </div>
 
-          {!selectedDepartment ? (
-            <EmptyState title="Select a department to view its attendance report." />
-          ) : !selectedCourse ? (
-            <EmptyState title="Select a course to view its faculty." />
+          {!applied ? (
+            <EmptyState title="Choose a department (or All Departments) and press Load to view the attendance report." />
           ) : (
             <div className="space-y-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -707,9 +774,13 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
                     autoComplete="off"
                   />
                 </div>
-                <Button variant="outline" size="sm" onClick={handleGroupedExport}>
+                <Button variant="outline" size="sm" onClick={handleGroupedExport} disabled={isLoading || searchedHods.length + searchedFaculty.length === 0}>
                   <Download className="h-4 w-4 mr-1" />
                   Export CSV
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleGroupedPdf} disabled={isLoading || searchedHods.length + searchedFaculty.length === 0}>
+                  <Download className="h-4 w-4 mr-1" />
+                  Export PDF
                 </Button>
               </div>
 
@@ -718,11 +789,13 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
               ) : (
                 <div className="space-y-6">
                   <div className="space-y-2">
-                    <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">HOD</h3>
-                    {searchedHod ? (
-                      <RosterTable rows={[searchedHod]} onMark={allowManualMark && canEditSelectedDate ? openMarkDialog : undefined} monthlyViewBasePath={monthlyViewBasePath} />
+                    <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                      {allDepartments ? `HODs · ${searchedHods.length}` : "HOD"}
+                    </h3>
+                    {searchedHods.length > 0 ? (
+                      <RosterTable rows={searchedHods} showDepartment={allDepartments} onMark={allowManualMark && canEditSelectedDate ? openMarkDialog : undefined} monthlyViewBasePath={monthlyViewBasePath} />
                     ) : (
-                      <p className="text-sm text-muted-foreground">No HOD has been assigned to this department.</p>
+                      <p className="text-sm text-muted-foreground">{allDepartments ? "No HODs found." : "No HOD has been assigned to this department."}</p>
                     )}
                   </div>
 
@@ -731,7 +804,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
                       Faculty · {searchedFaculty.length}
                     </h3>
                     {searchedFaculty.length > 0 ? (
-                      <RosterTable rows={searchedFaculty} />
+                      <RosterTable rows={searchedFaculty} showDepartment={allDepartments} />
                     ) : (
                       <EmptyState title="No faculty found" />
                     )}
@@ -781,6 +854,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
             searchKeys={["name", "department"]}
             emptyTitle="No faculty found"
             csvFilename={`attendance-${date}`}
+            onExportPdf={exportPdf}
           />
         </div>
       )}

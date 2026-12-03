@@ -238,7 +238,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
           .then((r) => r.json() as Promise<{ slots: TimetableSlot[]; subjects?: Subject[]; workingDays?: DayOfWeek[] }>),
         fetch(`/api/college/timetable/draft?sectionId=${encodeURIComponent(sectionId)}${semesterQuery}`)
           .then((r) => r.json() as Promise<{ draft: TimetableDraft | null }>),
-        fetch(`/api/college/teaching-assignments?sectionId=${encodeURIComponent(sectionId)}`)
+        fetch(`/api/college/teaching-assignments?sectionId=${encodeURIComponent(sectionId)}${semesterQuery}`)
           .then((r) => r.json() as Promise<{ assignments: TeachingAssignment[] }>),
         fetch("/api/college/faculty?availableOnly=true")
           .then((r) => r.json() as Promise<{ faculty: { id: string; accessLevel?: string }[] }>),
