@@ -136,6 +136,8 @@ export function StudentAttendanceHistoryReport({
   // card's title line reflects what's on screen even if the pickers above
   // are changed again before hitting Show a second time.
   const [shownRangeLabel, setShownRangeLabel] = useState("");
+  // The PDF's "Attendance as on <date>": the range's last day, never later than today ("YYYY-MM-DD").
+  const [asOn, setAsOn] = useState("");
 
   const yearOptions = [now.getFullYear(), now.getFullYear() - 1, now.getFullYear() - 2, now.getFullYear() - 3];
 
@@ -172,7 +174,7 @@ export function StudentAttendanceHistoryReport({
       student: student
         ? { rollNumber: student.rollNumber, name: student.name, course: student.course, department: student.department, year: student.year, section: student.section }
         : { rollNumber: "", name: studentName, department: "", year: "" },
-      period: shownRangeLabel,
+      asOn,
       subjects: subjects.map((x) => ({ name: x.subjectName, held: x.held, attended: x.attend, percent: x.percent })),
       total: total ? { held: total.held, attended: total.attend, percent: total.percent } : null,
       threshold: DEFAULT_SHORTAGE_THRESHOLD,
@@ -203,6 +205,10 @@ export function StudentAttendanceHistoryReport({
     setFilters(NO_SUBJECT_FILTERS);
     try {
       const params = new URLSearchParams({ studentId });
+      const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      const monthEnd = `${year}-${String(month).padStart(2, "0")}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
+      const rangeEnd = mode === "monthly" ? monthEnd : mode === "period" ? to : todayKey;
+      setAsOn(rangeEnd < todayKey ? rangeEnd : todayKey);
       if (mode === "monthly") {
         params.set("year", String(year));
         params.set("month", String(month));
