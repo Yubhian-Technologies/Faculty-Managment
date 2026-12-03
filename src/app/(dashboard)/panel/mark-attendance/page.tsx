@@ -504,6 +504,11 @@ export default function MarkAttendancePage() {
         setLoadError(refusal || "Unable to load attendance sessions. Refresh and try again.");
         return;
       }
+      // Some periods of the block opened, some didn't: say which (and why) instead of showing them as markable.
+      const missing = g.periods.filter((p: TodayPeriod) => !fetchedSessions[p.periodNumber]).map((p: TodayPeriod) => p.periodNumber);
+      if (missing.length > 0) {
+        toast({ variant: "destructive", title: `Period ${missing.join(", ")} could not be opened`, description: refusal || "Open the class again to mark it." });
+      }
 
       setGroupSessions(fetchedSessions);
       setClassNotes(notes);
@@ -668,7 +673,12 @@ export default function MarkAttendancePage() {
 
     for (const p of expandedGroup.periods) {
       const sess = groupSessions[p.periodNumber];
-      if (!sess) continue;
+      // A period that could not be opened is never counted as submitted (it used to be skipped silently while the
+      // message said every period was submitted).
+      if (!sess) {
+        if (p.session?.status !== "SUBMITTED") failedPeriods.push(`Period ${p.periodNumber}: not opened - open the class again to mark it`);
+        continue;
+      }
 
       const entries = studentRoster.map((st) => ({
         studentId: st.studentId,

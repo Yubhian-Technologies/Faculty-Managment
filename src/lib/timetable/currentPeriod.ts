@@ -398,6 +398,23 @@ export async function checkFacultyPeriodWindow(
     return { ok: true, slot: active.slot, startTime: active.startTime, endTime: active.endTime };
   }
 
+  // A later period of a continuous block of this same class (a 3-period lab: P2-P3-P4, one assignment) is marked
+  // with the block: Mark Attendance opens the block as ONE session once its first period has started, so P3 / P4
+  // may be opened and submitted from then on - not only from their own start time (they used to be refused and the
+  // page skipped them, leaving them "not posted").
+  if (expectedPeriodNumber != null && candidates.length === 1) {
+    const target = candidates[0];
+    const byPeriod = new Map(resolved.map((r) => [r.slot.periodNumber, r]));
+    if (nowMinutes < toMinutes(target.startTime)) {
+      for (let p = expectedPeriodNumber - 1; byPeriod.has(p); p -= 1) {
+        const prev = byPeriod.get(p)!;
+        if (nowMinutes >= toMinutes(prev.startTime) && nowMinutes < closeOf(prev)) {
+          return { ok: true, slot: target.slot, startTime: target.startTime, endTime: target.endTime };
+        }
+      }
+    }
+  }
+
   // Not postable - report the nearest boundary so the error reads naturally
   // ("hasn't started" vs. "closed at").
   const first = candidates[0];

@@ -89,11 +89,14 @@ export function rollUpHistory(days: DayLike[], adjustments: AdjustmentRow[], per
   for (const d of days) {
     for (const c of Object.values(d.classes.cells)) {
       if (!c.faculty || (c.status !== "POSTED" && c.status !== "OVERDUE")) continue;
-      const x = f(c.faculty);
-      x.due += 1;
-      if (c.status === "POSTED") x.posted += 1; else x.notPosted += 1;
-      if (c.flags?.late) x.late += 1;
-      if (c.flags?.offline) x.offline += 1;
+      // A period several teach (a shared lab): posted = credited to who marked it; not posted = each of them.
+      for (const name of c.status === "POSTED" ? [c.faculty] : [c.faculty, ...(c.sharedWith ?? [])]) {
+        const x = f(name);
+        x.due += 1;
+        if (c.status === "POSTED") x.posted += 1; else x.notPosted += 1;
+        if (c.flags?.late) x.late += 1;
+        if (c.flags?.offline) x.offline += 1;
+      }
     }
     for (const l of d.onLeave) f(l.name).leaveDays += l.halfDay ? 0.5 : 1;
   }
