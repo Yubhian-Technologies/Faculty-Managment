@@ -25,6 +25,22 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 /** No new-lines, tabs or 4+ spaces in a template parameter (WhatsApp rule); never empty. */
 export const clean = (v: unknown) => String(v ?? "").replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim() || "-";
 
+/** The college's attendance bands: below 65% shortage, 65% up to (not incl.) 75% condonation, 75% and above good. */
+export function attendanceStatusOf(percent: number | null): string {
+  const p = percent ?? 0;
+  if (p >= 75) return "Good Attendance";
+  if (p >= 65) return "Attendance under Condonation";
+  return "Shortage of Attendance";
+}
+
+/** Every subject's Mid marks added up, out of every subject's paper marks ("123/150"); absent = 0. */
+export function midTotalOf(marks: SubjectMark[]): string {
+  if (!marks.length) return "-";
+  const got = marks.reduce((n, m) => n + (m.absent || m.total == null ? 0 : m.total), 0);
+  const max = marks.reduce((n, m) => n + m.outOf, 0);
+  return `${fmt(got)}/${fmt(max)}`;
+}
+
 /** A staff mobile as 10 digits ("+91 98765-43210" -> "9876543210"); other text as typed, "-" when none. */
 export const mobile10 = (v: unknown) => {
   const d = String(v ?? "").replace(/\D/g, "");
@@ -45,8 +61,10 @@ export const MID_REPORT_VALUES = [
   { key: "held", label: "Classes held", sample: "198" },
   { key: "attended", label: "Classes attended", sample: "166" },
   { key: "percent", label: "Aggregate attendance % (number)", sample: "83.84" },
+  { key: "attendanceStatus", label: "Attendance status (Good / condonation / shortage)", sample: "Good Attendance" },
   { key: "midLabel", label: "Mid (MID-1 / MID-2)", sample: "MID-1" },
   { key: "subjectMarks", label: "Subject-wise Mid marks (one line)", sample: "Linear Algebra for AI: 43/50 | Physics for AI: 36/50 | English for Skill Enhancement: 44/50" },
+  { key: "midTotal", label: "Mid marks total (all subjects)", sample: "123/150" },
   { key: "classInCharge", label: "Class in-charge name", sample: "Mrs. K. Kiranmai Devi" },
   { key: "classInChargeMobile", label: "Class in-charge mobile", sample: "9876543210" },
   { key: "hodName", label: "HOD name (who sends it)", sample: "Dr. J. Kadali" },
@@ -60,7 +78,7 @@ export const MID_REPORT_VALUES = [
 export type MidReportValueKey = (typeof MID_REPORT_VALUES)[number]["key"];
 export const MID_REPORT_VALUE_KEYS = MID_REPORT_VALUES.map((v) => v.key) as MidReportValueKey[];
 export const DEFAULT_MID_REPORT_VARIABLES: MidReportValueKey[] = ["studentName", "rollNumber", "reportDate", "held", "attended", "percent", "midLabel", "subjectMarks"];
-export const MAX_MID_REPORT_VARIABLES = 15;
+export const MAX_MID_REPORT_VARIABLES = 20;
 export const midReportValueLabel = (k: string) => MID_REPORT_VALUES.find((v) => v.key === k)?.label ?? k;
 /** The sample value of each picked key (the Super Admin's preview and test message). */
 export const sampleMidReportVariables = (keys: readonly string[]) => keys.map((k) => MID_REPORT_VALUES.find((v) => v.key === k)?.sample ?? "-");
@@ -80,8 +98,10 @@ export function midReportVariables(v: {
     held: String(v.held),
     attended: String(v.attended),
     percent: v.percent == null ? "0.00" : v.percent.toFixed(2),
+    attendanceStatus: attendanceStatusOf(v.percent),
     midLabel: `MID-${v.midNumber}`,
     subjectMarks: subjectMarksLine(v.marks),
+    midTotal: midTotalOf(v.marks),
     classInCharge: clean(v.classInCharge),
     classInChargeMobile: mobile10(v.classInChargeMobile),
     hodName: clean(v.hodName),
