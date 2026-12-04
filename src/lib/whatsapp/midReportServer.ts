@@ -12,7 +12,7 @@ import { getMessage, retryMessage, sendTemplate, TreeexError } from "./treeex";
 import { recipientNumbers, type ContactFields } from "./rules";
 import {
   campaignStatus, canRetry, claimId, countRecipients, fromTreeexStatus, ineligibleReasons, maskNumber,
-  midReportVariables, FINAL_STATUSES, type CampaignCounts, type CampaignStatus, type Ineligible, type RecipientStatus, type SubjectMark,
+  midReportVariables, DEFAULT_MID_REPORT_VARIABLES, FINAL_STATUSES, type CampaignCounts, type CampaignStatus, type Ineligible, type RecipientStatus, type SubjectMark,
 } from "./midReport";
 import type { MidReportConfig } from "./midReportConfig";
 import type { MidMarksSheet } from "@/types/midMarks";
@@ -63,8 +63,8 @@ export interface ReportRow {
   variables: string[];
 }
 
-/** One row per student of the picked sections (the HOD's only): attendance, the Mid's marks, number, eligibility, the 8 variables. */
-export async function loadReportRows(db: Db, collegeId: string, hodUid: string, f: ReportFilters, today = istDateKey(new Date())):
+/** One row per student of the picked sections (the HOD's only): attendance, the Mid's marks, number, eligibility, the template's values (the college's order). */
+export async function loadReportRows(db: Db, collegeId: string, hodUid: string, f: ReportFilters, keys: readonly string[] = DEFAULT_MID_REPORT_VARIABLES, today = istDateKey(new Date())):
   Promise<{ rows: ReportRow[]; numbers: Map<string, string> }> {
   const { sections } = await scopedSections(db, collegeId, { kind: "hod", uid: hodUid });
   const mine = sections.filter((s) => s.year === f.year && (f.sectionIds.length === 0 || f.sectionIds.includes(s.id)));
@@ -77,6 +77,16 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
     .filter((t) => t.year === f.year && t.semester === f.semester);
   const rows: ReportRow[] = [];
   const numbers = new Map<string, string>();
+  // Values only some colleges' templates use - read only when picked (Super Admin > HOD WhatsApp Notifications).
+  const wants = (k: string) => keys.includes(k);
+  const [inchargeDocs, hodDoc, collegeDoc] = await Promise.all([
+    wants("classInCharge") && mine.length ? db.getAll(...mine.map((x) => college.collection("sections").doc(x.id))) : Promise.resolve([]),
+    wants("hodName") ? college.collection("users").doc(hodUid).get() : null,
+    wants("collegeName") ? college.get() : null,
+  ]);
+  const inchargeOf = new Map(inchargeDocs.map((d) => [d.id, String(d.get("facultyInchargeName") ?? "")]));
+  const hodName = String(hodDoc?.get("name") ?? "");
+  const collegeName = String(collegeDoc?.get("name") ?? "");
 
   for (const group of chunk(mine, 6)) {
     await Promise.all(group.map(async (sec) => {
@@ -127,7 +137,8 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
           held: fig.held, attended: fig.attended, percent: fig.pct ?? null,
           marks, expectedSubjects: expected.size, publishedSubjects,
           maskedNumber: maskNumber(to164), eligible: reasons.length === 0, reasons, alreadySentAt,
-          variables: midReportVariables({ studentName: st.name, rollNumber: st.rollNumber ?? "", reportDate: today, held: fig.held, attended: fig.attended, percent: fig.pct ?? null, midNumber: f.midNumber, marks }),
+          variables: midReportVariables({ studentName: st.name, rollNumber: st.rollNumber ?? "", reportDate: today, held: fig.held, attended: fig.attended, percent: fig.pct ?? null, midNumber: f.midNumber, marks,
+            classInCharge: inchargeOf.get(sec.id) ?? "", hodName, section: sec.label, branch: sec.department, year: sec.year, semester: f.semester, academicYear: f.academicYear, collegeName }, keys),
         });
       }
     }));
@@ -163,7 +174,7 @@ export interface Recipient {
 export async function createCampaign(db: Db, collegeId: string, actor: { uid: string; name: string }, config: MidReportConfig, f: ReportFilters, studentIds: string[], resend?: { reason: string }) {
   if (!studentIds.length) throw new MidReportError("Select at least one student.");
   if (resend && !resend.reason.trim()) throw new MidReportError("Enter the reason for sending again.");
-  const { rows, numbers } = await loadReportRows(db, collegeId, actor.uid, f);
+  const { rows, numbers } = await loadReportRows(db, collegeId, actor.uid, f, config.variables);
   const byId = new Map(rows.map((r) => [r.studentId, r]));
   const picked = studentIds.map((id) => byId.get(id)).filter((r): r is ReportRow => !!r);
   if (picked.length !== studentIds.length) throw new MidReportError("A selected student is not in your sections. Fetch the reports again.", 403);

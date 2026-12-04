@@ -66,3 +66,10 @@ describe("delivery", () => {
     expect(canRetry({ status: "SUBMITTED", messageId: "m" })).toBe(false);
   });
 });
+
+describe("values in the college's order", () => {
+  it("fills the picked keys, new-line free", () => {
+    const v = midReportVariables({ studentName: "A", rollNumber: "R1", reportDate: "2026-12-04", held: 10, attended: 9, percent: 90, midNumber: 1, marks: [], classInCharge: "Mrs. X\nY", hodName: "Dr. H", year: 1, semester: 2 }, ["hodName", "classInCharge", "yearSemester", "percent"]);
+    expect(v).toEqual(["Dr. H", "Mrs. X Y", "I Year, Semester II", "90.00"]);
+  });
+});

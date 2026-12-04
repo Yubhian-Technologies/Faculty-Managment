@@ -6,7 +6,7 @@ import { requireSuperAdmin } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { sendTemplate, TreeexError } from "@/lib/whatsapp/treeex";
 import { toE164 } from "@/lib/whatsapp/rules";
-import { loadMidReportConfig, midReportConfigRef, SAMPLE_MID_REPORT_VARIABLES } from "@/lib/whatsapp/midReportConfig";
+import { loadMidReportConfig, midReportConfigRef, sampleMidReportVariables } from "@/lib/whatsapp/midReportConfig";
 
 type Params = { params: Promise<{ collegeId: string }> };
 
@@ -27,7 +27,7 @@ export async function POST(request: Request, { params }: Params) {
     // One key per test click (the minute), so a double click doesn't send twice.
     const idempotencyKey = `WAMR-TEST-${collegeId}-${to.slice(-10)}-${new Date().toISOString().slice(0, 16)}`;
     try {
-      const r = await sendTemplate({ to, templateId: c.templateId, channelId: c.channelId, languageCode: c.languageCode || "en", variables: SAMPLE_MID_REPORT_VARIABLES, idempotencyKey });
+      const r = await sendTemplate({ to, templateId: c.templateId, channelId: c.channelId, languageCode: c.languageCode || "en", variables: sampleMidReportVariables(c.variables), idempotencyKey });
       await midReportConfigRef(db, collegeId).collection("tests").doc(r.messageId || idempotencyKey)
         .set({ to: to.replace(/\d(?=\d{3})/g, "X"), templateId: c.templateId, channelId: c.channelId, at: new Date().toISOString(), by: session.uid, status: r.status });
       return NextResponse.json({ messageId: r.messageId, status: r.status, idempotentReplay: r.idempotentReplay });
