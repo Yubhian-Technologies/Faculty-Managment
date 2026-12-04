@@ -463,6 +463,23 @@ There is **no env switch** (the old `READ_ONLY_FACULTY_COLLEGES` is gone and ign
 - **No Dues (replaces the original No Due prototype):** a type with `startedBy: "OFFICE"` is started by the College Office / Principal / VP for whole classes (`/certificates` > "Start for classes", `certificate-requests/batch`, `startBatch`; skips students with one open; one summary notification per approver); students can't apply or cancel it. A parallel department line has a `check`: APPROVAL, DUES (No dues / **Dues pending** amount + reason - the line stays open until cleared, `markDuesPending` / Not applicable - never rejected) or RESULT (Pass / Fail / No results from PUBLISHED results, `resultCheck`, stored on approval). Each approver sees only their own lines (`listInbox` -> `myBranchKeys`) and can clear many at once (`bulk-clear`). A template with `showClearances` prints every line (status, by, date). Setup "Reset" puts an unused starter type back to the starter version.
 - Tests: `configurable.test.ts` (catalogue passes the admin checks, placeholders, values, rendering), `configuredFlow.test.ts` (whole flow on an in-memory Firestore).
 
+### Automatic WhatsApp attendance messages to parents (College Admin schedules)
+
+- **Four messages** (`lib/whatsapp/rules.ts` `MESSAGE_KINDS`, built by `server.ts`, sent by the 15-minute tick `api/cron/whatsapp`):
+  - `ABSENT_TODAY` = **Period-wise Absence Alert**: daily, absent in N+ posted periods; "P2 - Physics, P3 - Chemistry" on one line.
+  - `CONSECUTIVE_ABSENCE`: daily; whole days absent in a row for N+ class days, the run ending on the latest class day (`absenceStreak`). Once per streak: `whatsappStreakAlerts/{student}__{start}`, written only after Treeex accepted the batch.
+  - `LOW_ATTENDANCE` = **Weekly Low Attendance Alert**: a weekday; semester so far below the minimum %.
+  - `MONTHLY_STATEMENT`: on / after a day of the month; EVERY student with a class that month; previous month's attended / held / % + semester %. The run and Idempotency-Key are keyed by the month reported.
+- **Who sets what:**
+  - The Super Admin maps each approved template (name, language, variable order) on Settings > WhatsApp Templates (`DEFAULT_TEMPLATES` pre-fills the four approved VWU templates).
+  - The College Admin switches each on and sets its time / weekday / day of month / N / % (`WhatsappMessagesCard`, `cleanCollegeSettings`).
+- **Counting:** same as the reports (`eachSection` in server.ts: the current semester, SUBMITTED classes, DOJ, on duty; discontinued / detained / graduated skipped).
+  - "Year, Degree and Semester" = `classLabelOf` (course name + semester within the year).
+  - Values next to a "%" are plain numbers (`pctNumber`).
+  - `buildVariables` strips new-lines / tabs (WhatsApp refuses them).
+- **Sending:** one Treeex batch per college per message per run, Idempotency-Key saved before the call. Progress is polled; the College Admin's Retry Failed resends retryable failures only.
+- **Dry run:** `POST api/cron/whatsapp?dryRun=1&collegeId=&date=` (CRON_SECRET) lists all four, nothing sent.
+
 ### HOD WhatsApp Notifications: attendance + Mid marks to parents (on demand, VWU)
 
 - **Where and who:** HOD > Students > **WhatsApp Notifications** (`/hod/whatsapp`, `components/whatsapp/hod/*`). Only for colleges the Super Admin switched on. `college/settings/nav-visibility` hides `/hod/whatsapp` elsewhere, and every route refuses (`requireMidReportHod`, `lib/whatsapp/midReportHttp.ts`; HOD role only).

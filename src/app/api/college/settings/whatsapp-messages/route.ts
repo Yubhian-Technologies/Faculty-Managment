@@ -11,7 +11,8 @@ import { collegeSettingsRef, loadCollegeSettings, loadTemplates, runsCol } from 
 
 // Settings > WhatsApp Messages to Parents (lib/whatsapp). The College Admin switches each message on and sets when it
 // goes; the Principal / VP see it. GET -> { settings, canEdit, configured, templates: {kind: name}, runs (last 14) }.
-// PUT (College Admin only) { recipients, ABSENT_TODAY: {enabled, time, minAbsentPeriods}, LOW_ATTENDANCE: {enabled, day, time, threshold} }.
+// PUT (College Admin only) { recipients, ABSENT_TODAY: {enabled, time, minAbsentPeriods}, CONSECUTIVE_ABSENCE: {enabled, time, days},
+// LOW_ATTENDANCE: {enabled, day, time, threshold}, MONTHLY_STATEMENT: {enabled, time, dayOfMonth} }.
 
 function fail(err: unknown, tag: string) {
   const bad = badBodyResponse(err);
@@ -57,7 +58,7 @@ export async function PUT(request: Request) {
     await collegeSettingsRef(db, session.collegeId).set({ ...r.value, updatedAt: new Date(), updatedBy: session.uid, updatedByName: actor }, { merge: true });
     await writeAuditLogSafe(db, session.collegeId, {
       action: "WHATSAPP_SETTINGS_CHANGED", performedBy: session.uid, performedByName: actor, targetId: "whatsappMessages",
-      details: { before: { recipients: before.recipients, ABSENT_TODAY: before.ABSENT_TODAY, LOW_ATTENDANCE: before.LOW_ATTENDANCE }, after: r.value },
+      details: { before: { recipients: before.recipients, ...Object.fromEntries(MESSAGE_KINDS.map((k) => [k, before[k]])) }, after: r.value },
     });
     return NextResponse.json({ settings: await loadCollegeSettings(db, session.collegeId) });
   } catch (err) {

@@ -69,7 +69,7 @@ export function WhatsappMessagesCard() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base"><MessageCircle className="h-4 w-4" />WhatsApp Messages to Parents</CardTitle>
-        <CardDescription>Messages go automatically at the time set here, once a day (Low Attendance once a week). The father&apos;s number is used, else the mother&apos;s, else the guardian&apos;s.{!edit && " Only the College Admin can change these."}</CardDescription>
+        <CardDescription>Messages go automatically at the time set here: absence alerts once a day, low attendance once a week, the statement once a month. The father&apos;s number is used, else the mother&apos;s, else the guardian&apos;s.{!edit && " Only the College Admin can change these."}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {!data.configured && <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">The WhatsApp account is not connected on the server yet, so nothing is sent.</p>}
@@ -79,10 +79,22 @@ export function WhatsappMessagesCard() {
             <div className="flex items-center gap-3"><Switch checked={form.ABSENT_TODAY.enabled} disabled={!edit} onCheckedChange={(v) => set("ABSENT_TODAY", { enabled: v })} aria-label="Send Student Absent Today" /><span className="text-sm font-medium">{KIND_LABEL.ABSENT_TODAY}</span></div>
             {templateLine("ABSENT_TODAY")}
           </div>
-          <p className="text-xs text-muted-foreground">Every day: the parent of each student absent today is told how many periods were missed and in which subjects. Only classes whose attendance is posted by this time are counted.</p>
+          <p className="text-xs text-muted-foreground">Every day: the parent of each student absent today is told how many classes were missed and which periods and subjects. Only classes whose attendance is posted by this time are counted.</p>
           <div className="flex flex-wrap gap-4">
             <div className="space-y-1"><Label htmlFor="wa-abs-time" className="text-xs">Send At</Label><Input id="wa-abs-time" type="time" className="w-32" value={form.ABSENT_TODAY.time} disabled={!edit} onChange={(e) => set("ABSENT_TODAY", { time: e.target.value })} /></div>
             <div className="space-y-1"><Label htmlFor="wa-abs-min" className="text-xs">Absent For At Least (Periods)</Label><Input id="wa-abs-min" type="number" min={1} max={12} className="w-32" value={form.ABSENT_TODAY.minAbsentPeriods ?? 1} disabled={!edit} onChange={(e) => set("ABSENT_TODAY", { minAbsentPeriods: Number(e.target.value) })} /></div>
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-lg border p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3"><Switch checked={form.CONSECUTIVE_ABSENCE.enabled} disabled={!edit} onCheckedChange={(v) => set("CONSECUTIVE_ABSENCE", { enabled: v })} aria-label="Send Consecutive Absence Alert" /><span className="text-sm font-medium">{KIND_LABEL.CONSECUTIVE_ABSENCE}</span></div>
+            {templateLine("CONSECUTIVE_ABSENCE")}
+          </div>
+          <p className="text-xs text-muted-foreground">Every day: the parent of each student absent for whole days in a row (every marked period absent) for this many class days is told, once per absence run - a new run after the student returns is told again. Days without posted classes are not counted.</p>
+          <div className="flex flex-wrap gap-4">
+            <div className="space-y-1"><Label htmlFor="wa-con-time" className="text-xs">Send At</Label><Input id="wa-con-time" type="time" className="w-32" value={form.CONSECUTIVE_ABSENCE.time} disabled={!edit} onChange={(e) => set("CONSECUTIVE_ABSENCE", { time: e.target.value })} /></div>
+            <div className="space-y-1"><Label htmlFor="wa-con-days" className="text-xs">Absent For (Days In A Row)</Label><Input id="wa-con-days" type="number" min={2} max={15} className="w-32" value={form.CONSECUTIVE_ABSENCE.days ?? 3} disabled={!edit} onChange={(e) => set("CONSECUTIVE_ABSENCE", { days: Number(e.target.value) })} /></div>
           </div>
         </div>
 
@@ -96,6 +108,18 @@ export function WhatsappMessagesCard() {
             <div className="space-y-1"><Label htmlFor="wa-low-day" className="text-xs">Day</Label><select id="wa-low-day" className={selectClass} value={form.LOW_ATTENDANCE.day ?? 1} disabled={!edit} onChange={(e) => set("LOW_ATTENDANCE", { day: Number(e.target.value) })}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></div>
             <div className="space-y-1"><Label htmlFor="wa-low-time" className="text-xs">Send At</Label><Input id="wa-low-time" type="time" className="w-32" value={form.LOW_ATTENDANCE.time} disabled={!edit} onChange={(e) => set("LOW_ATTENDANCE", { time: e.target.value })} /></div>
             <div className="space-y-1"><Label htmlFor="wa-low-th" className="text-xs">Below (%)</Label><Input id="wa-low-th" type="number" min={40} max={95} className="w-28" value={form.LOW_ATTENDANCE.threshold ?? 75} disabled={!edit} onChange={(e) => set("LOW_ATTENDANCE", { threshold: Number(e.target.value) })} /></div>
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-lg border p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3"><Switch checked={form.MONTHLY_STATEMENT.enabled} disabled={!edit} onCheckedChange={(v) => set("MONTHLY_STATEMENT", { enabled: v })} aria-label="Send Monthly Attendance Statement" /><span className="text-sm font-medium">{KIND_LABEL.MONTHLY_STATEMENT}</span></div>
+            {templateLine("MONTHLY_STATEMENT")}
+          </div>
+          <p className="text-xs text-muted-foreground">Once a month, for the previous month: every student&apos;s parent gets classes attended out of conducted, the month&apos;s percentage and the semester&apos;s so far. Students with no class that month are left out.</p>
+          <div className="flex flex-wrap gap-4">
+            <div className="space-y-1"><Label htmlFor="wa-mon-day" className="text-xs">Day Of The Month</Label><Input id="wa-mon-day" type="number" min={1} max={28} className="w-32" value={form.MONTHLY_STATEMENT.dayOfMonth ?? 1} disabled={!edit} onChange={(e) => set("MONTHLY_STATEMENT", { dayOfMonth: Number(e.target.value) })} /></div>
+            <div className="space-y-1"><Label htmlFor="wa-mon-time" className="text-xs">Send At</Label><Input id="wa-mon-time" type="time" className="w-32" value={form.MONTHLY_STATEMENT.time} disabled={!edit} onChange={(e) => set("MONTHLY_STATEMENT", { time: e.target.value })} /></div>
           </div>
         </div>
 
