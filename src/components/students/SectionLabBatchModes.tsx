@@ -36,7 +36,7 @@ const sameBatch = (a: string, b: string) => a.trim().toLowerCase() === b.trim().
 // The section's faculty incharge presses Edit on a lab, ticks what they want, and
 // Save writes it (Cancel throws the changes away). See SectionLabBatchSetting /
 // lib/students/labBatchMode.ts for what it changes.
-export function SectionLabBatchModes({ sectionId }: { sectionId: string }) {
+export function SectionLabBatchModes({ sectionId, onSaved }: { sectionId: string; onSaved?: () => void }) {
   const [labs, setLabs] = useState<LabRow[]>([]);
   // The batches the incharge has already created (and saved) in this section.
   const [batches, setBatches] = useState<string[]>([]);
@@ -134,6 +134,8 @@ export function SectionLabBatchModes({ sectionId }: { sectionId: string }) {
       setLabs((prev) => prev.map((l) => (l.subjectId === draft.subjectId ? draft : l)));
       toast({ variant: "success", title: "Saved", description: draft.subjectName });
       cancelEdit();
+      // Which labs can be split between faculty depends on this setting: let "Labs in the Same Period" reload.
+      onSaved?.();
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to save" });
     } finally {

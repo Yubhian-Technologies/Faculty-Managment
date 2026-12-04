@@ -15,14 +15,14 @@ import type { SectionLabBatchSetting, SectionLabFacultyWindows } from "@/types";
 // (the whole section together) - see SectionLabBatchSetting. The section's
 // faculty incharge decides it (Students -> Lab Batches), after assigning the lab
 // batches; its HOD may too.
-const ROLES = ["PANEL_MEMBER", "HOD"] as const;
+const ROLES = ["PANEL_MEMBER", "COLLEGE_STAFF", "HOD"] as const;
 
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember(...ROLES);
     const sectionId = new URL(request.url).searchParams.get("sectionId");
     if (!sectionId) return NextResponse.json({ error: "Select a section." }, { status: 400 });
-    const auth = await authorizedSection(session, sectionId);
+    const auth = await authorizedSection(session, sectionId, { allowTimetableIncharge: true });
     if ("error" in auth) return auth.error;
 
     const db = getAdminDb();
@@ -88,7 +88,7 @@ export async function PUT(request: Request) {
     if (windowsOnly && !body.windowByFaculty) {
       return NextResponse.json({ error: "Nothing to save" }, { status: 400 });
     }
-    const auth = await authorizedSection(session, sectionId);
+    const auth = await authorizedSection(session, sectionId, { allowTimetableIncharge: true });
     if ("error" in auth) return auth.error;
 
     const labs = await labsOfSection(session.collegeId, sectionId);

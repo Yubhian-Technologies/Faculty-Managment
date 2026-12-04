@@ -43,6 +43,58 @@ describe("cleanPeriodChoices", () => {
   });
 });
 
+describe("one lab shared by two faculty in a period", () => {
+  const shared = [{
+    subjectId: "phy", subjectName: "Physics Lab", subjectCode: "PL", batchWise: true as boolean | null,
+    faculty: [{ facultyId: "fA", facultyName: "Asha" }, { facultyId: "fB", facultyName: "Bhanu" }],
+    batchByPeriodFaculty: { MON_5: { fA: "Batch 1", fB: "Batch 2" }, TUE_5: { fA: "Batch 2" } },
+  }];
+  const sSlots = [
+    { day: "MON" as const, periodNumber: 5, subjectId: "phy", facultyId: "fA" }, { day: "MON" as const, periodNumber: 5, subjectId: "phy", facultyId: "fB" },
+    { day: "TUE" as const, periodNumber: 5, subjectId: "phy", facultyId: "fA" }, { day: "TUE" as const, periodNumber: 5, subjectId: "phy", facultyId: "fB" },
+    { day: "WED" as const, periodNumber: 5, subjectId: "phy", facultyId: "fA" }, // one faculty alone - not listed
+  ];
+  const periods = sideBySideLabPeriods(sSlots, shared);
+  it("lists a period where two faculty take the same lab, one unit per faculty", () => {
+    expect(periods.map((p) => p.key)).toEqual(["MON_5", "TUE_5"]);
+    expect(periods[0].labs.map((l) => [l.unit, l.facultyName, l.batch])).toEqual([["phy~fA", "Asha", "Batch 1"], ["phy~fB", "Bhanu", "Batch 2"]]);
+    expect(periods[1].labs.find((l) => l.unit === "phy~fB")?.batch).toBeNull();
+  });
+  it("accepts a swap on another day and refuses one batch for both faculty", () => {
+    const batches = ["Batch 1", "Batch 2"];
+    expect(cleanPeriodChoices({ TUE_5: { "phy~fA": "Batch 2", "phy~fB": "Batch 1" } }, periods, batches))
+      .toEqual({ ok: true, choices: { TUE_5: { "phy~fA": "Batch 2", "phy~fB": "Batch 1" } } });
+    expect(cleanPeriodChoices({ MON_5: { "phy~fA": "Batch 1", "phy~fB": "Batch 1" } }, periods, batches).ok).toBe(false);
+    expect(cleanPeriodChoices({ MON_5: { phy: "Batch 1" } }, periods, batches).ok).toBe(false);
+  });
+  it("a lab that is not set to batch wise is not offered, and a saved split stops applying", () => {
+    for (const batchWise of [false, null]) {
+      expect(sideBySideLabPeriods(sSlots, [{ ...shared[0], batchWise }])).toEqual([]);
+    }
+    const off: LabBatchModes = new Map<string, LabBatchMode>([
+      ["s1_phy", { batchWise: false, batchByFaculty: {}, batchByPeriodFaculty: { MON_5: { fA: "Batch 1" } } }],
+    ]);
+    expect(effectiveLabBatch(undefined, off, "s1", "phy", "fA", false, { day: "MON", periodNumber: 5 })).toBeUndefined();
+  });
+  it("splitting is optional: all blank is fine, one faculty alone is refused", () => {
+    const batches = ["Batch 1", "Batch 2"];
+    expect(periods[0].labs.every((l) => l.optional)).toBe(true);
+    expect(cleanPeriodChoices({ TUE_5: { "phy~fA": "", "phy~fB": "" } }, periods, batches).ok).toBe(true);
+    expect(cleanPeriodChoices({ TUE_5: { "phy~fA": "Batch 1", "phy~fB": "" } }, periods, batches).ok).toBe(false);
+  });
+  it("each faculty gets their own batch for that day and period", () => {
+    const modes: LabBatchModes = new Map<string, LabBatchMode>([
+      ["s1_phy", { batchWise: true, batchByFaculty: {}, batchByPeriodFaculty: { MON_5: { fA: "Batch 1", fB: "Batch 2" }, TUE_5: { fA: "Batch 2", fB: "Batch 1" } } }],
+    ]);
+    const at = (day: string) => ({ day, periodNumber: 5 });
+    expect(effectiveLabBatch(undefined, modes, "s1", "phy", "fA", false, at("MON"))).toBe("Batch 1");
+    expect(effectiveLabBatch(undefined, modes, "s1", "phy", "fB", false, at("MON"))).toBe("Batch 2");
+    expect(effectiveLabBatch(undefined, modes, "s1", "phy", "fA", false, at("TUE"))).toBe("Batch 2");
+    expect(effectiveLabBatch(undefined, modes, "s1", "phy", "fB", false, at("TUE"))).toBe("Batch 1");
+    expect(effectiveLabBatch(undefined, modes, "s1", "phy", "fA", false, at("WED"))).toBeUndefined();
+  });
+});
+
 describe("effectiveLabBatch with a period choice", () => {
   const modes: LabBatchModes = new Map<string, LabBatchMode>([
     ["s1_phy", { batchWise: true, batchByFaculty: { fA: "Batch 1" }, batchByPeriod: { THU_5: "Batch 2" } }],
