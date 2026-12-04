@@ -1,4 +1,4 @@
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { scopedSections, type ScopedSection } from "@/lib/dashboard/hodDashboardServer";
 import { facultyMobileNo } from "@/lib/faculty/mobileNo";
@@ -276,13 +276,45 @@ export async function ownCampaign(db: Db, collegeId: string, uid: string, campai
  * (Treeex keeps keys 24 h) instead of sending twice. A network error / timeout leaves the recipient QUEUED with its
  * key, so the next call replays it; a Treeex refusal marks it FAILED with the reason.
  */
+// One sender per campaign at a time: two loops (the New Notification page and the campaign's Send, two tabs, a
+// double click) once picked the same queued students and Treeex created a second message for each - Treeex does not
+// reliably replay an Idempotency-Key sent twice at the same moment. The lease outlives one call (maxDuration 120 s).
+const SEND_LEASE_MS = 130_000;
+
 export async function sendNext(db: Db, collegeId: string, campaignId: string, n = 15) {
+  const ref = campaignsCol(db, collegeId).doc(campaignId);
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const got = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const lease = snap.get("sendLease") as { token: string; until: number } | undefined;
+    if (lease && lease.until > Date.now()) return false;
+    tx.update(ref, { sendLease: { token, until: Date.now() + SEND_LEASE_MS } });
+    return true;
+  });
+  if (!got) {
+    const c = (await ref.get()).data() as Campaign;
+    return { sent: 0, failed: 0, deferred: 0, busy: true, remaining: c.counts.queued, campaign: c };
+  }
+  try {
+    return await sendChunk(db, collegeId, campaignId, n);
+  } finally {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if ((snap.get("sendLease") as { token?: string } | undefined)?.token === token) tx.update(ref, { sendLease: FieldValue.delete() });
+    }).catch(() => undefined);
+  }
+}
+
+async function sendChunk(db: Db, collegeId: string, campaignId: string, n: number) {
   const ref = campaignsCol(db, collegeId).doc(campaignId);
   const camp = (await ref.get()).data() as Campaign;
   const queued = (await ref.collection("recipients").where("status", "==", "QUEUED").limit(n).get()).docs;
   let sent = 0, failed = 0, deferred = 0;
   for (const d of queued) {
-    const r = d.data() as Recipient;
+    // Still queued right now (never send a student whose message already went).
+    const fresh = await d.ref.get();
+    if ((fresh.data() as Recipient | undefined)?.status !== "QUEUED") continue;
+    const r = fresh.data() as Recipient;
     const key = r.idempotencyKey ?? `WAMR-${campaignId}-${r.studentId}-${r.retryCount}`;
     if (!r.idempotencyKey) await d.ref.update({ idempotencyKey: key });
     try {
@@ -298,7 +330,7 @@ export async function sendNext(db: Db, collegeId: string, campaignId: string, n 
     }
   }
   const after = await rollUp(db, collegeId, campaignId, { anySent: camp.anySent || sent > 0 });
-  return { sent, failed, deferred, remaining: after.counts.queued, campaign: after };
+  return { sent, failed, deferred, busy: false, remaining: after.counts.queued, campaign: after };
 }
 
 /** Reads the status of recipients not final yet (GET /v1/messages/{id}) - read only, never sends. */
