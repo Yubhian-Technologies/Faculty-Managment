@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   campaignStatus, canRetry, claimId, countRecipients, fromTreeexStatus, ineligibleReasons, maskNumber,
-  midReportVariables, subjectMarksLine,
+  attendanceStatusOf, midReportVariables, midTotalOf, subjectMarksLine,
 } from "./midReport";
 
 describe("HOD WhatsApp Mid report - variables", () => {
@@ -78,5 +78,19 @@ describe("staff mobiles", () => {
   it("10 digits, whatever way they were typed", () => {
     const v = midReportVariables({ studentName: "A", rollNumber: "R", reportDate: "2026-12-04", held: 1, attended: 1, percent: 100, midNumber: 1, marks: [], classInChargeMobile: "+91 98765-43210", hodMobile: "" }, ["classInChargeMobile", "hodMobile"]);
     expect(v).toEqual(["9876543210", "-"]);
+  });
+});
+
+describe("attendance status and Mid total", () => {
+  it("bands: below 65 shortage, 65 to below 75 condonation, 75 and above good", () => {
+    expect(attendanceStatusOf(64.99)).toBe("Shortage of Attendance");
+    expect(attendanceStatusOf(65)).toBe("Attendance under Condonation");
+    expect(attendanceStatusOf(74.99)).toBe("Attendance under Condonation");
+    expect(attendanceStatusOf(75)).toBe("Good Attendance");
+    expect(attendanceStatusOf(null)).toBe("Shortage of Attendance");
+  });
+  it("adds every subject, absent as 0", () => {
+    expect(midTotalOf([{ name: "A", total: 43, outOf: 50, absent: false }, { name: "B", total: null, outOf: 50, absent: true }, { name: "C", total: 36.5, outOf: 50, absent: false }])).toBe("79.5/150");
+    expect(midTotalOf([])).toBe("-");
   });
 });

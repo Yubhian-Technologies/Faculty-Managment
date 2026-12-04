@@ -17,7 +17,7 @@ export interface MidReportConfig {
   header: string;
   body: string;
   footer: string;
-  /** What fills {{1}}, {{2}} ... in order (1-15 values). */
+  /** What fills {{1}}, {{2}} ... in order (1-20 values). */
   variables: MidReportValueKey[];
   updatedAt?: string;
   updatedByName?: string;
