@@ -86,6 +86,7 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/faculty",
     "/hod/sections",
     "/hod/mentoring",
+    "/hod/whatsapp",
     "/hod/certificate-requests",
     "/hod/incident-record",
     "/hod/students",

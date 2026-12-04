@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import {
+  campaignStatus, canRetry, claimId, countRecipients, fromTreeexStatus, ineligibleReasons, maskNumber,
+  midReportVariables, subjectMarksLine,
+} from "./midReport";
+
+describe("HOD WhatsApp Mid report - variables", () => {
+  const marks = [
+    { name: "Linear Algebra for AI", code: "LAAI", total: 43, outOf: 50, absent: false },
+    { name: "Physics for AI", code: "PHY", total: null, outOf: 50, absent: true },
+  ];
+  it("fills the 8 variables in the approved order", () => {
+    const v = midReportVariables({ studentName: "K. Anjali", rollNumber: "26BV1A05A1", reportDate: "2026-12-04", held: 198, attended: 166, percent: 83.8383, midNumber: 1, marks });
+    expect(v).toEqual(["K. Anjali", "26BV1A05A1", "04/12/2026", "198", "166", "83.84", "MID-1", "Linear Algebra for AI: 43/50 | Physics for AI: AB"]);
+  });
+  it("never puts a new-line or tab in a parameter (WhatsApp refuses them)", () => {
+    const v = midReportVariables({ studentName: "A\nB\tC", rollNumber: "", reportDate: "2026-12-04", held: 0, attended: 0, percent: null, midNumber: 2, marks: [] });
+    for (const x of v) expect(x).not.toMatch(/[\n\t]/);
+    expect(v[1]).toBe("-");
+    expect(v[5]).toBe("0.00");
+    expect(v[7]).toBe("-");
+  });
+  it("shortens to subject codes when the line is too long", () => {
+    const long = Array.from({ length: 12 }, (_, i) => ({ name: `A Very Long Subject Name Number ${i} For Testing`, code: `S${i}`, total: 10, outOf: 25, absent: false }));
+    const line = subjectMarksLine(long, 300);
+    expect(line.length).toBeLessThanOrEqual(300);
+    expect(line.startsWith("S0: 10/25")).toBe(true);
+  });
+  it("masks the number", () => expect(maskNumber("+919876543210")).toBe("+9198XXXXX210"));
+});
+
+describe("eligibility", () => {
+  const ok = { to: "+919876543210", expectedSubjects: 5, publishedSubjects: 5, hasMarks: true, alreadySent: false, held: 100 };
+  it("eligible only with a number, every subject published, marks, attendance, not sent", () => {
+    expect(ineligibleReasons(ok)).toEqual([]);
+    expect(ineligibleReasons({ ...ok, to: null })).toEqual(["NO_PARENT_NUMBER"]);
+    expect(ineligibleReasons({ ...ok, publishedSubjects: 3 })).toEqual(["MARKS_NOT_PUBLISHED"]);
+    expect(ineligibleReasons({ ...ok, expectedSubjects: 0, publishedSubjects: 0 })).toEqual(["MARKS_NOT_PUBLISHED"]);
+    expect(ineligibleReasons({ ...ok, hasMarks: false })).toEqual(["NO_MARKS"]);
+    expect(ineligibleReasons({ ...ok, alreadySent: true })).toEqual(["ALREADY_SENT"]);
+  });
+  it("one claim per student, academic year, semester, Mid", () => expect(claimId("s1", "2026-27", 1, 2)).toBe("s1__2026-27__s1__m2"));
+});
+
+describe("delivery", () => {
+  it("maps Treeex statuses", () => {
+    expect(fromTreeexStatus("enqueued")).toBe("SUBMITTED");
+    expect(fromTreeexStatus("delivered")).toBe("DELIVERED");
+    expect(fromTreeexStatus("read")).toBe("READ");
+    expect(fromTreeexStatus("failed")).toBe("FAILED");
+  });
+  it("rolls up the campaign - submitted is never counted as delivered", () => {
+    expect(campaignStatus(countRecipients(["QUEUED", "QUEUED"]), false)).toBe("READY");
+    expect(campaignStatus(countRecipients(["QUEUED", "SUBMITTED"]), true)).toBe("SENDING");
+    expect(campaignStatus(countRecipients(["SUBMITTED", "DELIVERED"]), true)).toBe("SUBMITTED");
+    expect(campaignStatus(countRecipients(["DELIVERED", "READ"]), true)).toBe("DELIVERED");
+    expect(campaignStatus(countRecipients(["DELIVERED", "FAILED"]), true)).toBe("PARTIALLY_DELIVERED");
+    expect(campaignStatus(countRecipients(["FAILED"]), true)).toBe("FAILED");
+  });
+  it("retries only failed messages that may be retried", () => {
+    expect(canRetry({ status: "FAILED", messageId: "m", errorCode: "130429", isRetryable: true })).toBe(true);
+    expect(canRetry({ status: "FAILED", messageId: "m", errorCode: "131026", isRetryable: null })).toBe(false); // not on WhatsApp
+    expect(canRetry({ status: "FAILED", messageId: "m", errorCode: null, isRetryable: false })).toBe(false);
+    expect(canRetry({ status: "FAILED", messageId: null })).toBe(false); // never sent - nothing to retry
+    expect(canRetry({ status: "DELIVERED", messageId: "m" })).toBe(false);
+    expect(canRetry({ status: "SUBMITTED", messageId: "m" })).toBe(false);
+  });
+});
