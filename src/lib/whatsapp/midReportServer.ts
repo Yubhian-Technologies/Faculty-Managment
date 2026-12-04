@@ -13,7 +13,7 @@ import { getMessage, retryMessage, sendTemplate, TreeexError } from "./treeex";
 import { recipientNumbers, type ContactFields } from "./rules";
 import {
   campaignStatus, canRetry, claimId, countRecipients, fromTreeexStatus, ineligibleReasons, maskNumber,
-  midReportVariables, DEFAULT_MID_REPORT_VARIABLES, FINAL_STATUSES, type CampaignCounts, type CampaignStatus, type Ineligible, type RecipientStatus, type SubjectMark,
+  midReportVariables, fitMidReportVariables, DEFAULT_MID_REPORT_VARIABLES, FINAL_STATUSES, type CampaignCounts, type CampaignStatus, type Ineligible, type RecipientStatus, type SubjectMark,
 } from "./midReport";
 import type { MidReportConfig } from "./midReportConfig";
 import type { MidMarksSheet } from "@/types/midMarks";
@@ -65,7 +65,7 @@ export interface ReportRow {
 }
 
 /** One row per student of the picked sections (the HOD's only): attendance, the Mid's marks, number, eligibility, the template's values (the college's order). */
-export async function loadReportRows(db: Db, collegeId: string, hodUid: string, f: ReportFilters, keys: readonly string[] = DEFAULT_MID_REPORT_VARIABLES, today = istDateKey(new Date())):
+export async function loadReportRows(db: Db, collegeId: string, hodUid: string, f: ReportFilters, keys: readonly string[] = DEFAULT_MID_REPORT_VARIABLES, body = "", today = istDateKey(new Date())):
   Promise<{ rows: ReportRow[]; numbers: Map<string, string> }> {
   const { sections } = await scopedSections(db, collegeId, { kind: "hod", uid: hodUid });
   const mine = sections.filter((s) => s.year === f.year && (f.sectionIds.length === 0 || f.sectionIds.includes(s.id)));
@@ -141,6 +141,10 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
       const claimIds = roster.map((st) => claimId(st.id, f.academicYear, f.semester, f.midNumber));
       const claimDocs = claimIds.length ? await db.getAll(...claimIds.map((id) => claimsCol(db, collegeId).doc(id))) : [];
       const claimed = new Map(claimDocs.filter((d) => d.exists).map((d) => [String(d.get("studentId")), String(d.get("at") ?? "")]));
+      // A message that failed for good (too long, number not on WhatsApp ...) never counts as sent: the HOD can send it again.
+      const held = claimDocs.filter((d) => d.exists && d.get("campaignId"));
+      const recs = held.length ? await db.getAll(...held.map((d) => campaignsCol(db, collegeId).doc(String(d.get("campaignId"))).collection("recipients").doc(String(d.get("studentId"))))) : [];
+      for (const r of recs) if (r.exists && failedForGood(r.data() as Recipient)) claimed.delete(r.id);
 
       for (const st of roster as (StudentRecord & { id: string })[]) {
         if (SKIP_STATUS.has(String(st.status))) continue;
@@ -158,8 +162,8 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
           held: fig.held, attended: fig.attended, percent: fig.pct ?? null,
           marks, expectedSubjects: expected.size, publishedSubjects,
           maskedNumber: maskNumber(to164), eligible: reasons.length === 0, reasons, alreadySentAt,
-          variables: midReportVariables({ studentName: st.name, rollNumber: st.rollNumber ?? "", reportDate: today, held: fig.held, attended: fig.attended, percent: fig.pct ?? null, midNumber: f.midNumber, marks,
-            classInCharge: inchargeOf.get(sec.id) ?? "", classInChargeMobile: mobileOf.get(inchargeUidOf.get(sec.id) ?? "") ?? "", hodName, hodMobile: mobileOf.get(hodUid) ?? "", section: sec.label, sectionName: sec.name, courseName: courseNameOf.get(sec.courseId) ?? "", branch: sec.department, year: sec.year, semester: f.semester, academicYear: f.academicYear, collegeName }, keys),
+          variables: fitMidReportVariables(body, keys, midReportVariables({ studentName: st.name, rollNumber: st.rollNumber ?? "", reportDate: today, held: fig.held, attended: fig.attended, percent: fig.pct ?? null, midNumber: f.midNumber, marks,
+            classInCharge: inchargeOf.get(sec.id) ?? "", classInChargeMobile: mobileOf.get(inchargeUidOf.get(sec.id) ?? "") ?? "", hodName, hodMobile: mobileOf.get(hodUid) ?? "", section: sec.label, sectionName: sec.name, courseName: courseNameOf.get(sec.courseId) ?? "", branch: sec.department, year: sec.year, semester: f.semester, academicYear: f.academicYear, collegeName }, keys), marks),
         });
       }
     }));
@@ -195,7 +199,7 @@ export interface Recipient {
 export async function createCampaign(db: Db, collegeId: string, actor: { uid: string; name: string }, config: MidReportConfig, f: ReportFilters, studentIds: string[], resend?: { reason: string }) {
   if (!studentIds.length) throw new MidReportError("Select at least one student.");
   if (resend && !resend.reason.trim()) throw new MidReportError("Enter the reason for sending again.");
-  const { rows, numbers } = await loadReportRows(db, collegeId, actor.uid, f, config.variables);
+  const { rows, numbers } = await loadReportRows(db, collegeId, actor.uid, f, config.variables, config.body);
   const byId = new Map(rows.map((r) => [r.studentId, r]));
   const picked = studentIds.map((id) => byId.get(id)).filter((r): r is ReportRow => !!r);
   if (picked.length !== studentIds.length) throw new MidReportError("A selected student is not in your sections. Fetch the reports again.", 403);
@@ -217,7 +221,10 @@ export async function createCampaign(db: Db, collegeId: string, actor: { uid: st
   await db.runTransaction(async (tx) => {
     const claimRefs = picked.map((r) => claimsCol(db, collegeId).doc(claimId(r.studentId, f.academicYear, f.semester, f.midNumber)));
     const claims = await tx.getAll(...claimRefs);
-    const taken = claims.filter((c) => c.exists);
+    const held = claims.filter((c) => c.exists && c.get("campaignId"));
+    const recs = held.length ? await tx.getAll(...held.map((c) => campaignsCol(db, collegeId).doc(String(c.get("campaignId"))).collection("recipients").doc(String(c.get("studentId"))))) : [];
+    const free = new Set(recs.filter((r) => r.exists && failedForGood(r.data() as Recipient)).map((r) => r.id));
+    const taken = claims.filter((c) => c.exists && !free.has(String(c.get("studentId"))));
     if (taken.length && !resend) throw new MidReportError(`${taken.length} student(s) were just sent by someone else. Fetch the reports again.`, 409);
     tx.set(ref, campaign);
     picked.forEach((r, i) => {
@@ -232,6 +239,9 @@ export async function createCampaign(db: Db, collegeId: string, actor: { uid: st
   });
   return campaign;
 }
+
+/** Failed and can't be retried (a permanent WhatsApp error, or Treeex refused the retry). */
+const failedForGood = (r: Recipient) => r.status === "FAILED" && !canRetry(r);
 
 async function recipients(db: Db, collegeId: string, campaignId: string) {
   return (await campaignsCol(db, collegeId).doc(campaignId).collection("recipients").get()).docs.map((d) => d.data() as Recipient);
