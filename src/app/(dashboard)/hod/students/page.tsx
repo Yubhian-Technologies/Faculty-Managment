@@ -1279,6 +1279,7 @@ function HodStudentsContent() {
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <StudentsViewTabs tabs={HOD_VIEWS} value={view} onChange={changeView} />
+          <Button variant="outline" asChild><Link href="/hod/students/batches">Lab Batches</Link></Button>
           <Button variant="outline" asChild><Link href="/hod/semester-promotion">Semester Promotion</Link></Button>
           <Button variant="outline" asChild><Link href="/hod/detained-students">Detained &amp; Discontinued</Link></Button>
         </div>
