@@ -1,7 +1,7 @@
 // HOD Day Report - pure helpers (unit-tested in hodDayReport.test.ts). The day itself is the HOD dashboard's day
 // (hodDashboardServer.loadDashDay); these turn it into the report's numbers and roll many days up into History.
 
-import type { ClassCell } from "./hodDashboard";
+import { cellPosters, type ClassCell } from "./hodDashboard";
 
 export const MAX_HISTORY_DAYS = 31;
 export const MAX_DAYS_BACK = 400;
@@ -90,7 +90,7 @@ export function rollUpHistory(days: DayLike[], adjustments: AdjustmentRow[], per
     for (const c of Object.values(d.classes.cells)) {
       if (!c.faculty || (c.status !== "POSTED" && c.status !== "OVERDUE")) continue;
       // A period several teach (a shared lab): posted = credited to who marked it; not posted = each of them.
-      for (const name of c.status === "POSTED" ? [c.faculty] : [c.faculty, ...(c.sharedWith ?? [])]) {
+      for (const name of c.status === "POSTED" ? cellPosters(c) : [c.faculty, ...(c.sharedWith ?? [])]) {
         const x = f(name);
         x.due += 1;
         if (c.status === "POSTED") x.posted += 1; else x.notPosted += 1;
