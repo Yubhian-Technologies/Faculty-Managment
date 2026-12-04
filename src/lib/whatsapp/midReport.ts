@@ -25,6 +25,29 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 /** No new-lines, tabs or 4+ spaces in a template parameter (WhatsApp rule); never empty. */
 export const clean = (v: unknown) => String(v ?? "").replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim() || "-";
 
+/** A programme's usual short form ("Bachelor of Technology" -> "B.Tech"); a name not listed stays as it is. */
+export function degreeShort(name: string | undefined): string {
+  const n = String(name ?? "").trim();
+  const key = n.toLowerCase().replace(/[^a-z]/g, "");
+  const known: Record<string, string> = {
+    bacheloroftechnology: "B.Tech", btech: "B.Tech", masteroftechnology: "M.Tech", mtech: "M.Tech",
+    bachelorofengineering: "B.E", masterofbusinessadministration: "MBA", mba: "MBA",
+    masterofcomputerapplications: "MCA", mca: "MCA", bachelorofcomputerapplications: "BCA", bca: "BCA",
+    bachelorofpharmacy: "B.Pharm", bpharm: "B.Pharm", bpharmacy: "B.Pharm", masterofpharmacy: "M.Pharm", mpharm: "M.Pharm",
+    doctorofpharmacy: "Pharm.D", pharmd: "Pharm.D", bachelorofscience: "B.Sc", bsc: "B.Sc", masterofscience: "M.Sc", msc: "M.Sc",
+    bachelorofcommerce: "B.Com", bcom: "B.Com", bachelorofarts: "B.A", bachelorofbusinessadministration: "BBA", bba: "BBA",
+  };
+  return known[key] ?? n;
+}
+
+/** "I B.Tech-I Sem.- CSE-A": year of study, the programme's short form, the semester of that year, the section. */
+export function classSectionOf(year: number | undefined, courseName: string | undefined, semester: number | undefined, sectionName: string | undefined): string {
+  if (!year) return clean(sectionName);
+  const semInYear = semester ? ((semester - 1) % 2) + 1 : 0;
+  const head = [ROMAN[year] ?? String(year), degreeShort(courseName)].filter(Boolean).join(" ");
+  return clean(`${head}${semInYear ? `-${ROMAN[semInYear]} Sem.` : ""}${sectionName ? `- ${sectionName}` : ""}`);
+}
+
 /** The college's attendance bands: below 65% shortage, 65% up to (not incl.) 75% condonation, 75% and above good. */
 export function attendanceStatusOf(percent: number | null): string {
   const p = percent ?? 0;
@@ -72,6 +95,7 @@ export const MID_REPORT_VALUES = [
   { key: "section", label: "Section", sample: "CSE-A" },
   { key: "branch", label: "Branch (department)", sample: "Computer Science and Engineering" },
   { key: "yearSemester", label: "Year and semester", sample: "I Year, Semester I" },
+  { key: "classSection", label: "Class (I B.Tech-I Sem.- CSE-A)", sample: "I B.Tech-I Sem.- CSE-A" },
   { key: "academicYear", label: "Academic year", sample: "2026-27" },
   { key: "collegeName", label: "College name", sample: "Vishnu Women's University" },
 ] as const;
@@ -88,7 +112,7 @@ const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
 /** Every value of one student, cleaned (no new-lines - a WhatsApp rule); `keys` = the college's order. */
 export function midReportVariables(v: {
   studentName: string; rollNumber: string; reportDate: string; held: number; attended: number; percent: number | null; midNumber: number; marks: SubjectMark[];
-  classInCharge?: string; classInChargeMobile?: string; hodName?: string; hodMobile?: string; section?: string; branch?: string; year?: number; semester?: number; academicYear?: string; collegeName?: string;
+  classInCharge?: string; classInChargeMobile?: string; hodName?: string; hodMobile?: string; section?: string; sectionName?: string; courseName?: string; branch?: string; year?: number; semester?: number; academicYear?: string; collegeName?: string;
 }, keys: readonly string[] = DEFAULT_MID_REPORT_VARIABLES): string[] {
   const semInYear = v.semester ? ((v.semester - 1) % 2) + 1 : 0;
   const all: Record<MidReportValueKey, string> = {
@@ -109,6 +133,7 @@ export function midReportVariables(v: {
     section: clean(v.section),
     branch: clean(v.branch),
     yearSemester: v.year ? `${ROMAN[v.year] ?? v.year} Year${semInYear ? `, Semester ${ROMAN[semInYear]}` : ""}` : "-",
+    classSection: classSectionOf(v.year, v.courseName, v.semester, v.sectionName),
     academicYear: clean(v.academicYear),
     collegeName: clean(v.collegeName),
   };
