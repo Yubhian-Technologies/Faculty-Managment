@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { absentToday, buildVariables, cleanCollegeSettings, cleanTemplates, dmyOf, dueNow, readCollegeSettings, recipientNumbers, toE164 } from "./rules";
+import {
+  absenceStreak, absentPeriodLine, classLabelOf, DEFAULT_TEMPLATES, MESSAGE_KINDS, pctNumber, previousMonth, VARIABLE_KEYS,
+  absentToday, buildVariables, cleanCollegeSettings, cleanTemplates, dmyOf, dueNow, readCollegeSettings, recipientNumbers, toE164 } from "./rules";
 
 describe("whatsapp rules", () => {
   it("formats Indian mobiles as E.164 and refuses the rest", () => {
@@ -33,9 +35,10 @@ describe("whatsapp rules", () => {
       { periodNumber: 2, subjectName: "Maths", entries: [{ studentId: "a", status: "ABSENT" }, { studentId: "b", status: "ABSENT" }, { studentId: "c", status: "ABSENT" }] },
       { periodNumber: 3, subjectName: "Physics", entries: [{ studentId: "a", status: "ABSENT" }, { studentId: "b", status: "PRESENT" }, { studentId: "c", status: null }] },
     ], 1);
-    expect(m.get("a")).toEqual({ held: 3, absent: 3, subjects: ["Physics", "Maths"] });
-    expect(m.get("b")).toEqual({ held: 3, absent: 1, subjects: ["Maths"] });
-    expect(m.get("c")).toEqual({ held: 1, absent: 1, subjects: ["Maths"] });
+    expect(m.get("a")).toMatchObject({ held: 3, absent: 3, subjects: ["Physics", "Maths"] });
+    expect(absentPeriodLine(m.get("a")!.periods)).toBe("P1 - Physics, P2 - Maths, P3 - Physics");
+    expect(m.get("b")).toMatchObject({ held: 3, absent: 1, subjects: ["Maths"] });
+    expect(m.get("c")).toMatchObject({ held: 1, absent: 1, subjects: ["Maths"] });
     expect([...absentToday([{ entries: [{ studentId: "b", status: "ABSENT" }, { studentId: "a", status: "ABSENT" }] }, { entries: [{ studentId: "a", status: "ABSENT" }] }], 2).keys()]).toEqual(["a"]);
   });
 
@@ -59,5 +62,58 @@ describe("whatsapp rules", () => {
     expect(cleanCollegeSettings({ ...good, LOW_ATTENDANCE: { ...good.LOW_ATTENDANCE, threshold: 20 } }).ok).toBe(false);
     expect(readCollegeSettings(undefined).ABSENT_TODAY).toEqual({ enabled: false, time: "16:30", minAbsentPeriods: 1 });
     expect(readCollegeSettings({ LOW_ATTENDANCE: { enabled: true, time: "9", day: 9, lastRunDate: "2026-11-30" } }).LOW_ATTENDANCE).toEqual({ enabled: true, time: "10:00", day: 1, threshold: 75, lastRunDate: "2026-11-30" });
+  });
+
+  it("finds the run of whole days absent ending on the latest class day", () => {
+    const d = (date: string, marked: boolean, present: boolean) => ({ date, marked, present });
+    expect(absenceStreak([d("2026-12-01", true, true), d("2026-12-02", true, false), d("2026-12-03", true, false), d("2026-12-04", true, false)]))
+      .toEqual({ count: 3, from: "2026-12-02", to: "2026-12-04" });
+    // a day they weren't marked in is skipped, not a break
+    expect(absenceStreak([d("2026-12-02", true, false), d("2026-12-03", false, false), d("2026-12-04", true, false)]).count).toBe(2);
+    // present (or on duty) on the latest day = no run
+    expect(absenceStreak([d("2026-12-03", true, false), d("2026-12-04", true, true)])).toEqual({ count: 0, from: null, to: null });
+  });
+
+  it("works out the previous month and the class label", () => {
+    expect(previousMonth("2026-12-01")).toEqual({ from: "2026-11-01", to: "2026-11-30", label: "November 2026", key: "2026-11" });
+    expect(previousMonth("2027-01-05")).toEqual({ from: "2026-12-01", to: "2026-12-31", label: "December 2026", key: "2026-12" });
+    expect(previousMonth("2028-03-01").to).toBe("2028-02-29");
+    expect(classLabelOf(1, "B.Tech", 2)).toBe("I Year B.Tech, Semester II");
+    expect(classLabelOf(3, "", null)).toBe("III Year");
+    expect(pctNumber(68.4237)).toBe("68.42");
+    expect(pctNumber(null)).toBe("0.00");
+  });
+
+  it("is due monthly on or after its day, once that month", () => {
+    const s = { enabled: true, time: "10:00", dayOfMonth: 3 };
+    expect(dueNow("MONTHLY_STATEMENT", s, { date: "2026-12-02", time: "11:00", weekday: 3 })).toBe(false);
+    expect(dueNow("MONTHLY_STATEMENT", s, { date: "2026-12-03", time: "09:59", weekday: 4 })).toBe(false);
+    expect(dueNow("MONTHLY_STATEMENT", s, { date: "2026-12-03", time: "10:00", weekday: 4 })).toBe(true);
+    expect(dueNow("MONTHLY_STATEMENT", s, { date: "2026-12-09", time: "10:00", weekday: 3 })).toBe(true); // missed day still runs
+    expect(dueNow("MONTHLY_STATEMENT", { ...s, lastRunDate: "2026-12-03" }, { date: "2026-12-09", time: "10:00", weekday: 3 })).toBe(false);
+    expect(dueNow("CONSECUTIVE_ABSENCE", { enabled: true, time: "17:00", days: 3 }, { date: "2026-12-04", time: "17:00", weekday: 5 })).toBe(true);
+  });
+
+  it("never puts a line break or tab in a value", () => {
+    expect(buildVariables(["a", "b"], { a: "P1 - Physics\nP2 - Maths", b: "x\ty" })).toEqual(["P1 - Physics P2 - Maths", "x y"]);
+  });
+
+  it("starts each message from the approved template, every variable a value it can fill", () => {
+    for (const k of MESSAGE_KINDS) {
+      const keys = new Set(VARIABLE_KEYS[k].map((v) => v.key));
+      for (const v of DEFAULT_TEMPLATES[k].variables) expect(keys.has(v), `${k}: ${v}`).toBe(true);
+      expect(cleanTemplates({ [k]: DEFAULT_TEMPLATES[k] }).ok).toBe(true);
+    }
+    expect(DEFAULT_TEMPLATES.MONTHLY_STATEMENT.variables).toHaveLength(10);
+    expect(DEFAULT_TEMPLATES.ABSENT_TODAY.template).toBe("period_wise_absence_alert");
+  });
+
+  it("checks the two new messages' settings", () => {
+    const base = { recipients: "PARENT", ABSENT_TODAY: { time: "16:30", minAbsentPeriods: 1 }, LOW_ATTENDANCE: { time: "10:00", day: 1, threshold: 75 } };
+    expect(cleanCollegeSettings({ ...base, CONSECUTIVE_ABSENCE: { time: "17:00", days: 1 } }).ok).toBe(false);
+    expect(cleanCollegeSettings({ ...base, MONTHLY_STATEMENT: { time: "10:00", dayOfMonth: 31 } }).ok).toBe(false);
+    const ok = cleanCollegeSettings({ ...base, CONSECUTIVE_ABSENCE: { enabled: true, time: "17:00", days: 4 }, MONTHLY_STATEMENT: { time: "09:00", dayOfMonth: 2 } });
+    expect(ok.ok && ok.value.CONSECUTIVE_ABSENCE).toEqual({ enabled: true, time: "17:00", days: 4 });
+    expect(readCollegeSettings({}).MONTHLY_STATEMENT).toEqual({ enabled: false, time: "10:00", dayOfMonth: 1 });
   });
 });
