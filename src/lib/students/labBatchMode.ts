@@ -28,6 +28,8 @@ export interface LabBatchMode {
   batchByFaculty: Record<string, string>;
   /** labPeriodKey(day, period) -> the batch this lab takes in that period (two labs side by side). */
   batchByPeriod?: Record<string, string>;
+  /** labPeriodKey(day, period) -> facultyMembers doc id -> the batch that faculty takes (one lab shared by two faculty). */
+  batchByPeriodFaculty?: Record<string, Record<string, string>>;
 }
 
 /** Key of one timetable period in SectionLabBatchSetting.batchByPeriod. */
@@ -51,7 +53,11 @@ export async function loadLabBatchModes(
   for (const s of snaps) {
     if (!s.exists) continue;
     const d = s.data() as SectionLabBatchSetting;
-    out.set(s.id, { batchWise: d.batchWise !== false, batchByFaculty: d.batchByFaculty ?? {}, ...(d.batchByPeriod ? { batchByPeriod: d.batchByPeriod } : {}) });
+    out.set(s.id, {
+      batchWise: d.batchWise !== false, batchByFaculty: d.batchByFaculty ?? {},
+      ...(d.batchByPeriod ? { batchByPeriod: d.batchByPeriod } : {}),
+      ...(d.batchByPeriodFaculty ? { batchByPeriodFaculty: d.batchByPeriodFaculty } : {}),
+    });
   }
   return out;
 }
@@ -75,7 +81,12 @@ export function effectiveLabBatch(
   at?: { day: string; periodNumber: number },
 ): string | undefined {
   const mode = sectionId && subjectId ? modes.get(labBatchSettingId(sectionId, subjectId)) : undefined;
-  const chosen = at ? mode?.batchByPeriod?.[labPeriodKey(at.day, at.periodNumber)] : undefined;
+  const periodKey = at ? labPeriodKey(at.day, at.periodNumber) : undefined;
+  // One lab shared by two faculty: this faculty's own batch for this very period wins first.
+  // Only while the lab is set to batch wise; switching it to "no batch" / "as scheduled" stops the split.
+  const byFaculty = periodKey && facultyId && mode?.batchWise ? mode.batchByPeriodFaculty?.[periodKey]?.[facultyId] : undefined;
+  if (byFaculty) return byFaculty;
+  const chosen = periodKey ? mode?.batchByPeriod?.[periodKey] : undefined;
   if (chosen) return chosen;
   if (pinned && slotLabBatch) return slotLabBatch;
   if (!mode) return slotLabBatch || undefined;

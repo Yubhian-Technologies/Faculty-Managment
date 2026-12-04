@@ -132,6 +132,8 @@ export function planPlacement(
       ...(target.batch ? { batch: target.batch } : {}),
       // A lab batch belongs to the section it was set in.
       labBatch: "",
+      // They rejoin in the semester they missed (never a number behind it).
+      ...(missed ? { currentSemester: missed, semesterPromotedAt: opts.now } : {}),
       updatedAt: opts.now,
     },
   };
