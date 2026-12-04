@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   campaignStatus, canRetry, claimId, countRecipients, fromTreeexStatus, ineligibleReasons, maskNumber,
-  attendanceStatusOf, midReportVariables, midTotalOf, subjectMarksLine,
+  attendanceStatusOf, classSectionOf, midReportVariables, midTotalOf, subjectMarksLine,
 } from "./midReport";
 
 describe("HOD WhatsApp Mid report - variables", () => {
@@ -92,5 +92,13 @@ describe("attendance status and Mid total", () => {
   it("adds every subject, absent as 0", () => {
     expect(midTotalOf([{ name: "A", total: 43, outOf: 50, absent: false }, { name: "B", total: null, outOf: 50, absent: true }, { name: "C", total: 36.5, outOf: 50, absent: false }])).toBe("79.5/150");
     expect(midTotalOf([])).toBe("-");
+  });
+});
+
+describe("class label", () => {
+  it("I B.Tech-I Sem.- CSE-A", () => {
+    expect(classSectionOf(1, "Bachelor of Technology", 1, "CSE-A")).toBe("I B.Tech-I Sem.- CSE-A");
+    expect(classSectionOf(2, "Master of Business Administration", 4, "A")).toBe("II MBA-II Sem.- A");
+    expect(classSectionOf(3, "B.Tech", 6, "CE")).toBe("III B.Tech-II Sem.- CE");
   });
 });

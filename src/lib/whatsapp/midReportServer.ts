@@ -80,11 +80,13 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
   const numbers = new Map<string, string>();
   // Values only some colleges' templates use - read only when picked (Super Admin > HOD WhatsApp Notifications).
   const wants = (k: string) => keys.includes(k);
-  const [inchargeDocs, hodDoc, collegeDoc] = await Promise.all([
+  const [inchargeDocs, hodDoc, collegeDoc, courseDocs] = await Promise.all([
     (wants("classInCharge") || wants("classInChargeMobile")) && mine.length ? db.getAll(...mine.map((x) => college.collection("sections").doc(x.id))) : Promise.resolve([]),
     wants("hodName") ? college.collection("users").doc(hodUid).get() : null,
     wants("collegeName") ? college.get() : null,
+    wants("classSection") && mine.length ? db.getAll(...[...new Set(mine.map((x) => x.courseId).filter(Boolean))].map((id) => college.collection("courses").doc(id))) : Promise.resolve([]),
   ]);
+  const courseNameOf = new Map(courseDocs.map((d) => [d.id, String(d.get("name") ?? "")]));
   const inchargeOf = new Map(inchargeDocs.map((d) => [d.id, String(d.get("facultyInchargeName") ?? "")]));
   const hodName = String(hodDoc?.get("name") ?? "");
   // Mobiles of the class in-charges (Section.facultyInchargeUid = their login) and the sending HOD: the faculty
@@ -157,7 +159,7 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
           marks, expectedSubjects: expected.size, publishedSubjects,
           maskedNumber: maskNumber(to164), eligible: reasons.length === 0, reasons, alreadySentAt,
           variables: midReportVariables({ studentName: st.name, rollNumber: st.rollNumber ?? "", reportDate: today, held: fig.held, attended: fig.attended, percent: fig.pct ?? null, midNumber: f.midNumber, marks,
-            classInCharge: inchargeOf.get(sec.id) ?? "", classInChargeMobile: mobileOf.get(inchargeUidOf.get(sec.id) ?? "") ?? "", hodName, hodMobile: mobileOf.get(hodUid) ?? "", section: sec.label, branch: sec.department, year: sec.year, semester: f.semester, academicYear: f.academicYear, collegeName }, keys),
+            classInCharge: inchargeOf.get(sec.id) ?? "", classInChargeMobile: mobileOf.get(inchargeUidOf.get(sec.id) ?? "") ?? "", hodName, hodMobile: mobileOf.get(hodUid) ?? "", section: sec.label, sectionName: sec.name, courseName: courseNameOf.get(sec.courseId) ?? "", branch: sec.department, year: sec.year, semester: f.semester, academicYear: f.academicYear, collegeName }, keys),
         });
       }
     }));
