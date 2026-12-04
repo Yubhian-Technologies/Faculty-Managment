@@ -28,20 +28,61 @@ export const clean = (v: unknown) => String(v ?? "").replace(/[\r\n\t]+/g, " ").
 /** "29/11/2026" from "2026-11-29". */
 export const dmyOf = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso);
 
-/** The 8 variables, in the approved order. */
+/**
+ * Every value a college's template may use. The Super Admin picks, per college, what fills {{1}}, {{2}} ...
+ * (`MidReportConfig.variables`); the default is the first 8 in this order (the VWU template).
+ */
+export const MID_REPORT_VALUES = [
+  { key: "studentName", label: "Student name", sample: "K. Anjali" },
+  { key: "rollNumber", label: "Regd. No", sample: "26BV1A05A1" },
+  { key: "reportDate", label: "Date (as on)", sample: "04/12/2026" },
+  { key: "held", label: "Classes held", sample: "198" },
+  { key: "attended", label: "Classes attended", sample: "166" },
+  { key: "percent", label: "Aggregate attendance % (number)", sample: "83.84" },
+  { key: "midLabel", label: "Mid (MID-1 / MID-2)", sample: "MID-1" },
+  { key: "subjectMarks", label: "Subject-wise Mid marks (one line)", sample: "Linear Algebra for AI: 43/50 | Physics for AI: 36/50 | English for Skill Enhancement: 44/50" },
+  { key: "classInCharge", label: "Class in-charge name", sample: "Mrs. K. Kiranmai Devi" },
+  { key: "hodName", label: "HOD name (who sends it)", sample: "Dr. J. Kadali" },
+  { key: "section", label: "Section", sample: "CSE-A" },
+  { key: "branch", label: "Branch (department)", sample: "Computer Science and Engineering" },
+  { key: "yearSemester", label: "Year and semester", sample: "I Year, Semester I" },
+  { key: "academicYear", label: "Academic year", sample: "2026-27" },
+  { key: "collegeName", label: "College name", sample: "Vishnu Women's University" },
+] as const;
+export type MidReportValueKey = (typeof MID_REPORT_VALUES)[number]["key"];
+export const MID_REPORT_VALUE_KEYS = MID_REPORT_VALUES.map((v) => v.key) as MidReportValueKey[];
+export const DEFAULT_MID_REPORT_VARIABLES: MidReportValueKey[] = ["studentName", "rollNumber", "reportDate", "held", "attended", "percent", "midLabel", "subjectMarks"];
+export const MAX_MID_REPORT_VARIABLES = 15;
+export const midReportValueLabel = (k: string) => MID_REPORT_VALUES.find((v) => v.key === k)?.label ?? k;
+/** The sample value of each picked key (the Super Admin's preview and test message). */
+export const sampleMidReportVariables = (keys: readonly string[]) => keys.map((k) => MID_REPORT_VALUES.find((v) => v.key === k)?.sample ?? "-");
+
+const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
+
+/** Every value of one student, cleaned (no new-lines - a WhatsApp rule); `keys` = the college's order. */
 export function midReportVariables(v: {
   studentName: string; rollNumber: string; reportDate: string; held: number; attended: number; percent: number | null; midNumber: number; marks: SubjectMark[];
-}): string[] {
-  return [
-    clean(v.studentName),
-    clean(v.rollNumber),
-    dmyOf(v.reportDate),
-    String(v.held),
-    String(v.attended),
-    v.percent == null ? "0.00" : v.percent.toFixed(2),
-    `MID-${v.midNumber}`,
-    subjectMarksLine(v.marks),
-  ];
+  classInCharge?: string; hodName?: string; section?: string; branch?: string; year?: number; semester?: number; academicYear?: string; collegeName?: string;
+}, keys: readonly string[] = DEFAULT_MID_REPORT_VARIABLES): string[] {
+  const semInYear = v.semester ? ((v.semester - 1) % 2) + 1 : 0;
+  const all: Record<MidReportValueKey, string> = {
+    studentName: clean(v.studentName),
+    rollNumber: clean(v.rollNumber),
+    reportDate: dmyOf(v.reportDate),
+    held: String(v.held),
+    attended: String(v.attended),
+    percent: v.percent == null ? "0.00" : v.percent.toFixed(2),
+    midLabel: `MID-${v.midNumber}`,
+    subjectMarks: subjectMarksLine(v.marks),
+    classInCharge: clean(v.classInCharge),
+    hodName: clean(v.hodName),
+    section: clean(v.section),
+    branch: clean(v.branch),
+    yearSemester: v.year ? `${ROMAN[v.year] ?? v.year} Year${semInYear ? `, Semester ${ROMAN[semInYear]}` : ""}` : "-",
+    academicYear: clean(v.academicYear),
+    collegeName: clean(v.collegeName),
+  };
+  return keys.map((k) => all[k as MidReportValueKey] ?? "-");
 }
 
 /** "98XXXXXX10" style mask for screens: never the full number outside the server. */

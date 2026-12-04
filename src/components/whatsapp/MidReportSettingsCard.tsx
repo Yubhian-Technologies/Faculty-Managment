@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MessageCircle, Pencil } from "lucide-react";
+import { MessageCircle, Pencil, Plus, X } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
 import { formatDateTime } from "@/lib/utils";
-import { SAMPLE_MID_REPORT_VARIABLES, type MidReportConfig } from "@/lib/whatsapp/midReportConfig";
+import { bodyVariableCount, sampleMidReportVariables, type MidReportConfig } from "@/lib/whatsapp/midReportConfig";
+import { MAX_MID_REPORT_VARIABLES, MID_REPORT_VALUES, type MidReportValueKey } from "@/lib/whatsapp/midReport";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MessagePreview } from "@/components/whatsapp/hod/MessagePreview";
 
 // Super Admin > Settings > HOD WhatsApp Notifications (attendance + Mid marks to parents): college by college, on / off
@@ -41,6 +43,14 @@ export function MidReportSettingsCard() {
 
   const open = (r: Row) => { setEdit(r); setForm({ ...r.config }); setTest({ to: "" }); };
   const set = (patch: Partial<MidReportConfig>) => form && setForm({ ...form, ...patch });
+  const setVar = (i: number, k: MidReportValueKey) => form && set({ variables: form.variables.map((x, j) => (j === i ? k : x)) });
+  // Pasting the approved text with more {{n}} than values adds empty rows to choose (never removes a chosen one).
+  const onBody = (body: string) => {
+    if (!form) return;
+    const n = Math.min(bodyVariableCount(body), MAX_MID_REPORT_VARIABLES);
+    const variables = n > form.variables.length ? [...form.variables, ...Array.from({ length: n - form.variables.length }, () => "" as MidReportValueKey)] : form.variables;
+    setForm({ ...form, body, variables });
+  };
 
   async function save() {
     if (!edit || !form) return;
@@ -129,13 +139,34 @@ export function MidReportSettingsCard() {
                 <div className="space-y-1.5"><Label>Channel ID</Label><Input value={form.channelId} onChange={(e) => set({ channelId: e.target.value })} placeholder="618e486b-7d85-442c-8b26-d654e9fc2564" className="font-mono text-xs" /></div>
                 <div className="space-y-1.5"><Label>Language</Label><Input value={form.languageCode} onChange={(e) => set({ languageCode: e.target.value })} className="w-28" /></div>
                 <div className="space-y-1.5"><Label>Header</Label><Input value={form.header} onChange={(e) => set({ header: e.target.value })} maxLength={60} /></div>
-                <div className="space-y-1.5"><Label>Message Text (with {"{{1}}"} to {"{{8}}"})</Label><Textarea value={form.body} onChange={(e) => set({ body: e.target.value })} rows={10} className="font-mono text-xs" /></div>
+                <div className="space-y-1.5">
+                  <Label>Message Text (with {"{{1}}"} to {`{{${form.variables.length}}}`})</Label>
+                  <Textarea value={form.body} onChange={(e) => onBody(e.target.value)} rows={10} className="font-mono text-xs" />
+                </div>
                 <div className="space-y-1.5"><Label>Footer</Label><Input value={form.footer} onChange={(e) => set({ footer: e.target.value })} maxLength={60} /></div>
-                <p className="text-xs text-muted-foreground">{"{{1}}"} name · {"{{2}}"} Regd. No · {"{{3}}"} date · {"{{4}}"} classes held · {"{{5}}"} attended · {"{{6}}"} aggregate % · {"{{7}}"} MID-1 / MID-2 · {"{{8}}"} subject-wise marks</p>
+                <div className="space-y-2 rounded-md border p-3">
+                  <p className="text-sm font-medium">Values in the Message</p>
+                  <p className="text-xs text-muted-foreground">What fills each {"{{n}}"}, in the order the template was approved.</p>
+                  {form.variables.map((k, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <span className="w-12 shrink-0 font-mono text-xs">{`{{${i + 1}}}`}</span>
+                      <Select value={k || undefined} onValueChange={(v) => setVar(i, v as MidReportValueKey)}>
+                        <SelectTrigger className="h-8 text-xs" aria-label={`Value for {{${i + 1}}}`}><SelectValue placeholder="Choose a value" /></SelectTrigger>
+                        <SelectContent>{MID_REPORT_VALUES.map((v) => <SelectItem key={v.key} value={v.key}>{v.label}</SelectItem>)}</SelectContent>
+                      </Select>
+                      {i === form.variables.length - 1 && form.variables.length > 1 && (
+                        <Button type="button" size="icon" variant="ghost" className="h-8 w-8" onClick={() => set({ variables: form.variables.slice(0, -1) })} aria-label="Remove the last value"><X className="h-4 w-4" /></Button>
+                      )}
+                    </div>
+                  ))}
+                  {form.variables.length < MAX_MID_REPORT_VARIABLES && (
+                    <Button type="button" size="sm" variant="outline" onClick={() => set({ variables: [...form.variables, "" as MidReportValueKey] })}><Plus className="mr-1 h-3.5 w-3.5" />Add Value</Button>
+                  )}
+                </div>
               </div>
               <div className="space-y-3">
                 <p className="text-sm font-medium">Message Preview</p>
-                <MessagePreview variables={SAMPLE_MID_REPORT_VARIABLES} message={{ header: form.header, body: form.body || "(enter the message text)", footer: form.footer }} />
+                <MessagePreview variables={sampleMidReportVariables(form.variables)} message={{ header: form.header, body: form.body || "(enter the message text)", footer: form.footer }} />
                 <div className="space-y-2 rounded-md border p-3">
                   <p className="text-sm font-medium">Send Test Message</p>
                   <p className="text-xs text-muted-foreground">Sends one message with the sample values using this college&apos;s <b>saved</b> Template ID and Channel ID{savedIds ? "" : " (save them first)"}.</p>
