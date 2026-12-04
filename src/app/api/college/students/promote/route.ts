@@ -10,6 +10,8 @@ import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import type { Firestore } from "firebase-admin/firestore";
 import { invalidPromotion, notInFinalYear, notInSourceSection } from "@/lib/students/promotionRules";
 import { setStudentLoginActive } from "@/lib/students/provisionLogin";
+import { firstSemesterOf } from "@/lib/students/semesterPromotion";
+import { loadEffectiveTiming } from "@/lib/college/semester";
 import type { Section, StudentRecord } from "@/types";
 
 const MAX_STUDENTS_PER_CALL = 400;
@@ -128,6 +130,10 @@ export async function POST(request: Request) {
     const finalYearFor = (student: StudentRecord) =>
       courseInfo.get(graduationSource?.courseId ?? student.courseId ?? "")?.durationYears;
 
+    // A promoted student starts the new year in its first semester (when that year has semester dates).
+    const newYearSemester = body.action === "PROMOTE" && targetSection?.courseId
+      ? firstSemesterOf(await loadEffectiveTiming(db, session.collegeId, targetSection.courseId, targetSection.year))
+      : null;
     const now = new Date();
     const batch = new ChunkedBatch(db);
     let updatedCount = 0;
@@ -211,6 +217,7 @@ export async function POST(request: Request) {
           // A lab batch belongs to the section it was set in - a promoted student
           // starts the new year with none (the new section's faculty batches them).
           labBatch: "",
+          ...(newYearSemester ? { currentSemester: newYearSemester, semesterPromotedAt: now } : {}),
           updatedAt: now,
         });
         const history = departmentHistoryEntry(

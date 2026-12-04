@@ -3190,6 +3190,10 @@ export interface StudentRecord {
   detainedUntil?: string | null;
   // The semester they were detained in (no exams or result for it; they study it again with the junior batch).
   detainedSemester?: number;
+  // The semester the student is in, moved only by the Semester Promotion step, the year promotion and placing a
+  // detained student (lib/students/semesterPromotion.ts). Absent = not stored yet (worked out from the dates).
+  currentSemester?: number;
+  semesterPromotedAt?: Timestamp;
   detainedOutAt?: Timestamp; // when they left the section (roster, attendance, marks, strength of the section)
   // Placed to repeat: the batch they were detained from (the "Repeating" tag).
   repeatingFromBatch?: string;
@@ -3547,6 +3551,7 @@ export type AuditAction =
   | "ACADEMIC_YEAR_ADVANCED"
   // Student promotion module
   | "STUDENT_PROMOTED"
+  | "STUDENT_SEMESTER_PROMOTED"
   | "STUDENT_GRADUATED"
   | "STUDENT_SECTION_DISTRIBUTED"
   // Research & Development module - publications/patents/projects/etc. None of
