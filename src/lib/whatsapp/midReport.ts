@@ -25,6 +25,12 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 /** No new-lines, tabs or 4+ spaces in a template parameter (WhatsApp rule); never empty. */
 export const clean = (v: unknown) => String(v ?? "").replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim() || "-";
 
+/** A staff mobile as 10 digits ("+91 98765-43210" -> "9876543210"); other text as typed, "-" when none. */
+export const mobile10 = (v: unknown) => {
+  const d = String(v ?? "").replace(/\D/g, "");
+  return d.length === 12 && d.startsWith("91") ? d.slice(2) : d.length === 11 && d.startsWith("0") ? d.slice(1) : clean(d || v);
+};
+
 /** "29/11/2026" from "2026-11-29". */
 export const dmyOf = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso);
 
@@ -42,7 +48,9 @@ export const MID_REPORT_VALUES = [
   { key: "midLabel", label: "Mid (MID-1 / MID-2)", sample: "MID-1" },
   { key: "subjectMarks", label: "Subject-wise Mid marks (one line)", sample: "Linear Algebra for AI: 43/50 | Physics for AI: 36/50 | English for Skill Enhancement: 44/50" },
   { key: "classInCharge", label: "Class in-charge name", sample: "Mrs. K. Kiranmai Devi" },
+  { key: "classInChargeMobile", label: "Class in-charge mobile", sample: "9876543210" },
   { key: "hodName", label: "HOD name (who sends it)", sample: "Dr. J. Kadali" },
+  { key: "hodMobile", label: "HOD mobile (who sends it)", sample: "9123456780" },
   { key: "section", label: "Section", sample: "CSE-A" },
   { key: "branch", label: "Branch (department)", sample: "Computer Science and Engineering" },
   { key: "yearSemester", label: "Year and semester", sample: "I Year, Semester I" },
@@ -62,7 +70,7 @@ const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
 /** Every value of one student, cleaned (no new-lines - a WhatsApp rule); `keys` = the college's order. */
 export function midReportVariables(v: {
   studentName: string; rollNumber: string; reportDate: string; held: number; attended: number; percent: number | null; midNumber: number; marks: SubjectMark[];
-  classInCharge?: string; hodName?: string; section?: string; branch?: string; year?: number; semester?: number; academicYear?: string; collegeName?: string;
+  classInCharge?: string; classInChargeMobile?: string; hodName?: string; hodMobile?: string; section?: string; branch?: string; year?: number; semester?: number; academicYear?: string; collegeName?: string;
 }, keys: readonly string[] = DEFAULT_MID_REPORT_VARIABLES): string[] {
   const semInYear = v.semester ? ((v.semester - 1) % 2) + 1 : 0;
   const all: Record<MidReportValueKey, string> = {
@@ -75,7 +83,9 @@ export function midReportVariables(v: {
     midLabel: `MID-${v.midNumber}`,
     subjectMarks: subjectMarksLine(v.marks),
     classInCharge: clean(v.classInCharge),
+    classInChargeMobile: mobile10(v.classInChargeMobile),
     hodName: clean(v.hodName),
+    hodMobile: mobile10(v.hodMobile),
     section: clean(v.section),
     branch: clean(v.branch),
     yearSemester: v.year ? `${ROMAN[v.year] ?? v.year} Year${semInYear ? `, Semester ${ROMAN[semInYear]}` : ""}` : "-",
