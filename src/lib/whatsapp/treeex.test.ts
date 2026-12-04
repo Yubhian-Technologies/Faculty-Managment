@@ -21,6 +21,15 @@ beforeEach(() => { process.env.TREEEX_API_KEY = "tx_sk_test"; });
 afterEach(() => { delete process.env.TREEEX_API_KEY; });
 
 describe("treeex client", () => {
+  it("sends by template_id on a channel_id (the documented single-send fields), never the name as well", async () => {
+    const f = fakeFetch([{ status: 202, body: { success: true, message_id: "m-9", status: "enqueued", idempotent_replay: true } }]);
+    const r = await sendTemplate({ to: "+919876543210", templateId: "tpl-uuid", channelId: "ch-uuid", languageCode: "en", variables: ["1", "2"], idempotencyKey: "WAMR-c-s-0" }, { fetcher: f.fn, sleep: noSleep });
+    const body = JSON.parse(String(f.calls[0].init.body));
+    expect(body).toEqual({ to: "+919876543210", template_id: "tpl-uuid", channel_id: "ch-uuid", language_code: "en", variables: ["1", "2"] });
+    expect(headersOf(f.calls[0])["Idempotency-Key"]).toBe("WAMR-c-s-0");
+    expect(r.idempotentReplay).toBe(true);
+  });
+
   it("sends a template to /v1/messages with the key and the idempotency key", async () => {
     const f = fakeFetch([{ status: 202, body: { success: true, message_id: "m-1", status: "enqueued", idempotent_replay: false } }]);
     const r = await sendTemplate({ to: "+919876543210", template: "student_absent", languageCode: "en", variables: ["A", "B"], idempotencyKey: "WA-1" }, { fetcher: f.fn, sleep: noSleep });

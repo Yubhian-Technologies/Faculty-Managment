@@ -1,0 +1,132 @@
+// HOD > WhatsApp Notifications: Student Attendance & Mid Marks to parents, sent ON DEMAND by the HOD (never on a
+// schedule). Pure rules - no Firestore, no network - unit-tested in midReport.test.ts. The server side is
+// midReportServer.ts; the Treeex client is treeex.ts (documented endpoints only).
+
+import { PERMANENT_WA_ERRORS } from "./treeex";
+
+// Each college's template (id, channel, name, language, header / body / footer) is the Super Admin's setting:
+// lib/whatsapp/midReportConfig.ts. Only the 8 values and their order live here.
+
+export interface SubjectMark { name: string; code?: string; total: number | null; outOf: number; absent: boolean }
+
+/**
+ * {{8}}: every subject on ONE line - WhatsApp refuses a template parameter with a new-line or a tab (Meta 132000, a
+ * permanent failure), so "Physics: 36/50 | English: 44/50". AB for absent. Over `max` characters, subjects are
+ * written by their code instead of their name.
+ */
+export function subjectMarksLine(marks: SubjectMark[], max = 1000): string {
+  if (!marks.length) return "-";
+  const part = (m: SubjectMark, useCode: boolean) => `${clean(useCode && m.code ? m.code : m.name)}: ${m.absent ? "AB" : m.total == null ? "-" : `${fmt(m.total)}/${fmt(m.outOf)}`}`;
+  const full = marks.map((m) => part(m, false)).join(" | ");
+  return full.length <= max ? full : marks.map((m) => part(m, true)).join(" | ").slice(0, max);
+}
+
+const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+/** No new-lines, tabs or 4+ spaces in a template parameter (WhatsApp rule); never empty. */
+export const clean = (v: unknown) => String(v ?? "").replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim() || "-";
+
+/** "29/11/2026" from "2026-11-29". */
+export const dmyOf = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso);
+
+/** The 8 variables, in the approved order. */
+export function midReportVariables(v: {
+  studentName: string; rollNumber: string; reportDate: string; held: number; attended: number; percent: number | null; midNumber: number; marks: SubjectMark[];
+}): string[] {
+  return [
+    clean(v.studentName),
+    clean(v.rollNumber),
+    dmyOf(v.reportDate),
+    String(v.held),
+    String(v.attended),
+    v.percent == null ? "0.00" : v.percent.toFixed(2),
+    `MID-${v.midNumber}`,
+    subjectMarksLine(v.marks),
+  ];
+}
+
+/** "98XXXXXX10" style mask for screens: never the full number outside the server. */
+export const maskNumber = (e164: string | null) => (e164 ? `${e164.slice(0, 5)}XXXXX${e164.slice(-3)}` : "");
+
+export type Ineligible = "NO_PARENT_NUMBER" | "MARKS_NOT_PUBLISHED" | "NO_MARKS" | "ALREADY_SENT" | "NO_ATTENDANCE";
+export const INELIGIBLE_LABEL: Record<Ineligible, string> = {
+  NO_PARENT_NUMBER: "No valid parent WhatsApp number",
+  MARKS_NOT_PUBLISHED: "Mid marks not yet published for every subject",
+  NO_MARKS: "No Mid marks for this student",
+  ALREADY_SENT: "Already sent for this Mid",
+  NO_ATTENDANCE: "No attendance in this semester yet",
+};
+
+/** Why a student can't be sent (empty = eligible). Every subject of the Mid must be published (frozen). */
+export function ineligibleReasons(r: { to: string | null; expectedSubjects: number; publishedSubjects: number; hasMarks: boolean; alreadySent: boolean; held: number }): Ineligible[] {
+  const out: Ineligible[] = [];
+  if (!r.to) out.push("NO_PARENT_NUMBER");
+  if (r.expectedSubjects === 0 || r.publishedSubjects < r.expectedSubjects) out.push("MARKS_NOT_PUBLISHED");
+  else if (!r.hasMarks) out.push("NO_MARKS");
+  if (r.held === 0) out.push("NO_ATTENDANCE");
+  if (r.alreadySent) out.push("ALREADY_SENT");
+  return out;
+}
+
+// ── Delivery ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type RecipientStatus = "QUEUED" | "SUBMITTED" | "SENT" | "DELIVERED" | "READ" | "FAILED";
+export const FINAL_STATUSES: RecipientStatus[] = ["DELIVERED", "READ", "FAILED"];
+
+/** Treeex's message status (enqueued / sent / delivered / read / failed) as ours. */
+export function fromTreeexStatus(s: string): RecipientStatus {
+  switch (s) {
+    case "sent": return "SENT";
+    case "delivered": return "DELIVERED";
+    case "read": return "READ";
+    case "failed": return "FAILED";
+    default: return "SUBMITTED";
+  }
+}
+
+/** A failed message we may re-send through Treeex's retry (never a permanent WhatsApp error, never one Treeex marks not retryable). */
+export function canRetry(r: { status: RecipientStatus; messageId?: string | null; errorCode?: string | null; isRetryable?: boolean | null }): boolean {
+  if (r.status !== "FAILED" || !r.messageId) return false;
+  if (r.errorCode && PERMANENT_WA_ERRORS.has(r.errorCode)) return false;
+  return r.isRetryable !== false;
+}
+
+export type CampaignStatus = "READY" | "SENDING" | "SUBMITTED" | "PARTIALLY_DELIVERED" | "DELIVERED" | "FAILED" | "COMPLETED";
+export interface CampaignCounts { total: number; queued: number; submitted: number; sent: number; delivered: number; read: number; failed: number; pending: number }
+
+export function countRecipients(statuses: RecipientStatus[]): CampaignCounts {
+  const c: CampaignCounts = { total: statuses.length, queued: 0, submitted: 0, sent: 0, delivered: 0, read: 0, failed: 0, pending: 0 };
+  for (const s of statuses) {
+    if (s === "QUEUED") c.queued++;
+    else if (s === "SUBMITTED") c.submitted++;
+    else if (s === "SENT") c.sent++;
+    else if (s === "DELIVERED") c.delivered++;
+    else if (s === "READ") c.read++;
+    else if (s === "FAILED") c.failed++;
+  }
+  c.pending = c.queued + c.submitted + c.sent;
+  return c;
+}
+
+/**
+ * The campaign's state from its recipients: still queued -> SENDING (READY before any send); some only submitted /
+ * sent -> SUBMITTED; nothing pending -> DELIVERED (all delivered / read), FAILED (none reached) or
+ * PARTIALLY_DELIVERED. A 202 from Treeex is never counted as delivered.
+ */
+export function campaignStatus(c: CampaignCounts, anySent: boolean): CampaignStatus {
+  if (c.total === 0) return "COMPLETED";
+  if (c.queued > 0) return anySent ? "SENDING" : "READY";
+  if (c.submitted + c.sent > 0) return "SUBMITTED";
+  const reached = c.delivered + c.read;
+  if (reached === c.total) return "DELIVERED";
+  if (reached === 0) return "FAILED";
+  return "PARTIALLY_DELIVERED";
+}
+
+export const CAMPAIGN_STATUS_LABEL: Record<CampaignStatus, string> = {
+  READY: "Ready", SENDING: "Sending", SUBMITTED: "Submitted", PARTIALLY_DELIVERED: "Partially Delivered",
+  DELIVERED: "Delivered", FAILED: "Failed", COMPLETED: "Completed",
+};
+
+/** The duplicate guard's id: one report per student per academic year, semester and Mid. */
+export const claimId = (studentId: string, academicYear: string, semester: number, mid: number) =>
+  `${studentId}__${academicYear.replace(/[^0-9A-Za-z-]/g, "-")}__s${semester}__m${mid}`;

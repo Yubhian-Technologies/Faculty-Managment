@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { verifySession } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveNavVisibility } from "@/lib/navVisibilityDefaults";
+import { loadMidReportConfig, midReportIsOn } from "@/lib/whatsapp/midReportConfig";
 import type { NavVisibilitySettings } from "@/types";
 
 // Any logged-in college-scoped user reads the college's hidden modules/items,
@@ -32,6 +33,11 @@ export async function GET() {
     const { hiddenModules, hiddenItems } = resolveNavVisibility(
       snap.exists ? (snap.data() as NavVisibilitySettings) : undefined
     );
+    // HOD > WhatsApp Notifications exists only where the Super Admin switched it on (midReportConfig.ts) - hidden
+    // (menu and page) everywhere else; its API refuses there too.
+    if (!midReportIsOn(await loadMidReportConfig(db, session.collegeId).catch(() => ({ enabled: false } as never)))) {
+      hiddenItems.HOD = [...new Set([...(hiddenItems.HOD ?? []), "/hod/whatsapp"])];
+    }
     return NextResponse.json({ hiddenModules, hiddenItems }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("[college/settings/nav-visibility GET]", err);

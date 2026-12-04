@@ -7,9 +7,11 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { treeexConfigured } from "@/lib/whatsapp/treeex";
 import { MESSAGE_KINDS } from "@/lib/whatsapp/rules";
 import { loadCollegeSettings, loadTemplates, planFor, sweepWhatsappCollege } from "@/lib/whatsapp/server";
+import { refreshOpenCampaigns } from "@/lib/whatsapp/midReportServer";
 
 // Every 15 minutes (functions/src/index.ts whatsappSweep, Bearer CRON_SECRET): each college's automatic WhatsApp
-// messages to parents that are due now (lib/whatsapp/server.ts), then the progress of batches still running.
+// messages to parents that are due now (lib/whatsapp/server.ts), then the progress of batches still running, and the
+// delivery status of HOD WhatsApp Notification campaigns (read only - lib/whatsapp/midReportServer.ts).
 // ?dryRun=1&collegeId=...[&date=YYYY-MM-DD] (same secret) lists who WOULD get each message that day - nothing is sent or written.
 
 function isAuthorized(request: Request): boolean {
@@ -46,7 +48,14 @@ export async function POST(request: Request) {
     }
 
     if (!treeexConfigured()) return NextResponse.json({ skipped: "TREEEX_API_KEY not set" });
-    if (!Object.keys(templates).length) return NextResponse.json({ skipped: "No WhatsApp templates set" });
+    // HOD WhatsApp Notifications (on demand): only READ the delivery status of campaigns the HODs already sent -
+    // nothing is ever sent from here.
+    const tracked: Record<string, number> = {};
+    for (const c of (await db.collection("colleges").select().get()).docs) {
+      const n = await refreshOpenCampaigns(db, c.id).catch((e) => { console.error("[cron/whatsapp] campaigns", c.id, (e as Error).message); return 0; });
+      if (n) tracked[c.id] = n;
+    }
+    if (!Object.keys(templates).length) return NextResponse.json({ skipped: "No WhatsApp templates set", tracked });
     const colleges = await db.collection("colleges").select().get();
     const results: Record<string, unknown> = {};
     const failed: string[] = [];
@@ -59,7 +68,7 @@ export async function POST(request: Request) {
         console.error("[cron/whatsapp]", c.id, e);
       }
     }
-    return NextResponse.json({ results, failed }, { status: failed.length ? 500 : 200 });
+    return NextResponse.json({ results, failed, tracked }, { status: failed.length ? 500 : 200 });
   } catch (err) {
     console.error("[cron/whatsapp POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });

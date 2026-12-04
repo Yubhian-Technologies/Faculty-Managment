@@ -69,10 +69,19 @@ export async function treeexFetch<T>(method: "GET" | "POST", path: string, body?
 
 const str = (v: unknown) => (v == null ? "" : String(v));
 
-/** POST /v1/messages - one approved template to one number (E.164). */
-export async function sendTemplate(p: { to: string; template: string; languageCode?: string; variables: string[]; idempotencyKey: string }, opt: CallOptions = {}): Promise<SendResult> {
+/**
+ * POST /v1/messages - one approved template to one number (E.164). The template by name (`template`) or by its UUID
+ * (`templateId` -> documented `template_id`); `channelId` -> documented `channel_id` (optional: omitted = the
+ * workspace's active channel).
+ */
+export async function sendTemplate(p: { to: string; template?: string; templateId?: string; channelId?: string; languageCode?: string; variables: string[]; idempotencyKey: string }, opt: CallOptions = {}): Promise<SendResult> {
+  if (!p.template && !p.templateId) throw new Error("A template name or template id is required");
   const j = await treeexFetch<Record<string, unknown>>("POST", "/v1/messages", {
-    to: p.to, template: p.template, ...(p.languageCode ? { language_code: p.languageCode } : {}), variables: p.variables,
+    to: p.to,
+    ...(p.templateId ? { template_id: p.templateId } : { template: p.template }),
+    ...(p.channelId ? { channel_id: p.channelId } : {}),
+    ...(p.languageCode ? { language_code: p.languageCode } : {}),
+    variables: p.variables,
   }, { ...opt, idempotencyKey: p.idempotencyKey });
   return { messageId: str(j.message_id), status: str(j.status), idempotentReplay: j.idempotent_replay === true };
 }
