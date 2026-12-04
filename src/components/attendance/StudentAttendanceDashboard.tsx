@@ -184,7 +184,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
             </span>
           ) : "-"} />
         {(showToday || loading) && <Kpi icon={CalendarX2} label="Absent All Day" loading={loading} value={k?.absentToday ?? "-"} sub="absent in every period so far" />}
-        <Kpi icon={UserX} label="Absent Three Continuous Days" loading={loading} value={k?.streaks ?? "-"} onOpen={() => setWatchKey("streak")} />
+        <Kpi icon={UserX} label="Absent for 3 Continuous Days" loading={loading} value={k?.streaks ?? "-"} onOpen={() => setWatchKey("streak")} />
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -271,7 +271,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
 
       <Panel title="Attendance Statistics" loading={loading}>
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
-          {([["critical", "Below 65%", d?.watch.critical.length], ["streak", "Absent Three Continuous Days", d?.watch.streak.length], ["dropped", "Dropped 10+ Points", d?.watch.dropped.length], ["below", "Below 75%", d?.watch.below.length]] as [WatchKey, string, number | undefined][]).map(([key, label, n]) => (
+          {([["critical", "Below 65%", d?.watch.critical.length], ["streak", "Absent for 3 Continuous Days", d?.watch.streak.length], ["dropped", "Decreased by 10% or More", d?.watch.dropped.length], ["below", "Below 75%", d?.watch.below.length]] as [WatchKey, string, number | undefined][]).map(([key, label, n]) => (
             <button key={key} type="button" onClick={() => setWatchKey(key)}
               className={cn("rounded-full border px-3 py-1 text-xs font-medium", watchKey === key ? "border-foreground bg-foreground text-background" : "bg-card hover:border-primary")}>
               {label} <span className="opacity-70">({n ?? 0})</span>

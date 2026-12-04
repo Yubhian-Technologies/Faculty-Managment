@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -138,6 +139,8 @@ function RequestCard({
   const p = request.payload;
   const [open, setOpen] = useState(false);
   const mine = request.requesterUid === viewerUid;
+  // The College Office reads the whole college's requests, never acts on them.
+  const viewOnly = useCollegeViewOnly();
   const displayCategory = p.otherCategory || p.categoryLabel;
 
   // A coloured left edge tells the state at a glance when scanning a long list on a phone.
@@ -290,7 +293,7 @@ function RequestCard({
               Approved, but the attendance update did not complete. Covered
               periods still show as Permission.
             </span>
-            {view !== "mine" && (
+            {view !== "mine" && !viewOnly && (
               <Button
                 size="sm"
                 variant="outline"
@@ -321,7 +324,7 @@ function RequestCard({
             {request.history.length > 0 && `(${request.history.length})`}
           </button>
           {/* On a phone the actions fill the row (Approve beside Reject), so each is an easy thumb target. */}
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end [&>button]:min-h-10 sm:[&>button]:min-h-8">
+          {!viewOnly && <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end [&>button]:min-h-10 sm:[&>button]:min-h-8">
             {mine && request.status === "PENDING" && (
               <Button
                 size="sm"
@@ -379,7 +382,7 @@ function RequestCard({
                 Revoke
               </Button>
             )}
-          </div>
+          </div>}
         </div>
 
         {open && (

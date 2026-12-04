@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, semesterLabel, yearRoman, type ClassCell } from "./hodDashboard";
+import { cellFacultyLabel, classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, semesterLabel, yearRoman, type ClassCell } from "./hodDashboard";
 
 describe("semester label", () => {
   it("parity from the number, dates without the year", () => {
@@ -65,5 +65,20 @@ describe("results and labels", () => {
   it("year in Roman numerals", () => {
     expect(yearRoman(3)).toBe("III");
     expect(yearRoman(9)).toBe("9");
+  });
+});
+
+describe("a period several faculty teach (shared lab)", () => {
+  const cell = (faculty: string, status: "POSTED" | "OVERDUE" = "OVERDUE") => ({ status, covered: false, subject: "IT and Electronics Workshop", faculty, start: "10:00", end: "11:00" });
+  it("keeps every teacher and shows them all until it is posted", () => {
+    let c = mergeCell(undefined, cell("Reddy"));
+    c = mergeCell(c, cell("Rishi"));
+    c = mergeCell(c, cell("Prasad"));
+    expect(c.faculty).toBe("Reddy");
+    expect(c.sharedWith).toEqual(["Rishi", "Prasad"]);
+    expect(cellFacultyLabel(c)).toBe("Reddy, Rishi, Prasad");
+  });
+  it("a posted period shows only who marked it", () => {
+    expect(cellFacultyLabel({ ...cell("Rishi", "POSTED"), sharedWith: ["Reddy", "Prasad"] })).toBe("Rishi");
   });
 });

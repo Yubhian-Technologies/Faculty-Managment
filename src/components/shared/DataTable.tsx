@@ -41,6 +41,8 @@ interface DataTableProps<T extends Record<string, unknown>> {
   emptyDescription?: string;
   emptyAction?: React.ReactNode;
   csvFilename?: string;
+  /** Adds an "Export PDF" button; gets the searched rows as header + text cells (same values as the CSV). */
+  onExportPdf?: (table: { headers: string[]; rows: string[][] }) => void | Promise<void>;
   filterComponent?: React.ReactNode;
   /** Render the filter control before the search box (default: after). */
   filterFirst?: boolean;
@@ -69,6 +71,7 @@ export function DataTable<T extends Record<string, unknown>>({
   emptyDescription,
   emptyAction,
   csvFilename,
+  onExportPdf,
   filterComponent,
   filterFirst = false,
   onRowClick,
@@ -145,6 +148,14 @@ export function DataTable<T extends Record<string, unknown>>({
     );
   };
 
+  const handleExportPdf = () => {
+    const cols = columns.filter((c) => !c.excludeFromCsv);
+    void onExportPdf?.({
+      headers: cols.map((c) => (typeof c.header === "string" ? c.header : c.key)),
+      rows: filtered.map((row) => cols.map((c) => (c.csvValue ? c.csvValue(row) : String(row[c.key] ?? "")))),
+    });
+  };
+
   const renderRow = (row: T) => (
     <tr
       key={keyExtractor(row)}
@@ -211,6 +222,12 @@ export function DataTable<T extends Record<string, unknown>>({
             <Button variant="outline" size="sm" onClick={handleExport}>
               <Download className="h-4 w-4 mr-1" />
               Export CSV
+            </Button>
+          )}
+          {onExportPdf && (
+            <Button variant="outline" size="sm" onClick={handleExportPdf}>
+              <Download className="h-4 w-4 mr-1" />
+              Export PDF
             </Button>
           )}
         </div>

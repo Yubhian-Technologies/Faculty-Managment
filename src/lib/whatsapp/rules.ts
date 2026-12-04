@@ -5,33 +5,75 @@
 
 import { normalizeStudentMobile } from "@/lib/students/studentMobile";
 
-export const MESSAGE_KINDS = ["ABSENT_TODAY", "LOW_ATTENDANCE"] as const;
+export const MESSAGE_KINDS = ["ABSENT_TODAY", "CONSECUTIVE_ABSENCE", "LOW_ATTENDANCE", "MONTHLY_STATEMENT"] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
-export const KIND_LABEL: Record<MessageKind, string> = { ABSENT_TODAY: "Student Absent Today", LOW_ATTENDANCE: "Low Attendance" };
+// ABSENT_TODAY / LOW_ATTENDANCE keep their ids (saved settings and runs), with the approved templates' names.
+export const KIND_LABEL: Record<MessageKind, string> = {
+  ABSENT_TODAY: "Period-wise Absence Alert",
+  CONSECUTIVE_ABSENCE: "Consecutive Absence Alert",
+  LOW_ATTENDANCE: "Weekly Low Attendance Alert",
+  MONTHLY_STATEMENT: "Monthly Attendance Statement",
+};
 
-/** The values a template's variables can be filled with, per message. */
-export const VARIABLE_KEYS: Record<MessageKind, { key: string; label: string; sample: string }[]> = {
+type VarKey = { key: string; label: string; sample: string };
+const STUDENT: VarKey[] = [
+  { key: "studentName", label: "Student name", sample: "K. Anjali" },
+  { key: "regdNo", label: "Regd. No", sample: "26BV1A01001" },
+  { key: "classLabel", label: "Year, Degree and Semester", sample: "I Year B.Tech, Semester I" },
+  { key: "section", label: "Section", sample: "CSE-A" },
+];
+const COLLEGE: VarKey = { key: "collegeName", label: "Institution name", sample: "Vishnu Women's University" };
+
+/**
+ * The values a template's variables can be filled with, per message. A value that sits beside a "%" in the
+ * template is a plain number ("68.42"). No value ever holds a line break (WhatsApp refuses one in a parameter).
+ */
+export const VARIABLE_KEYS: Record<MessageKind, VarKey[]> = {
   ABSENT_TODAY: [
-    { key: "studentName", label: "Student name", sample: "K. Anjali" },
-    { key: "regdNo", label: "Regd. No", sample: "26BV1A01001" },
-    { key: "date", label: "Date (DD/MM/YYYY)", sample: "29/11/2026" },
+    ...STUDENT,
+    { key: "absentCount", label: "Number of absent classes", sample: "3" },
+    { key: "date", label: "Attendance date (DD/MM/YYYY)", sample: "29/11/2026" },
+    { key: "absentPeriodList", label: "Absent periods with subjects", sample: "P2 - Physics, P3 - Chemistry, P5 - English" },
+    COLLEGE,
     { key: "absentPeriods", label: "Periods absent (\"3 of 7\")", sample: "3 of 7" },
     { key: "absentSubjects", label: "Subjects missed", sample: "Physics, Mathematics-I" },
-    { key: "section", label: "Class / section", sample: "CSE-A" },
-    { key: "collegeName", label: "College name", sample: "Vishnu Institute" },
+  ],
+  CONSECUTIVE_ABSENCE: [
+    ...STUDENT,
+    { key: "consecutiveDays", label: "Consecutive days absent", sample: "3" },
+    { key: "fromDate", label: "Start date (DD/MM/YYYY)", sample: "01/12/2026" },
+    { key: "toDate", label: "End date (DD/MM/YYYY)", sample: "03/12/2026" },
+    COLLEGE,
   ],
   LOW_ATTENDANCE: [
-    { key: "studentName", label: "Student name", sample: "K. Anjali" },
-    { key: "regdNo", label: "Regd. No", sample: "26BV1A01001" },
-    { key: "percentage", label: "Attendance % (\"68.4%\")", sample: "68.4%" },
+    ...STUDENT,
+    { key: "percentNumber", label: "Semester attendance % (number)", sample: "68.42" },
     { key: "asOf", label: "As on date (DD/MM/YYYY)", sample: "29/11/2026" },
+    { key: "thresholdNumber", label: "Minimum required % (number)", sample: "75" },
+    COLLEGE,
+    { key: "percentage", label: "Attendance % (\"68.4%\")", sample: "68.4%" },
     { key: "classesHeld", label: "Classes held", sample: "180" },
     { key: "classesAttended", label: "Classes attended", sample: "123" },
     { key: "threshold", label: "Required % (\"75%\")", sample: "75%" },
-    { key: "section", label: "Class / section", sample: "CSE-A" },
-    { key: "collegeName", label: "College name", sample: "Vishnu Institute" },
   ],
+  MONTHLY_STATEMENT: [
+    ...STUDENT,
+    { key: "monthAttended", label: "Classes attended in the month", sample: "92" },
+    { key: "monthHeld", label: "Classes conducted in the month", sample: "110" },
+    { key: "monthLabel", label: "Month and year", sample: "November 2026" },
+    { key: "monthPct", label: "Monthly attendance % (number)", sample: "83.64" },
+    { key: "semesterPct", label: "Semester attendance % (number)", sample: "79.10" },
+    COLLEGE,
+  ],
+};
+
+/** The approved templates (VWU, Utility) as registered - the Super Admin's starting point for each message. */
+export const DEFAULT_TEMPLATES: Record<MessageKind, { template: string; languageCode: string; variables: string[] }> = {
+  ABSENT_TODAY: { template: "period_wise_absence_alert", languageCode: "en", variables: ["studentName", "regdNo", "classLabel", "section", "absentCount", "date", "absentPeriodList", "collegeName"] },
+  CONSECUTIVE_ABSENCE: { template: "consecutive_absence_alert", languageCode: "en", variables: ["studentName", "regdNo", "classLabel", "section", "consecutiveDays", "fromDate", "toDate", "collegeName"] },
+  LOW_ATTENDANCE: { template: "weekly_low_attendance_alert", languageCode: "en", variables: ["studentName", "regdNo", "classLabel", "section", "percentNumber", "asOf", "thresholdNumber", "collegeName"] },
+  MONTHLY_STATEMENT: { template: "monthly_attendance_statement", languageCode: "en", variables: ["studentName", "regdNo", "classLabel", "section", "monthAttended", "monthHeld", "monthLabel", "monthPct", "semesterPct", "collegeName"] },
 };
 
 export interface TemplateSetting { template: string; languageCode: string; variables: string[] }
@@ -62,17 +104,33 @@ export function cleanTemplates(raw: unknown): { ok: true; value: TemplateSetting
 }
 
 export type Recipients = "PARENT" | "PARENT_AND_STUDENT";
-export interface KindSetting { enabled: boolean; time: string; day?: number; minAbsentPeriods?: number; threshold?: number; lastRunDate?: string }
-export interface CollegeWhatsappSettings { recipients: Recipients; ABSENT_TODAY: KindSetting; LOW_ATTENDANCE: KindSetting }
+export interface KindSetting {
+  enabled: boolean; time: string;
+  /** LOW_ATTENDANCE: weekday (0 = Sunday). */
+  day?: number;
+  /** ABSENT_TODAY: absent in at least this many periods. */
+  minAbsentPeriods?: number;
+  /** LOW_ATTENDANCE: the minimum %. */
+  threshold?: number;
+  /** CONSECUTIVE_ABSENCE: whole days absent in a row. */
+  days?: number;
+  /** MONTHLY_STATEMENT: day of the month it goes (for the previous month). */
+  dayOfMonth?: number;
+  lastRunDate?: string;
+}
+export type CollegeWhatsappSettings = { recipients: Recipients } & Record<MessageKind, KindSetting>;
 
 export const DEFAULT_COLLEGE_SETTINGS: CollegeWhatsappSettings = {
   recipients: "PARENT",
   ABSENT_TODAY: { enabled: false, time: "16:30", minAbsentPeriods: 1 },
+  CONSECUTIVE_ABSENCE: { enabled: false, time: "17:00", days: 3 },
   LOW_ATTENDANCE: { enabled: false, time: "10:00", day: 1, threshold: 75 },
+  MONTHLY_STATEMENT: { enabled: false, time: "10:00", dayOfMonth: 1 },
 };
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const int = (v: unknown) => (typeof v === "number" ? v : Number(v));
+const inRange = (v: unknown, lo: number, hi: number) => Number.isInteger(int(v)) && int(v) >= lo && int(v) <= hi;
 
 /** A college's settings as stored, read safely (missing / bad values fall back to the defaults). */
 export function readCollegeSettings(raw: unknown): CollegeWhatsappSettings {
@@ -83,41 +141,63 @@ export function readCollegeSettings(raw: unknown): CollegeWhatsappSettings {
     return {
       enabled: s.enabled === true,
       time: typeof s.time === "string" && HHMM.test(s.time) ? s.time : d.time,
-      ...(k === "ABSENT_TODAY" ? { minAbsentPeriods: Number.isInteger(int(s.minAbsentPeriods)) && int(s.minAbsentPeriods) >= 1 && int(s.minAbsentPeriods) <= 12 ? int(s.minAbsentPeriods) : d.minAbsentPeriods } : {}),
+      ...(k === "ABSENT_TODAY" ? { minAbsentPeriods: inRange(s.minAbsentPeriods, 1, 12) ? int(s.minAbsentPeriods) : d.minAbsentPeriods } : {}),
       ...(k === "LOW_ATTENDANCE" ? {
-        day: Number.isInteger(int(s.day)) && int(s.day) >= 0 && int(s.day) <= 6 ? int(s.day) : d.day,
+        day: inRange(s.day, 0, 6) ? int(s.day) : d.day,
         threshold: Number.isFinite(int(s.threshold)) && int(s.threshold) >= 40 && int(s.threshold) <= 95 ? int(s.threshold) : d.threshold,
       } : {}),
+      ...(k === "CONSECUTIVE_ABSENCE" ? { days: inRange(s.days, 2, 15) ? int(s.days) : d.days } : {}),
+      ...(k === "MONTHLY_STATEMENT" ? { dayOfMonth: inRange(s.dayOfMonth, 1, 28) ? int(s.dayOfMonth) : d.dayOfMonth } : {}),
       ...(typeof s.lastRunDate === "string" ? { lastRunDate: s.lastRunDate } : {}),
     };
   };
-  return { recipients: r.recipients === "PARENT_AND_STUDENT" ? "PARENT_AND_STUDENT" : "PARENT", ABSENT_TODAY: kind("ABSENT_TODAY"), LOW_ATTENDANCE: kind("LOW_ATTENDANCE") };
+  return {
+    recipients: r.recipients === "PARENT_AND_STUDENT" ? "PARENT_AND_STUDENT" : "PARENT",
+    ...(Object.fromEntries(MESSAGE_KINDS.map((k) => [k, kind(k)])) as Record<MessageKind, KindSetting>),
+  };
 }
 
 /** What the College Admin sends, checked (lastRunDate is never taken from the browser). */
-export function cleanCollegeSettings(raw: unknown): { ok: true; value: Omit<CollegeWhatsappSettings, "ABSENT_TODAY" | "LOW_ATTENDANCE"> & Record<MessageKind, Omit<KindSetting, "lastRunDate">> } | { ok: false; error: string } {
+export function cleanCollegeSettings(raw: unknown): { ok: true; value: { recipients: Recipients } & Record<MessageKind, Omit<KindSetting, "lastRunDate">> } | { ok: false; error: string } {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, Record<string, unknown> | undefined>;
-  for (const k of MESSAGE_KINDS) {
-    const s = r[k] ?? {};
-    if (typeof s.time !== "string" || !HHMM.test(s.time)) return { ok: false, error: `${KIND_LABEL[k]}: enter the time as HH:MM.` };
-  }
   const a = r.ABSENT_TODAY ?? {}, l = r.LOW_ATTENDANCE ?? {};
-  if (!Number.isInteger(int(a.minAbsentPeriods)) || int(a.minAbsentPeriods) < 1 || int(a.minAbsentPeriods) > 12) return { ok: false, error: "Student Absent Today: periods absent must be a whole number from 1 to 12." };
-  if (!Number.isInteger(int(l.day)) || int(l.day) < 0 || int(l.day) > 6) return { ok: false, error: "Low Attendance: select the day of the week." };
-  if (!Number.isFinite(int(l.threshold)) || int(l.threshold) < 40 || int(l.threshold) > 95) return { ok: false, error: "Low Attendance: the required percentage must be from 40 to 95." };
+  const c = (r.CONSECUTIVE_ABSENCE ?? { ...DEFAULT_COLLEGE_SETTINGS.CONSECUTIVE_ABSENCE }) as Record<string, unknown>;
+  const m = (r.MONTHLY_STATEMENT ?? { ...DEFAULT_COLLEGE_SETTINGS.MONTHLY_STATEMENT }) as Record<string, unknown>;
+  const all: Record<MessageKind, Record<string, unknown>> = { ABSENT_TODAY: a, CONSECUTIVE_ABSENCE: c, LOW_ATTENDANCE: l, MONTHLY_STATEMENT: m };
+  for (const k of MESSAGE_KINDS) {
+    const t = all[k].time;
+    if (typeof t !== "string" || !HHMM.test(t)) return { ok: false, error: `${KIND_LABEL[k]}: enter the time as HH:MM.` };
+  }
+  if (!inRange(a.minAbsentPeriods, 1, 12)) return { ok: false, error: `${KIND_LABEL.ABSENT_TODAY}: periods absent must be a whole number from 1 to 12.` };
+  if (!inRange(c.days, 2, 15)) return { ok: false, error: `${KIND_LABEL.CONSECUTIVE_ABSENCE}: days in a row must be a whole number from 2 to 15.` };
+  if (!inRange(l.day, 0, 6)) return { ok: false, error: `${KIND_LABEL.LOW_ATTENDANCE}: select the day of the week.` };
+  if (!Number.isFinite(int(l.threshold)) || int(l.threshold) < 40 || int(l.threshold) > 95) return { ok: false, error: `${KIND_LABEL.LOW_ATTENDANCE}: the required percentage must be from 40 to 95.` };
+  if (!inRange(m.dayOfMonth, 1, 28)) return { ok: false, error: `${KIND_LABEL.MONTHLY_STATEMENT}: the day of the month must be from 1 to 28.` };
   return {
     ok: true,
     value: {
       recipients: (raw as { recipients?: unknown }).recipients === "PARENT_AND_STUDENT" ? "PARENT_AND_STUDENT" : "PARENT",
       ABSENT_TODAY: { enabled: a.enabled === true, time: String(a.time), minAbsentPeriods: int(a.minAbsentPeriods) },
+      CONSECUTIVE_ABSENCE: { enabled: c.enabled === true, time: String(c.time), days: int(c.days) },
       LOW_ATTENDANCE: { enabled: l.enabled === true, time: String(l.time), day: int(l.day), threshold: int(l.threshold) },
+      MONTHLY_STATEMENT: { enabled: m.enabled === true, time: String(m.time), dayOfMonth: int(m.dayOfMonth) },
     },
   };
 }
 
-/** Is this message due now? On, the time reached (IST), not sent today, and (weekly) today is its day. */
+/**
+ * Is this message due now? On and its time reached (IST), and:
+ *  - daily (absence, consecutive): not run today;
+ *  - weekly (low attendance): today is its weekday, not run today;
+ *  - monthly: on / after its day of the month, not run this month (a missed day still runs later that month).
+ */
 export function dueNow(kind: MessageKind, s: KindSetting, now: { date: string; time: string; weekday: number }): boolean {
-  if (!s.enabled || s.lastRunDate === now.date || now.time < s.time) return false;
+  if (!s.enabled || now.time < s.time) return false;
+  if (kind === "MONTHLY_STATEMENT") {
+    if ((s.lastRunDate ?? "").slice(0, 7) === now.date.slice(0, 7)) return false;
+    return Number(now.date.slice(8, 10)) >= (s.dayOfMonth ?? 1);
+  }
+  if (s.lastRunDate === now.date) return false;
   return kind !== "LOW_ATTENDANCE" || s.day === now.weekday;
 }
 
@@ -142,24 +222,78 @@ export interface AbsentSession { periodNumber?: number; subjectName?: string; en
 
 /**
  * Today's absences per student from the day's SUBMITTED sessions: periods marked, periods absent (on duty is not
- * absent and not counted as held), and the subjects missed. Only students absent for at least `minAbsent` periods.
+ * absent and not counted as held), the subjects missed, and each absent period ("P2 - Physics"). Only students absent
+ * for at least `minAbsent` periods.
  */
-export function absentToday(sessions: AbsentSession[], minAbsent: number): Map<string, { held: number; absent: number; subjects: string[] }> {
-  const per = new Map<string, { held: number; absent: number; subjects: string[] }>();
+export function absentToday(sessions: AbsentSession[], minAbsent: number): Map<string, { held: number; absent: number; subjects: string[]; periods: { n: number; subject: string }[] }> {
+  const per = new Map<string, { held: number; absent: number; subjects: string[]; periods: { n: number; subject: string }[] }>();
   for (const s of sessions) for (const e of s.entries ?? []) {
     if (!e.studentId || e.status == null || e.status === "ON_DUTY") continue;
-    const p = per.get(e.studentId) ?? { held: 0, absent: 0, subjects: [] };
+    const p = per.get(e.studentId) ?? { held: 0, absent: 0, subjects: [], periods: [] };
     p.held += 1;
-    if (e.status === "ABSENT") { p.absent += 1; if (s.subjectName && !p.subjects.includes(s.subjectName)) p.subjects.push(s.subjectName); }
+    if (e.status === "ABSENT") {
+      p.absent += 1;
+      if (s.subjectName && !p.subjects.includes(s.subjectName)) p.subjects.push(s.subjectName);
+      p.periods.push({ n: Number(s.periodNumber) || 0, subject: s.subjectName ?? "" });
+    }
     per.set(e.studentId, p);
   }
   for (const [id, p] of per) if (p.absent < Math.max(1, minAbsent)) per.delete(id);
+  for (const p of per.values()) p.periods.sort((x, y) => x.n - y.n);
   return per;
 }
 
-/** The template's variables, in the order the Super Admin set, from this message's values. */
+/** {{7}} of the period-wise alert, on ONE line: "P2 - Physics, P3 - Chemistry". */
+export const absentPeriodLine = (periods: { n: number; subject: string }[]) =>
+  periods.map((p) => [p.n ? `P${p.n}` : "", p.subject].filter(Boolean).join(" - ")).filter(Boolean).join(", ");
+
+const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
+/** "I Year B.Tech, Semester II" - year of study, the programme, and the semester of that year when known. */
+export function classLabelOf(year: number, courseName: string, semesterInYear?: number | null): string {
+  const y = `${ROMAN[year] ?? year} Year`;
+  return [`${y}${courseName ? ` ${courseName}` : ""}`, semesterInYear ? `Semester ${ROMAN[semesterInYear] ?? semesterInYear}` : ""].filter(Boolean).join(", ");
+}
+
+/**
+ * The student's current run of whole days absent, ending on the latest class day: `days` are the section's class
+ * days (dates with posted classes) in date order, each with whether the student was marked and present in any period
+ * (on duty counts as present). A day they weren't marked in is skipped (not joined yet, a lab batch day off ...);
+ * any day present ends the run. Returns the run (0 when the latest marked day was present).
+ */
+export function absenceStreak(days: { date: string; marked: boolean; present: boolean }[]): { count: number; from: string | null; to: string | null } {
+  let count = 0, from: string | null = null, to: string | null = null;
+  for (let i = days.length - 1; i >= 0; i--) {
+    const d = days[i];
+    if (!d.marked) continue;
+    if (d.present) break;
+    count++;
+    from = d.date;
+    to ??= d.date;
+  }
+  return { count, from, to };
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** The calendar month before `today` ("YYYY-MM-DD"): its first and last day and "November 2026". */
+export function previousMonth(today: string): { from: string; to: string; label: string; key: string } {
+  let y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7)) - 1;
+  if (m === 0) { m = 12; y -= 1; }
+  const mm = String(m).padStart(2, "0");
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${String(last).padStart(2, "0")}`, label: `${MONTHS[m - 1]} ${y}`, key: `${y}-${mm}` };
+}
+
+/** A % as a plain number with 2 decimals ("68.42") - for templates that write the "%" themselves. */
+export const pctNumber = (p: number | null | undefined) => (p == null ? "0.00" : p.toFixed(2));
+
+/** The template's variables, in the order the Super Admin set, from this message's values - never a line break or tab
+ *  (WhatsApp refuses them in a parameter), never empty. */
 export function buildVariables(order: string[], values: Record<string, string | number | null | undefined>): string[] {
-  return order.map((k) => { const v = values[k]; return v == null || v === "" ? "-" : String(v); });
+  return order.map((k) => {
+    const v = values[k];
+    const t = v == null ? "" : String(v).replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim();
+    return t || "-";
+  });
 }
 
 /** "29/11/2026" from "2026-11-29". */

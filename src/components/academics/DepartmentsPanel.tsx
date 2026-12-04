@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments, invalidateDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -547,6 +548,8 @@ function DepartmentDrillDown({ departments, courses, rootId, onExit }: {
   rootId: string;
   onExit: () => void;
 }) {
+  // The College Office reads the structure (lib/auth/officeView.ts): no edit or subject move.
+  const viewOnly = useCollegeViewOnly();
   const router = useRouter();
   const [path, setPath] = useState<string[]>([rootId]);
   const [openSectionId, setOpenSectionId] = useState<string | null>(null);
@@ -657,9 +660,9 @@ function DepartmentDrillDown({ departments, courses, rootId, onExit }: {
               so a sub-department's name/code could never actually be
               changed once inside it. Mirrors the top-level grid's own Edit
               pencil (same /edit route, works for any department id). */}
-          <Button variant="outline" size="sm" onClick={() => router.push(`/principal/departments/${current.id}/edit`)}>
+          {!viewOnly && <Button variant="outline" size="sm" onClick={() => router.push(`/principal/departments/${current.id}/edit`)}>
             <Pencil className="h-4 w-4 mr-1" />Edit
-          </Button>
+          </Button>}
           <Button variant="outline" size="sm" onClick={goBack}>
             <ArrowLeft className="h-4 w-4 mr-1" />Back
           </Button>
@@ -681,7 +684,7 @@ function DepartmentDrillDown({ departments, courses, rootId, onExit }: {
           shape - no parentDepartmentId, so they never show up as anyone's
           child card below) still need a way to reach the migration -
           shown here when standing inside the manager itself. */}
-      {linkedBranchNames(current).length > 0 && (
+      {!viewOnly && linkedBranchNames(current).length > 0 && (
         <Card>
           <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
@@ -782,6 +785,8 @@ function DepartmentDrillDown({ departments, courses, rootId, onExit }: {
 
 export function DepartmentsPanel() {
   const router = useRouter();
+  // The College Office reads the departments (lib/auth/officeView.ts): no add, import, edit, delete or role changes.
+  const viewOnly = useCollegeViewOnly();
   const [departments, setDepartments] = useState<Department[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -873,8 +878,8 @@ export function DepartmentsPanel() {
     <div className="space-y-6">
       <PageHeader
         title="Departments"
-        description="Manage college departments and assign HODs."
-        actions={
+        description={viewOnly ? "College departments and their HODs." : "Manage college departments and assign HODs."}
+        actions={viewOnly ? undefined : (
           <>
             <Button variant="outline" onClick={() => router.push("/principal/departments/import")}>
               <Upload className="h-4 w-4 mr-2" />
@@ -885,7 +890,7 @@ export function DepartmentsPanel() {
               Add Department
             </Button>
           </>
-        }
+        )}
       />
 
       {isLoading ? (
@@ -924,7 +929,7 @@ export function DepartmentsPanel() {
                       <FreshmanDepartmentBadge departmentId={dept.id} allDepartments={departments as DepartmentWithId[]} />
                       {!dept.isActive && <span className="text-[10px] font-medium text-orange-500 uppercase tracking-wide">Inactive</span>}
                     </div>
-                    <div className="flex gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    {!viewOnly && <div className="flex gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                       <Button
                         variant="ghost"
                         size="icon"
@@ -943,7 +948,7 @@ export function DepartmentsPanel() {
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
-                    </div>
+                    </div>}
                   </div>
 
                   {/* Name */}
@@ -992,7 +997,7 @@ export function DepartmentsPanel() {
                   </div>
 
                   {/* Actions */}
-                  <div className="grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-2 mt-3 pt-3 border-t border-border/50" onClick={(e) => e.stopPropagation()}>
+                  {!viewOnly && <div className="grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-2 mt-3 pt-3 border-t border-border/50" onClick={(e) => e.stopPropagation()}>
                     <Button
                       asChild
                       variant="outline"
@@ -1009,7 +1014,7 @@ export function DepartmentsPanel() {
                     >
                       Role Assignments
                     </Button>
-                  </div>
+                  </div>}
                 </CardContent>
               </Card>
             );

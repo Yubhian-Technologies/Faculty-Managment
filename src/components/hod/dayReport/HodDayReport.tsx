@@ -1,5 +1,6 @@
 "use client";
 
+import { cellFacultyLabel } from "@/lib/dashboard/hodDashboard";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ import { downloadDayReportPdf } from "./dayReportPdf";
 import { ChevronLeft, ChevronRight, FileDown, Download } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Input } from "@/components/ui/input";
 import { getJson } from "@/components/dashboard/DashboardParts";
 import { downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
@@ -94,7 +96,7 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
     for (const s of d.classes.sections) for (const p of d.classes.periods) {
       const c = d.classes.cells[`${s.id}|${p}`];
       if (!c || (c.status !== "POSTED" && c.status !== "OVERDUE")) continue;
-      rows.push([s.label, `P${p}`, c.subject, c.faculty, c.status === "POSTED" ? "Posted" : "Not posted", c.status === "POSTED" ? `${c.present ?? 0}/${c.total ?? 0}` : "-",
+      rows.push([s.label, `P${p}`, c.subject, cellFacultyLabel(c), c.status === "POSTED" ? "Posted" : "Not posted", c.status === "POSTED" ? `${c.present ?? 0}/${c.total ?? 0}` : "-",
         (c.absent ?? []).map((a) => a.rollNumber).join(", "), flagText(c.flags), c.classWork ?? ""]);
     }
     const table: TableExport = {
@@ -158,6 +160,7 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
             </div>
             <Button variant="outline" size="icon" aria-label="Next day" disabled={date >= today} onClick={() => go({ date: addDays(date, 1) })}><ChevronRight className="h-4 w-4" /></Button>
             <Button variant="outline" size="sm" disabled={date === today} onClick={() => go({ date: today })}>Today</Button>
+            <LoadButton dirty={false} loading={q.isFetching} onClick={() => void q.refetch()} className="h-9 px-3 text-xs" />
             <Button variant="outline" size="sm" disabled={!q.data || busy} onClick={() => exportDay("pdf")}><FileDown className="mr-1.5 h-3.5 w-3.5" />Print / PDF</Button>
             <Button variant="outline" size="sm" disabled={!q.data || busy} onClick={() => exportDay("xlsx")}><Download className="mr-1.5 h-3.5 w-3.5" />Excel</Button>
           </div>

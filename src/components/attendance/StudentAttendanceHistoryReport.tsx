@@ -1,8 +1,12 @@
 "use client";
 
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Download, FileText } from "lucide-react";
+import { useCollegeInfo } from "@/hooks/useCollegeInfo";
+import { downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
+import { downloadStudentAttendanceReport } from "@/lib/pdf/studentAttendanceReportTemplate";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -132,8 +136,52 @@ export function StudentAttendanceHistoryReport({
   // card's title line reflects what's on screen even if the pickers above
   // are changed again before hitting Show a second time.
   const [shownRangeLabel, setShownRangeLabel] = useState("");
+  // The PDF's "Attendance as on <date>": the range's last day, never later than today ("YYYY-MM-DD").
+  const [asOn, setAsOn] = useState("");
 
   const yearOptions = [now.getFullYear(), now.getFullYear() - 1, now.getFullYear() - 2, now.getFullYear() - 3];
+
+  // Excel / PDF of the table on screen (filters applied), with the college letterhead and the student's details.
+  const { collegeInfo } = useCollegeInfo();
+  function exportData(): TableExport {
+    const who = student
+      ? [`Regd. No ${student.rollNumber || "-"}`, student.name, student.course, student.department, `Year ${student.year}`, student.section ? `Section ${student.section}` : ""].filter(Boolean).join(" · ")
+      : studentName;
+    return {
+      title: `Student Attendance Report - ${shownRangeLabel}`,
+      subtitle: who,
+      headers: ["Sl.No.", "Subject", "Held", "Attended", "%"],
+      rows: [
+        ...subjects.map((x, i) => [i + 1, x.subjectName, x.held, x.attend, `${x.percent.toFixed(2)}`]),
+        ...(total ? [["", "Total", total.held, total.attend, `${total.percent.toFixed(2)}`]] : []),
+      ],
+      ...(collegeInfo?.name ? { college: { name: collegeInfo.name, logoUrl: collegeInfo.logoUrl } } : {}),
+    };
+  }
+  const fileName = `Attendance_${(student?.rollNumber || studentName).replace(/[^A-Za-z0-9]+/g, "_")}`;
+  // The PDF is a formal report (letterhead, particulars, summary, subject-wise with remarks, signatures).
+  // "With Mid marks": the student's Mid marks (their current class's sheets) printed below the attendance.
+  async function downloadPdf(withMids = false) {
+    let mids: { code: string; name: string; mids: { midNumber: number; total: number | null; outOf: number; absent: boolean; final: boolean }[] }[] | undefined;
+    if (withMids) {
+      const res = await fetch(`/api/college/student-mid-marks?studentId=${encodeURIComponent(studentId)}`);
+      const d = await res.json() as { subjects?: typeof mids; error?: string };
+      if (!res.ok) throw new Error(d.error ?? "Unable to load the Mid marks");
+      mids = d.subjects ?? [];
+    }
+    return downloadStudentAttendanceReport({
+      college: { name: collegeInfo?.name ?? "", logoUrl: collegeInfo?.logoUrl, affiliation: collegeInfo?.affiliation, address: collegeInfo?.address },
+      student: student
+        ? { rollNumber: student.rollNumber, name: student.name, course: student.course, department: student.department, year: student.year, section: student.section }
+        : { rollNumber: "", name: studentName, department: "", year: "" },
+      asOn,
+      subjects: subjects.map((x) => ({ name: x.subjectName, held: x.held, attended: x.attend, percent: x.percent })),
+      total: total ? { held: total.held, attended: total.attend, percent: total.percent } : null,
+      threshold: DEFAULT_SHORTAGE_THRESHOLD,
+      filtered: hasSubjectFilters(filters),
+      ...(withMids ? { mids } : {}),
+    }, `${fileName}${withMids ? "_with_Mid_Marks" : ""}.pdf`);
+  }
 
   async function handleShow() {
     if (mode === "period") {
@@ -157,6 +205,10 @@ export function StudentAttendanceHistoryReport({
     setFilters(NO_SUBJECT_FILTERS);
     try {
       const params = new URLSearchParams({ studentId });
+      const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      const monthEnd = `${year}-${String(month).padStart(2, "0")}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
+      const rangeEnd = mode === "monthly" ? monthEnd : mode === "period" ? to : todayKey;
+      setAsOn(rangeEnd < todayKey ? rangeEnd : todayKey);
       if (mode === "monthly") {
         params.set("year", String(year));
         params.set("month", String(month));
@@ -305,9 +357,27 @@ export function StudentAttendanceHistoryReport({
           </Card>
         ) : (
           <Card className="overflow-hidden">
-            <p className="border-b bg-muted/50 px-4 py-2.5 text-sm font-semibold uppercase tracking-wide text-foreground">
-              Attendance Report for {shownRangeLabel}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/50 px-4 py-2">
+              <p className="text-sm font-semibold uppercase tracking-wide text-foreground">Attendance Report for {shownRangeLabel}</p>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => void downloadTableXlsx(exportData(), `${fileName}.xlsx`).catch(() => toast({ variant: "destructive", title: "Unable to download the Excel file" }))}>
+                  <Download className="mr-1.5 h-3.5 w-3.5" />Excel
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" variant="outline"><FileText className="mr-1.5 h-3.5 w-3.5" />PDF</Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => void downloadPdf(false).catch((e: Error) => toast({ variant: "destructive", title: e.message || "Unable to download the PDF" }))}>
+                      Attendance Only
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void downloadPdf(true).catch((e: Error) => toast({ variant: "destructive", title: e.message || "Unable to download the PDF" }))}>
+                      Attendance With Mid Marks
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </div>
             {student && (
               <div className="grid grid-cols-2 gap-x-6 gap-y-1 border-b bg-muted/30 p-4 text-sm sm:grid-cols-4">
                 <div><span className="text-muted-foreground">Regd. No.</span> <span className="font-medium">{student.rollNumber || "—"}</span></div>

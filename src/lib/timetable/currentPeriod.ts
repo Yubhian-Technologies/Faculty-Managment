@@ -4,7 +4,13 @@ import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { loadEffectiveTiming, resolveCurrentSemester, matchesCurrentSemester } from "@/lib/college/semester";
 import { attendancePostingCheck, classDaySemester, semesterState } from "@/lib/college/semesterPhase";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
-import { getNoClassReasonCached, getTimetableDay } from "@/lib/studentAttendance/classDay";
+import { getNoClassReasonCached, getTimetableDay, sectionsOffOn } from "@/lib/studentAttendance/classDay";
+
+/** Drops the periods of sections a holiday given to their year / branch only closes on dateISO (lib/college/holidayScope.ts). */
+async function withoutSectionsOff<T extends { sectionId: string }>(db: Firestore, collegeId: string, dateISO: string, slots: T[]): Promise<T[]> {
+  const off = await sectionsOffOn(db, collegeId, dateISO, slots.map((s) => s.sectionId));
+  return off.size ? slots.filter((s) => !off.has(s.sectionId)) : slots;
+}
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import { addMinutesCapped, postingExtraMinutes } from "@/lib/attendance/attendancePosting";
 import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
@@ -182,7 +188,7 @@ export async function getCurrentTimetableSlot(
   const ownSlotIds = new Set(ownTodaySlots.map((s) => s.id));
   const subSlots = [...sub.attendanceOnly.filter((s) => !ownSlotIds.has(s.id)), ...sub.ownSubject];
   // Class adjustments in force today (lib/classAdjustments): periods handed away drop out, periods taken over come in.
-  const todaySlots = applyAdjustments([...ownTodaySlots, ...subSlots], await classAdjustmentLegsOn(db, collegeId, date), facultyMemberId, collegeId);
+  const todaySlots = await withoutSectionsOff(db, collegeId, date, applyAdjustments([...ownTodaySlots, ...subSlots], await classAdjustmentLegsOn(db, collegeId, date), facultyMemberId, collegeId));
   if (todaySlots.length === 0) return null;
 
   const timingCache: TimingCache = new Map();
@@ -270,7 +276,7 @@ export async function getFacultyPeriodsForDate(
   const subSlots = [...sub.attendanceOnly.filter((s) => !ownSlotIds.has(s.id)), ...sub.ownSubject];
   // Class adjustments in force on dateISO: a period handed to a colleague leaves this list, one taken over joins it.
   const adjusted = applyAdjustments([...ownDaySlots, ...subSlots], await classAdjustmentLegsOn(db, collegeId, dateISO), facultyId, collegeId);
-  const daySlots = await activeSlotsOn(db, collegeId, adjusted, dateISO);
+  const daySlots = await withoutSectionsOff(db, collegeId, dateISO, await activeSlotsOn(db, collegeId, adjusted, dateISO));
 
   const resolved: FacultyPeriodOnDate[] = [];
   // Judged against dateISO's own semester (an earlier semester's day shows that semester's periods).
@@ -367,7 +373,7 @@ export async function checkFacultyPeriodWindow(
   // colleague can't be posted by its own faculty; a period taken over under this (the taker's own) assignment can.
   todaySlots = applyAdjustments(todaySlots, await classAdjustmentLegsOn(db, collegeId, dateISO, { fresh: true }), facultyMemberId, collegeId, { onlyAssignmentId: assignmentId });
   // A slot scoped to one mid exam is only in force within that mid's teaching stretch (lib/timetable/slotScope.ts).
-  todaySlots = await activeSlotsOn(db, collegeId, todaySlots, dateISO);
+  todaySlots = await withoutSectionsOff(db, collegeId, dateISO, await activeSlotsOn(db, collegeId, todaySlots, dateISO));
   if (todaySlots.length === 0) return { ok: false, reason: "NOT_SCHEDULED" };
 
   const resolved: { slot: TimetableSlot & { id: string }; startTime: string; endTime: string; closeTime: string }[] = [];
@@ -390,6 +396,23 @@ export async function checkFacultyPeriodWindow(
   const active = open.find((r) => nowMinutes < toMinutes(r.endTime)) ?? open[open.length - 1];
   if (active) {
     return { ok: true, slot: active.slot, startTime: active.startTime, endTime: active.endTime };
+  }
+
+  // A later period of a continuous block of this same class (a 3-period lab: P2-P3-P4, one assignment) is marked
+  // with the block: Mark Attendance opens the block as ONE session once its first period has started, so P3 / P4
+  // may be opened and submitted from then on - not only from their own start time (they used to be refused and the
+  // page skipped them, leaving them "not posted").
+  if (expectedPeriodNumber != null && candidates.length === 1) {
+    const target = candidates[0];
+    const byPeriod = new Map(resolved.map((r) => [r.slot.periodNumber, r]));
+    if (nowMinutes < toMinutes(target.startTime)) {
+      for (let p = expectedPeriodNumber - 1; byPeriod.has(p); p -= 1) {
+        const prev = byPeriod.get(p)!;
+        if (nowMinutes >= toMinutes(prev.startTime) && nowMinutes < closeOf(prev)) {
+          return { ok: true, slot: target.slot, startTime: target.startTime, endTime: target.endTime };
+        }
+      }
+    }
   }
 
   // Not postable - report the nearest boundary so the error reads naturally

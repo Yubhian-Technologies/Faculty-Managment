@@ -83,7 +83,7 @@ export async function GET(request: Request) {
     }
 
     const facultyMemberId = await resolveFacultyMemberId(db, session.collegeId, targetUid);
-    const holidayDates = await getHolidayDateKeys(db, session.collegeId, fromDate, toDate);
+    const holidayDates = await getHolidayDateKeys(db, session.collegeId, fromDate, toDate, department);
     // The leave's half days narrow the periods to cover: from the stored request, or the form's current choice
     // (?halfDay=FN|AN for one date, ?firstDayHalf=AN / ?lastDayHalf=FN for a range).
     const q = url.searchParams;

@@ -15,7 +15,7 @@ const EXAM_TYPES: ExamType[] = ["THEORY", "LAB"];
 // so the Exam Cell dashboard, Principal/HOD oversight, and the Faculty
 // Dashboard's Internal Exam module (which needs to read the config live) can
 // all fetch this.
-const READ_ROLES = ["EXAM_CELL", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD", "PANEL_MEMBER"];
+const READ_ROLES = ["EXAM_CELL", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD", "PANEL_MEMBER", "COLLEGE_OFFICE"];
 
 export async function GET(request: Request) {
   try {

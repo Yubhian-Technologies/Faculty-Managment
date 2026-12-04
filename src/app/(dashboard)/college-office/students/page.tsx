@@ -1,5 +1,7 @@
 "use client";
 
+import { MentorFilterSelect, type MentorOptions } from "@/components/students/MentorFilterSelect";
+import { StudentQuickPanel, StudentsOverview, type OverviewStudent } from "@/components/students/hod/StudentsOverview";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -81,6 +83,8 @@ interface StudentListFilters {
   rollTo: string;
   /** A section name, UNASSIGNED_SECTION, or "all". */
   section: string;
+  /** A mentor's login uid, NO_MENTOR, or "all" (lib/students/mentorFilter.ts). */
+  mentor: string;
 }
 
 function filtersToParams(f: StudentListFilters): URLSearchParams {
@@ -97,6 +101,7 @@ function filtersToParams(f: StudentListFilters): URLSearchParams {
   if (f.rollFrom) params.set("rollFrom", f.rollFrom);
   if (f.rollTo) params.set("rollTo", f.rollTo);
   if (f.section !== "all") params.set("section", f.section);
+  if (f.mentor !== "all") params.set("mentor", f.mentor);
   return params;
 }
 
@@ -151,6 +156,7 @@ function OfficeStudentsContent() {
       rollFrom: readListString(searchParams, "rollFrom", ""),
       rollTo: readListString(searchParams, "rollTo", ""),
       section: readListString(searchParams, "section", "all"),
+      mentor: readListString(searchParams, "mentor", "all"),
     };
     return {
       load: searchParams.get("load") === "1",
@@ -193,6 +199,11 @@ function OfficeStudentsContent() {
   const [studentTypeFilter, setStudentTypeFilter] = useState<string>(restored.filters.studentType);
   const [rollFrom, setRollFrom] = useState(restored.filters.rollFrom);
   const [rollTo, setRollTo] = useState(restored.filters.rollTo);
+  // Mentor filter: the picked mentor (+ its name, to show it while the choices reload) and the choices the last
+  // list response offered (mentors of the students the other filters match).
+  const [mentorFilter, setMentorFilter] = useState<string>(restored.filters.mentor);
+  const [mentorName, setMentorName] = useState("");
+  const [mentorOptions, setMentorOptions] = useState<MentorOptions | null>(null);
   const [sectionPick, setSectionPick] = useState<string>(restored.filters.section);
   const [appliedFilters, setAppliedFilters] = useState<StudentListFilters | null>(restored.load ? restored.filters : null);
   const loadSeq = useRef(0);
@@ -274,8 +285,9 @@ function OfficeStudentsContent() {
       params.set("pageSize", String(pageSize));
 
       const res = await fetch(`/api/college/students?${params.toString()}`);
-      const json = await res.json() as { students?: StudentListItem[]; total?: number; error?: string };
+      const json = await res.json() as { students?: StudentListItem[]; total?: number; error?: string; mentorOptions?: MentorOptions };
       if (seq !== loadSeq.current) return; // a newer Load / page change superseded this one
+      if (json.mentorOptions) setMentorOptions(json.mentorOptions);
       if (!res.ok) {
         toast({ variant: "destructive", title: json.error ?? "Unable to load students" });
         return;
@@ -329,14 +341,30 @@ function OfficeStudentsContent() {
         q: appliedFilters?.search, department: appliedFilters?.department, coreDepartment: appliedFilters?.coreDepartment,
         years: appliedFilters?.years, course: appliedFilters?.course, year: appliedFilters?.year,
         studentType: appliedFilters?.studentType, rollFrom: appliedFilters?.rollFrom, rollTo: appliedFilters?.rollTo,
-        section: appliedFilters?.section,
+        section: appliedFilters?.section, mentor: appliedFilters?.mentor,
         page, pageSize,
       },
-      { tab: "roster", department: "all", coreDepartment: "all", course: "all", year: "all", studentType: "all", section: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE }
+      { tab: "roster", department: "all", coreDepartment: "all", course: "all", year: "all", studentType: "all", section: "all", mentor: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE }
     ),
     [activeTab, appliedFilters, page, pageSize]
   );
   useListUrlSync(listUrl, LIST_PATH);
+
+  // The whole-college overview above the list (number cards, a card per section, quick filters, focused list) - the
+  // same one the HOD and Principal see, over the applied Department / Branch / Course / Year.
+  const [overviewRows, setOverviewRows] = useState<Record<string, OverviewStudent> | null>(null);
+  const [overviewFocus, setOverviewFocus] = useState(false);
+  const [panelId, setPanelId] = useState<string | null>(null);
+  const overviewQuery = useMemo(() => {
+    if (!appliedFilters) return null;
+    const q = new URLSearchParams();
+    if (appliedFilters.department !== "all") q.set("department", appliedFilters.department);
+    if (appliedFilters.coreDepartment !== "all") q.set("coreDepartment", appliedFilters.coreDepartment);
+    if (appliedFilters.course !== "all") q.set("course", appliedFilters.course);
+    if (appliedFilters.year !== "all") q.set("year", appliedFilters.year);
+    else if (appliedFilters.years) q.set("years", appliedFilters.years);
+    return q.toString();
+  }, [appliedFilters]);
 
   // Which departments a section is actually filed under - the Department
   // filter's options are drawn from these, not from the whole department list.
@@ -461,7 +489,8 @@ function OfficeStudentsContent() {
     rollFrom: rollFrom.trim(),
     rollTo: rollTo.trim(),
     section: sectionFilter,
-  }), [search, deptFilter, coreDeptValue, yearFilterOptions, courseFilter, yearFilter, studentTypeFilter, rollFrom, rollTo, sectionFilter]);
+    mentor: mentorFilter,
+  }), [search, deptFilter, coreDeptValue, yearFilterOptions, courseFilter, yearFilter, studentTypeFilter, rollFrom, rollTo, sectionFilter, mentorFilter]);
 
   // True once a list is on screen and the filter bar has been edited since -
   // the table still shows the previous Load's results until Load is pressed.
@@ -868,6 +897,7 @@ function OfficeStudentsContent() {
             <SelectItem value="Discontinued">Discontinued</SelectItem>
           </SelectContent>
         </Select>
+        <MentorFilterSelect value={mentorFilter} onChange={(v, n) => { setMentorFilter(v); setMentorName(n); }} options={mentorOptions} pickedName={mentorName} />
         <Button onClick={handleLoad} loading={isFetching}>
           <Search className="h-4 w-4 mr-2" />{appliedFilters ? "Reload" : "Load"}
         </Button>
@@ -932,8 +962,19 @@ function OfficeStudentsContent() {
         </div>
       )}
 
+      {activeTab === "roster" && appliedFilters && overviewQuery !== null && (
+        <StudentsOverview key={overviewQuery} query={overviewQuery} reloadKey={appliedFilters} onData={setOverviewRows} onFocusChange={setOverviewFocus} onOpen={setPanelId} />
+      )}
+      <StudentQuickPanel
+        studentId={panelId}
+        info={panelId ? overviewRows?.[panelId] ?? null : null}
+        onClose={() => setPanelId(null)}
+        onOpenProfile={(id) => router.push(withListBack(`/college-office/students/${id}`, listUrl, LIST_PATH))}
+        onOpenAttendance={(id) => router.push(withListBack(`/college-office/students/${id}/attendance?name=${encodeURIComponent(overviewRows?.[id]?.n ?? "")}`, listUrl, LIST_PATH))}
+      />
+
       {/* List */}
-      {!appliedFilters ? (
+      {overviewFocus ? null : !appliedFilters ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <Users className="h-10 w-10 text-muted-foreground mb-3" />
           <p className="text-sm text-muted-foreground mb-4">Set filters (or none, for all students), then load the student list.</p>
@@ -1059,7 +1100,7 @@ function OfficeStudentsContent() {
         </Card>
       )}
 
-      {!isLoading && total > 0 && (
+      {!isLoading && total > 0 && !overviewFocus && (
         <Pagination
           page={page}
           pageSize={pageSize}

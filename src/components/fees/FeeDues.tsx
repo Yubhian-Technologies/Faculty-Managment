@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { cn, dmy, exportToCSV } from "@/lib/utils";
@@ -31,6 +32,7 @@ export function FeeDues({ collegeId, options, academicYear, setAcademicYear }: {
   const [dept, setDept] = useState("");
   const [group, setGroup] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -39,7 +41,7 @@ export function FeeDues({ collegeId, options, academicYear, setAcademicYear }: {
       .then((d) => { if (live) setRows(d.rows); })
       .catch((e: Error) => { if (live) toast({ variant: "destructive", title: e.message }); });
     return () => { live = false; };
-  }, [collegeId, academicYear, courseKey, batch]);
+  }, [collegeId, academicYear, courseKey, batch, refreshKey]);
 
   const depts = useMemo(() => [...new Set((rows ?? []).map((r) => r.department))].sort(), [rows]);
   const inDept = (rows ?? []).filter((r) => (!dept || r.department === dept) && (!group || `${r.category}-${r.funding}` === group || (group === "A" && r.category === "A") || group === r.category));
@@ -63,7 +65,8 @@ export function FeeDues({ collegeId, options, academicYear, setAcademicYear }: {
         <div className="w-36 space-y-1"><Label className="text-xs">Batch</Label><select className={selectClass} value={batch} disabled={!courseKey} onChange={(e) => setBatch(e.target.value)}><option value="">All batches</option>{(options.batchesByCourse[courseKey] ?? []).map((b) => <option key={b} value={b}>{b}</option>)}</select></div>
         <div className="w-56 space-y-1"><Label className="text-xs">Department</Label><select className={selectClass} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All departments</option>{depts.map((d) => <option key={d} value={d}>{d}</option>)}</select></div>
         <div className="w-48 space-y-1"><Label className="text-xs">Category</Label><select className={selectClass} value={group} onChange={(e) => setGroup(e.target.value)}><option value="">All categories</option><option value="A-FR">Category A - FR</option><option value="A-NFR">Category A - NFR</option><option value="SPOT">Spot</option><option value="B">Category B</option></select></div>
-        <Button variant="outline" className="ml-auto" disabled={!shown.length} onClick={csv}><Download className="mr-1 h-4 w-4" />CSV</Button>
+        <LoadButton dirty={false} className="ml-auto" onClick={() => setRefreshKey((n) => n + 1)} />
+        <Button variant="outline" disabled={!shown.length} onClick={csv}><Download className="mr-1 h-4 w-4" />CSV</Button>
       </div>
       {rows === null ? <div className="h-40 animate-pulse rounded-lg bg-muted" /> : (
         <>

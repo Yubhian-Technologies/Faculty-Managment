@@ -582,7 +582,7 @@ export async function POST(request: Request) {
     // other working day - at full weight, or half if that override is itself
     // a half day.
     const [holidayDates, workingDayWeights] = await Promise.all([
-      getHolidayDateKeys(db, session.collegeId, fromDate, toDate),
+      getHolidayDateKeys(db, session.collegeId, fromDate, toDate, identity.department),
       getWorkingDayWeightsForRole(db, session.collegeId, fromDate, toDate, session.role as UserRole),
     ]);
     const totalDays = countWorkingDays(fromDate, toDate, holidayDates, body.isHalfDay, workingDayWeights, { firstDayHalf, lastDayHalf });
@@ -592,14 +592,13 @@ export async function POST(request: Request) {
     // (see splitLeaveDays in applications/[id]/route.ts). The Apply form
     // warns the requester about this before they submit, but doesn't block it.
 
-    // For a standard type (CL/SL/SCL/EL/OD - never "Other"), a teaching
-    // faculty member must name a same-department substitute for every one of
-    // their own TimetableSlots that falls within this range before the
-    // request can be submitted at all - see lib/leave/periodCoverage.ts. An
-    // "Other" request skips this entirely; the HOD may optionally adjust
-    // periods later when tagging it paid/unpaid (applications/[id]/route.ts).
+    // For every type ("Other" included), a teaching faculty member must name
+    // a substitute for every one of their own TimetableSlots that falls
+    // within this range before the request can be submitted at all - see
+    // lib/leave/periodCoverage.ts. The HOD may still adjust the picks when
+    // deciding (PROPOSE_COVERAGE in applications/[id]/route.ts).
     let periodSubstitutions: PeriodSubstitution[] | undefined;
-    if (!body.isOtherRequest && identity.isTeachingStaff && identity.department) {
+    if (identity.isTeachingStaff && identity.department) {
       const facultyMemberId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
 
       // An already-accepted substitute (covering someone else's periods in

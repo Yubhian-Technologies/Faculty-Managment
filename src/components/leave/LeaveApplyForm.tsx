@@ -167,9 +167,11 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
       .then((d) => {
         // Students-only holidays don't exempt faculty - matches the server's
         // own filtering in getHolidayDateKeys (holidaysCount.ts). Absent
-        // appliesTo (legacy holidays) still counts, same as the server.
+        // appliesTo (legacy holidays) still counts, same as the server. A
+        // holiday given to some branches only counts when it is this person's
+        // (`offForMe`, set by the server from their department).
         const keys = (d.holidays ?? [])
-          .filter((h) => h.appliesTo !== "STUDENTS")
+          .filter((h) => h.appliesTo !== "STUDENTS" && (!(h.years?.length || h.departments?.length) || h.offForMe === true))
           .map((h) => toJsDate(h.date)).filter((d): d is Date => !!d).map(dateKey);
         setHolidayDates(new Set(keys));
       })
@@ -298,7 +300,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
     if (value === "SH") setFullDayMode("RANGE");
   }
 
-  // Standard leave types only (never "Other" or "Summer Vacation" - see
+  // Every leave type except Summer Vacation ("Other" included - see
   // PeriodSubstitution in types/leave.ts) - fetches which of the requester's
   // own teaching periods fall within this date range and who in their
   // department is free to cover each one. Empty for a non-teaching requester
@@ -307,7 +309,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
   // college's own declared break, there's nothing to arrange substitute
   // coverage for.
   useEffect(() => {
-    if (!leaveTypeCode || leaveTypeCode === "OTHER" || leaveTypeCode === "SH" || !fromDate || !toDate || toDate < fromDate) {
+    if (!leaveTypeCode || leaveTypeCode === "SH" || !fromDate || !toDate || toDate < fromDate) {
       setPeriods([]);
       setSubstituteByPeriod({});
       setSubstituteDeptFilter("");

@@ -1,4 +1,5 @@
 import type { Course, StudentRecord } from "@/types";
+import { matchesMentor, mentorOptionsOf, parseMentorParam } from "@/lib/students/mentorFilter";
 import { getHodDepartmentScope, type HodDepartmentScope } from "@/lib/departments/scope";
 import { resolveBranchYearOwner, departmentOwnsYearDirectly, type DepartmentYearRow } from "@/lib/departments/managedBranches";
 import {
@@ -192,6 +193,8 @@ export interface HodPage {
   unassignedTotal: number;
   /** Every matching student, as signed ids in display order, so later pages can be fetched by id. */
   orderedIds: string[];
+  /** The Mentor picker's choices: mentors of the students every other filter matches (lib/students/mentorFilter.ts). */
+  mentorOptions: ReturnType<typeof mentorOptionsOf>;
   page: number;
   pageSize: number;
   totalPages: number;
@@ -201,13 +204,14 @@ export async function fetchHodStudentsPage(
   studentsColl: FirebaseFirestore.CollectionReference,
   ctx: HodStudentsContext,
   f: HodListFilters,
-  opts: { page: number; pageSize: number; search: string; binding: string; rollFrom?: string; rollTo?: string }
+  opts: { page: number; pageSize: number; search: string; binding: string; rollFrom?: string; rollTo?: string; mentor?: string }
 ): Promise<HodPage> {
   // A Regd. No range narrows the list itself (inclusive, either end may be
   // left open), so the total, the pages and "unassigned" all describe it.
   const candidates = (await loadCandidates(studentsColl, ctx, f)).filter((s) => rollInRange(s.rollNumber, opts));
   const unassignedTotal = candidates.filter((s) => !s.section && s.status !== "DISCONTINUED" && s.status !== "DETAINED").length;
-  const matching = candidates.filter((s) => matchesSearch(s, opts.search));
+  const searched = candidates.filter((s) => matchesSearch(s, opts.search));
+  const matching = opts.mentor ? searched.filter((s) => matchesMentor(s as { mentorUid?: unknown }, opts.mentor)) : searched;
   const totalPages = Math.max(1, Math.ceil(matching.length / opts.pageSize));
   const page = Math.min(Math.max(1, opts.page), totalPages);
   const start = (page - 1) * opts.pageSize;
@@ -216,6 +220,7 @@ export async function fetchHodStudentsPage(
     total: matching.length,
     unassignedTotal,
     orderedIds: matching.map((s) => signStudentId(opts.binding, s.id)),
+    mentorOptions: mentorOptionsOf(searched as { mentorUid?: unknown; mentorName?: unknown }[]),
     page,
     pageSize: opts.pageSize,
     totalPages,
@@ -233,9 +238,9 @@ export async function fetchHodStudentsMatching(
   studentsColl: FirebaseFirestore.CollectionReference,
   ctx: HodStudentsContext,
   f: HodListFilters,
-  range: { rollFrom: string; rollTo: string }
+  range: { rollFrom: string; rollTo: string; mentor?: string }
 ): Promise<{ students: HodStudent[]; truncated: boolean }> {
-  const rows = (await loadCandidates(studentsColl, ctx, f)).filter((s) => rollInRange(s.rollNumber, range));
+  const rows = (await loadCandidates(studentsColl, ctx, f)).filter((s) => rollInRange(s.rollNumber, range) && matchesMentor(s as { mentorUid?: unknown }, range.mentor));
   const truncated = rows.length > SELECT_ALL_CAP;
   return { students: truncated ? rows.slice(0, SELECT_ALL_CAP) : rows, truncated };
 }
@@ -342,6 +347,7 @@ export async function handleHodStudentsRequest(
     const result = await fetchHodStudentsMatching(studentsColl, ctx, filters, {
       rollFrom: (params.get("rollFrom") ?? "").trim(),
       rollTo: (params.get("rollTo") ?? "").trim(),
+      mentor: parseMentorParam(params.get("mentor")),
     });
     return { status: 200, body: { ...result, students: projectStudentsForRole("HOD", result.students) } };
   }
@@ -354,6 +360,7 @@ export async function handleHodStudentsRequest(
     binding,
     rollFrom: (params.get("rollFrom") ?? "").trim(),
     rollTo: (params.get("rollTo") ?? "").trim(),
+    mentor: parseMentorParam(params.get("mentor")),
   });
   return { status: 200, body: { ...result, students: projectStudentsForRole("HOD", result.students) } };
 }

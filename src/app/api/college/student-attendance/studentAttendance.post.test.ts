@@ -14,7 +14,7 @@ vi.mock("@/lib/auth/verifySession", () => ({
 }));
 vi.mock("@/lib/firebase/admin", () => ({ getAdminDb: () => h.db }));
 vi.mock("@/lib/faculty/resolveFacultyMemberId", () => ({ resolveFacultyMemberId: async () => "f1" }));
-vi.mock("@/lib/studentAttendance/classDay", () => ({ getNoClassReason: async () => null }));
+vi.mock("@/lib/studentAttendance/classDay", () => ({ getNoClassReason: async () => null, sectionsOffOn: async () => new Map() }));
 vi.mock("@/lib/timetable/currentPeriod", () => ({
   checkFacultyPeriodWindow: async () => ({ ok: true, slot: { periodNumber: 2 }, startTime: "09:00", endTime: "10:00" }),
   periodWindowMessage: () => "window",

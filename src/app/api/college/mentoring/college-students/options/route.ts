@@ -11,7 +11,7 @@ import { mentoringErrorResponse } from "@/lib/mentoring/http";
 // fields each) are read - no student is.
 export async function GET() {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const db = getAdminDb();
     const [deptDocs, sectionDocs] = await Promise.all([
       cachedCollectionDocs(db, session.collegeId, "departments"),

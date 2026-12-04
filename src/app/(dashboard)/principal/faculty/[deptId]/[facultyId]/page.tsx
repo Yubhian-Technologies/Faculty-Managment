@@ -1,5 +1,6 @@
 "use client";
 
+import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -17,6 +18,8 @@ function PrincipalFacultyProfileContent() {
   const { deptId, facultyId } = useParams<{ deptId: string; facultyId: string }>();
   const [confirmingReRegister, setConfirmingReRegister] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  // The College Office reads the profile - no edit, photo upload or face reset.
+  const viewOnly = useCollegeViewOnly();
 
   const { data: faculty, isLoading } = useQuery({
     queryKey: ["principal-faculty-profile", facultyId],
@@ -76,9 +79,10 @@ function PrincipalFacultyProfileContent() {
         basePath={`/principal/faculty/${deptId}/${facultyId}`}
         backHref={returnTo ?? `/principal/faculty/${deptId}`}
         linkQuery={returnTo ? `?${RETURN_PARAM}=${encodeURIComponent(returnTo)}` : ""}
-        editHref={withReturnTo(`/principal/faculty/${deptId}/${facultyId}/edit`, returnTo)}
+        editHref={viewOnly ? undefined : withReturnTo(`/principal/faculty/${deptId}/${facultyId}/edit`, returnTo)}
         parentDeptName={parentDeptName}
-        onReRegisterFace={() => setConfirmingReRegister(true)}
+        onReRegisterFace={viewOnly ? undefined : () => setConfirmingReRegister(true)}
+        readOnly={viewOnly}
       />
 
       <ConfirmDialog

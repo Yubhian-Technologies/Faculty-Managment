@@ -26,7 +26,7 @@ import type { Course, Department, SubjectSemesterAssignment } from "@/types";
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember(
-      "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "ACADEMICS", "PANEL_MEMBER", "COLLEGE_STAFF"
+      "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "ACADEMICS", "PANEL_MEMBER", "COLLEGE_STAFF", "COLLEGE_OFFICE"
     );
     const { searchParams } = new URL(request.url);
     const courseId = searchParams.get("courseId");

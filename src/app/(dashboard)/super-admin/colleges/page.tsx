@@ -6,6 +6,7 @@ import { Building2, Plus, ToggleLeft, ToggleRight, Pencil, Trash2 } from "lucide
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -222,10 +223,13 @@ export default function CollegesPage() {
         title="Colleges"
         description="Manage all institutions in the system."
         actions={
-          <Button onClick={() => router.push("/super-admin/colleges/new")}>
-            <Plus className="h-4 w-4 mr-2" />
-            Add College
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <LoadButton dirty={false} loading={isLoading} onClick={() => void load()} />
+            <Button onClick={() => router.push("/super-admin/colleges/new")}>
+              <Plus className="h-4 w-4 mr-2" />
+              Add College
+            </Button>
+          </div>
         }
       />
 

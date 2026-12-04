@@ -22,7 +22,7 @@ import type { ExamResultBatch, ExamResultRecord } from "@/types/examResults";
 
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("EXAM_CELL", "PRINCIPAL", "VICE_PRINCIPAL", "HOD");
+    const session = await requireCollegeMember("EXAM_CELL", "PRINCIPAL", "VICE_PRINCIPAL", "HOD", "COLLEGE_OFFICE");
     const db = getAdminDb();
     const q = new URL(request.url).searchParams;
 

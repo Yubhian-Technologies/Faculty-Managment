@@ -73,7 +73,7 @@ export async function GET(request: Request) {
     // read happens only when the review page asks for it (?scope=all): this
     // endpoint also serves the caller's own Research Publications module page,
     // which must stay their own rows. See wantsWholeCollege.
-    const canQueryAnyUid = isRnD || ["R_AND_D", "PRINCIPAL", "VICE_PRINCIPAL", "HOD", "SUPER_ADMIN"].includes(role);
+    const canQueryAnyUid = isRnD || ["R_AND_D", "PRINCIPAL", "VICE_PRINCIPAL", "HOD", "SUPER_ADMIN", "COLLEGE_OFFICE"].includes(role);
     const uidFilter = canQueryAnyUid ? searchParams.get("uid") : null;
     const wholeCollege = !uidFilter && wantsWholeCollege(request, isRnD);
     // Anything that is not this person's own rows - the queue, or a drill-down

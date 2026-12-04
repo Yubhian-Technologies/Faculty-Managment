@@ -5,7 +5,8 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { istDateFromParts, istDateKey } from "@/lib/attendance/istTime";
 import { getNoClassReason } from "@/lib/studentAttendance/classDay";
-import { getHolidayNameForDate } from "@/lib/leave/holidaysCount";
+import { facultyDepartmentOf, getHolidayNameForDate } from "@/lib/leave/holidaysCount";
+import { ownClassScope } from "@/lib/students/ownContext";
 
 // Is TODAY a holiday for the signed-in person? Drives the "Today is a holiday"
 // notice on every timetable page (components/timetable/TodayHolidayBanner.tsx).
@@ -36,9 +37,9 @@ export async function GET() {
 
     let reason: string | null;
     if (isStudent) {
-      reason = await getNoClassReason(db, session.collegeId, today);
+      reason = await getNoClassReason(db, session.collegeId, today, await ownClassScope(db, session.collegeId, session.uid));
     } else {
-      const name = await getHolidayNameForDate(db, session.collegeId, new Date());
+      const name = await getHolidayNameForDate(db, session.collegeId, new Date(), await facultyDepartmentOf(db, session.collegeId, session.uid));
       reason = name === null ? null : name ? `Holiday: ${name}` : "Holiday";
     }
     if (!reason) {

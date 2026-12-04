@@ -23,7 +23,7 @@ const FIELDS = ["name", "rollNumber", "department", "section", "year", "status",
 // Summary fields only (`select`) - the record itself is read through mentoring/college-students/[id].
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const p = new URL(request.url).searchParams;
     const department = (p.get("department") ?? "").trim();
     const year = /^\d{1,2}$/.test(p.get("year") ?? "") ? Number(p.get("year")) : null;

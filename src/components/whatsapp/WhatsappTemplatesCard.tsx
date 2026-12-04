@@ -7,14 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
-import { KIND_LABEL, MESSAGE_KINDS, type MessageKind, type TemplateSetting, type TemplateSettings } from "@/lib/whatsapp/rules";
+import { DEFAULT_TEMPLATES, KIND_LABEL, MESSAGE_KINDS, type MessageKind, type TemplateSetting, type TemplateSettings } from "@/lib/whatsapp/rules";
 
 // Super Admin > Settings > WhatsApp Templates (one Treeex account for all colleges): each automatic message's APPROVED
 // template name, language, and what fills {{1}}, {{2}} ... in order. Send Test Message + Check Status prove the
 // template end to end (queued -> sent -> delivered) before any college switches it on.
 
 type Choices = Record<MessageKind, { key: string; label: string; sample: string }[]>;
-const blank = (): TemplateSetting => ({ template: "", languageCode: "en", variables: [] });
 const selectClass = "h-9 rounded-md border bg-background px-2 text-sm";
 
 export function WhatsappTemplatesCard() {
@@ -31,7 +30,8 @@ export function WhatsappTemplatesCard() {
       .then((d) => {
         if (!d) return;
         setChoices(d.variables); setConfigured(d.configured);
-        setForm(Object.fromEntries(MESSAGE_KINDS.map((k) => [k, d.templates[k] ?? blank()])) as Record<MessageKind, TemplateSetting>);
+        // A message never saved starts from its approved template (name + variable order as registered) - check and save.
+        setForm(Object.fromEntries(MESSAGE_KINDS.map((k) => [k, d.templates[k] ?? { ...DEFAULT_TEMPLATES[k], variables: [...DEFAULT_TEMPLATES[k].variables] }])) as Record<MessageKind, TemplateSetting>);
       })
       .catch(() => undefined);
   }, []);

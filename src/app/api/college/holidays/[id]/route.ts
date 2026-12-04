@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { FieldValue } from "firebase-admin/firestore";
+import { readHolidayScope } from "@/lib/college/holidayScopeServer";
 import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -23,6 +25,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const body = (await readJsonBody(request)) as {
       compensatoryEnabled?: boolean; compensatoryDateKey?: string; hostelersOutingAllowed?: boolean;
       name?: string; date?: string; type?: HolidayType; appliesTo?: HolidayAudience;
+      years?: unknown; departments?: unknown; holidayKind?: string;
     };
 
     const db = getAdminDb();
@@ -80,6 +83,22 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       update.date = date;
       update.academicYear = academicYearForDate(date);
       edited = true;
+    }
+    // Only some years / branches (lib/college/holidayScope.ts); both empty = the whole college again.
+    if (body.years !== undefined || body.departments !== undefined) {
+      if (holiday.category === "BRIDGE") {
+        return NextResponse.json({ error: "A compensatory holiday is always for everyone" }, { status: 400 });
+      }
+      const scope = await readHolidayScope(db, session.collegeId, body);
+      if (!scope.ok) return NextResponse.json({ error: scope.error }, { status: 400 });
+      update.years = scope.fields.years ?? FieldValue.delete();
+      update.departments = scope.fields.departments ?? FieldValue.delete();
+    }
+    if (body.holidayKind != null) {
+      if (body.holidayKind !== "GENERAL" && body.holidayKind !== "SPECIAL") {
+        return NextResponse.json({ error: "Select General or Special." }, { status: 400 });
+      }
+      update.holidayKind = body.holidayKind;
     }
     if (body.hostelersOutingAllowed != null) {
       if (typeof body.hostelersOutingAllowed !== "boolean") {

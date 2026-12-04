@@ -14,7 +14,7 @@ import type { DashScope } from "@/lib/dashboard/hodDashboardServer";
 // from the same day as the Day tab (cached 10 minutes; &fresh=1 recomputes).
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const sp = new URL(request.url).searchParams;
     const from = sp.get("from") ?? "", to = sp.get("to") ?? "";
     const problem = rangeError(from, to, nowInIndia().dateISO);

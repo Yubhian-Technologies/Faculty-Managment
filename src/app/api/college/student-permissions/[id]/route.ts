@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ApprovalError } from "@/lib/approvals";
 import { actingUser, ANY_PERMISSION_ROLE, authenticate, failure, readJson } from "@/lib/studentPermissions/http";
+import { COLLEGE_VIEW_ROLES } from "@/lib/studentPermissions/roles";
 import { cancelRequest, decide, getRequest, retryEffects, revokeRequest } from "@/lib/studentPermissions/service";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -12,7 +13,7 @@ type Ctx = { params: Promise<{ id: string }> };
 // the department's HOD, Vice Principal / Principal, the class incharge).
 export async function GET(_request: Request, { params }: Ctx) {
   try {
-    const session = await authenticate(...ANY_PERMISSION_ROLE);
+    const session = await authenticate(...ANY_PERMISSION_ROLE, ...COLLEGE_VIEW_ROLES);
     const db = getAdminDb();
     const { id } = await params;
     return NextResponse.json({ request: await getRequest(db, await actingUser(db, session), id) });

@@ -1,4 +1,5 @@
 import type { StudentListItem, StudentRecord } from "@/types";
+import { matchesMentor, mentorOptionsOf } from "@/lib/students/mentorFilter";
 import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { sectionMatchesFilter, UNASSIGNED_SECTION } from "@/lib/students/sectionFilter";
 import { compareGraduates, graduateBatchLabel, graduateCourseLabel, graduateFacets } from "@/lib/students/graduates";
@@ -89,6 +90,8 @@ export interface StudentListQuery {
    * when no other structural filter is active (below).
    */
   section?: string;
+  /** A mentor's login uid, or NO_MENTOR (lib/students/mentorFilter.ts). "" / absent means no filter. */
+  mentor?: string;
 }
 
 type Doc = FirebaseFirestore.QueryDocumentSnapshot;
@@ -110,8 +113,9 @@ export function rollInRange(roll: unknown, range: RollRange): boolean {
 
 function matchesRemaining(
   data: FirebaseFirestore.DocumentData,
-  opts: Pick<StudentListQuery, "search" | "course" | "year" | "years" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section">
+  opts: Pick<StudentListQuery, "search" | "course" | "year" | "years" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section" | "mentor">
 ): boolean {
+  if (!matchesMentor(data, opts.mentor)) return false;
   if (opts.status && data.status !== opts.status) return false;
   if (opts.year !== null && Number(data.year) !== opts.year) return false;
   if (opts.section && !sectionMatchesFilter(data.section, opts.section)) return false;
@@ -200,16 +204,18 @@ function toListItem(d: Doc): StudentListItem {
 export async function fetchStudentsPage(
   studentsColl: FirebaseFirestore.CollectionReference,
   params: StudentListQuery
-): Promise<{ students: StudentListItem[]; total: number }> {
+): Promise<{ students: StudentListItem[]; total: number; mentorOptions: ReturnType<typeof mentorOptionsOf> }> {
   // Every request - filtered or not - reads its candidates and sorts them in
   // memory. The unfiltered "just browse" request used to be a Firestore
   // `orderBy("name")` page, which can't express Year-Section-Regd. No order (and
   // silently leaves out any student saved without a `name`); one order for
   // every request also keeps pages consistent when filters change.
   const candidates = await resolveCandidates(studentsColl, params);
-  const filtered = candidates.filter((d) => matchesRemaining(d.data(), params));
+  // The Mentor picker's choices: the mentors of the students every OTHER filter matches.
+  const otherwise = candidates.filter((d) => matchesRemaining(d.data(), { ...params, mentor: "" }));
+  const filtered = params.mentor ? otherwise.filter((d) => matchesMentor(d.data(), params.mentor)) : otherwise;
   const start = (params.page - 1) * params.pageSize;
-  return { students: filtered.slice(start, start + params.pageSize).map(toListItem), total: filtered.length };
+  return { students: filtered.slice(start, start + params.pageSize).map(toListItem), total: filtered.length, mentorOptions: mentorOptionsOf(otherwise.map((d) => d.data())) };
 }
 
 /**
@@ -221,10 +227,20 @@ export async function fetchStudentsPage(
  */
 export async function fetchMatchingStudentIds(
   studentsColl: FirebaseFirestore.CollectionReference,
-  params: Pick<StudentListQuery, "departments" | "year" | "years" | "course" | "search" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section">
+  params: Pick<StudentListQuery, "departments" | "year" | "years" | "course" | "search" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section" | "mentor">
 ): Promise<string[]> {
   const candidates = await resolveCandidates(studentsColl, params);
   return candidates.filter((d) => matchesRemaining(d.data(), params)).map((d) => d.id);
+}
+
+/** Every student record matching the given filters (full records, list order) - for the Principal / VP Students
+ *  overview (number cards, section cards, quick filters), which counts the whole filtered roster. */
+export async function fetchMatchingStudents(
+  studentsColl: FirebaseFirestore.CollectionReference,
+  params: Pick<StudentListQuery, "departments" | "year" | "years" | "course" | "search" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section">
+): Promise<StudentListItem[]> {
+  const candidates = await resolveCandidates(studentsColl, params);
+  return candidates.filter((d) => matchesRemaining(d.data(), params)).map(toListItem);
 }
 
 // ── Graduated students ───────────────────────────────────────────────────

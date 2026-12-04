@@ -65,6 +65,9 @@ export async function GET(request: Request) {
         if (!canHodEditDepartment(scope, target.department ?? "")) {
           return NextResponse.json({ error: "You can only view attendance for faculty in your department" }, { status: 403 });
         }
+      } else if (session.role === "COLLEGE_OFFICE" && searchParams.get("scope") === "college") {
+        // The College Office reading anyone's month from the Principal's college-wide report - view only
+        // (lib/auth/officeView.ts); marking stays with /api/college/attendance/manual's own rules.
       } else if (isCollegeStaffUnitHead(session.role)) {
         // Unit head (College Office / Exam Cell / Library / T&P / ...): view
         // a COLLEGE_STAFF member belonging to their own unit - same

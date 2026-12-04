@@ -1,5 +1,6 @@
 "use client";
 
+import { IndividualStudentAttendance } from "@/components/attendance/IndividualStudentAttendance";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
@@ -8,7 +9,7 @@ import { FacultyNotPostedView } from "@/components/attendance/FacultyNotPostedVi
 import { FacultyAttendanceCompletionView } from "@/components/attendance/FacultyAttendanceCompletionView";
 import { StudentAttendanceDashboard } from "@/components/attendance/StudentAttendanceDashboard";
 
-type Person = "dashboard" | "faculty" | "students" | "edit";
+type Person = "dashboard" | "faculty" | "students" | "edit" | "individual";
 
 // Every attendance REPORT module in one place - was 6 separate sidebar
 // items (Attendance Reports, Attendance History, Attendance Completion,
@@ -44,6 +45,7 @@ export default function HodAttendanceReportsPage() {
         options={[
           { key: "dashboard", label: "Dashboard" },
           { key: "students", label: "Students" },
+          { key: "individual", label: "Individual Student" },
           { key: "faculty", label: "Faculty" },
           ...(canEdit ? [{ key: "edit", label: "Edit Attendance" }] : []),
         ]}
@@ -51,12 +53,14 @@ export default function HodAttendanceReportsPage() {
 
       {active === "dashboard" ? (
         <StudentAttendanceDashboard scope="hod" />
+      ) : active === "individual" ? (
+        <IndividualStudentAttendance />
       ) : active === "faculty" ? (
         <FacultyNotPostedView hodScoped />
       ) : active === "edit" ? (
         <FacultyAttendanceCompletionView
           title="Edit Attendance"
-          description="Select a date and faculty member to modify department-wise student attendance after the class period ends. All changes are logged with the specified reason for accountability."
+          description="Select a date and a class (or a faculty member) to correct the student attendance of your department's classes after the period ends, whoever taught them. Every change is logged with its reason."
           hodScoped
         />
       ) : (

@@ -9,7 +9,7 @@ import { computeEffectiveCategory } from "./categoryEngine";
 import { getOrCreateProfile } from "./profile";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { countWorkingDays } from "./dayCounter";
-import { getHolidayDateKeys } from "./holidaysCount";
+import { facultyDepartmentOf, getHolidayDateKeys } from "./holidaysCount";
 
 export interface MonthlyTypeSummary {
   taken: number;   // approved days whose fromDate falls in this month
@@ -245,8 +245,9 @@ async function loadEmployeeLeaveData(db: Firestore, collegeId: string, uid: stri
   // by the same working-day rule for the part that lands inside the year.
   // Fetched once here rather than per month - computeYearlyLeaveSummary calls
   // computeMonthSummary twelve times off this one load.
+  // A holiday given to some branches only is a day off for that branch's faculty (lib/college/holidayScope.ts).
   const holidayDates = await getHolidayDateKeys(
-    db, collegeId, new Date(year - 1, 0, 1), new Date(year + 1, 11, 31)
+    db, collegeId, new Date(year - 1, 0, 1), new Date(year + 1, 11, 31), await facultyDepartmentOf(db, collegeId, uid)
   );
 
   return { category, dateOfJoining, balanceByType, allApproved, holidayDates };

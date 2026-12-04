@@ -13,6 +13,10 @@ import type { HolidayCategory, SemBreakKind, UpcomingNotice } from "@/types";
 // role that can sign in to a college may read it; each only gets what applies
 // to them: students see every holiday and their sem breaks, staff skip
 // students-only holidays and sem breaks (faculty keep working through those).
+import { holidayAppliesToClass, holidayAppliesToFaculty, isScopedHoliday, type ClassScope } from "@/lib/college/holidayScope";
+import { ownClassScope } from "@/lib/students/ownContext";
+import { facultyDepartmentOf } from "@/lib/leave/holidaysCount";
+
 export async function GET() {
   try {
     const session = await requireCollegeMember(
@@ -40,9 +44,19 @@ export async function GET() {
     ]);
 
     const notices: UpcomingNotice[] = [];
+    // A holiday given to some years / branches only: shown to that class's students and that branch's faculty
+    // (lib/college/holidayScope.ts). Their class / department is read only when such a holiday is tomorrow.
+    let viewer: { who: ClassScope | null; department: string | null } | null = null;
+    const viewerScope = async () => viewer ??= isStudent
+      ? { who: await ownClassScope(db, session.collegeId, session.uid), department: null }
+      : { who: null, department: await facultyDepartmentOf(db, session.collegeId, session.uid) };
     for (const doc of holidaySnap.docs) {
-      const h = doc.data() as { name?: string; appliesTo?: string; category?: HolidayCategory; hostelersOutingAllowed?: boolean };
+      const h = doc.data() as { name?: string; appliesTo?: string; category?: HolidayCategory; hostelersOutingAllowed?: boolean; years?: number[]; departments?: string[] };
       if (!isStudent && h.appliesTo === "STUDENTS") continue;
+      if (isScopedHoliday(h)) {
+        const v = await viewerScope();
+        if (isStudent ? !holidayAppliesToClass(h, v.who) : !holidayAppliesToFaculty(h, v.department)) continue;
+      }
       const category = h.category ?? "REGULAR";
       notices.push({
         id: doc.id,

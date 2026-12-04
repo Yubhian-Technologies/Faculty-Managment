@@ -1,0 +1,128 @@
+import type { Firestore } from "firebase-admin/firestore";
+
+// HOD WhatsApp Notifications (attendance + Mid marks) - each college's setup, set by the Super Admin (Settings >
+// HOD WhatsApp Notifications): on / off, and the college's APPROVED Treeex template (id + name + language), the
+// channel it sends from, and the template's header / body / footer text (shown to the HOD as the exact message - what
+// WhatsApp sends is its approved copy). colleges/{c}/settings/whatsappMidReport (+ history). The 8 values and their
+// order are fixed in code (lib/whatsapp/midReport.ts midReportVariables) - what Meta approved.
+
+export interface MidReportConfig {
+  enabled: boolean;
+  templateName: string;
+  templateId: string;
+  channelId: string;
+  languageCode: string;
+  header: string;
+  body: string;
+  footer: string;
+  updatedAt?: string;
+  updatedByName?: string;
+}
+
+/** The template approved for Vishnu Women's University - what "Use Approved VWU Template" fills in. */
+export const VWU_APPROVED_TEMPLATE: Omit<MidReportConfig, "enabled" | "updatedAt" | "updatedByName"> = {
+  templateName: "student_attendance_mid_marks",
+  templateId: "67febc47-aef4-4536-9c83-78d413e4832c",
+  channelId: "618e486b-7d85-442c-8b26-d654e9fc2564",
+  languageCode: "en",
+  header: "Student Academic Performance Report",
+  footer: "Vishnu Women's University",
+  body: `Dear Parent,
+
+This is the academic performance report of your ward {{1}} (Registration Number: {{2}}) for the current semester, as on {{3}}.
+
+ATTENDANCE SUMMARY
+
+Total Classes Held: {{4}}
+Total Classes Attended: {{5}}
+Aggregate Attendance: {{6}} percent
+
+MID EXAMINATION MARKS – {{7}}
+
+Subject-wise Marks:
+{{8}}
+
+Minimum required attendance is 75% across all subjects. Kindly review your ward's attendance and examination performance and encourage them to improve their academic progress.
+
+For any queries, please contact the respective class coordinator.
+
+Regards,
+Vishnu Women's University`,
+};
+
+export const EMPTY_MID_REPORT_CONFIG: MidReportConfig = { enabled: false, templateName: "", templateId: "", channelId: "", languageCode: "en", header: "", body: "", footer: "" };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/;
+const LANGUAGE = /^[a-z]{2,3}(_[A-Z]{2})?$/;
+
+/** What the Super Admin saves, checked. Turning it ON needs every field; OFF keeps whatever was typed. */
+export function cleanMidReportConfig(raw: unknown): { ok: true; value: Omit<MidReportConfig, "updatedAt" | "updatedByName"> } | { ok: false; error: string } {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const s = (k: string, max: number) => String(r[k] ?? "").trim().slice(0, max);
+  const v = {
+    enabled: r.enabled === true,
+    templateName: s("templateName", 512),
+    templateId: s("templateId", 64).toLowerCase(),
+    channelId: s("channelId", 64).toLowerCase(),
+    languageCode: s("languageCode", 10) || "en",
+    header: s("header", 60),
+    body: String(r.body ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1024),
+    footer: s("footer", 60),
+  };
+  const touched = v.enabled || v.templateName || v.templateId || v.channelId;
+  if (!touched) return { ok: true, value: v };
+  if (v.templateName && !TEMPLATE_NAME.test(v.templateName)) return { ok: false, error: "Enter the template name exactly as approved (small letters, numbers and _)." };
+  if (v.templateId && !UUID.test(v.templateId)) return { ok: false, error: "The Template ID must be the template's UUID from Treeex (for example 67febc47-aef4-4536-9c83-78d413e4832c)." };
+  if (v.channelId && !UUID.test(v.channelId)) return { ok: false, error: "The Channel ID must be the channel's UUID from Treeex." };
+  if (!LANGUAGE.test(v.languageCode)) return { ok: false, error: "Enter a language code such as en or en_US." };
+  if (v.body) {
+    const missing = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => !v.body.includes(`{{${n}}}`));
+    if (missing.length) return { ok: false, error: `The message text must contain {{1}} to {{8}} as approved - missing ${missing.map((n) => `{{${n}}}`).join(", ")}.` };
+    if (/\{\{(9|\d{2,})\}\}/.test(v.body)) return { ok: false, error: "The message text has a value after {{8}} - this message fills exactly 8." };
+  }
+  if (v.enabled) {
+    if (!v.templateName || !v.templateId || !v.channelId) return { ok: false, error: "To switch it on, enter the template name, Template ID and Channel ID." };
+    if (!v.body) return { ok: false, error: "To switch it on, enter the approved message text (with {{1}} to {{8}})." };
+  }
+  return { ok: true, value: v };
+}
+
+/** The college's setting as stored, read safely. */
+export function readMidReportConfig(raw: unknown): MidReportConfig {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const str = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : "");
+  return {
+    enabled: r.enabled === true, templateName: str("templateName"), templateId: str("templateId"), channelId: str("channelId"),
+    languageCode: str("languageCode") || "en", header: str("header"), body: str("body"), footer: str("footer"),
+    ...(str("updatedAt") ? { updatedAt: str("updatedAt") } : {}), ...(str("updatedByName") ? { updatedByName: str("updatedByName") } : {}),
+  };
+}
+
+/** On for HODs: switched on AND complete (an incomplete setting never sends). */
+export const midReportIsOn = (c: MidReportConfig) => c.enabled && !!c.templateId && !!c.channelId && !!c.templateName && !!c.body;
+
+export const midReportConfigRef = (db: Firestore, collegeId: string) => db.collection("colleges").doc(collegeId).collection("settings").doc("whatsappMidReport");
+
+const cache = new Map<string, { at: number; value: Promise<MidReportConfig> }>();
+/** The college's setting (60 s per server instance; `fresh` skips the cache - used right after a save). */
+export function loadMidReportConfig(db: Firestore, collegeId: string, fresh = false): Promise<MidReportConfig> {
+  const hit = cache.get(collegeId);
+  if (!fresh && hit && Date.now() - hit.at < 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
+  const value = midReportConfigRef(db, collegeId).get().then((d) => readMidReportConfig(d.data()));
+  value.catch(() => cache.delete(collegeId));
+  cache.set(collegeId, { at: Date.now(), value });
+  return value;
+}
+export const forgetMidReportConfig = (collegeId: string) => cache.delete(collegeId);
+
+/** The approved body with the 8 values filled in (the HOD's preview, the Super Admin's sample). */
+export function renderMidReportBody(body: string, vars: string[]): string {
+  return body.replace(/\{\{(\d)\}\}/g, (_, n: string) => vars[Number(n) - 1] ?? `{{${n}}}`);
+}
+
+/** The sample values the Super Admin's preview and test message use. */
+export const SAMPLE_MID_REPORT_VARIABLES = [
+  "K. Anjali", "26BV1A05A1", "04/12/2026", "198", "166", "83.84", "MID-1",
+  "Linear Algebra for AI: 43/50 | Physics for AI: 36/50 | English for Skill Enhancement: 44/50",
+];

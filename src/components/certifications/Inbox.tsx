@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -283,7 +284,8 @@ export function Inbox() {
             </SelectContent>
           </Select>
         )}
-        <p className="text-sm text-muted-foreground sm:ml-auto">{shown.length} waiting</p>
+        <LoadButton dirty={false} loading={loading} onClick={() => void load()} className="sm:ml-auto" />
+        <p className="text-sm text-muted-foreground">{shown.length} waiting</p>
       </div>
 
       {canBulk && (

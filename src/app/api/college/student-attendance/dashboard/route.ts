@@ -14,7 +14,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const q = new URL(request.url).searchParams;
     const range = (q.get("range") ?? "semester") as DashRange;
     if (!RANGES.includes(range)) return NextResponse.json({ error: "Select a valid period." }, { status: 400 });

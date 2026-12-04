@@ -163,7 +163,8 @@ export async function POST(request: Request) {
     // "HOD" through orderHeldRoles below, exactly as a standalone
     // DEPARTMENT_OFFICE login's does - and `realRole` is what stops them
     // appointing, and so replacing, another office head.
-    if (seatRoles.includes("DEPARTMENT_OFFICE")) realRole = "DEPARTMENT_OFFICE";
+    // A real HOD who also carries the office seat stays the HOD.
+    if (seatRoles.includes("DEPARTMENT_OFFICE") && !seatRoles.includes("HOD")) realRole = "DEPARTMENT_OFFICE";
     // Plus any seats handed to this person for someone's leave, live today.
     let delegatedRoles: string[] = [];
     // Departments of a delegated HOD seat. Sent separately (not folded into

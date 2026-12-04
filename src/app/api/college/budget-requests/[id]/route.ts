@@ -5,6 +5,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
 import { NextResponse } from "next/server";
 import { isCollegeAdmin, requireCollegeContext } from "@/lib/auth/verifySession";
+import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { BudgetCategoryGroup, BudgetRequest } from "@/types";
 import { budgetRequestTotal, normalizeBudgetRequest } from "@/types";
@@ -226,12 +227,9 @@ export async function PATCH(
     }
 
     // ── Principal verifies (L1 freeze) / rejects / returns ──────────────────
-    // College Admin's login reads as "PRINCIPAL" too (see isCollegeAdmin), but
-    // deciding a budget request is Principal/VP decision authority, not
-    // College Admin's - excluded here, falling through to the generic
-    // "Action not permitted" response below like any other wrong-role caller.
+    // A College Admin (its login reads "PRINCIPAL") verifies in the Principal's place, saved as "<name> (College Admin)".
 
-    if ((session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") && !isCollegeAdmin(session)) {
+    if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
       if (req.status !== "PENDING_PRINCIPAL_VERIFICATION") {
         return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
       }
@@ -239,7 +237,7 @@ export async function PATCH(
         return NextResponse.json({ error: "Enter remarks." }, { status: 400 });
       }
 
-      const principalName = await resolveUserName(db, session.collegeId, session.uid);
+      const principalName = actingName(session, await resolveUserName(db, session.collegeId, session.uid));
       const nextStatus =
         body.action === "VERIFY" ? "L1_FROZEN"
         : body.action === "REJECT" ? "PRINCIPAL_REJECTED"

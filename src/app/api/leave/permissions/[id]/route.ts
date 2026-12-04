@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { notifyPermissionDecision } from "@/lib/leave/permissionNotify";
@@ -82,7 +83,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "A reason is required to reject" }, { status: 400 });
     }
 
-    const deciderName = session.email || "Approver";
+    const deciderName = actingName(session, session.email) || "Approver";
     const updates = {
       status: action === "APPROVE" ? "APPROVED" : "REJECTED",
       pendingKey: null,

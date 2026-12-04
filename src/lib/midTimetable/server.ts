@@ -17,7 +17,8 @@ type Session = { uid: string; role: string; collegeId: string };
 
 export const MID_TIMETABLE_EDITORS = ["EXAM_CELL", "SUPER_ADMIN"];
 /** See every branch's published timetable. */
-export const MID_TIMETABLE_ALL_VIEWERS = ["EXAM_CELL", "SUPER_ADMIN", "PRINCIPAL", "VICE_PRINCIPAL"];
+// The College Office reads every branch too (view only, lib/auth/officeView.ts); MID_TIMETABLE_EDITORS stays separate.
+export const MID_TIMETABLE_ALL_VIEWERS = ["EXAM_CELL", "SUPER_ADMIN", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"];
 export const MID_TIMETABLE_VIEWERS = [...MID_TIMETABLE_ALL_VIEWERS, "HOD", "PANEL_MEMBER", "STUDENT"];
 
 export function midTimetableRefs(db: Db, collegeId: string) {

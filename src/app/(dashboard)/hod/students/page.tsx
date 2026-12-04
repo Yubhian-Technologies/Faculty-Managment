@@ -1,5 +1,6 @@
 "use client";
 
+import { MentorFilterSelect, type MentorOptions } from "@/components/students/MentorFilterSelect";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { toRoman } from "@/lib/academic/format";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -114,7 +115,11 @@ function HodStudentsContent() {
   const [search, setSearch] = useState(restored.search);
   // The pickers below are a DRAFT; nothing is read until Load. `applied` is what the last Load asked
   // for (and what the table and the URL show); `nonce` makes a repeat Load re-read.
-  type Applied = { view: string; dept: string; core: string; course: string; year: string; search: string; rollFrom: string; rollTo: string; nonce: number };
+  type Applied = { view: string; dept: string; core: string; course: string; year: string; search: string; rollFrom: string; rollTo: string; mentor?: string; nonce: number };
+  // Mentor filter (lib/students/mentorFilter.ts): "all", NO_MENTOR or a mentor's uid; choices from the last list response.
+  const [mentorFilter, setMentorFilter] = useState("all");
+  const [mentorName, setMentorName] = useState("");
+  const [mentorOptions, setMentorOptions] = useState<MentorOptions | null>(null);
   const [applied, setApplied] = useState<Applied | null>(() =>
     restored.load
       ? {
@@ -300,6 +305,7 @@ function HodStudentsContent() {
     if (!applied) return params;
     if (applied.rollFrom) params.set("rollFrom", applied.rollFrom);
     if (applied.rollTo) params.set("rollTo", applied.rollTo);
+    if (applied.mentor && applied.mentor !== "all") params.set("mentor", applied.mentor);
     if (applied.view !== "none") {
       params.set("incoming", applied.view);
       return params;
@@ -320,8 +326,9 @@ function HodStudentsContent() {
       params.set("pageSize", String(targetSize));
       if (applied?.search) params.set("search", applied.search);
       const res = await fetch(`/api/college/students?${params.toString()}`);
-      const json = await res.json() as { students?: StudentRow[]; total?: number; unassignedTotal?: number; orderedIds?: string[]; page?: number; error?: string };
+      const json = await res.json() as { students?: StudentRow[]; total?: number; unassignedTotal?: number; orderedIds?: string[]; page?: number; error?: string; mentorOptions?: MentorOptions };
       if (seq !== requestSeq.current) return; // a newer search/filter/refresh superseded this one
+      if (json.mentorOptions) setMentorOptions(json.mentorOptions);
       if (!res.ok) {
         toast({ variant: "destructive", title: json.error ?? "Unable to load students" });
         return;
@@ -401,7 +408,7 @@ function HodStudentsContent() {
 
   const filtersChanged = applied !== null && (
     applied.view !== freshmanView || applied.search !== search.trim().toLowerCase()
-    || applied.rollFrom !== rollFrom.trim() || applied.rollTo !== rollTo.trim()
+    || applied.rollFrom !== rollFrom.trim() || applied.rollTo !== rollTo.trim() || (applied.mentor ?? "all") !== mentorFilter
     || (freshmanView === "none" && (applied.dept !== deptFilter || applied.core !== coreDeptFilter
       || applied.course !== courseFilter || applied.year !== yearFilter))
   );
@@ -417,6 +424,7 @@ function HodStudentsContent() {
     setApplied((prev) => ({
       rollFrom: from,
       rollTo: to,
+      mentor: mentorFilter,
       view: freshmanView,
       dept: freshmanView === "none" ? deptFilter : "all",
       core: freshmanView === "none" ? coreDeptFilter : "all",
@@ -1588,6 +1596,7 @@ function HodStudentsContent() {
                     {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOrdinalLabel(y)}</SelectItem>)}
                   </SelectContent>
                 </Select>
+                <MentorFilterSelect value={mentorFilter} onChange={(v, n) => { setMentorFilter(v); setMentorName(n); }} options={mentorOptions} pickedName={mentorName} className="w-52" />
               </div>
             )}
             <Button type="button" onClick={() => handleLoad()} disabled={isFetching || isLoading} className="whitespace-nowrap">

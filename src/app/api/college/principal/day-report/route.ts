@@ -15,7 +15,7 @@ import type { DashScope } from "@/lib/dashboard/hodDashboardServer";
 // from the existing /api/college/attendance/report?date=.
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const sp = new URL(request.url).searchParams;
     const date = sp.get("date") ?? "";
     const problem = dayError(date, nowInIndia().dateISO);

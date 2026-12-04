@@ -3,7 +3,7 @@ import { ApprovalError } from "@/lib/approvals";
 import type { ListOptions } from "@/lib/approvals";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
 import { allDepartmentNames, editableDepartmentsOf, headsDepartment } from "./directory";
-import { FACULTY_RAISER_ROLES, hasAnyRole, oversees } from "./roles";
+import { FACULTY_RAISER_ROLES, hasAnyRole, oversees, viewsCollege } from "./roles";
 import { PERMISSION_KIND, type ActingUser, type PermissionPayload, type PermissionRequest } from "./types";
 import { store } from "./wiring";
 
@@ -44,7 +44,7 @@ export async function listMine(db: Firestore, user: ActingUser, opts?: ListOptio
 /** Everything in the departments this login oversees (HOD: theirs; Vice Principal / Principal: all). */
 export async function listForOversight(db: Firestore, user: ActingUser, opts?: ListOptions): Promise<PermissionRequest[]> {
   let scopes: string[] = [];
-  if (oversees(user.roles)) scopes = await allDepartmentNames(db, user.collegeId);
+  if (oversees(user.roles) || viewsCollege(user.roles)) scopes = await allDepartmentNames(db, user.collegeId);
   else if (user.roles.includes("HOD")) scopes = await editableDepartmentsOf(db, user);
   return store(db).listByScope<PermissionPayload>(user.collegeId, PERMISSION_KIND, scopes, opts);
 }
@@ -60,7 +60,7 @@ export async function listSectionApproved(
 /** May this login see this request? Requester, a covered student, the department's HOD, the Vice Principal / Principal, or its class incharge. */
 export async function canView(db: Firestore, user: ActingUser, req: PermissionRequest): Promise<boolean> {
   if (req.requesterUid === user.uid || req.payload.studentUids.includes(user.uid)) return true;
-  if (oversees(user.roles)) return true;
+  if (oversees(user.roles) || viewsCollege(user.roles)) return true;
   if (await headsDepartment(db, user, req.scope)) return true;
   if (req.payload.inchargeUid) return (await getFacultyIdCandidates(db, user.collegeId, user.uid)).includes(req.payload.inchargeUid);
   return false;

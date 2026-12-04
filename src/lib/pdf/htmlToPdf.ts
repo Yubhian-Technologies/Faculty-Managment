@@ -403,6 +403,8 @@ export interface PdfRenderOptions {
   /** Keep the whole document on ONE A4 page: when it is taller than a page it is scaled down (never cut, never split),
    *  centred, instead of continuing on a second page. A document that already fits is left at full size. */
   fitOnePage?: boolean;
+  /** ONE continuous page, as tall as the content needs (no A4 page breaks, no rows cut, header printed once at the top). */
+  continuous?: boolean;
 }
 
 /** Renders `html` off-screen, captures it as a canvas, and slices it into A4
@@ -480,13 +482,18 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
     const footerPx = opts.pageNumbers ? FOOTER_MM * pxPerMm : 0;
     const firstPageHeightPx = pageHeightPx - footerPx;
     const laterPageHeightPx = pageHeightPx - pageHeaderPx - footerPx;
-    if (!opts.fitOnePage) repeatTableHeaders(target, firstPageHeightPx, laterPageHeightPx);
+    if (!opts.fitOnePage && !opts.continuous) repeatTableHeaders(target, firstPageHeightPx, laterPageHeightPx);
     const totalCss = Math.ceil(target.getBoundingClientRect().height);
     iframe.style.height = `${totalCss + 40}px`;
 
     // Canvas-px (CSS px x RENDER_SCALE) geometry, as the break helpers expect.
     const totalHeight = totalCss * RENDER_SCALE;
-    const breaks = opts.fitOnePage ? [totalHeight] : computePageBreaks(totalHeight, firstPageHeightPx, atomicRanges(target, pageHeightPx), laterPageHeightPx);
+    // Continuous: cut into A4-height strips only to keep each canvas small (browser canvas limits); the strips are
+    // laid back to back on ONE tall page, so the cuts never show.
+    const stripPx = pageHeightPx;
+    const continuousBreaks: number[] = [];
+    for (let at = stripPx; at < totalHeight + stripPx; at += stripPx) continuousBreaks.push(Math.min(at, totalHeight));
+    const breaks = opts.continuous ? continuousBreaks : opts.fitOnePage ? [totalHeight] : computePageBreaks(totalHeight, firstPageHeightPx, atomicRanges(target, pageHeightPx), laterPageHeightPx);
 
     // Extract link positions while the iframe is still in the DOM - before
     // the finally block removes it.
@@ -500,8 +507,11 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
     // Android browsers at ~16.7M pixels, i.e. only a few pages - so a long
     // resume came out blank/truncated past that point. A single page is always
     // well inside every browser's limit, so the full document is always kept.
-    const pdf = existingPdf ?? new jsPDF({ unit: "mm", format: "a4", orientation: opts.landscape ? "landscape" : "portrait" });
-    if (!runningEl && pageHeaderEl && head && breaks.length > 1) pageHeaderImg = await captureStrip(target, widthCss, head.top, head.height, totalCss);
+    const contentMm = totalHeight / pxPerMm;
+    const pdf = existingPdf ?? (opts.continuous
+      ? new jsPDF({ unit: "mm", format: [pageWmm, Math.max(contentMm, 20)], orientation: contentMm >= pageWmm ? "portrait" : "landscape" })
+      : new jsPDF({ unit: "mm", format: "a4", orientation: opts.landscape ? "landscape" : "portrait" }));
+    if (!opts.continuous && !runningEl && pageHeaderEl && head && breaks.length > 1) pageHeaderImg = await captureStrip(target, widthCss, head.top, head.height, totalCss);
     let cursor = 0;
     for (let i = 0; i < breaks.length; i++) {
       const breakAt = breaks[i];
@@ -520,6 +530,11 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
         scrollY: 0,
       }));
       const imgData = canvas.toDataURL("image/jpeg", 0.95);
+      if (opts.continuous) {
+        pdf.addImage(imgData, "JPEG", 0, cursor / pxPerMm, pageWmm, sliceHeightPx / pxPerMm);
+        cursor = breakAt;
+        continue;
+      }
       if (existingPdf || i > 0) pdf.addPage("a4", opts.landscape ? "landscape" : "portrait");
       const offsetMm = i > 0 && pageHeaderImg ? pageHeaderMm : 0;
       if (offsetMm > 0 && pageHeaderImg) pdf.addImage(pageHeaderImg, "JPEG", 0, 0, pageWmm, pageHeaderMm);

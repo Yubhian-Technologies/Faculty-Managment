@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istDayOfWeek, istTimeHHMM } from "@/lib/attendance/istTime";
-import { scopedSections } from "@/lib/dashboard/hodDashboardServer";
+import { scopedSections, type ScopedSection } from "@/lib/dashboard/hodDashboardServer";
 import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester, SEMESTERS_ENDED } from "@/lib/college/semester";
 import { loadAcademicYearConfig, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
@@ -9,7 +9,7 @@ import { indexDashSessions, studentFigures, addDays, type DashSession } from "@/
 import { toDate } from "@/lib/utils";
 import { getBatch, sendBatch, TreeexError, type BatchRecipient } from "./treeex";
 import {
-  absentToday, buildVariables, cleanTemplates, dmyOf, dueNow, KIND_LABEL, MESSAGE_KINDS, readCollegeSettings, recipientNumbers,
+  absenceStreak, absentPeriodLine, absentToday, buildVariables, classLabelOf, cleanTemplates, dmyOf, dueNow, KIND_LABEL, MESSAGE_KINDS, pctNumber, previousMonth, readCollegeSettings, recipientNumbers,
   type AbsentSession, type CollegeWhatsappSettings, type ContactFields, type MessageKind, type TemplateSetting, type TemplateSettings,
 } from "./rules";
 import type { StudentAttendanceSession, StudentRecord } from "@/types";
@@ -42,7 +42,33 @@ export interface RunRow {
 
 const chunk = <T,>(list: T[], n: number) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
 const SKIP_STATUS = new Set(["DISCONTINUED", "DETAINED", "GRADUATED"]);
-const classLabel = (s: Pick<StudentRecord, "department" | "section">) => [s.department, s.section].filter(Boolean).join(" - ");
+
+/**
+ * "I Year B.Tech, Semester II" for a student - the programme's name and the current semester of their course-year
+ * (counted within the year). Courses and timings are read once per run.
+ */
+function classLabels(db: Db, collegeId: string) {
+  const courseNames = db.collection("colleges").doc(collegeId).collection("courses").select("name").get()
+    .then((snap) => new Map(snap.docs.map((d) => [d.id, String(d.get("name") ?? "")])));
+  const semCache = new Map<string, Promise<number | null>>();
+  const semesterInYear = (courseId: string, year: number) => {
+    const k = `${courseId}|${year}`;
+    if (!semCache.has(k)) semCache.set(k, loadEffectiveTiming(db, collegeId, courseId, year).then((t) => {
+      const cur = resolveCurrentSemester(t, new Date());
+      if (cur == null || cur === SEMESTERS_ENDED) return null;
+      const list = (t?.semesters ?? []).map((x) => x.semester).sort((a, b) => a - b);
+      const i = list.indexOf(cur);
+      return i >= 0 ? i + 1 : null;
+    }).catch(() => null));
+    return semCache.get(k)!;
+  };
+  return async (st: Pick<StudentRecord, "courseId" | "year" | "course">) => {
+    const year = Number(st.year) || 0;
+    const name = (st.courseId ? (await courseNames).get(st.courseId) : "") || String(st.course ?? "");
+    return classLabelOf(year, name, st.courseId && year ? await semesterInYear(st.courseId, year) : null);
+  };
+}
+const sectionOf = (s: Pick<StudentRecord, "department" | "section">) => s.section || s.department || "";
 
 async function collegeName(db: Db, collegeId: string) {
   return String((await db.collection("colleges").doc(collegeId).get()).data()?.name ?? "");
@@ -59,6 +85,7 @@ async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: Coll
   });
   const absent = absentToday(sessions, s.ABSENT_TODAY.minAbsentPeriods ?? 1);
   const name = await collegeName(db, collegeId);
+  const labelOf = classLabels(db, collegeId);
   const planned: Planned[] = [];
   let noNumber = 0, students = 0;
   for (const ids of chunk([...absent.keys()], 300)) {
@@ -72,8 +99,9 @@ async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: Coll
       const to = recipientNumbers(stu, s.recipients);
       if (!to.length) { noNumber += 1; continue; }
       const variables = buildVariables(t.variables, {
-        studentName: stu.name, regdNo: stu.rollNumber, date: dmyOf(date), absentPeriods: `${a.absent} of ${a.held}`,
-        absentSubjects: a.subjects.join(", "), section: classLabel(stu), collegeName: name,
+        studentName: stu.name, regdNo: stu.rollNumber, classLabel: await labelOf(stu), section: sectionOf(stu),
+        absentCount: a.absent, date: dmyOf(date), absentPeriodList: absentPeriodLine(a.periods),
+        absentPeriods: `${a.absent} of ${a.held}`, absentSubjects: a.subjects.join(", "), collegeName: name,
       });
       for (const n of to) planned.push({ studentId: d.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables });
     }
@@ -81,71 +109,179 @@ async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: Coll
   return { planned, students, noNumber };
 }
 
-/** Low attendance: each section's current semester so far, the same counting as the reports (roster, DOJ, on duty). */
-async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: CollegeWhatsappSettings, today: string) {
+type SectionDay = {
+  sec: ScopedSection; indexed: ReturnType<typeof indexDashSessions>; list: DashSession[];
+  roster: (StudentRecord & { id: string })[]; semesterFrom: string; current: number | null;
+};
+
+/**
+ * Each section's current semester (as on `onDate`) - its start date, its SUBMITTED classes from `from` (default the
+ * semester's start) to `to`, and its roster - the same counting as the reports. A course-year whose semesters have all
+ * ended (no next one set) is skipped: there is no current semester to measure. `semesterOnly` keeps only the current
+ * semester's classes (the monthly statement's month reads every class of the month).
+ */
+async function eachSection(db: Db, collegeId: string, w: { onDate: string; to: string; from?: (semesterFrom: string) => string; semesterOnly?: boolean }, fn: (d: SectionDay) => void) {
   const college = db.collection("colleges").doc(collegeId);
-  const threshold = s.LOW_ATTENDANCE.threshold ?? 75;
   const { sections } = await scopedSections(db, collegeId, { kind: "college" });
   const cfg = await loadAcademicYearConfig(db, collegeId);
   const window = windowForAcademicYear(cfg.currentLabel, cfg);
-  const name = await collegeName(db, collegeId);
-  const planned: Planned[] = [];
-  let noNumber = 0, students = 0;
   for (const group of chunk(sections, 10)) {
     await Promise.all(group.map(async (sec) => {
       const timing = await loadEffectiveTiming(db, collegeId, sec.courseId, sec.year).catch(() => null);
-      const current = resolveCurrentSemester(timing, new Date());
-      // Every semester of this course-year has ended and no next one is set (the reset state): there is no current
-      // semester to measure, so nobody is messaged - never the whole academic year's numbers.
+      const current = resolveCurrentSemester(timing, new Date(`${w.onDate}T12:00:00+05:30`));
       if (current === SEMESTERS_ENDED) return;
       const startRaw = timing?.semesters?.find((x) => x.semester === current)?.startDate;
       const start = startRaw ? toDate(startRaw) : null;
-      const from = start ? istDateKey(start) : window?.from ?? addDays(today, -120);
+      const semesterFrom = start ? istDateKey(start) : window?.from ?? addDays(w.to, -120);
+      const from = w.from ? w.from(semesterFrom) : semesterFrom;
       const [snap, roster] = await Promise.all([
         college.collection("studentAttendance").where("sectionId", "==", sec.id).where("status", "==", "SUBMITTED")
-          .where("date", ">=", from).where("date", "<=", today)
+          .where("date", ">=", from).where("date", "<=", w.to)
           .select("date", "periodNumber", "subjectId", "subjectName", "entries", "semester", "academicYear").get(),
         fetchSectionStudents(college, { department: sec.department, sectionName: sec.name, year: sec.year, courseId: sec.courseId }),
       ]);
       const list: DashSession[] = snap.docs.map((d) => d.data() as StudentAttendanceSession)
-        .filter((r) => (current == null || matchesCurrentSemester(r.semester, current)) && sessionInAcademicYear(r, window ?? null))
-        .map((r) => ({ sectionId: sec.id, date: r.date, periodNumber: r.periodNumber, subjectId: r.subjectId, subjectName: r.subjectName, entries: (r.entries ?? []).map((e) => ({ studentId: e.studentId, status: e.status ?? null })) }));
+        .filter((r) => (!w.semesterOnly || current == null || matchesCurrentSemester(r.semester, current)) && sessionInAcademicYear(r, window ?? null))
+        .map((r) => ({ sectionId: sec.id, date: r.date, periodNumber: r.periodNumber, subjectId: r.subjectId, subjectName: r.subjectName, entries: (r.entries ?? []).map((e) => ({ studentId: e.studentId, status: e.status ?? null })), semester: r.semester ?? null } as DashSession & { semester: number | null }));
       if (!list.length) return;
-      const indexed = indexDashSessions(list);
-      for (const stu of roster) {
-        if (SKIP_STATUS.has(String(stu.status))) continue;
-        const f = studentFigures(indexed, stu.id, from, today, effectiveJoiningDate(stu));
-        if (f.pct == null || f.pct >= threshold) continue;
-        students += 1;
-        const to = recipientNumbers(stu as ContactFields, s.recipients);
-        if (!to.length) { noNumber += 1; continue; }
-        const variables = buildVariables(t.variables, {
-          studentName: stu.name, regdNo: stu.rollNumber, percentage: `${f.pct}%`, asOf: dmyOf(today), classesHeld: f.held,
-          classesAttended: f.attended, threshold: `${threshold}%`, section: sec.label, collegeName: name,
-        });
-        for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables });
-      }
+      fn({ sec, indexed: indexDashSessions(list), list, roster: roster as (StudentRecord & { id: string })[], semesterFrom, current });
     }));
   }
+}
+
+/** Weekly low attendance: each section's current semester so far below the minimum % (roster, DOJ, on duty). */
+async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: CollegeWhatsappSettings, today: string) {
+  const threshold = s.LOW_ATTENDANCE.threshold ?? 75;
+  const name = await collegeName(db, collegeId);
+  const labelOf = classLabels(db, collegeId);
+  const planned: Planned[] = [];
+  let noNumber = 0, students = 0;
+  const work: Promise<void>[] = [];
+  await eachSection(db, collegeId, { onDate: today, to: today, semesterOnly: true }, ({ sec, indexed, roster, semesterFrom }) => {
+    for (const stu of roster) {
+      if (SKIP_STATUS.has(String(stu.status))) continue;
+      const f = studentFigures(indexed, stu.id, semesterFrom, today, effectiveJoiningDate(stu));
+      if (f.pct == null || f.pct >= threshold) continue;
+      students += 1;
+      const to = recipientNumbers(stu as ContactFields, s.recipients);
+      if (!to.length) { noNumber += 1; continue; }
+      work.push(labelOf(stu).then((label) => {
+        const variables = buildVariables(t.variables, {
+          studentName: stu.name, regdNo: stu.rollNumber, classLabel: label, section: sectionOf(stu) || sec.label,
+          percentNumber: pctNumber(f.pct), asOf: dmyOf(today), thresholdNumber: threshold,
+          percentage: `${f.pct}%`, classesHeld: f.held, classesAttended: f.attended, threshold: `${threshold}%`, collegeName: name,
+        });
+        for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables });
+      }));
+    }
+  });
+  await Promise.all(work);
   return { planned, students, noNumber };
 }
 
-export function planFor(db: Db, collegeId: string, kind: MessageKind, t: TemplateSetting, s: CollegeWhatsappSettings, date: string) {
-  return kind === "ABSENT_TODAY" ? planAbsent(db, collegeId, t, s, date) : planLow(db, collegeId, t, s, date);
+export const streakAlertsCol = (db: Db, c: string) => db.collection("colleges").doc(c).collection("whatsappStreakAlerts");
+
+/**
+ * Consecutive absence: students absent whole days in a row (every marked period absent; any period present or on
+ * duty ends it) for at least N class days, the run ending on their latest class day - once per streak
+ * (whatsappStreakAlerts/{student}__{streak start}; the claim is written only after Treeex accepted the batch).
+ */
+async function planConsecutive(db: Db, collegeId: string, t: TemplateSetting, s: CollegeWhatsappSettings, today: string) {
+  const need = s.CONSECUTIVE_ABSENCE.days ?? 3;
+  const name = await collegeName(db, collegeId);
+  const labelOf = classLabels(db, collegeId);
+  const found: { stu: StudentRecord & { id: string }; sec: ScopedSection; from: string; to: string; count: number }[] = [];
+  await eachSection(db, collegeId, { onDate: today, to: today, semesterOnly: true }, ({ sec, list, roster }) => {
+    const dates = [...new Set(list.map((x) => x.date))].sort();
+    for (const stu of roster) {
+      if (SKIP_STATUS.has(String(stu.status))) continue;
+      const doj = effectiveJoiningDate(stu);
+      const days = dates.map((date) => {
+        if (doj && date < doj) return { date, marked: false, present: false };
+        const marks = list.filter((x) => x.date === date).map((x) => x.entries.find((e) => e.studentId === stu.id)?.status ?? null).filter((m) => m != null);
+        return { date, marked: marks.length > 0, present: marks.some((m) => m !== "ABSENT") };
+      });
+      const st = absenceStreak(days);
+      if (st.count >= need && st.from && st.to) found.push({ stu, sec, from: st.from, to: st.to, count: st.count });
+    }
+  });
+  const claims = found.length ? await db.getAll(...found.map((f) => streakAlertsCol(db, collegeId).doc(`${f.stu.id}__${f.from}`))) : [];
+  const planned: Planned[] = [];
+  const claimIds: string[] = [];
+  let noNumber = 0, students = 0;
+  for (const [i, f] of found.entries()) {
+    if (claims[i]?.exists) continue; // this streak was already alerted
+    students += 1;
+    const to = recipientNumbers(f.stu as ContactFields, s.recipients);
+    if (!to.length) { noNumber += 1; continue; }
+    const variables = buildVariables(t.variables, {
+      studentName: f.stu.name, regdNo: f.stu.rollNumber, classLabel: await labelOf(f.stu), section: sectionOf(f.stu) || f.sec.label,
+      consecutiveDays: f.count, fromDate: dmyOf(f.from), toDate: dmyOf(f.to), collegeName: name,
+    });
+    for (const n of to) planned.push({ studentId: f.stu.id, name: f.stu.name, rollNumber: f.stu.rollNumber, to: n, variables });
+    claimIds.push(`${f.stu.id}__${f.from}`);
+  }
+  return { planned, students, noNumber, claimIds };
 }
 
-const idempotencyKey = (collegeId: string, kind: MessageKind, date: string) => `WA-${collegeId}-${kind}-${date}`;
+/**
+ * Monthly statement: EVERY student - the previous calendar month's classes attended / held and %, and the semester
+ * so far (to the month's end) - the same counting as the reports. A student with no class held that month is skipped.
+ */
+async function planMonthly(db: Db, collegeId: string, t: TemplateSetting, s: CollegeWhatsappSettings, today: string) {
+  const month = previousMonth(today);
+  const name = await collegeName(db, collegeId);
+  const labelOf = classLabels(db, collegeId);
+  const planned: Planned[] = [];
+  let noNumber = 0, students = 0;
+  const work: Promise<void>[] = [];
+  await eachSection(db, collegeId, { onDate: month.to, to: month.to, from: (semFrom) => (semFrom < month.from ? semFrom : month.from) }, ({ sec, list, roster, semesterFrom, current }) => {
+    const all = indexDashSessions(list);
+    const semOnly = indexDashSessions(list.filter((x) => current == null || matchesCurrentSemester((x as DashSession & { semester?: number | null }).semester ?? null, current)));
+    for (const stu of roster) {
+      if (SKIP_STATUS.has(String(stu.status))) continue;
+      const doj = effectiveJoiningDate(stu);
+      const m = studentFigures(all, stu.id, month.from, month.to, doj);
+      if (!m.held) continue;
+      const sem = studentFigures(semOnly, stu.id, semesterFrom, month.to, doj);
+      students += 1;
+      const to = recipientNumbers(stu as ContactFields, s.recipients);
+      if (!to.length) { noNumber += 1; continue; }
+      work.push(labelOf(stu).then((label) => {
+        const variables = buildVariables(t.variables, {
+          studentName: stu.name, regdNo: stu.rollNumber, classLabel: label, section: sectionOf(stu) || sec.label,
+          monthAttended: m.attended, monthHeld: m.held, monthLabel: month.label, monthPct: pctNumber(m.pct), semesterPct: pctNumber(sem.pct), collegeName: name,
+        });
+        for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables });
+      }));
+    }
+  });
+  await Promise.all(work);
+  return { planned, students, noNumber };
+}
+
+export async function planFor(db: Db, collegeId: string, kind: MessageKind, t: TemplateSetting, s: CollegeWhatsappSettings, date: string):
+  Promise<{ planned: Planned[]; students: number; noNumber: number; claimIds?: string[] }> {
+  if (kind === "ABSENT_TODAY") return planAbsent(db, collegeId, t, s, date);
+  if (kind === "CONSECUTIVE_ABSENCE") return planConsecutive(db, collegeId, t, s, date);
+  if (kind === "MONTHLY_STATEMENT") return planMonthly(db, collegeId, t, s, date);
+  return planLow(db, collegeId, t, s, date);
+}
+
+/** One run per message per day - per month for the monthly statement (keyed by the month it reports). */
+const runKey = (kind: MessageKind, date: string) => (kind === "MONTHLY_STATEMENT" ? previousMonth(date).key : date);
+const idempotencyKey = (collegeId: string, kind: MessageKind, date: string) => `WA-${collegeId}-${kind}-${runKey(kind, date)}`;
 
 /** Sends one message kind for one college today (once). Returns what happened. */
 export async function runKind(db: Db, collegeId: string, kind: MessageKind, t: TemplateSetting, s: CollegeWhatsappSettings, date: string): Promise<RunRow> {
-  const runRef = runsCol(db, collegeId).doc(`${kind}__${date}`);
+  const runRef = runsCol(db, collegeId).doc(`${kind}__${runKey(kind, date)}`);
   const settingsRef = collegeSettingsRef(db, collegeId);
   const existing = (await runRef.get()).data() as RunRow | undefined;
   if (existing && existing.status !== "SENDING") {
     await settingsRef.set({ [kind]: { lastRunDate: date } }, { merge: true });
     return existing;
   }
-  const { planned, students, noNumber } = await planFor(db, collegeId, kind, t, s, date);
+  const { planned, students, noNumber, claimIds } = await planFor(db, collegeId, kind, t, s, date);
   const base = { id: runRef.id, kind, date, recipients: planned.length, students, noNumber, startedAt: existing?.startedAt ?? new Date().toISOString(), template: t.template };
   if (!planned.length) {
     const row: RunRow = { ...base, status: "NOTHING_TO_SEND" };
@@ -161,6 +297,14 @@ export async function runKind(db: Db, collegeId: string, kind: MessageKind, t: T
     const recipients: BatchRecipient[] = planned.map((p) => ({ to: p.to, name: p.name, variables: p.variables }));
     const res = await sendBatch({ name: `${KIND_LABEL[kind]} ${date}`, template: t.template, languageCode: t.languageCode, recipients, idempotencyKey: key });
     row = { ...base, status: "SENT", batchId: res.batchId, batchStatus: res.status || "running", open: true };
+    // Consecutive absence: each streak alerted is recorded only now (Treeex accepted it), so a replayed run plans the same students.
+    if (claimIds?.length) {
+      for (const ids of chunk(claimIds, 400)) {
+        const b = db.batch();
+        for (const id of ids) b.set(streakAlertsCol(db, collegeId).doc(id), { at: new Date().toISOString(), runId: runRef.id, batchId: res.batchId });
+        await b.commit();
+      }
+    }
   } catch (err) {
     if (!(err instanceof TreeexError)) throw err; // network / timeout: outcome unknown - stays SENDING, the next tick replays the key
     row = { ...base, status: "FAILED", error: `${err.code}: ${err.message}` };
