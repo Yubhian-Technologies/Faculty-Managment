@@ -73,3 +73,10 @@ describe("values in the college's order", () => {
     expect(v).toEqual(["Dr. H", "Mrs. X Y", "I Year, Semester II", "90.00"]);
   });
 });
+
+describe("staff mobiles", () => {
+  it("10 digits, whatever way they were typed", () => {
+    const v = midReportVariables({ studentName: "A", rollNumber: "R", reportDate: "2026-12-04", held: 1, attended: 1, percent: 100, midNumber: 1, marks: [], classInChargeMobile: "+91 98765-43210", hodMobile: "" }, ["classInChargeMobile", "hodMobile"]);
+    expect(v).toEqual(["9876543210", "-"]);
+  });
+});

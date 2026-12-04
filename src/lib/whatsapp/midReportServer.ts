@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { scopedSections, type ScopedSection } from "@/lib/dashboard/hodDashboardServer";
+import { facultyMobileNo } from "@/lib/faculty/mobileNo";
 import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester, SEMESTERS_ENDED } from "@/lib/college/semester";
 import { loadAcademicYearConfig, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
@@ -80,12 +81,30 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
   // Values only some colleges' templates use - read only when picked (Super Admin > HOD WhatsApp Notifications).
   const wants = (k: string) => keys.includes(k);
   const [inchargeDocs, hodDoc, collegeDoc] = await Promise.all([
-    wants("classInCharge") && mine.length ? db.getAll(...mine.map((x) => college.collection("sections").doc(x.id))) : Promise.resolve([]),
+    (wants("classInCharge") || wants("classInChargeMobile")) && mine.length ? db.getAll(...mine.map((x) => college.collection("sections").doc(x.id))) : Promise.resolve([]),
     wants("hodName") ? college.collection("users").doc(hodUid).get() : null,
     wants("collegeName") ? college.get() : null,
   ]);
   const inchargeOf = new Map(inchargeDocs.map((d) => [d.id, String(d.get("facultyInchargeName") ?? "")]));
   const hodName = String(hodDoc?.get("name") ?? "");
+  // Mobiles of the class in-charges (Section.facultyInchargeUid = their login) and the sending HOD: the faculty
+  // record's Mobile No, else the login's phone (facultyMobileNo).
+  const mobileOf = new Map<string, string>();
+  if (wants("classInChargeMobile") || wants("hodMobile")) {
+    const uids = [...new Set([
+      ...(wants("hodMobile") ? [hodUid] : []),
+      ...(wants("classInChargeMobile") ? inchargeDocs.map((d) => String(d.get("facultyInchargeUid") ?? "")) : []),
+    ].filter(Boolean))];
+    for (const group of chunk(uids, 30)) {
+      const [fac, logins] = await Promise.all([
+        college.collection("facultyMembers").where("userUid", "in", group).get(),
+        db.getAll(...group.map((u) => college.collection("users").doc(u))),
+      ]);
+      for (const d of logins) { const m = facultyMobileNo(d.data() as never); if (m) mobileOf.set(d.id, m); }
+      for (const d of fac.docs) { const m = facultyMobileNo(d.data() as never); if (m) mobileOf.set(String(d.get("userUid")), m); }
+    }
+  }
+  const inchargeUidOf = new Map(inchargeDocs.map((d) => [d.id, String(d.get("facultyInchargeUid") ?? "")]));
   const collegeName = String(collegeDoc?.get("name") ?? "");
 
   for (const group of chunk(mine, 6)) {
@@ -138,7 +157,7 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
           marks, expectedSubjects: expected.size, publishedSubjects,
           maskedNumber: maskNumber(to164), eligible: reasons.length === 0, reasons, alreadySentAt,
           variables: midReportVariables({ studentName: st.name, rollNumber: st.rollNumber ?? "", reportDate: today, held: fig.held, attended: fig.attended, percent: fig.pct ?? null, midNumber: f.midNumber, marks,
-            classInCharge: inchargeOf.get(sec.id) ?? "", hodName, section: sec.label, branch: sec.department, year: sec.year, semester: f.semester, academicYear: f.academicYear, collegeName }, keys),
+            classInCharge: inchargeOf.get(sec.id) ?? "", classInChargeMobile: mobileOf.get(inchargeUidOf.get(sec.id) ?? "") ?? "", hodName, hodMobile: mobileOf.get(hodUid) ?? "", section: sec.label, branch: sec.department, year: sec.year, semester: f.semester, academicYear: f.academicYear, collegeName }, keys),
         });
       }
     }));
