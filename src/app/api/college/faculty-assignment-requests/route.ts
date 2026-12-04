@@ -6,8 +6,137 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { notify } from "@/lib/notify";
-import { getHodDepartmentScope, canHodEditDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
+import {
+  getHodDepartmentScope, canHodEditDepartment, canHodManageAssignment, facultyManageableDepartmentNames, getDepartmentTreeNames,
+} from "@/lib/departments/scope";
+import type { DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
+import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { isFacultyAvailable } from "@/types";
+import type { Department, TeachingAssignment } from "@/types";
+
+/** A department, its sub-departments and its parent - the faculty a lender of that department may allocate. */
+async function candidateDepartmentNames(db: FirebaseFirestore.Firestore, collegeId: string, name: string, parentId?: string): Promise<string[]> {
+  const names = await getDepartmentTreeNames(db, collegeId, name);
+  if (parentId) {
+    const parentName = (await db.collection("colleges").doc(collegeId).collection("departments").doc(parentId).get()).data()?.name as string | undefined;
+    if (parentName && !names.includes(parentName)) names.push(parentName);
+  }
+  return names;
+}
+
+// Replace Faculty through another department: the section's HOD / Timetable Incharge names the department and the
+// faculty member they want on an EXISTING assignment; that department's HOD (or Incharge) accepts it on Assignment
+// Requests (PATCH [id] allocate), which moves the same assignment to them - lib/teaching/replaceFaculty.ts.
+async function createReplaceRequest(
+  session: { uid: string; role: string; collegeId: string },
+  body: { replaceAssignmentId?: string; targetDepartmentId?: string; targetDepartmentIds?: string[]; proposedFacultyId?: string; reason?: string },
+) {
+  const assignmentId = body.replaceAssignmentId ?? "";
+  const targetDepartmentId = body.targetDepartmentId ?? body.targetDepartmentIds?.[0] ?? "";
+  const proposedFacultyId = typeof body.proposedFacultyId === "string" ? body.proposedFacultyId.trim() : "";
+  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 300) : "";
+  if (!targetDepartmentId) return NextResponse.json({ error: "Select the department." }, { status: 400 });
+  if (!proposedFacultyId) return NextResponse.json({ error: "Select the faculty member who will teach this subject." }, { status: 400 });
+
+  const db = getAdminDb();
+  const college = db.collection("colleges").doc(session.collegeId);
+  const [assignmentSnap, deptSnap, facultySnap] = await Promise.all([
+    college.collection("teachingAssignments").doc(assignmentId).get(),
+    college.collection("departments").doc(targetDepartmentId).get(),
+    college.collection("facultyMembers").doc(proposedFacultyId).get(),
+  ]);
+  if (!assignmentSnap.exists) return NextResponse.json({ error: "Teaching assignment not found. It may have been deleted." }, { status: 404 });
+  if (!deptSnap.exists) return NextResponse.json({ error: "Department not found. It may have been deleted." }, { status: 404 });
+  if (!facultySnap.exists) return NextResponse.json({ error: "Faculty record not found. It may have been deleted." }, { status: 404 });
+  const assignment = assignmentSnap.data() as TeachingAssignment;
+  const dept = deptSnap.data() as { name: string; hodUid?: string; parentDepartmentId?: string };
+  const faculty = facultySnap.data() as { department?: string; status?: string; legalName?: string; honorific?: string };
+  if (!assignment.sectionId) return NextResponse.json({ error: "Only a section's teaching assignment can have its faculty replaced." }, { status: 400 });
+  if (assignment.isPast) return NextResponse.json({ error: "This is a record of past teaching. It cannot be changed here." }, { status: 409 });
+
+  // Same people who may replace the faculty directly.
+  if (session.role === "HOD") {
+    const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
+    const [deptsSnap, courseSnap] = await Promise.all([
+      college.collection("departments").get(),
+      assignment.courseId ? college.collection("courses").doc(assignment.courseId).get() : Promise.resolve(null),
+    ]);
+    const allDepartments = deptsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as object) })) as (DepartmentYearRow & Pick<Department, "name">)[];
+    const catalogId = (courseSnap?.data() as { catalogId?: string } | undefined)?.catalogId;
+    if (!(await canHodManageAssignment(db, session.collegeId, scope, allDepartments, assignment, catalogId))) {
+      return NextResponse.json({ error: "You can only change assignments in your own department, its sub-departments, a year your department manages, or one of your own faculty's assignments elsewhere." }, { status: 403 });
+    }
+  } else {
+    const ok = assignment.courseId && assignment.year != null
+      && await isTimetableIncharge(db, session.collegeId, session.uid, assignment.courseId, assignment.year);
+    if (!ok) return NextResponse.json({ error: "You are not the Timetable Incharge for this course and year." }, { status: 403 });
+  }
+
+  if (proposedFacultyId === assignment.facultyId) return NextResponse.json({ error: "Select a different faculty member." }, { status: 400 });
+  if (!isFacultyAvailable(faculty.status)) return NextResponse.json({ error: "This faculty member is not currently available for teaching assignments." }, { status: 409 });
+  const allowed = await candidateDepartmentNames(db, session.collegeId, dept.name, dept.parentDepartmentId);
+  if (!allowed.includes(faculty.department ?? "")) {
+    return NextResponse.json({ error: `This faculty member is not in ${dept.name}.` }, { status: 400 });
+  }
+  const pending = await college.collection("facultyAssignmentRequests")
+    .where("replaceAssignmentId", "==", assignmentId).where("status", "==", "PENDING").limit(1).get();
+  if (!pending.empty) {
+    const to = (pending.docs[0].data() as { targetDepartmentName?: string }).targetDepartmentName ?? "a department";
+    return NextResponse.json({ error: `A request to replace this faculty is already pending with ${to}. Withdraw it first.` }, { status: 409 });
+  }
+
+  const requesterName = ((await college.collection("users").doc(session.uid).get()).data() as { name?: string } | undefined)?.name ?? "HOD";
+  const proposedName = facultyDisplayName(faculty);
+  const now = new Date();
+  const ref = college.collection("facultyAssignmentRequests").doc();
+  await ref.set({
+    collegeId: session.collegeId,
+    courseId: assignment.courseId ?? "",
+    courseName: assignment.courseName ?? "",
+    year: assignment.year ?? null,
+    sectionId: assignment.sectionId,
+    sectionName: assignment.sectionName ?? "",
+    requestingDepartment: assignment.department ?? "",
+    subjectId: assignment.subjectId,
+    subjectName: assignment.subjectName ?? "",
+    subjectCode: assignment.subjectCode ?? "",
+    hoursPerWeek: assignment.hoursPerWeek ?? 0,
+    targetDepartmentId,
+    targetDepartmentName: dept.name,
+    requestedBy: session.uid,
+    requestedByName: requesterName,
+    status: "PENDING",
+    replaceAssignmentId: assignmentId,
+    replaceFromFacultyId: assignment.facultyId,
+    replaceFromFacultyName: assignment.facultyName ?? "",
+    proposedFacultyId,
+    proposedFacultyName: proposedName,
+    ...(reason ? { reason } : {}),
+    createdAt: now,
+    updatedAt: now,
+  });
+  await college.collection("auditLogs").add({
+    collegeId: session.collegeId,
+    action: "FACULTY_REPLACEMENT_REQUESTED",
+    performedBy: session.uid,
+    performedByName: requesterName,
+    targetId: ref.id,
+    details: {
+      subjectName: assignment.subjectName, sectionName: assignment.sectionName, targetDepartment: dept.name,
+      fromFacultyName: assignment.facultyName, proposedFacultyName: proposedName, ...(reason ? { reason } : {}),
+    },
+    timestamp: now,
+  });
+  if (dept.hodUid) {
+    await notify(
+      db, session.collegeId, dept.hodUid, "FACULTY_ASSIGNMENT_REQUESTED", "Faculty replacement requested",
+      `${requesterName} asked for ${proposedName} (${dept.name}) to teach ${assignment.subjectName} (${assignment.courseName ?? ""}, Section ${assignment.sectionName ?? ""}) in place of ${assignment.facultyName ?? "the current faculty"}`,
+      "/hod/assignment-requests",
+    );
+  }
+  return NextResponse.json({ id: ref.id, created: [{ id: ref.id, departmentName: dept.name }], skipped: [] }, { status: 201 });
+}
 
 // Lets an HOD ask an unrelated department (one they have no direct
 // own/managed/feeder access to - see college/faculty/route.ts) to lend a
@@ -26,6 +155,22 @@ export async function GET(request: Request) {
     );
     const db = getAdminDb();
     const coll = db.collection("colleges").doc(session.collegeId).collection("facultyAssignmentRequests");
+
+    // ?candidatesFor=<departmentId>: the faculty a Replace Faculty request may name in that department (its
+    // sub-departments and parent too - the lender may allocate from the same set). Names only.
+    const candidatesFor = new URL(request.url).searchParams.get("candidatesFor");
+    if (candidatesFor) {
+      const college = db.collection("colleges").doc(session.collegeId);
+      const dept = (await college.collection("departments").doc(candidatesFor).get()).data() as { name?: string; parentDepartmentId?: string } | undefined;
+      if (!dept?.name) return NextResponse.json({ error: "Department not found. It may have been deleted." }, { status: 404 });
+      const names = await candidateDepartmentNames(db, session.collegeId, dept.name, dept.parentDepartmentId);
+      const snap = await college.collection("facultyMembers").where("department", "in", names.slice(0, 30)).get();
+      const faculty = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as { legalName?: string; honorific?: string; employeeId?: string; department?: string; designation?: string; status?: string }) }))
+        .filter((f) => isFacultyAvailable(f.status))
+        .map(({ id, legalName, honorific, employeeId, department, designation }) => ({ id, legalName, honorific, employeeId, department, designation }));
+      return NextResponse.json({ faculty });
+    }
 
     if (session.role === "PANEL_MEMBER" || session.role === "COLLEGE_STAFF") {
       // Every department this uid is Timetable Incharge for (any course-year)
@@ -164,7 +309,12 @@ export async function POST(request: Request) {
       targetDepartmentId?: string;
       // The same subject may be asked of several departments at once: one request goes to each.
       targetDepartmentIds?: string[];
+      // Replace Faculty request: another department's faculty takes over this existing assignment.
+      replaceAssignmentId?: string;
+      proposedFacultyId?: string;
+      reason?: string;
     };
+    if (body.replaceAssignmentId) return await createReplaceRequest(session, body);
     const { courseId, sectionId, subjectId } = body;
     const targetDepartmentIds = Array.from(new Set(
       [...(body.targetDepartmentIds ?? []), ...(body.targetDepartmentId ? [body.targetDepartmentId] : [])].filter(Boolean),
@@ -221,7 +371,10 @@ export async function POST(request: Request) {
       .where("subjectId", "==", subjectId)
       .where("status", "==", "PENDING")
       .get();
-    const alreadyAsked = new Set(openSnap.docs.map((d) => (d.data() as { targetDepartmentId?: string }).targetDepartmentId));
+    const alreadyAsked = new Set(openSnap.docs
+      .map((d) => d.data() as { targetDepartmentId?: string; replaceAssignmentId?: string })
+      .filter((r) => !r.replaceAssignmentId) // a pending Replace Faculty request is a different ask
+      .map((r) => r.targetDepartmentId));
 
     const requesterSnap = await collegeRef.collection("users").doc(session.uid).get();
     const requesterName = (requesterSnap.data() as { name?: string } | undefined)?.name ?? "HOD";

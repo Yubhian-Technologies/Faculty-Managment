@@ -6,7 +6,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { notify } from "@/lib/notify";
-import { canHodEditDepartment, canHodManageAssignment, getHodDepartmentScope } from "@/lib/departments/scope";
+import { canHodEditDepartment, canHodManageAssignment, getDepartmentTreeNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import type { DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { replaceAssignmentFaculty } from "@/lib/teaching/replaceFaculty";
@@ -15,7 +15,11 @@ import type { Department } from "@/types";
 // POST /api/college/teaching-assignments/[id]/replace-faculty { newFacultyId, reason? }
 // Someone else teaches this assignment from now on - same assignment, timetable and attendance (lib/teaching/replaceFaculty.ts).
 // HOD (own department, sub-departments, a year the department manages, or its own faculty's assignment) or the
-// Timetable Incharge of this course and year.
+// Timetable Incharge of this course and year. The new faculty is from the caller's own department; a faculty member
+// of ANOTHER department is asked for through a Replace Faculty request (faculty-assignment-requests POST with
+// replaceAssignmentId), which that department's HOD accepts.
+const OTHER_DEPARTMENT = "This faculty member is in another department. Send a request to that department instead - its HOD accepts it.";
+
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER", "COLLEGE_STAFF");
@@ -50,12 +54,29 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const inParent = allDepartments.some((d) =>
         scope.ownDepartmentNames.includes(d.name) && allDepartments.find((p) => p.id === d.parentDepartmentId)?.name === facultyDept);
       if (!canHodEditDepartment(scope, facultyDept) && !inParent) {
-        return NextResponse.json({ error: "Faculty must be in your department or one of your sub-departments." }, { status: 403 });
+        return NextResponse.json({ error: OTHER_DEPARTMENT }, { status: 403 });
       }
     } else {
       const ok = assignment.courseId && assignment.year != null
         && await isTimetableIncharge(db, session.collegeId, session.uid, assignment.courseId, assignment.year);
       if (!ok) return NextResponse.json({ error: "You are not the Timetable Incharge for this course and year." }, { status: 403 });
+      // The Incharge's own picker lists the course's department (its sub-departments and parent too) - the same set
+      // here; anyone else goes through a request to their department, which its HOD accepts.
+      const [courseSnap, facultySnap] = await Promise.all([
+        college.collection("courses").doc(assignment.courseId!).get(),
+        college.collection("facultyMembers").doc(newFacultyId).get(),
+      ]);
+      if (!facultySnap.exists) return NextResponse.json({ error: "Faculty record not found. It may have been deleted." }, { status: 404 });
+      const courseDeptId = (courseSnap.data() as { departmentId?: string } | undefined)?.departmentId;
+      const courseDept = courseDeptId ? (await college.collection("departments").doc(courseDeptId).get()).data() as { name?: string; parentDepartmentId?: string } | undefined : undefined;
+      const allowed = courseDept?.name ? await getDepartmentTreeNames(db, session.collegeId, courseDept.name) : [];
+      if (courseDept?.parentDepartmentId) {
+        const parentName = (await college.collection("departments").doc(courseDept.parentDepartmentId).get()).data()?.name as string | undefined;
+        if (parentName) allowed.push(parentName);
+      }
+      if (!allowed.includes((facultySnap.data() as { department?: string }).department ?? "")) {
+        return NextResponse.json({ error: OTHER_DEPARTMENT }, { status: 403 });
+      }
     }
 
     const result = await replaceAssignmentFaculty({
@@ -78,10 +99,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     });
 
     const what = `${assignment.subjectName ?? "a subject"}${assignment.sectionName ? ` (Section ${assignment.sectionName})` : ""}`;
-    if (result.newUid) await notify(db, session.collegeId, result.newUid, "TEACHING_ASSIGNMENT_REPLACED", "You now teach a subject", `You are now the faculty for ${what}, in place of ${result.fromFacultyName}. Its timetable and attendance carry on under you.`);
-    if (result.oldUid) await notify(db, session.collegeId, result.oldUid, "TEACHING_ASSIGNMENT_REPLACED", "Teaching assignment changed", `${result.toFacultyName} now teaches ${what}. Classes you already marked stay under your name.`);
+    if (result.newUid) await notify(db, session.collegeId, result.newUid, "TEACHING_ASSIGNMENT_REPLACED", "You now teach a subject", `You are now the faculty for ${what}, in place of ${result.fromFacultyName}. Its timetable, attendance and marks are now under you.`);
+    if (result.oldUid) await notify(db, session.collegeId, result.oldUid, "TEACHING_ASSIGNMENT_REPLACED", "Teaching assignment changed", `${result.toFacultyName} now teaches ${what}. Its timetable, attendance and marks moved to them.`);
 
-    return NextResponse.json({ success: true, slotCount: result.slotCount, overlaps: result.overlaps });
+    return NextResponse.json({ success: true, slotCount: result.slotCount, overlaps: result.overlaps, movedSessions: result.movedSessions });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
