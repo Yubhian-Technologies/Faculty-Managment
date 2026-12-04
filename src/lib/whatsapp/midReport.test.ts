@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   campaignStatus, canRetry, claimId, countRecipients, fromTreeexStatus, ineligibleReasons, maskNumber,
-  attendanceStatusOf, classSectionOf, midReportVariables, midTotalOf, subjectMarksLine,
+  attendanceStatusOf, classSectionOf, fitMidReportVariables, midReportVariables, midTotalOf, subjectMarksLine,
 } from "./midReport";
 
 describe("HOD WhatsApp Mid report - variables", () => {
@@ -20,11 +20,13 @@ describe("HOD WhatsApp Mid report - variables", () => {
     expect(v[5]).toBe("0.00");
     expect(v[7]).toBe("-");
   });
-  it("shortens to subject codes when the line is too long", () => {
+  it("cuts long names to fit, then uses subject codes", () => {
     const long = Array.from({ length: 12 }, (_, i) => ({ name: `A Very Long Subject Name Number ${i} For Testing`, code: `S${i}`, total: 10, outOf: 25, absent: false }));
     const line = subjectMarksLine(long, 300);
     expect(line.length).toBeLessThanOrEqual(300);
-    expect(line.startsWith("S0: 10/25")).toBe(true);
+    expect(line.startsWith("A Very Long...: 10/25")).toBe(true);
+    expect(line.split(" | ")).toHaveLength(12);
+    expect(subjectMarksLine(long, 150).startsWith("S0: 10/25")).toBe(true);
   });
   it("masks the number", () => expect(maskNumber("+919876543210")).toBe("+9198XXXXX210"));
 });
@@ -100,5 +102,35 @@ describe("class label", () => {
     expect(classSectionOf(1, "Bachelor of Technology", 1, "CSE-A")).toBe("I B.Tech-I Sem.- CSE-A");
     expect(classSectionOf(2, "Master of Business Administration", 4, "A")).toBe("II MBA-II Sem.- A");
     expect(classSectionOf(3, "B.Tech", 6, "CE")).toBe("III B.Tech-II Sem.- CE");
+  });
+});
+
+describe("fits WhatsApp's 1,024 characters", () => {
+  const marks = [
+    { name: "Engineering Mathematics for Civil and Mechanical Engineering", code: "UG26BS1T04", total: 50, outOf: 50, absent: false },
+    { name: "Applied Chemistry", code: "UG26BS1T10", total: 49, outOf: 50, absent: false },
+    { name: "Elements of Building Construction Materials and MEP", code: "UG26CE1T01", total: 45, outOf: 50, absent: false },
+    { name: "Programming for Problem Solving", code: "UG26CS1T01", total: 49, outOf: 50, absent: false },
+    { name: "Engineering Drawing", code: "UG26ME1T02", total: 48, outOf: 50, absent: false },
+  ];
+  const body = `${"x".repeat(850)} {{1}} {{2}}`;
+  it("a message that fits is left alone", () => {
+    const v = ["A", subjectMarksLine(marks)];
+    expect(fitMidReportVariables("{{1}} {{2}}", ["studentName", "subjectMarks"], v, marks)).toEqual(v);
+  });
+  it("cuts long subject names first, every mark kept", () => {
+    const v = fitMidReportVariables(body, ["studentName", "subjectMarks"], ["A", subjectMarksLine(marks)], marks);
+    const text = body.replace(/\{\{(\d)\}\}/g, (_, n) => v[Number(n) - 1]);
+    expect(text.length).toBeLessThanOrEqual(1024);
+    expect(v[1]).toContain("Applied Chemistry: 49/50");
+    expect(v[1]).toContain("...");
+    expect(v[1].split(" | ")).toHaveLength(5);
+  });
+  it("falls back to subject codes when names can't fit", () => {
+    const v = fitMidReportVariables(`${"x".repeat(920)} {{1}}`, ["subjectMarks"], [subjectMarksLine(marks)], marks);
+    expect(v[0]).toBe("UG26BS1T04: 50/50 | UG26BS1T10: 49/50 | UG26CE1T01: 45/50 | UG26CS1T01: 49/50 | UG26ME1T02: 48/50");
+  });
+  it("132005 is not retried", () => {
+    expect(canRetry({ status: "FAILED", messageId: "m", errorCode: "132005" })).toBe(false);
   });
 });

@@ -16,9 +16,39 @@ export interface SubjectMark { name: string; code?: string; total: number | null
  */
 export function subjectMarksLine(marks: SubjectMark[], max = 1000): string {
   if (!marks.length) return "-";
-  const part = (m: SubjectMark, useCode: boolean) => `${clean(useCode && m.code ? m.code : m.name)}: ${m.absent ? "AB" : m.total == null ? "-" : `${fmt(m.total)}/${fmt(m.outOf)}`}`;
-  const full = marks.map((m) => part(m, false)).join(" | ");
-  return full.length <= max ? full : marks.map((m) => part(m, true)).join(" | ").slice(0, max);
+  const mark = (m: SubjectMark) => (m.absent ? "AB" : m.total == null ? "-" : `${fmt(m.total)}/${fmt(m.outOf)}`);
+  const line = (name: (m: SubjectMark) => string) => marks.map((m) => `${name(m)}: ${mark(m)}`).join(" | ");
+  const full = line((m) => clean(m.name));
+  if (full.length <= max) return full;
+  // Too long: long names are cut (with "...") to an even share, then subject codes, then the line itself.
+  const fixed = line(() => "").length;
+  const share = Math.floor((max - fixed) / marks.length);
+  if (share >= 12) {
+    const cut = line((m) => { const n = clean(m.name); return n.length <= share ? n : `${n.slice(0, share - 3).trimEnd()}...`; });
+    if (cut.length <= max) return cut;
+  }
+  const codes = line((m) => clean(m.code || m.name));
+  return codes.length <= max ? codes : codes.slice(0, max);
+}
+
+/** WhatsApp's limit for a template body with its values filled in (Meta error 132005 above it). */
+export const WA_BODY_LIMIT = 1024;
+
+/**
+ * The values of one student, fitted so the approved body with them filled in stays within WhatsApp's 1,024
+ * characters: only the subject-wise marks line gives way (names cut, then codes). `body` = the approved text.
+ */
+export function fitMidReportVariables(body: string, keys: readonly string[], vars: string[], marks: SubjectMark[], limit = WA_BODY_LIMIT): string[] {
+  if (!body) return vars;
+  const filled = (v: string[]) => body.replace(/\{\{(\d{1,2})\}\}/g, (_, n: string) => v[Number(n) - 1] ?? "").length;
+  const total = filled(vars);
+  const i = keys.indexOf("subjectMarks");
+  if (total <= limit || i < 0) return vars;
+  const uses = (body.match(new RegExp(`\\{\\{${i + 1}\\}\\}`, "g")) ?? []).length || 1;
+  const room = Math.floor((limit - (total - vars[i].length * uses)) / uses);
+  const out = [...vars];
+  out[i] = subjectMarksLine(marks, Math.max(10, room));
+  return out;
 }
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));

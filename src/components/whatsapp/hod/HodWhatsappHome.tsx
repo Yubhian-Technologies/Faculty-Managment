@@ -115,8 +115,10 @@ function CampaignView({ id, onBack }: { id: string; onBack: () => void }) {
     try {
       if (kind === "send") {
         for (let guard = 0; guard < 400; guard++) {
-          const r = await post<{ remaining: number; deferred: number }>(`/api/college/hod/whatsapp/campaigns/${id}/send`);
+          const r = await post<{ remaining: number; deferred: number; busy?: boolean }>(`/api/college/hod/whatsapp/campaigns/${id}/send`);
           if (r.remaining === 0) break;
+          // Another window is sending this campaign: wait for it instead of sending again.
+          if (r.busy) { await new Promise((res) => setTimeout(res, 5000)); continue; }
           if (r.deferred) await new Promise((res) => setTimeout(res, 3000));
         }
         toast({ title: "Messages submitted." });

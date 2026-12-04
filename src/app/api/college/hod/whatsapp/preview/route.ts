@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   try {
     const { session, db, config } = await requireMidReportHod();
     const f = readFilters((await readJsonBody(request)) as Record<string, unknown>);
-    const { rows } = await loadReportRows(db, session.collegeId, session.uid, f, config.variables);
+    const { rows } = await loadReportRows(db, session.collegeId, session.uid, f, config.variables, config.body);
     return NextResponse.json({ rows });
   } catch (err) {
     return midReportFailure(err, "[hod/whatsapp/preview POST]");
