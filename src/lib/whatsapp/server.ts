@@ -24,6 +24,36 @@ type Db = Firestore;
 export const templatesRef = (db: Db) => db.collection("systemSettings").doc("whatsapp");
 export const collegeSettingsRef = (db: Db, c: string) => db.collection("colleges").doc(c).collection("settings").doc("whatsappMessages");
 export const runsCol = (db: Db, c: string) => db.collection("colleges").doc(c).collection("whatsappRuns");
+/** Who each run messaged, one doc per class (department + year + section): the HOD's WhatsApp dashboard reads its own
+ *  classes by `deptMonth` ("{department}|{YYYY-MM}", a single-field "in" query - no composite index). */
+export const runGroupsCol = (db: Db, c: string) => db.collection("colleges").doc(c).collection("whatsappRunGroups");
+export const groupKey = (g: { department: string; year: number; section: string }) => `${g.department}|${g.year}|${g.section}`;
+const maskTo = (to: string) => to.replace(/\d(?=\d{4})/g, "X");
+
+export async function writeRunGroups(db: Db, collegeId: string, runId: string, kind: MessageKind, date: string, planned: Planned[]): Promise<void> {
+  const groups = new Map<string, { department: string; year: number; section: string; students: Map<string, { studentId: string; name: string; rollNumber: string; to: string[] }> }>();
+  for (const p of planned) {
+    if (!p.group) continue;
+    const k = groupKey(p.group);
+    const g = groups.get(k) ?? { ...p.group, students: new Map() };
+    const st = g.students.get(p.studentId) ?? { studentId: p.studentId, name: p.name, rollNumber: p.rollNumber, to: [] };
+    st.to.push(maskTo(p.to));
+    g.students.set(p.studentId, st);
+    groups.set(k, g);
+  }
+  const month = date.slice(0, 7);
+  const entries = [...groups.entries()];
+  for (const part of chunk(entries, 400)) {
+    const b = db.batch();
+    for (const [k, g] of part) {
+      b.set(runGroupsCol(db, collegeId).doc(`${runId}__${k.replace(/[/]/g, "_")}`), {
+        runId, kind, date, department: g.department, year: g.year, section: g.section, deptMonth: `${g.department}|${month}`,
+        count: g.students.size, students: [...g.students.values()],
+      });
+    }
+    await b.commit();
+  }
+}
 
 export async function loadTemplates(db: Db): Promise<TemplateSettings> {
   const r = cleanTemplates((await templatesRef(db).get()).data()?.templates);
@@ -48,7 +78,12 @@ export async function loadCollegeSettings(db: Db, collegeId: string): Promise<Co
   return readCollegeSettings((await collegeSettingsRef(db, collegeId).get()).data());
 }
 
-export interface Planned { studentId: string; name: string; rollNumber: string; to: string; variables: string[] }
+export interface Planned {
+  studentId: string; name: string; rollNumber: string; to: string; variables: string[];
+  /** The student's class (department + year + section) - for the HOD's view of who was messaged. */
+  group?: { department: string; year: number; section: string };
+}
+const groupOf = (s: Pick<StudentRecord, "department" | "year" | "section">) => ({ department: String(s.department ?? ""), year: Number(s.year) || 0, section: String(s.section ?? "") });
 export interface RunRow {
   id: string; kind: MessageKind; date: string; status: "SENDING" | "SENT" | "FAILED" | "NOTHING_TO_SEND";
   recipients: number; students: number; noNumber: number; batchId?: string; batchStatus?: string; counts?: Record<string, number>;
@@ -118,7 +153,7 @@ async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: Coll
         absentCount: a.absent, date: dmyOf(date), absentPeriodList: absentPeriodLine(a.periods),
         absentPeriods: `${a.absent} of ${a.held}`, absentSubjects: a.subjects.join(", "), collegeName: name,
       });
-      for (const n of to) planned.push({ studentId: d.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables });
+      for (const n of to) planned.push({ studentId: d.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables, group: groupOf(stu) });
     }
   }
   return { planned, students, noNumber };
@@ -186,7 +221,7 @@ async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: College
           percentNumber: pctNumber(f.pct), asOf: dmyOf(today), thresholdNumber: threshold,
           percentage: `${f.pct}%`, classesHeld: f.held, classesAttended: f.attended, threshold: `${threshold}%`, collegeName: name,
         });
-        for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables });
+        for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables, group: groupOf(stu) });
       }));
     }
   });
@@ -233,7 +268,7 @@ async function planConsecutive(db: Db, collegeId: string, t: TemplateSetting, s:
       studentName: f.stu.name, regdNo: f.stu.rollNumber, classLabel: await labelOf(f.stu), section: sectionOf(f.stu) || f.sec.label,
       consecutiveDays: f.count, fromDate: dmyOf(f.from), toDate: dmyOf(f.to), collegeName: name,
     });
-    for (const n of to) planned.push({ studentId: f.stu.id, name: f.stu.name, rollNumber: f.stu.rollNumber, to: n, variables });
+    for (const n of to) planned.push({ studentId: f.stu.id, name: f.stu.name, rollNumber: f.stu.rollNumber, to: n, variables, group: groupOf(f.stu) });
     claimIds.push(`${f.stu.id}__${f.from}`);
   }
   return { planned, students, noNumber, claimIds };
@@ -267,7 +302,7 @@ async function planMonthly(db: Db, collegeId: string, t: TemplateSetting, s: Col
           studentName: stu.name, regdNo: stu.rollNumber, classLabel: label, section: sectionOf(stu) || sec.label,
           monthAttended: m.attended, monthHeld: m.held, monthLabel: month.label, monthPct: pctNumber(m.pct), semesterPct: pctNumber(sem.pct), collegeName: name,
         });
-        for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables });
+        for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables, group: groupOf(stu) });
       }));
     }
   });
@@ -312,6 +347,8 @@ export async function runKind(db: Db, collegeId: string, kind: MessageKind, t: T
     const recipients: BatchRecipient[] = planned.map((p) => ({ to: p.to, name: p.name, variables: p.variables }));
     const res = await sendBatch({ name: `${KIND_LABEL[kind]} ${date}`, template: t.template, templateId: t.templateId, languageCode: t.languageCode, recipients, idempotencyKey: key });
     row = { ...base, status: "SENT", batchId: res.batchId, batchStatus: res.status || "running", open: true };
+    // Who was messaged, class by class (the HOD's dashboard). Never fails the send.
+    await writeRunGroups(db, collegeId, runRef.id, kind, date, planned).catch((e) => console.error("[whatsapp/runGroups]", collegeId, runRef.id, e));
     // Consecutive absence: each streak alerted is recorded only now (Treeex accepted it), so a replayed run plans the same students.
     if (claimIds?.length) {
       for (const ids of chunk(claimIds, 400)) {

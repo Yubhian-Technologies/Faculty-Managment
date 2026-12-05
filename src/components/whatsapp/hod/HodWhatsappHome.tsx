@@ -13,8 +13,9 @@ import { formatDateTime } from "@/lib/utils";
 import { CAMPAIGN_STATUS_LABEL, type CampaignCounts, type CampaignStatus, type RecipientStatus } from "@/lib/whatsapp/midReport";
 import { NewNotification } from "./NewNotification";
 import { MessagePreview } from "./MessagePreview";
+import { AutomaticMessagesPanel } from "./AutomaticMessagesPanel";
 
-// HOD > WhatsApp Notifications: Dashboard (totals + latest activity), New Notification, Campaigns (history and each
+// HOD > WhatsApp Notifications: Dashboard (totals, the automatic messages to their classes + schedule, latest activity), New Notification, Campaigns (history and each
 // campaign's per-student delivery, Refresh Status, Retry Failed, Continue Sending). Everything is this HOD's own.
 
 interface Campaign {
@@ -66,6 +67,7 @@ export function HodWhatsappHome() {
               <Kpi icon={XCircle} label="Failed" tone={t?.failed ? "crit" : undefined} value={t?.failed ?? "-"} loading={list.isLoading} error={list.isError} />
               <Kpi icon={Clock} label="Pending" value={t?.pending ?? "-"} loading={list.isLoading} error={list.isError} />
             </section>
+            <AutomaticMessagesPanel />
             <Panel title="Latest Activity" sub="Your most recent campaigns" loading={list.isLoading} error={list.isError} onRetry={() => void list.refetch()}>
               {list.data && (list.data.campaigns.length === 0
                 ? <p className="py-6 text-center text-sm text-muted-foreground">No notifications sent yet. Start one from New Notification.</p>

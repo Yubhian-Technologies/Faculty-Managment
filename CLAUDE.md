@@ -503,6 +503,7 @@ There is **no env switch** (the old `READ_ONLY_FACULTY_COLLEGES` is gone and ign
   - `buildVariables` strips new-lines / tabs (WhatsApp refuses them).
 - **Sending:** one Treeex batch per college per message per run, Idempotency-Key saved before the call. Progress is polled; the College Admin's Retry Failed resends retryable failures only.
 - **Dry run:** `POST api/cron/whatsapp?dryRun=1&collegeId=&date=` (CRON_SECRET) lists all four, nothing sent.
+- **HOD view:** each sent run records who it messaged class by class (`whatsappRunGroups/{runId}__{department|year|section}`: students once each, numbers masked, `deptMonth` = "{department}|{YYYY-MM}" for a single-field `in` query; `writeRunGroups`, never fails the send). HOD > WhatsApp Notifications > Dashboard (`AutomaticMessagesPanel`, `GET /api/college/hod/whatsapp/automatic`, `scopedSections`): number cards per message (their students, 30 days), the schedule (set by the College Admin), and each run this month and last with their classes / students and the run's college-wide delivery counts (a batch reports as a whole). Runs before this was added have no class records.
 
 ### HOD WhatsApp Notifications: attendance + Mid marks to parents (on demand, VWU)
 
