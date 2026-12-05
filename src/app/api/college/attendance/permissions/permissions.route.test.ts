@@ -8,7 +8,9 @@ vi.mock("@/lib/auth/verifySession", () => ({ requireCollegeMember: async () => (
 vi.mock("@/lib/firebase/admin", () => ({ getAdminDb: () => h.db }));
 vi.mock("@/lib/departments/scope", () => ({
   getHodDepartmentScope: async () => ({ depts: ["CHEM"] }),
-  canHodEditDepartment: (s: { depts: string[] }, d: string) => s.depts.includes(d),
+  canHodEditDepartment: (s: { depts: string[] }, d: string) => s.depts.includes(d) || d === "CSE-MANAGED",
+  // Own + sub-departments only: a branch the HOD only coordinates (CSE-MANAGED) is not theirs here.
+  facultyManageableDepartmentNames: (s: { depts: string[] }) => s.depts,
 }));
 vi.mock("@/lib/attendance/attendanceTimingsServer", () => ({ collegeLateAfter: async () => "08:10", collegeEndTime: async () => "16:30" }));
 vi.mock("@/lib/leave/lateAttendancePenalty", () => ({
@@ -42,6 +44,7 @@ beforeEach(() => {
     [`${C}/users/k1`]: { name: "K Devi", role: "PANEL_MEMBER", department: "CHEM" },
     [`${C}/users/o1`]: { name: "Other", role: "PANEL_MEMBER", department: "CSE" },
     [`${C}/users/hod2`]: { name: "Dr Other HOD", role: "HOD", department: "CSE" },
+    [`${C}/users/m1`]: { name: "Managed Branch Faculty", role: "PANEL_MEMBER", department: "CSE-MANAGED" },
   });
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -62,8 +65,9 @@ describe("Attendance Permissions", () => {
     expect(h.notified).toBe(1);
   });
 
-  it("refuses someone outside the HOD's departments, and an overlapping second one", async () => {
+  it("refuses someone outside the HOD's departments (a coordinated branch too), and an overlapping second one", async () => {
     expect((await POST(json({ uids: ["o1"], from: "2026-12-05", to: "2026-12-31", weekdays: [1], checkInBy: "08:30", reason: "x" }))).status).toBe(403);
+    expect((await POST(json({ uids: ["m1"], from: "2026-12-05", to: "2026-12-31", weekdays: [1], checkInBy: "08:30", reason: "x" }))).status).toBe(403);
     expect((await give()).status).toBe(201);
     const again = await give({ from: "2026-12-10", to: "2026-12-20" });
     expect(again.status).toBe(409);
@@ -107,10 +111,11 @@ describe("Attendance Permissions", () => {
     await give();
     const list = (await (await GET(new Request("http://localhost/x"))).json()) as { permissions: unknown[]; people: { uid: string }[] };
     expect(list.permissions).toHaveLength(1);
+    // Only the HOD's own department: not the coordinated branch's faculty (m1) or another department's (o1).
     expect(list.people.map((p) => p.uid)).toEqual(["k1"]);
     h.role = "PRINCIPAL";
     const p = (await (await GET(new Request("http://localhost/x"))).json()) as { people: { uid: string }[] };
     // Never themselves (the signed-in uid is hod1 here); another HOD, yes.
-    expect(p.people.map((x) => x.uid).sort()).toEqual(["hod2", "k1", "o1"]);
+    expect(p.people.map((x) => x.uid).sort()).toEqual(["hod2", "k1", "m1", "o1"]);
   });
 });
