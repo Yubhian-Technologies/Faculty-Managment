@@ -5,6 +5,8 @@ import { NextResponse } from "next/server";
 import { offlineStamp, parseOfflineMark } from "@/lib/studentAttendance/offlineMark";
 import { checkLatePeriod, notifyLateMark } from "@/lib/studentAttendance/lateMarkServer";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { checkMarkGate } from "@/lib/attendance/checkInRuleServer";
+import { istDateKey } from "@/lib/attendance/istTime";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { checkFacultyPeriodWindow, periodWindowMessage } from "@/lib/timetable/currentPeriod";
@@ -118,6 +120,13 @@ export async function PATCH(
         return NextResponse.json({ error: periodWindowMessage(windowCheck) }, { status: 403 });
       }
       viaAllocation = true;
+    }
+    // Check-in for classes (per college, lib/attendance/checkInRule.ts): re-checked on every save / submit, so a draft
+    // opened earlier can't be finished from a day the faculty member wasn't present (or after they checked out).
+    if (!(viaAllocation && existing.date < istDateKey(new Date()))) {
+      const gate = await checkMarkGate(db, session.collegeId, { uid: session.uid, role: session.role }, existing.date,
+        viaLate ? "LATE" : offline ? "OFFLINE" : "LIVE", windowCheck.ok ? { startTime: windowCheck.startTime } : null);
+      if (!gate.ok) return NextResponse.json({ error: gate.message, code: gate.code }, { status: 403 });
     }
     // A lab's faculty take it on their own dates (set by the section's faculty incharge).
     if (!viaAllocation && !existing.substituteForFacultyId && !existing.classAdjustment && existing.sectionId) {

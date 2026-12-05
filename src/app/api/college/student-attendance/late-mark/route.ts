@@ -15,7 +15,7 @@ export async function GET() {
     const session = await requireCollegeMember("PANEL_MEMBER");
     const db = getAdminDb();
     const facultyMemberId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
-    const { days, periods } = await missedPeriods(db, session.collegeId, { uid: session.uid, facultyMemberId });
+    const { days, periods } = await missedPeriods(db, session.collegeId, { uid: session.uid, facultyMemberId, role: session.role });
     const college = db.collection("colleges").doc(session.collegeId);
     const ids = [...new Set(periods.map((p) => p.sectionId).filter(Boolean))];
     const names = new Map(

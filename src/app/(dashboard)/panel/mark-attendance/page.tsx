@@ -3,6 +3,7 @@
 import { MissedClassesCard } from "@/components/attendance/MissedClassesCard";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { CalendarClock, Info, Lock, Pencil, RefreshCw, Clock, CloudOff, CloudUpload, Check, X } from "lucide-react";
 import { OnDutyTag } from "@/components/attendance/OnDutyDetailsDialog";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -70,6 +71,15 @@ interface TodayPeriodsResponse {
   date: string;
   periods: TodayPeriod[];
   allocations?: LabAllocationSummary[];
+  /** Check-In for Classes (per college): whether marking is open today. */
+  checkIn?: { required: boolean; checkedIn?: boolean; checkOut?: string | null; blocked?: string; code?: string };
+}
+
+/** Where this person checks in (their own attendance page). */
+function selfAttendancePath(role: string | undefined): string {
+  if (role === "HOD") return "/hod/attendance";
+  if (role === "PRINCIPAL" || role === "VICE_PRINCIPAL") return "/principal/attendance";
+  return "/panel/attendance";
 }
 
 export interface TodayPeriodGroup {
@@ -276,6 +286,7 @@ export default function MarkAttendancePage() {
   const periodsRef = useRef<TodayPeriod[]>([]);
   useEffect(() => { periodsRef.current = periods; }, [periods]);
   const [noClassReason, setNoClassReason] = useState<string | null>(null);
+  const [checkInGate, setCheckInGate] = useState<TodayPeriodsResponse["checkIn"] | null>(null);
   const [dateStr, setDateStr] = useState<string>(todayStr());
   const [viewDate, setViewDate] = useState<string | null>(null);
   const viewDateRef = useRef<string | null>(null);
@@ -356,6 +367,7 @@ export default function MarkAttendancePage() {
       if (!res.ok) throw new Error("Unable to load periods");
       const json = (await res.json()) as TodayPeriodsResponse & { noClassReason?: string };
       setNoClassReason(json.noClassReason ?? null);
+      setCheckInGate(viewDateRef.current ? null : json.checkIn ?? null);
       const fetched = json.periods ?? [];
       setPeriods(fetched);
       setDateStr(json.date ?? todayStr());
@@ -503,6 +515,11 @@ export default function MarkAttendancePage() {
       if (Object.keys(fetchedSessions).length === 0) {
         setLoadError(refusal || "Unable to load attendance sessions. Refresh and try again.");
         return;
+      }
+      // Some periods of the block opened, some didn't: say which (and why) instead of showing them as markable.
+      const missing = g.periods.filter((p: TodayPeriod) => !fetchedSessions[p.periodNumber]).map((p: TodayPeriod) => p.periodNumber);
+      if (missing.length > 0) {
+        toast({ variant: "destructive", title: `Period ${missing.join(", ")} could not be opened`, description: refusal || "Open the class again to mark it." });
       }
 
       setGroupSessions(fetchedSessions);
@@ -668,7 +685,12 @@ export default function MarkAttendancePage() {
 
     for (const p of expandedGroup.periods) {
       const sess = groupSessions[p.periodNumber];
-      if (!sess) continue;
+      // A period that could not be opened is never counted as submitted (it used to be skipped silently while the
+      // message said every period was submitted).
+      if (!sess) {
+        if (p.session?.status !== "SUBMITTED") failedPeriods.push(`Period ${p.periodNumber}: not opened - open the class again to mark it`);
+        continue;
+      }
 
       const entries = studentRoster.map((st) => ({
         studentId: st.studentId,
@@ -757,6 +779,17 @@ export default function MarkAttendancePage() {
         title="Mark Attendance"
         description="Today's scheduled classes as per the published timetable. Consecutive lab periods are grouped into a single session, with attendance recorded separately for each period."
       />
+
+      {!viewDate && checkInGate?.required && checkInGate.blocked && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <span className="flex items-center gap-1.5"><Lock className="h-4 w-4 shrink-0" />{checkInGate.blocked}</span>
+          {checkInGate.code === "CHECK_IN_REQUIRED" && (
+            <Button asChild size="sm" variant="outline">
+              <Link href={selfAttendancePath(useAuthStore.getState().user?.role)}>Check In</Link>
+            </Button>
+          )}
+        </div>
+      )}
 
       {!viewDate && <MissedClassesCard />}
 

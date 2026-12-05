@@ -9,7 +9,8 @@ const TIMEOUT_MS = 15_000;
 const MAX_429_TRIES = 4;
 
 /** WhatsApp error codes that won't succeed on retry (recipient not on WhatsApp, outside 24h, variable mismatch, billing). */
-export const PERMANENT_WA_ERRORS = new Set(["131026", "131047", "132000", "130472"]);
+// 132005 = the message with its values filled in is over WhatsApp's 1,024 characters: resending the same text fails again.
+export const PERMANENT_WA_ERRORS = new Set(["131026", "131047", "132000", "130472", "132005"]);
 
 export class TreeexError extends Error {
   constructor(message: string, readonly status: number, readonly code: string, readonly detail?: unknown) { super(message); }
@@ -69,10 +70,19 @@ export async function treeexFetch<T>(method: "GET" | "POST", path: string, body?
 
 const str = (v: unknown) => (v == null ? "" : String(v));
 
-/** POST /v1/messages - one approved template to one number (E.164). */
-export async function sendTemplate(p: { to: string; template: string; languageCode?: string; variables: string[]; idempotencyKey: string }, opt: CallOptions = {}): Promise<SendResult> {
+/**
+ * POST /v1/messages - one approved template to one number (E.164). The template by name (`template`) or by its UUID
+ * (`templateId` -> documented `template_id`); `channelId` -> documented `channel_id` (optional: omitted = the
+ * workspace's active channel).
+ */
+export async function sendTemplate(p: { to: string; template?: string; templateId?: string; channelId?: string; languageCode?: string; variables: string[]; idempotencyKey: string }, opt: CallOptions = {}): Promise<SendResult> {
+  if (!p.template && !p.templateId) throw new Error("A template name or template id is required");
   const j = await treeexFetch<Record<string, unknown>>("POST", "/v1/messages", {
-    to: p.to, template: p.template, ...(p.languageCode ? { language_code: p.languageCode } : {}), variables: p.variables,
+    to: p.to,
+    ...(p.templateId ? { template_id: p.templateId } : { template: p.template }),
+    ...(p.channelId ? { channel_id: p.channelId } : {}),
+    ...(p.languageCode ? { language_code: p.languageCode } : {}),
+    variables: p.variables,
   }, { ...opt, idempotencyKey: p.idempotencyKey });
   return { messageId: str(j.message_id), status: str(j.status), idempotentReplay: j.idempotent_replay === true };
 }

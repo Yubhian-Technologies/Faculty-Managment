@@ -82,4 +82,29 @@ describe("continuous periods - independent, both postable, neither silently merg
     const check = await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("08:30"), 1);
     expect(check).toMatchObject({ ok: false, reason: "OUTSIDE_WINDOW", phase: "BEFORE" });
   });
+
+  it("once the block has started (Period 1 running), Period 2 of the same class is saveable too - marked with the block", async () => {
+    const check = await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("09:30"), 2);
+    expect(check).toMatchObject({ ok: true, slot: { periodNumber: 2 } });
+  });
+
+  it("before the block starts, its later period is still refused", async () => {
+    const check = await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("08:30"), 2);
+    expect(check).toMatchObject({ ok: false, reason: "OUTSIDE_WINDOW", phase: "BEFORE" });
+  });
+});
+
+describe("a later period of the same assignment that is NOT continuous stays on its own clock", () => {
+  it("P1 running does not open P3 when P2 is another class", async () => {
+    const db = new FakeFirestore({
+      [`${C}/timetableSlots/slotP1`]: { facultyId: "f1", assignmentId: "a1", day: "TUE", periodNumber: 1, sectionId: "sec1", subjectId: "sub1", subjectName: "Chemistry", courseId: "co1", year: 2 },
+      [`${C}/timetableSlots/slotP3`]: { facultyId: "f1", assignmentId: "a1", day: "TUE", periodNumber: 3, sectionId: "sec1", subjectId: "sub1", subjectName: "Chemistry", courseId: "co1", year: 2 },
+      [`${C}/courseYearTimings/co1_year2`]: {
+        courseId: "co1", year: 2, collegeEndTime: "16:00",
+        periods: [{ period: 1, startTime: "09:00", endTime: "10:00" }, { period: 2, startTime: "10:00", endTime: "11:00" }, { period: 3, startTime: "11:00", endTime: "12:00" }],
+      },
+    });
+    const check = await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("09:30"), 3);
+    expect(check).toMatchObject({ ok: false, reason: "OUTSIDE_WINDOW", phase: "BEFORE" });
+  });
 });

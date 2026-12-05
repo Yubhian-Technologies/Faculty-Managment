@@ -692,6 +692,9 @@ export interface SectionLabBatchSetting {
   // period): the batch this lab takes in that period, decided by the class in-charge. Key `${day}_${periodNumber}`
   // (labPeriodKey). Wins over batchByFaculty, the period's own label and "no batch"; the same every week.
   batchByPeriod?: Record<string, string>;
+  // Same idea when ONE lab is shared by two faculty in a period (each takes a batch, and they swap the next day):
+  // `${day}_${periodNumber}` -> facultyMembers doc id -> batch. Wins over batchByPeriod for that faculty.
+  batchByPeriodFaculty?: Record<string, Record<string, string>>;
   updatedBy: string;
   updatedAt: unknown;
 }

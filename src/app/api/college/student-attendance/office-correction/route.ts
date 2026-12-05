@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { hodOwnsClass } from "@/lib/studentAttendance/hodClasses";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -7,7 +8,7 @@ import { sortStudentsForList } from "@/lib/students/listOrder";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { isStudentAttendanceEditOpen, STUDENT_EDIT_WINDOW_CLOSED_MESSAGE } from "@/lib/studentAttendance/editWindow";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import {
@@ -143,7 +144,8 @@ export async function POST(request: Request) {
       department = assignment.department;
       sectionName = assignment.section?.trim() || "Section";
     }
-    if (hodScope && !canHodManageFacultyDepartment(hodScope, department)) {
+    // The class's section decides (own departments, sub-departments, a coordinated branch's shared year).
+    if (hodScope && !(await hodOwnsClass(db, session.collegeId, session.uid, hodScope, { sectionId, department }))) {
       return NextResponse.json({ error: "That class is not in your department" }, { status: 403 });
     }
     // Checked here, not earlier: the semester rule needs the section's course-year (see editWindow.ts).

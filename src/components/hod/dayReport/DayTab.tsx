@@ -1,5 +1,6 @@
 "use client";
 
+import { cellFacultyLabel, cellPartLabel } from "@/lib/dashboard/hodDashboard";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRight, BookOpenCheck, CalendarOff, Clock, UserCheck, UserX } from "lucide-react";
@@ -274,7 +275,7 @@ function DayGrid({ data, onPick }: { data: DayData; onPick: (p: { key: string; l
                     <td key={p} className={cn("rounded-md p-1.5 align-top", c.status === "OVERDUE" ? "bg-red-50 ring-1 ring-inset ring-red-200 dark:bg-red-950/40" : "bg-muted/40")}>
                       <p className="truncate font-semibold" title={c.subject}>{c.subject || "-"}</p>
                       <p className={c.status === "OVERDUE" ? "font-medium text-red-700 dark:text-red-300" : "text-muted-foreground"}>{c.status === "OVERDUE" ? "Not posted" : "Later"}</p>
-                      <p className="truncate text-muted-foreground" title={c.faculty}>{c.faculty}</p>
+                      <p className="truncate text-muted-foreground" title={cellFacultyLabel(c)}>{cellFacultyLabel(c)}</p>
                     </td>
                   );
                 }
@@ -286,7 +287,7 @@ function DayGrid({ data, onPick }: { data: DayData; onPick: (p: { key: string; l
                         low ? "bg-amber-50 ring-amber-200 dark:bg-amber-950/40" : "bg-emerald-50 ring-emerald-200 dark:bg-emerald-950/40")}>
                       <p className="flex items-center gap-1 font-semibold"><span className="truncate" title={c.subject}>{c.subject}</span>{BADGES.filter((b) => c.flags?.[b.key]).map((b) => <Badge key={b.mark} mark={b.mark} cls={b.cls} />)}</p>
                       <p className={cn("tabular-nums", low ? "text-amber-800 dark:text-amber-300" : "text-emerald-800 dark:text-emerald-300")}>{c.present ?? 0}/{c.total ?? 0} present</p>
-                      <p className="truncate text-muted-foreground" title={c.faculty}>{c.faculty}</p>
+                      <p className="truncate text-muted-foreground" title={cellFacultyLabel(c)}>{cellFacultyLabel(c)}</p>
                     </button>
                   </td>
                 );
@@ -308,14 +309,16 @@ function CellDialog({ data, picked, onClose }: { data?: DayData; picked: { key: 
         {c && picked && data && <>
           <DialogHeader>
             <DialogTitle>{picked.label} · {c.subject}</DialogTitle>
-            <DialogDescription>{c.faculty}{c.start ? ` · ${hhmm12(c.start)}–${hhmm12(c.end)}` : ""} · {dmy(data.date)}</DialogDescription>
+            <DialogDescription>{cellFacultyLabel(c)}{c.start ? ` · ${hhmm12(c.start)}–${hhmm12(c.end)}` : ""} · {dmy(data.date)}</DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-3 gap-2 text-center">
             {[["Present", c.present ?? 0], ["Absent", (c.total ?? 0) - (c.present ?? 0)], ["On Duty", c.onDuty ?? 0]].map(([l, v]) => (
               <div key={l} className="rounded-lg border p-2"><p className="text-xs text-muted-foreground">{l}</p><p className="text-xl font-bold tabular-nums">{v}</p></div>
             ))}
           </div>
-          {(c.absent?.length ?? 0) > 0 && <div><p className="text-sm font-semibold">Absent</p><p className="text-sm text-muted-foreground">{c.absent!.map((a) => `${a.rollNumber} ${a.name}`).join(", ")}</p></div>}
+          {c.parts ? c.parts.map((x, i) => (
+            <div key={i}><p className="text-sm font-semibold">{cellPartLabel(x)}</p><p className="text-sm text-muted-foreground">{x.absent.length ? `Absent: ${x.absent.map((a) => `${a.rollNumber} ${a.name}`).join(", ")}` : "Everyone was present."}</p></div>
+          )) : (c.absent?.length ?? 0) > 0 && <div><p className="text-sm font-semibold">Absent</p><p className="text-sm text-muted-foreground">{c.absent!.map((a) => `${a.rollNumber} ${a.name}`).join(", ")}</p></div>}
           <div><p className="text-sm font-semibold">Class Work</p><p className={cn("text-sm", c.classWork ? "text-foreground" : "text-muted-foreground")}>{c.classWork || "Not recorded."}</p></div>
           {f && (
             <ul className="space-y-1 text-sm">
@@ -344,7 +347,7 @@ function ClassWork({ data }: { data: DayData }) {
         <thead className="sticky top-0 bg-card text-left text-xs text-muted-foreground"><tr>{["Section", "Period", "Subject", "Faculty", "Recorded"].map((h) => <th key={h} className="px-2 py-1.5 font-medium">{h}</th>)}</tr></thead>
         <tbody className="divide-y">{rows.map(({ s, p, c }) => (
           <tr key={`${s.id}|${p}`} className="align-top">
-            <td className="whitespace-nowrap px-2 py-1.5">{s.label}</td><td className="px-2 py-1.5">P{p}</td><td className="px-2 py-1.5">{c!.subject}</td><td className="px-2 py-1.5">{c!.faculty}</td>
+            <td className="whitespace-nowrap px-2 py-1.5">{s.label}</td><td className="px-2 py-1.5">P{p}</td><td className="px-2 py-1.5">{c!.subject}</td><td className="px-2 py-1.5">{cellFacultyLabel(c!)}</td>
             <td className={cn("px-2 py-1.5", !c!.classWork && "text-red-700 dark:text-red-300")}>{c!.classWork || (c!.status === "OVERDUE" ? "Not recorded - attendance not posted" : "Not recorded")}</td>
           </tr>
         ))}</tbody>

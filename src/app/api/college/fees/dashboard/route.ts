@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { paymentErrorResponse } from "@/lib/payments/server";
-import { requireFeesManager } from "@/lib/fees/http";
+import { requireFeesCollector } from "@/lib/fees/http";
 import { FeeError, feeRefs } from "@/lib/fees/server";
 import { ACADEMIC_YEAR_RE } from "@/lib/fees/rules";
 import { buildFeeDashboard, type DashPayment } from "@/lib/fees/dashboard";
@@ -11,13 +11,14 @@ import { currentPermissionsByAccount } from "@/lib/fees/permissionServer";
 import type { FeeConcessionRequest, FeeReceipt, StudentFeeAccount } from "@/types/fees";
 import type { Payment } from "@/types/payments";
 
-// Accounts > Fees > Dashboard (?collegeId): GET ?academicYear=&courseKey=&batch=&department=&year= - the year's fee position (raised,
+// Accounts > Fees > Dashboard (?collegeId), and the College Office's Fees > Dashboard for its OWN college
+// (requireFeesCollector - same rule as Collect): GET ?academicYear=&courseKey=&batch=&department=&year= - the year's fee position (raised,
 // collected, balance, overdue, by bank account / head / category / class / department / instalment, overdue ageing,
 // defaulters), money in by date and mode, and the online payments' outcomes. Read only. lib/fees/dashboard.ts.
 export async function GET(request: Request) {
   try {
     const db = getAdminDb();
-    const session = await requireFeesManager(db, request);
+    const session = await requireFeesCollector(db, request);
     const sp = new URL(request.url).searchParams;
     const academicYear = sp.get("academicYear") ?? "";
     if (!ACADEMIC_YEAR_RE.test(academicYear)) throw new FeeError("Select the academic year.");

@@ -143,6 +143,17 @@ There is **no env switch** (the old `READ_ONLY_FACULTY_COLLEGES` is gone and ign
 - **Faculty attendance reads** `attendance/report`, `attendance` (month) and `monthly-export` (`view=college`) give the College Office the whole college ONLY with `scope=college`, sent by the Principal pages, dashboard and Day Report. Without it, its own unit's staff as before (`/college-office/staff-attendance`).
 - **Students:** the College Office's own Students page shows the same `StudentsOverview` + quick panel (`/college-office/students/[id]/attendance`).
 
+### HOD Edit Attendance: any class of the department, whoever taught it
+
+- **Which classes:** HOD > Student Attendance > Edit Attendance offers **By Class** (default) and **By Faculty**.
+  - By Class takes the HOD's sections, the same list the HOD dashboard uses (`scopedSections`: own departments, sub-departments, and a coordinated branch's shared year only).
+- **What a class shows:** every period that day with its teacher, whatever the teacher's department (`faculty-attendance-completion?date&sectionId`; one row per teacher, so a shared lab has one row each).
+- **By Faculty:** lists the HOD's own faculty plus a "Teaching Your Classes" group (faculty of other departments with a current assignment in one of those sections). For those, only their periods in the HOD's classes are shown.
+- **The rule:** "is this class the HOD's" is `hodOwnsClass` (`lib/studentAttendance/hodClasses.ts`), which goes by the section, never the teacher.
+  - Applied when opening a class and in `office-correction` POST / PATCH.
+  - Before, the save used `canHodManageFacultyDepartment` on the section's department, which refused a coordinated branch (1st-year CSBS for the Chemistry HOD).
+- **Unchanged:** every other rule (period ended, edit window, mandatory reason, audit).
+
 ### College Admin / Principal edits timetables and student attendance ("Updated by <name> (Admin)")
 
 - **Student attendance:** the office-correction routes (`student-attendance/office-correction`, `[id]`) also accept PRINCIPAL (a College Admin is normalized to it; not the VP), for every department (the HOD-only scope branch doesn't apply). Same rules as the HOD: only once the period has ended, inside the edit window, reason required. A save by them stamps the session `adminUpdated` {byUid, byName, at}; Attendance Completion shows "Updated by <name> (Admin) on <date>" (the Principal's Attendance Completion page already had "Edit Attendance").
@@ -189,6 +200,12 @@ There is **no env switch** (the old `READ_ONLY_FACULTY_COLLEGES` is gone and ign
 
 - `attendancePosting.lateMarkDays` (0-7, default 3, 0 = off; set by Principal / VP on the posting card, audit `LATE_MARKING_DAYS_CHANGED`; 60 s cache). Pure rules `lib/studentAttendance/lateMark.ts`, server `lateMarkServer.ts`.
 - `GET /api/college/student-attendance/late-mark` = the caller's periods (today after its posting closed + the last N days, timetable of THAT day via `getFacultyPeriodsForDate` - adjustments / substitutes included) with no SUBMITTED session, each with `blocked` when refused (older than N, on approved leave for it, a pending / approved permission covering the whole class). Mark Attendance > "Missed Classes" (`MissedClassesCard`) -> reason -> POST `student-attendance` with `lateMark: {reason}` (only used when the usual window is shut; `checkLatePeriod` is the gate) -> session `lateMark {reason, openedAt, notCheckedIn?}` (a DRAFT left earlier is finished, marks kept) -> PATCH submit re-checks via the stored `lateMark`, stamps `submittedAt`, and `notifyLateMark` tells the HOD of the CLASS's (section's) department (a managed shared year -> the managing department's HOD; the marker themselves skipped -> Principal). No approval; same roster / DOJ / on-duty / lab-clash rules. Attendance Completion shows "Marked Late on ..." + reason + "Not checked in that day". Tests `lateMark.test.ts`, `studentAttendance.lateMark.test.ts`.
+
+### Check-In for Classes (per college switch, Principal / VP)
+
+- `attendancePosting.requireCheckIn` (Settings > Attendance Posting card > "Check-In for Classes", `PUT /api/college/settings/attendance-posting {requireCheckIn}`, audit `CHECK_IN_FOR_CLASSES_CHANGED`; read 60 s cached by `requireCheckInOn` in `lib/attendance/attendancePosting.ts`; missing / unreadable = OFF, everything unchanged). Pure rules `lib/attendance/checkInRule.ts`, server `checkInRuleServer.ts` (tests `checkInRule.test.ts`, `studentAttendance.checkIn.test.ts`).
+- **Marking needs presence** (`checkMarkGate`, in `student-attendance` POST and `[id]` PATCH, every save / submit): present that day = checked in, or Present / Half Day by the HOD / Office (`presenceOf`; a checked-in day later closed Absent for a missed check-out still counts). Not present -> 403 `CHECK_IN_REQUIRED` (whole-day leave -> `ON_LEAVE`); nothing asked on a day they can't check in (a holiday for their department, a Sunday not worked for their role). LIVE marking today is refused for a class starting at / after their check-out (`CHECKED_OUT`); OFFLINE (request carries `offline`) and LATE (Late Marking) are judged on presence only. A lab an HOD allocated for an EARLIER date is not judged. Missed Classes shows a not-present day greyed with the reason. Mark Attendance shows a banner + "Check In" link (`today-periods` -> `checkIn`).
+- **Check-out needs the day's classes marked** (`checkOutClasses`, check-out GET adds `toMark` / `notAsked`, POST 409 `CLASSES_NOT_MARKED` before the face / phone proof): every class of today (the same list as Mark Attendance - `facultyDayPeriods`, shared with `today-periods`) that has started and isn't SUBMITTED (a colleague's SUBMITTED copy of the same shared whole-section lab counts) - `via` LIVE (window open / allocated lab) or LATE (window closed -> Missed Classes). Not asked: not started (early check-out rule), already in the early rule's list, half-day leave, a permission for the whole class, ended before the check-in, closed (semester ended / Late Marking off) - stored on the record as `classesNotPostedAtCheckOut`. `EarlyCheckOutButton` syncs the offline queue first, then lists them ("Mark Your Classes First"). A faculty member who never checks out is still closed Absent by `closeMissedCheckouts` the next day.
 
 ### Mark Attendance with no internet (faculty)
 
@@ -247,6 +264,10 @@ There is **no env switch** (the old `READ_ONLY_FACULTY_COLLEGES` is gone and ign
 - **Placement** (same year, junior batch, same programme) makes them REGULAR again with `repeatingFromBatch`; `studentStatusLabel` (`lib/students/statusLabel.ts`) shows "Repeating" on rosters.
 - **Login read-only while DETAINED** (`isStudentDetained` + `readOnly: "STUDENT_DETAINED"` in `liveRoles.ts`, one query per student login per 20 s): reads as before, writes refused except `isAllowedDetainedStudentRequest` (own password, CCAvenue fee payment). Profile GET drops `editable` (`viewOnly`), the student home shows a notice.
 - **Register** `/hod|/college-office|/principal/detained-students` (`components/students/lifecycle/*`, `GET students/lifecycle/register`, rows `lifecycleRegister.ts`): To Be Placed / Repeating / Discontinued (with fee balance owed) / Reinstated; Detain Students (HOD ticks by hand, attendance till now + subjects below 75% shown), Place in Junior Batch, Take Out of Section Now, Reinstate; Excel / PDF. No sidebar entry: reached from the "Detained & Discontinued" button on each Students page (HOD, College Office, Principal / VP).
+- **A detention misses ONE semester** (`StudentRecord.detainedSemester`, set by DETAIN from the course-year timing): no exams or result for it - detained students are left out of marks-entry rosters (`lib/exams/sectionRoster.ts`: internal, CIE, Mid) and exam seating (`seatingStudents.ts`) but stay on the attendance list until Class-Work End. Earlier semesters' results are untouched; the missed semester's result comes when they write it again with the junior batch (the results import already allows a second Regular under the new batch). `planPlacement` refuses a junior batch still in an earlier semester than the one missed.
+- **Remove** (`REMOVE` action, single and bulk; register "Remove"): undoes a detention (any permitted role) or a discontinuation (Principal / VP / Super Admin) as if it never happened - section, lab batch (`labBatchBeforeExit`), Class Representative place (`classRepBeforeExit`), mentor and login come back, the detention / discontinuation / reinstatement fields are erased. Leaving a section (sweep, Take Out Now, detain after class work, discontinue) releases the Class Representative place (`lib/students/sectionOfStudent.ts`).
+- **Reports keep former members:** `fetchSectionStudentsWithFormer` (section / percentage attendance reports) adds students who have left the section when a saved session lists them; `fetchSectionStudentsOn(date)` (office correction of a past day) adds those still in the section on that date. Marking rosters never include them; the marking page tags a still-in-section detained student "Detained" (`StudentAttendanceEntry.detained`). The saved marking roster is cleared by `invalidateSectionCountCache`.
+- **Semester promotion** (`/hod|/principal|/college-office/semester-promotion`, `api/college/students/semester-promotion`, rules `lib/students/semesterPromotion.ts`): after a semester's Semester End and before the next starts (SETUP phase), the section's Regular students move to the next semester (`StudentRecord.currentSemester`, absent = not stored yet). Detained / discontinued / graduated students are listed but never promoted; backlogs do not hold anyone back. The timetable, subjects and teaching assignments are NOT moved - they belong to the semester and apply by its dates. The last semester of a year is moved by Year Promotion (`students/promote`), which sets the first semester of the new year; placing a detained student sets the semester they missed.
 
 ### Students edit their own details
 
@@ -452,6 +473,51 @@ There is **no env switch** (the old `READ_ONLY_FACULTY_COLLEGES` is gone and ign
 - **No Dues (replaces the original No Due prototype):** a type with `startedBy: "OFFICE"` is started by the College Office / Principal / VP for whole classes (`/certificates` > "Start for classes", `certificate-requests/batch`, `startBatch`; skips students with one open; one summary notification per approver); students can't apply or cancel it. A parallel department line has a `check`: APPROVAL, DUES (No dues / **Dues pending** amount + reason - the line stays open until cleared, `markDuesPending` / Not applicable - never rejected) or RESULT (Pass / Fail / No results from PUBLISHED results, `resultCheck`, stored on approval). Each approver sees only their own lines (`listInbox` -> `myBranchKeys`) and can clear many at once (`bulk-clear`). A template with `showClearances` prints every line (status, by, date). Setup "Reset" puts an unused starter type back to the starter version.
 - Tests: `configurable.test.ts` (catalogue passes the admin checks, placeholders, values, rendering), `configuredFlow.test.ts` (whole flow on an in-memory Firestore).
 
+### Automatic WhatsApp attendance messages to parents (College Admin schedules)
+
+- **Four messages** (`lib/whatsapp/rules.ts` `MESSAGE_KINDS`, built by `server.ts`, sent by the 15-minute tick `api/cron/whatsapp`):
+  - `ABSENT_TODAY` = **Period-wise Absence Alert**: daily, absent in N+ posted periods; "P2 - Physics, P3 - Chemistry" on one line.
+  - `CONSECUTIVE_ABSENCE`: daily; whole days absent in a row for N+ class days, the run ending on the latest class day (`absenceStreak`). Once per streak: `whatsappStreakAlerts/{student}__{start}`, written only after Treeex accepted the batch.
+  - `LOW_ATTENDANCE` = **Weekly Low Attendance Alert**: a weekday; semester so far below the minimum %.
+  - `MONTHLY_STATEMENT`: on / after a day of the month; EVERY student with a class that month; previous month's attended / held / % + semester %. The run and Idempotency-Key are keyed by the month reported.
+- **Who sets what:**
+  - The Super Admin maps each approved template (name, language, variable order) on Settings > WhatsApp Templates (`DEFAULT_TEMPLATES` pre-fills the four approved VWU templates).
+  - The College Admin switches each on and sets its time / weekday / day of month / N / % (`WhatsappMessagesCard`, `cleanCollegeSettings`).
+- **Counting:** same as the reports (`eachSection` in server.ts: the current semester, SUBMITTED classes, DOJ, on duty; discontinued / detained / graduated skipped).
+  - "Year, Degree and Semester" = `classLabelOf` (course name + semester within the year).
+  - Values next to a "%" are plain numbers (`pctNumber`).
+  - `buildVariables` strips new-lines / tabs (WhatsApp refuses them).
+- **Sending:** one Treeex batch per college per message per run, Idempotency-Key saved before the call. Progress is polled; the College Admin's Retry Failed resends retryable failures only.
+- **Dry run:** `POST api/cron/whatsapp?dryRun=1&collegeId=&date=` (CRON_SECRET) lists all four, nothing sent.
+
+### HOD WhatsApp Notifications: attendance + Mid marks to parents (on demand, VWU)
+
+- **Where and who:** HOD > Students > **WhatsApp Notifications** (`/hod/whatsapp`, `components/whatsapp/hod/*`). Only for colleges the Super Admin switched on. `college/settings/nav-visibility` hides `/hod/whatsapp` elsewhere, and every route refuses (`requireMidReportHod`, `lib/whatsapp/midReportHttp.ts`; HOD role only).
+- **Sending:** the HOD picks Year / Semester / Section / MID, fetches, previews, selects and **confirms**. Nothing is ever sent on a schedule.
+- **Template, per college (Super Admin):** Settings > **HOD WhatsApp Notifications** (`MidReportSettingsCard`; `GET /api/admin/settings/whatsapp-mid-report`, `PUT .../[collegeId]`, `POST .../[collegeId]/test`).
+  - Stored in `colleges/{c}/settings/whatsappMidReport` (`lib/whatsapp/midReportConfig.ts`): `enabled`, `templateName`, `templateId` + `channelId` (UUIDs), `languageCode`, `header` / `body` (must hold `{{1}}`..`{{8}}`) / `footer`. The header, body and footer are for the HOD's preview only.
+  - Checks: `cleanMidReportConfig`. Switching on needs every field; `midReportIsOn` = on and complete. 60 s cache, `forgetMidReportConfig` on save.
+  - History in `.../history`, audit `WHATSAPP_MID_REPORT_SETTINGS_CHANGED`.
+  - "Use Approved VWU Template" fills `VWU_APPROVED_TEMPLATE` (`student_attendance_mid_marks`, `67febc47-...`, channel `618e486b-...`). Send Test Message uses the college's saved ids with sample values.
+  - A campaign copies the template / channel / language / message text when created, so a later change never alters it.
+- **The 8 variables** (`midReportVariables`, pure, tested): name, Regd. No, today (DD/MM/YYYY), held, attended, aggregate % (2 decimals), "MID-n", and subject marks on ONE line joined with " | " (WhatsApp refuses new-lines / tabs in a parameter).
+- **Figures** (`loadReportRows`, `lib/whatsapp/midReportServer.ts`):
+  - Sections: the HOD's own (`scopedSections`).
+  - Attendance: the picked semester's start to today, from SUBMITTED sessions, using `studentFigures` (date of joining applies, On Duty left out; same as the reports).
+  - Marks: FROZEN `midMarksSheets` only.
+  - The Mid's subjects: the branch's PUBLISHED Mid timetable, else the section's sheets.
+  - Parent number: `recipientNumbers(..., "PARENT")`.
+- **Eligible only when:**
+  - there is a parent number;
+  - **every** Mid subject is published;
+  - there are marks and attendance;
+  - the student wasn't already sent (claim `whatsappMidReportClaims/{student}__{AY}__s{sem}__m{mid}`, created in the campaign's transaction). "Send Again" needs a reason, is audited, and moves the claim.
+- **One message per student:** Treeex `POST /v1/messages` with `template_id` + `channel_id`. The JSON batch has no `channel_id` and reports only counts.
+  - Data: `colleges/{c}/whatsappCampaigns/{id}` + `recipients/{studentId}` (full number server-only; every response is masked).
+  - **Sending:** the page calls `campaigns/[id]/send` (15 per call) until nothing is queued. A per-message Idempotency-Key saved before the call replays instead of sending twice. A network error stays QUEUED; a Treeex refusal becomes FAILED.
+  - **Status:** `refresh` (`GET /v1/messages/{id}`) on demand, and the existing 15-minute WhatsApp tick (`api/cron/whatsapp` -> `refreshOpenCampaigns` for every college with an open campaign), which only reads.
+  - **Retry:** `retry` (`POST /v1/messages/{id}/retry`, force false) only for FAILED messages that aren't permanent (`canRetry`). Audits: `WHATSAPP_CAMPAIGN_CREATED` / `_RETRIED`.
+
 ### Online payments (CCAvenue, one merchant account per college)
 
 - **Who:** the location **Accounts** login (`ACCOUNTS`) + Super Admin manage a college's payments (`requirePaymentsManager` in `lib/payments/server.ts`: `?collegeId=` must be in their location). Page `/accounts/payments` (college picker, CCAvenue account card, payments list + export, record refund). Students pay from Certificates > My requests ("Pay Rs. X online"); result at `/student/payments/[id]`, list `/student/payments`.
@@ -490,6 +556,9 @@ There is **no env switch** (the old `READ_ONLY_FACULTY_COLLEGES` is gone and ign
 - **Counter payment** (`recordCounterPayment`, rev 409, <= balance, reference unless cash) -> `feeReceipts` numbered from the SAME `FR-` series as online payments (`paymentSettings/receiptCounter`), allocation by head + bank account; printed receipt `lib/pdf/studentFeeReceiptTemplate.ts` ("Credited To" per account); cancel keeps the receipt (`cancelled`). Day Book totals per bank account and mode.
 - **Concessions only through Management:** College Office `/college-office/fees/concessions` (`api/college/fees/concession-requests`, multipart with the letter PDF <= 5 MB -> Storage `fee-concession-letters/`; amount, head or whole fee, reason, referral name; one pending per student; withdraw) -> Management `/management/fee-concessions` (`api/management/fee-concessions`, per-college queries) approves the amount or less (`decideRequest`: request + account in one transaction, `withConcession`) or rejects with remarks. Accounts can't give one directly.
 - **Scholarship Cell** (new **location** role `SCHOLARSHIP_CELL`, ROLE_SCOPE LOCATION like ACCOUNTS - profile in `locations/{id}/locationUsers`, one per location, created by the location Administration; `/scholarship` with a college picker (`api/college/fees/colleges`, `requireScholarshipManager` checks the college is in its location); personal menu = My Profile only - the leave routes list college / Accounts roles by name): marks Category A students FR / NFR one by one or by Excel (`api/college/fees/scholarship/funding`, preview then apply, `setFunding`), records government money received (`scholarship/received` -> `feeGovtCredits` + `govtReceived`). Students `/student/fees`.
+- **College Office Fees** (`/college-office/fees`, its own college only, `requireFeesCollector`): a **Dashboard** tab and a **Collect Fees** tab.
+  - The Dashboard is the same `FeeDashboard` Accounts use, read only; `college/fees/dashboard` GET accepts the Office.
+  - Cancelling a receipt, the Day Book, structures, setup and raising fees stay with Accounts.
 - **Online fee payment** (`lib/fees/online.ts`): payment purpose `{ kind: "FEE", accountId, academicYear }`; `ccavenue/start` checks the student's OWN account (`findOwnStudent`) and the amount (`onlineAmountError`: at least the instalment due now - `minimumOnline` - at most the balance). `settlePayment` reads the account with the request (reads before writes) and on SUCCESS writes `feeReceipts/ol_{orderId}` with the payment's own FR- number (allocation by head + bank account) and the account - in the same transaction; more than the balance (two tabs) = SUCCESS + `needsRefund`, never absorbed. A full refund (`payments/[id]/refund`) cancels that receipt (`refundOnlinePayment`). The student Fees page shows Pay Online only while the college's CCAvenue account is on (`onlinePay`). Reminders and Office / Principal read views are not built yet.
 
 ### R&D records: edit before / after verification, and the change trail

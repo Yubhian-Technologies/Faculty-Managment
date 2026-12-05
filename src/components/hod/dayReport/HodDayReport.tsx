@@ -1,5 +1,6 @@
 "use client";
 
+import { cellFacultyLabel } from "@/lib/dashboard/hodDashboard";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -95,7 +96,7 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
     for (const s of d.classes.sections) for (const p of d.classes.periods) {
       const c = d.classes.cells[`${s.id}|${p}`];
       if (!c || (c.status !== "POSTED" && c.status !== "OVERDUE")) continue;
-      rows.push([s.label, `P${p}`, c.subject, c.faculty, c.status === "POSTED" ? "Posted" : "Not posted", c.status === "POSTED" ? `${c.present ?? 0}/${c.total ?? 0}` : "-",
+      rows.push([s.label, `P${p}`, c.subject, cellFacultyLabel(c), c.status === "POSTED" ? "Posted" : "Not posted", c.status === "POSTED" ? `${c.present ?? 0}/${c.total ?? 0}` : "-",
         (c.absent ?? []).map((a) => a.rollNumber).join(", "), flagText(c.flags), c.classWork ?? ""]);
     }
     const table: TableExport = {

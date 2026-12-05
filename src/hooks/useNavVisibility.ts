@@ -19,6 +19,7 @@ const TIMETABLE_INCHARGE_HREFS = [
   "/college-staff/timetable-incharge", "/college-staff/assignment-requests", "/college-staff/faculty-timetable",
 ];
 const SECTION_INCHARGE_HREFS = ["/panel/students", "/panel/students/batches", "/panel/section", "/panel/students/class-representatives"];
+const LAB_BATCHES_HREF = "/panel/students/batches";
 const QUESTION_BANK_HREFS = ["/panel/mid-bank"];
 // Faculty > Mid Marks: only where the Exam Cell turned on the Faculty Mid Marks Page (examSettings/mid.midMarksPage).
 const MID_MARKS_HREFS = ["/panel/mid-marks"];
@@ -130,7 +131,10 @@ export function useNavVisibility() {
     if (midMarksPage !== true) MID_MARKS_HREFS.forEach((h) => hrefs.add(h));
     if (assignments) {
       if (!assignments.timetableIncharge) TIMETABLE_INCHARGE_HREFS.forEach((h) => hrefs.add(h));
-      if (!assignments.sectionIncharge) SECTION_INCHARGE_HREFS.forEach((h) => hrefs.add(h));
+      // Lab Batches also belongs to a Timetable Incharge (the sections of their course and year).
+      if (!assignments.sectionIncharge) {
+        SECTION_INCHARGE_HREFS.filter((h) => !(h === LAB_BATCHES_HREF && assignments.timetableIncharge)).forEach((h) => hrefs.add(h));
+      }
       if (assignments.questionBank === false) QUESTION_BANK_HREFS.forEach((h) => hrefs.add(h));
       if (assignments.internalExam === false) INTERNAL_EXAM_HREFS.forEach((h) => hrefs.add(h));
     }

@@ -16,9 +16,33 @@ import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 const MAX_BATCHES = 20;
 const MAX_LABEL = 40;
 
+// The section's students (with the batch each is in) for the Lab Batches board: only for someone who may manage
+// this section's lab batches - its faculty incharge, its Timetable Incharge or its HOD.
+export async function GET(request: Request) {
+  try {
+    const session = await requireCollegeMember("PANEL_MEMBER", "COLLEGE_STAFF", "HOD");
+    const sectionId = new URL(request.url).searchParams.get("sectionId")?.trim();
+    if (!sectionId) return NextResponse.json({ error: "Select a section." }, { status: 400 });
+    const auth = await authorizedSection(session, sectionId, { allowTimetableIncharge: true });
+    if ("error" in auth) return auth.error;
+    const { section } = auth;
+    const collegeRef = getAdminDb().collection("colleges").doc(session.collegeId);
+    const students = await fetchSectionStudents(collegeRef, {
+      department: section.department, sectionName: section.name, year: section.year, courseId: section.courseId,
+    });
+    return NextResponse.json({ students });
+  } catch (err) {
+    if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
+      return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+    }
+    console.error("[college/section-lab-batches GET]", err);
+    return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  }
+}
+
 export async function PUT(request: Request) {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER", "HOD");
+    const session = await requireCollegeMember("PANEL_MEMBER", "COLLEGE_STAFF", "HOD");
     const body = (await readJsonBody(request)) as { sectionId?: string; labBatches?: unknown };
     const sectionId = body.sectionId?.trim();
     if (!sectionId) return NextResponse.json({ error: "Select a section." }, { status: 400 });
@@ -36,7 +60,7 @@ export async function PUT(request: Request) {
       labels.push(label);
     }
 
-    const auth = await authorizedSection(session, sectionId);
+    const auth = await authorizedSection(session, sectionId, { allowTimetableIncharge: true });
     if ("error" in auth) return auth.error;
     const { section } = auth;
 
@@ -85,7 +109,7 @@ export async function PUT(request: Request) {
 //                are counted in the answer so the page can say so.
 export async function PATCH(request: Request) {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER", "HOD");
+    const session = await requireCollegeMember("PANEL_MEMBER", "COLLEGE_STAFF", "HOD");
     const body = (await readJsonBody(request)) as { sectionId?: string; assign?: Record<string, unknown>; deleteBatch?: string };
     const sectionId = body.sectionId?.trim();
     if (!sectionId) return NextResponse.json({ error: "Select a section." }, { status: 400 });
@@ -93,7 +117,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Send either assign or deleteBatch" }, { status: 400 });
     }
 
-    const auth = await authorizedSection(session, sectionId);
+    const auth = await authorizedSection(session, sectionId, { allowTimetableIncharge: true });
     if ("error" in auth) return auth.error;
     const { section } = auth;
 

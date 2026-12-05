@@ -26,7 +26,7 @@ import type { CourseYearTiming, FacultyMember, Section, StudentAttendanceSession
 import type { LeaveRequest } from "@/types/leave";
 import type { ExamResultBatch, ExamResultRecord } from "@/types/examResults";
 import {
-  classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, yearRoman, type ClassCell,
+  cellFacultyLabel, classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, yearRoman, type CellPart, type ClassCell,
 } from "./hodDashboard";
 
 // Loads the HOD dashboard (GET /api/college/hod/dashboard). Everything is limited to the HOD's own department tree:
@@ -219,16 +219,26 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     if (!cells[key]) cells[key] = { status: "POSTED", covered: false, subject: s.subjectCode || s.subjectName || "", faculty: s.facultyName ?? "", start: "", end: "" };
   }
 
+  const partsOf: Record<string, CellPart[]> = {};
   // Head-count of each posted period: present (on duty counts as there) / everyone marked, and who was absent.
   for (const s of sessions) {
     const c = cells[`${s.sectionId}|${s.periodNumber}`];
     if (!c) continue;
+    // Shown as the teacher who marked it (a lab several teach: the one who posted, the others kept in sharedWith).
+    if (s.facultyName && s.facultyName !== c.faculty) {
+      c.sharedWith = [...new Set([c.faculty, ...(c.sharedWith ?? [])].filter((n) => n && n !== s.facultyName))];
+      c.faculty = s.facultyName;
+      if (s.facultyId) c.facultyId = s.facultyId;
+    }
+    const part: CellPart = { subject: s.subjectName || s.subjectCode || "", faculty: s.facultyName ?? "", ...(s.labBatch ? { batch: s.labBatch } : {}), present: 0, total: 0, absent: [] };
     for (const e of s.entries ?? []) {
       c.total = (c.total ?? 0) + 1;
-      if (e.status === "PRESENT" || isOnDutyMark(e.status)) c.present = (c.present ?? 0) + 1;
+      part.total += 1;
+      if (e.status === "PRESENT" || isOnDutyMark(e.status)) { c.present = (c.present ?? 0) + 1; part.present += 1; }
       // Who was absent - the grid's click shows them (whole college too: a few names per posted period).
-      else (c.absent ??= []).push({ name: e.name, rollNumber: e.rollNumber });
+      else { (c.absent ??= []).push({ name: e.name, rollNumber: e.rollNumber }); part.absent.push({ name: e.name, rollNumber: e.rollNumber }); }
     }
+    (partsOf[`${s.sectionId}|${s.periodNumber}`] ??= []).push(part);
     c.present ??= 0;
     c.onDuty = (s.entries ?? []).filter((e) => isOnDutyMark(e.status)).length;
     if (s.classNotes) c.classWork = s.classNotes;
@@ -242,6 +252,16 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     if (s.attendanceOnly) flags.attendanceOnly = true;
     if (Object.keys(flags).length) c.flags = flags;
   }
+  // Split lab batches (two lists marked for one period, each its own subject / teacher): one part each, and the
+  // cell's subject names every lab - never one lab's subject beside another lab's teacher.
+  for (const [key, parts] of Object.entries(partsOf)) {
+    const c = cells[key];
+    if (!c || parts.length < 2) continue;
+    parts.sort((x, y) => (x.batch ?? "").localeCompare(y.batch ?? "", undefined, { numeric: true }) || x.subject.localeCompare(y.subject));
+    for (const x of parts) x.absent.sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
+    c.parts = parts;
+    c.subject = [...new Set(parts.map((x) => x.subject).filter(Boolean))].join(" / ") || c.subject;
+  }
   for (const c of Object.values(cells)) c.absent?.sort((x, y) => compareRollNumbers(x.rollNumber, y.rollNumber));
 
   const all = Object.values(cells);
@@ -254,7 +274,8 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     .map(([k, c]) => {
       const [sid, p] = k.split("|");
       const sec = sections.find((s) => s.id === sid);
-      return { section: sec?.label ?? "", sectionDepartment: sec?.department ?? "", period: Number(p), subject: c.subject, faculty: c.faculty, facultyId: c.facultyId ?? "", facultyDepartment: c.facultyDepartment ?? "", end: c.end };
+      // `faculty` = every teacher of the period ("A, B, C" for a lab several teach); `teachers` one by one.
+      return { section: sec?.label ?? "", sectionDepartment: sec?.department ?? "", period: Number(p), subject: c.subject, faculty: cellFacultyLabel(c), teachers: [c.faculty, ...(c.sharedWith ?? [])].filter(Boolean), facultyId: c.facultyId ?? "", facultyDepartment: c.facultyDepartment ?? "", end: c.end };
     })
     .sort((a, b) => a.period - b.period || a.section.localeCompare(b.section));
 

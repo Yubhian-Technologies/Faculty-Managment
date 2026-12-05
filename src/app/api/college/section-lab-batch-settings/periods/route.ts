@@ -8,20 +8,21 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { authorizedSection } from "@/lib/students/sectionInchargeAuth";
 import { LAB_BATCH_SETTINGS, labBatchSettingId } from "@/lib/students/labBatchMode";
-import { cleanPeriodChoices } from "@/lib/students/labPeriodBatches";
+import { cleanPeriodChoices, splitUnitId } from "@/lib/students/labPeriodBatches";
 import { sectionLabPeriods } from "@/lib/students/sectionLabsServer";
 
-// PUT { sectionId, choices: { [periodKey]: { [subjectId]: batch | null } } }: the class in-charge (or HOD) says
-// which batch goes to which lab in periods where two labs of the section run side by side. Only the periods sent
-// change; every lab of such a period is written together (SectionLabBatchSetting.batchByPeriod).
+// PUT { sectionId, choices: { [periodKey]: { [unitId]: batch | null } } }: the class in-charge (or HOD) says
+// which batch goes to which lab (unitId = subjectId) - or to which faculty of one shared lab (unitId =
+// subjectId~facultyId) - in periods where two labs / two faculty of the section run side by side. Only the periods
+// sent change; every unit of such a period is written together (batchByPeriod / batchByPeriodFaculty).
 
 export async function PUT(request: Request) {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER", "HOD");
+    const session = await requireCollegeMember("PANEL_MEMBER", "COLLEGE_STAFF", "HOD");
     const body = (await readJsonBody(request)) as { sectionId?: unknown; choices?: unknown };
     const sectionId = typeof body.sectionId === "string" ? body.sectionId.trim() : "";
     if (!sectionId) return NextResponse.json({ error: "Select a section." }, { status: 400 });
-    const auth = await authorizedSection(session, sectionId);
+    const auth = await authorizedSection(session, sectionId, { allowTimetableIncharge: true });
     if ("error" in auth) return auth.error;
 
     const { periods, batches } = await sectionLabPeriods(session.collegeId, auth.section);
@@ -30,26 +31,51 @@ export async function PUT(request: Request) {
 
     const db = getAdminDb();
     const col = db.collection("colleges").doc(session.collegeId).collection(LAB_BATCH_SETTINGS);
-    const bySubject = new Map<string, Record<string, string | null>>();
+    // A choice is for a whole lab (unit = subjectId) or for one faculty of a lab two faculty share (subjectId~facultyId).
+    interface Change { key: string; facultyId?: string; batch: string | null }
+    const bySubject = new Map<string, Change[]>();
     for (const [key, row] of Object.entries(cleaned.choices)) {
-      for (const [subjectId, batch] of Object.entries(row)) bySubject.set(subjectId, { ...(bySubject.get(subjectId) ?? {}), [key]: batch });
+      for (const [unit, batch] of Object.entries(row)) {
+        const { subjectId, facultyId } = splitUnitId(unit);
+        bySubject.set(subjectId, [...(bySubject.get(subjectId) ?? []), { key, facultyId, batch }]);
+      }
     }
     const now = new Date();
     await db.runTransaction(async (tx) => {
-      const refs = [...bySubject.keys()].map((subjectId) => col.doc(labBatchSettingId(sectionId, subjectId)));
+      const subjectIds = [...bySubject.keys()];
+      const refs = subjectIds.map((subjectId) => col.doc(labBatchSettingId(sectionId, subjectId)));
       const snaps = refs.length ? await tx.getAll(...refs) : [];
       snaps.forEach((snap, i) => {
-        const subjectId = [...bySubject.keys()][i];
-        const changes = bySubject.get(subjectId)!;
+        const changes = bySubject.get(subjectIds[i])!;
         if (snap.exists) {
           const update: Record<string, unknown> = { updatedBy: session.uid, updatedAt: now };
-          for (const [key, batch] of Object.entries(changes)) update[`batchByPeriod.${key}`] = batch ?? FieldValue.delete();
+          for (const c of changes) {
+            if (c.facultyId) {
+              // A faculty's own batch replaces the lab-wide one for that period.
+              update[`batchByPeriodFaculty.${c.key}.${c.facultyId}`] = c.batch ?? FieldValue.delete();
+              update[`batchByPeriod.${c.key}`] = FieldValue.delete();
+            } else {
+              update[`batchByPeriod.${c.key}`] = c.batch ?? FieldValue.delete();
+              update[`batchByPeriodFaculty.${c.key}`] = FieldValue.delete();
+            }
+          }
           tx.update(refs[i], update);
         } else {
-          const batchByPeriod = Object.fromEntries(Object.entries(changes).filter(([, b]) => !!b)) as Record<string, string>;
-          if (Object.keys(batchByPeriod).length === 0) return;
+          const batchByPeriod: Record<string, string> = {};
+          const batchByPeriodFaculty: Record<string, Record<string, string>> = {};
+          for (const c of changes) {
+            if (!c.batch) continue;
+            if (c.facultyId) batchByPeriodFaculty[c.key] = { ...(batchByPeriodFaculty[c.key] ?? {}), [c.facultyId]: c.batch };
+            else batchByPeriod[c.key] = c.batch;
+          }
+          if (Object.keys(batchByPeriod).length === 0 && Object.keys(batchByPeriodFaculty).length === 0) return;
           // No decision for this lab yet: batch-wise with no faculty batches = behaves as scheduled elsewhere.
-          tx.set(refs[i], { collegeId: session.collegeId, sectionId, subjectId, batchWise: true, batchByPeriod, updatedBy: session.uid, updatedAt: now });
+          tx.set(refs[i], {
+            collegeId: session.collegeId, sectionId, subjectId: subjectIds[i], batchWise: true,
+            ...(Object.keys(batchByPeriod).length ? { batchByPeriod } : {}),
+            ...(Object.keys(batchByPeriodFaculty).length ? { batchByPeriodFaculty } : {}),
+            updatedBy: session.uid, updatedAt: now,
+          });
         }
       });
     });

@@ -17,15 +17,18 @@ export function AttendancePostingCard() {
   const [lateValue, setLateValue] = useState("");
   const [canEditLate, setCanEditLate] = useState(false);
   const [lateBusy, setLateBusy] = useState(false);
+  const [requireCheckIn, setRequireCheckIn] = useState<boolean | null>(null);
+  const [checkInBusy, setCheckInBusy] = useState(false);
 
   useEffect(() => {
     fetch("/api/college/settings/attendance-posting")
-      .then((r) => (r.ok ? r.json() : null) as Promise<{ extraMinutes: number; canEdit: boolean; lateMarkDays?: number; canEditLateMark?: boolean } | null>)
+      .then((r) => (r.ok ? r.json() : null) as Promise<{ extraMinutes: number; canEdit: boolean; lateMarkDays?: number; canEditLateMark?: boolean; requireCheckIn?: boolean } | null>)
       .then((d) => {
         if (!d) return;
         setSaved(d.extraMinutes); setValue(String(d.extraMinutes)); setCanEdit(d.canEdit);
         if (d.lateMarkDays != null) { setLateSaved(d.lateMarkDays); setLateValue(String(d.lateMarkDays)); }
         setCanEditLate(!!d.canEditLateMark);
+        setRequireCheckIn(!!d.requireCheckIn);
       })
       .catch(() => undefined);
   }, []);
@@ -61,6 +64,23 @@ export function AttendancePostingCard() {
       toast({ variant: "destructive", title: (e as Error).message });
     } finally {
       setLateBusy(false);
+    }
+  }
+
+  async function saveCheckIn(next: boolean) {
+    setCheckInBusy(true);
+    try {
+      const res = await fetch("/api/college/settings/attendance-posting", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requireCheckIn: next }),
+      });
+      const d = (await res.json()) as { requireCheckIn?: boolean; error?: string };
+      if (!res.ok) throw new Error(d.error ?? "Unable to save the check-in rule.");
+      setRequireCheckIn(!!d.requireCheckIn);
+      toast({ title: next ? "Check-in for classes turned on." : "Check-in for classes turned off." });
+    } catch (e) {
+      toast({ variant: "destructive", title: (e as Error).message });
+    } finally {
+      setCheckInBusy(false);
     }
   }
 
@@ -107,6 +127,28 @@ export function AttendancePostingCard() {
               <p className="text-xs text-muted-foreground">Set by the Principal.</p>
             )}
           </div>
+        </CardContent>
+      )}
+      {requireCheckIn !== null && (
+        <CardContent className="space-y-2 border-t pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-medium">Check-In for Classes</p>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${requireCheckIn ? "bg-emerald-100 text-emerald-800" : "bg-muted text-muted-foreground"}`}>
+              {requireCheckIn ? "On" : "Off"}
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            When on, faculty can mark their classes only after they check in for the day (or the HOD / Office marks them Present), and they
+            can&apos;t check out until every class of the day that has started is marked. Classes on leave, under a permission or that ended
+            before they checked in are not asked for. Changes reach everyone within a minute.
+          </p>
+          {canEditLate ? (
+            <Button variant={requireCheckIn ? "outline" : "default"} onClick={() => void saveCheckIn(!requireCheckIn)} loading={checkInBusy}>
+              {requireCheckIn ? "Turn Off" : "Turn On"}
+            </Button>
+          ) : (
+            <p className="text-xs text-muted-foreground">Set by the Principal.</p>
+          )}
         </CardContent>
       )}
     </Card>

@@ -1,5 +1,6 @@
 "use client";
 
+import { cellFacultyLabel, cellPartLabel } from "@/lib/dashboard/hodDashboard";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import type { ClassCell } from "@/lib/dashboard/hodDashboard";
@@ -90,7 +91,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false }: { data: 
                   const counted = c.status === "POSTED" && !!c.total;
                   const low = counted && (c.present ?? 0) / c.total! < SHORT / 100;
                   const key = `${s.id}|${p}`;
-                  const title = `${s.label} · P${p}${c.start ? ` (${hhmm12(c.start)})` : ""} · ${c.subject} · ${c.faculty} · ${covered ? "Substitute / adjusted · " : ""}${counted ? `${c.present} present of ${c.total} · ${c.total! - c.present!} absent` : look.label}`;
+                  const title = `${s.label} · P${p}${c.start ? ` (${hhmm12(c.start)})` : ""} · ${c.subject} · ${cellFacultyLabel(c)} · ${covered ? "Substitute / adjusted · " : ""}${counted ? `${c.present} present of ${c.total} · ${c.total! - c.present!} absent` : look.label}${c.parts ? `\n${c.parts.map(cellPartLabel).join("\n")}` : ""}`;
                   if (counted) {
                     return (
                       <td key={p} title={title} className="p-0">
@@ -135,10 +136,23 @@ export function ClassGrid({ data, onMore, departments, roomy = false }: { data: 
         return (
           <div className="mt-2 rounded-lg border bg-muted/30 p-2.5 text-xs">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold">{sec?.label} · P{p} · {c.subject} · {c.faculty} - {c.present} present of {c.total}, {(c.total ?? 0) - (c.present ?? 0)} absent</p>
+              <p className="font-semibold">{sec?.label} · P{p} · {c.subject} · {cellFacultyLabel(c)} - {c.present} present of {c.total}, {(c.total ?? 0) - (c.present ?? 0)} absent</p>
               <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setPicked(null)}>Close</button>
             </div>
-            {absent.length === 0 ? <p className="text-muted-foreground">{(c.present ?? 0) >= (c.total ?? 0) ? "Everyone was present." : "The absent students' names are not available here - open Attendance Reports."}</p> : (
+            {c.parts ? (
+              <div className="space-y-1.5">
+                {c.parts.map((x, i) => (
+                  <div key={i}>
+                    <p className="font-medium">{cellPartLabel(x)}</p>
+                    {x.absent.length === 0 ? <p className="text-muted-foreground">Everyone was present.</p> : (
+                      <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3">
+                        {x.absent.map((a) => <li key={a.rollNumber + a.name} className="truncate"><span className="tabular-nums text-muted-foreground">{a.rollNumber}</span> {a.name}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : absent.length === 0 ? <p className="text-muted-foreground">{(c.present ?? 0) >= (c.total ?? 0) ? "Everyone was present." : "The absent students' names are not available here - open Attendance Reports."}</p> : (
               <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3">
                 {absent.map((a) => <li key={a.rollNumber + a.name} className="truncate"><span className="tabular-nums text-muted-foreground">{a.rollNumber}</span> {a.name}</li>)}
               </ul>

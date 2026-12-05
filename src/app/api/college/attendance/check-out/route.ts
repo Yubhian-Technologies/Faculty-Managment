@@ -10,6 +10,8 @@ import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { verifyAttendanceProof, type AttendanceProofBody } from "@/lib/attendance/attendanceProof";
 import { earlyCheckOutState } from "@/lib/attendance/earlyCheckOutServer";
 import { CLASSES_LEFT_MESSAGE, EARLY_REASON_MESSAGE } from "@/lib/attendance/earlyCheckOut";
+import { checkOutClasses } from "@/lib/attendance/checkInRuleServer";
+import { CLASSES_NOT_MARKED_MESSAGE } from "@/lib/attendance/checkInRule";
 import type { College } from "@/types";
 
 const ROLES = ["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
@@ -20,8 +22,10 @@ const ROLES = ["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_ST
 export async function GET() {
   try {
     const session = await requireCollegeMember(...ROLES);
-    const state = await earlyCheckOutState(getAdminDb(), session.collegeId, session.uid, session.role);
-    return NextResponse.json(state);
+    const db = getAdminDb();
+    const state = await earlyCheckOutState(db, session.collegeId, session.uid, session.role);
+    const classes = await checkOutClasses(db, session.collegeId, { uid: session.uid, role: session.role }, new Set(state.periods.map((p) => p.slotId)));
+    return NextResponse.json({ ...state, toMark: classes?.toMark ?? [], notAsked: classes?.notAsked ?? [] });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
@@ -64,6 +68,12 @@ export async function POST(request: Request) {
       if (!earlyReason) {
         return NextResponse.json({ error: EARLY_REASON_MESSAGE, code: "EARLY_REASON_NEEDED", state: early }, { status: 409 });
       }
+    }
+    // Check-in for classes (per college, lib/attendance/checkInRule.ts): every class of today that has started must be
+    // marked first. Also before the proof, for the same reason.
+    const classes = await checkOutClasses(db, session.collegeId, { uid: session.uid, role: session.role }, new Set(early.periods.map((p) => p.slotId)));
+    if (classes && classes.toMark.length > 0) {
+      return NextResponse.json({ error: CLASSES_NOT_MARKED_MESSAGE, code: "CLASSES_NOT_MARKED", state: { ...early, toMark: classes.toMark, notAsked: classes.notAsked } }, { status: 409 });
     }
     // The server compares the posted face descriptor with the registered one
     // itself (see lib/attendance/attendanceProof.ts); the client's own
@@ -110,6 +120,8 @@ export async function POST(request: Request) {
           ...(early.periods.length ? { periods: early.periods.map((p) => ({ periodNumber: p.periodNumber, startTime: p.startTime, endTime: p.endTime, subjectName: p.subjectName, coveredBy: p.coveredBy ?? null })) } : {}),
         },
       } : {}),
+      // Classes of today left unposted that check-out did not ask for (ended before the check-in, closed ...) - for the HOD.
+      ...(classes?.notAsked.length ? { classesNotPostedAtCheckOut: classes.notAsked.map((c) => ({ periodNumber: c.periodNumber, startTime: c.startTime, endTime: c.endTime, subjectName: c.subjectName, sectionName: c.sectionName, why: c.why })) } : {}),
       updatedAt: new Date(),
     }, { merge: true });
 
