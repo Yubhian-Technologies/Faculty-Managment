@@ -57,11 +57,11 @@ describe("whatsapp rules", () => {
   it("checks the College Admin's settings and reads stored ones safely", () => {
     const good = { recipients: "PARENT", ABSENT_TODAY: { enabled: true, time: "16:30", minAbsentPeriods: 2 }, LOW_ATTENDANCE: { enabled: false, time: "10:00", day: 1, threshold: 75, lastRunDate: "x" } };
     const r = cleanCollegeSettings(good);
-    expect(r.ok && r.value.LOW_ATTENDANCE).toEqual({ enabled: false, time: "10:00", day: 1, threshold: 75 });
+    expect(r.ok && r.value.LOW_ATTENDANCE).toEqual({ enabled: false, time: "10:00", day: 1, threshold: 75, audience: { courses: [], years: [], departments: [] } });
     expect(cleanCollegeSettings({ ...good, ABSENT_TODAY: { ...good.ABSENT_TODAY, time: "25:00" } }).ok).toBe(false);
     expect(cleanCollegeSettings({ ...good, LOW_ATTENDANCE: { ...good.LOW_ATTENDANCE, threshold: 20 } }).ok).toBe(false);
-    expect(readCollegeSettings(undefined).ABSENT_TODAY).toEqual({ enabled: false, time: "16:30", minAbsentPeriods: 1 });
-    expect(readCollegeSettings({ LOW_ATTENDANCE: { enabled: true, time: "9", day: 9, lastRunDate: "2026-11-30" } }).LOW_ATTENDANCE).toEqual({ enabled: true, time: "10:00", day: 1, threshold: 75, lastRunDate: "2026-11-30" });
+    expect(readCollegeSettings(undefined).ABSENT_TODAY).toEqual({ enabled: false, time: "16:30", minAbsentPeriods: 1, audience: { courses: [], years: [], departments: [] } });
+    expect(readCollegeSettings({ LOW_ATTENDANCE: { enabled: true, time: "9", day: 9, lastRunDate: "2026-11-30" } }).LOW_ATTENDANCE).toEqual({ enabled: true, time: "10:00", day: 1, threshold: 75, audience: { courses: [], years: [], departments: [] }, lastRunDate: "2026-11-30" });
   });
 
   it("finds the run of whole days absent ending on the latest class day", () => {
@@ -113,8 +113,8 @@ describe("whatsapp rules", () => {
     expect(cleanCollegeSettings({ ...base, CONSECUTIVE_ABSENCE: { time: "17:00", days: 1 } }).ok).toBe(false);
     expect(cleanCollegeSettings({ ...base, MONTHLY_STATEMENT: { time: "10:00", dayOfMonth: 31 } }).ok).toBe(false);
     const ok = cleanCollegeSettings({ ...base, CONSECUTIVE_ABSENCE: { enabled: true, time: "17:00", days: 4 }, MONTHLY_STATEMENT: { time: "09:00", dayOfMonth: 2 } });
-    expect(ok.ok && ok.value.CONSECUTIVE_ABSENCE).toEqual({ enabled: true, time: "17:00", days: 4 });
-    expect(readCollegeSettings({}).MONTHLY_STATEMENT).toEqual({ enabled: false, time: "10:00", dayOfMonth: 1 });
+    expect(ok.ok && ok.value.CONSECUTIVE_ABSENCE).toEqual({ enabled: true, time: "17:00", days: 4, audience: { courses: [], years: [], departments: [] } });
+    expect(readCollegeSettings({}).MONTHLY_STATEMENT).toEqual({ enabled: false, time: "10:00", dayOfMonth: 1, audience: { courses: [], years: [], departments: [] } });
   });
 });
 
@@ -144,5 +144,30 @@ describe("templates per college: Template ID, Channel ID, approved text", async 
     expect(e.ABSENT_TODAY?.template).toBe("own");
     expect(e.LOW_ATTENDANCE?.template).toBe("g2");
     expect(e.MONTHLY_STATEMENT).toBeUndefined();
+  });
+});
+
+describe("Send To: course / year / department per message", async () => {
+  const { inAudience, cleanAudience, audienceLabel, cleanCollegeSettings, DEFAULT_COLLEGE_SETTINGS } = await import("./rules");
+  it("empty = everyone; each list set must match", () => {
+    const who = { course: "B.Tech", year: 1, departments: ["CSE", "BASIC SCIENCE - ENGLISH"] };
+    expect(inAudience(undefined, who)).toBe(true);
+    expect(inAudience({ courses: [], years: [], departments: [] }, who)).toBe(true);
+    expect(inAudience({ courses: ["b.tech"], years: [1], departments: [] }, who)).toBe(true);
+    expect(inAudience({ courses: ["B.Tech"], years: [2], departments: [] }, who)).toBe(false);
+    expect(inAudience({ courses: [], years: [], departments: ["ECE"] }, who)).toBe(false);
+    // The secondary department counts (a 1st year under Basic Science).
+    expect(inAudience({ courses: [], years: [], departments: ["BASIC SCIENCE - ENGLISH"] }, who)).toBe(true);
+    expect(inAudience({ courses: ["MBA"], years: [], departments: [] }, who)).toBe(false);
+  });
+  it("cleans the browser's lists and labels them", () => {
+    expect(cleanAudience({ courses: [" B.Tech ", "B.Tech", ""], years: [1, "2", 9, 1.5], departments: "CSE" })).toEqual({ courses: ["B.Tech"], years: [1, 2], departments: [] });
+    expect(audienceLabel({ courses: ["B.Tech"], years: [1, 2], departments: ["CSE"] })).toBe("B.Tech · Year 1, 2 · CSE");
+    expect(audienceLabel(undefined)).toBe("All students");
+  });
+  it("the College Admin's save keeps each message's audience", () => {
+    const r = cleanCollegeSettings({ ...DEFAULT_COLLEGE_SETTINGS, ABSENT_TODAY: { ...DEFAULT_COLLEGE_SETTINGS.ABSENT_TODAY, audience: { courses: ["B.Tech"], years: [1], departments: [] } } });
+    expect(r.ok && r.value.ABSENT_TODAY.audience).toEqual({ courses: ["B.Tech"], years: [1], departments: [] });
+    expect(r.ok && r.value.LOW_ATTENDANCE.audience).toEqual({ courses: [], years: [], departments: [] });
   });
 });

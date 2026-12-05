@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
+import { loadDashFilters } from "@/lib/dashboard/principalDashboardServer";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isCollegeAdmin, requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -28,12 +29,20 @@ export async function GET() {
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
     const db = getAdminDb();
-    const [settings, templates, runs] = await Promise.all([
+    const [settings, templates, runs, filters] = await Promise.all([
       loadCollegeSettings(db, session.collegeId), loadEffectiveTemplates(db, session.collegeId),
       runsCol(db, session.collegeId).orderBy("startedAt", "desc").limit(14).get(),
+      loadDashFilters(db, session.collegeId).catch(() => ({ combos: [] as { course: string; year: number; branch: string }[] })),
     ]);
+    // "Send To" choices: every course / year / department that has a section (the dashboard filter's list).
+    const audienceOptions = {
+      courses: [...new Set(filters.combos.map((c) => c.course))].sort(),
+      years: [...new Set(filters.combos.map((c) => c.year))].sort((a, b) => a - b),
+      departments: [...new Set(filters.combos.map((c) => c.branch))].sort(),
+      combos: filters.combos,
+    };
     return NextResponse.json({
-      settings, canEdit: isCollegeAdmin(session), configured: treeexConfigured(),
+      settings, canEdit: isCollegeAdmin(session), configured: treeexConfigured(), audienceOptions,
       templates: Object.fromEntries(MESSAGE_KINDS.map((k) => [k, templates[k]?.template ?? null])),
       runs: runs.docs.map((d) => {
         const r = d.data();

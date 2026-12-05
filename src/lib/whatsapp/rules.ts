@@ -158,7 +158,39 @@ export interface KindSetting {
   days?: number;
   /** MONTHLY_STATEMENT: day of the month it goes (for the previous month). */
   dayOfMonth?: number;
+  /** Who it goes to: course names, years, departments (each empty = all). A student must match every list set. */
+  audience?: Audience;
   lastRunDate?: string;
+}
+
+/** The College Admin's "Send To" for one message: Course (name), Year, Department - each empty = every one. */
+export interface Audience { courses: string[]; years: number[]; departments: string[] }
+export const EMPTY_AUDIENCE: Audience = { courses: [], years: [], departments: [] };
+
+export function cleanAudience(raw: unknown): Audience {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const strs = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map((x) => String(x ?? "").trim()).filter((x) => x && x.length <= 120))].slice(0, 60);
+  const years = [...new Set((Array.isArray(r.years) ? r.years : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 6))].sort();
+  return { courses: strs(r.courses), years, departments: strs(r.departments) };
+}
+
+/** Is this student / section one the message goes to? `departments` = the student's department (and secondary one). */
+export function inAudience(a: Audience | undefined, who: { course?: string | null; year?: number | null; departments: (string | null | undefined)[] }): boolean {
+  if (!a) return true;
+  const norm = (x: string | null | undefined) => (x ?? "").trim().toUpperCase().replace(/\s+/g, " ");
+  if (a.courses.length && !a.courses.map(norm).includes(norm(who.course))) return false;
+  if (a.years.length && !a.years.includes(Number(who.year))) return false;
+  if (a.departments.length) {
+    const want = new Set(a.departments.map(norm));
+    if (!who.departments.some((d) => d && want.has(norm(d)))) return false;
+  }
+  return true;
+}
+
+/** "B.Tech · Years 1, 2 · CSE, ECE" - or "All students". */
+export function audienceLabel(a: Audience | undefined): string {
+  if (!a || (!a.courses.length && !a.years.length && !a.departments.length)) return "All students";
+  return [a.courses.join(", "), a.years.length ? `Year ${a.years.join(", ")}` : "", a.departments.join(", ")].filter(Boolean).join(" · ");
 }
 export type CollegeWhatsappSettings = { recipients: Recipients } & Record<MessageKind, KindSetting>;
 
@@ -190,6 +222,7 @@ export function readCollegeSettings(raw: unknown): CollegeWhatsappSettings {
       } : {}),
       ...(k === "CONSECUTIVE_ABSENCE" ? { days: inRange(s.days, 2, 15) ? int(s.days) : d.days } : {}),
       ...(k === "MONTHLY_STATEMENT" ? { dayOfMonth: inRange(s.dayOfMonth, 1, 28) ? int(s.dayOfMonth) : d.dayOfMonth } : {}),
+      audience: cleanAudience(s.audience),
       ...(typeof s.lastRunDate === "string" ? { lastRunDate: s.lastRunDate } : {}),
     };
   };
@@ -219,10 +252,10 @@ export function cleanCollegeSettings(raw: unknown): { ok: true; value: { recipie
     ok: true,
     value: {
       recipients: (raw as { recipients?: unknown }).recipients === "PARENT_AND_STUDENT" ? "PARENT_AND_STUDENT" : "PARENT",
-      ABSENT_TODAY: { enabled: a.enabled === true, time: String(a.time), minAbsentPeriods: int(a.minAbsentPeriods) },
-      CONSECUTIVE_ABSENCE: { enabled: c.enabled === true, time: String(c.time), days: int(c.days) },
-      LOW_ATTENDANCE: { enabled: l.enabled === true, time: String(l.time), day: int(l.day), threshold: int(l.threshold) },
-      MONTHLY_STATEMENT: { enabled: m.enabled === true, time: String(m.time), dayOfMonth: int(m.dayOfMonth) },
+      ABSENT_TODAY: { enabled: a.enabled === true, time: String(a.time), minAbsentPeriods: int(a.minAbsentPeriods), audience: cleanAudience(a.audience) },
+      CONSECUTIVE_ABSENCE: { enabled: c.enabled === true, time: String(c.time), days: int(c.days), audience: cleanAudience(c.audience) },
+      LOW_ATTENDANCE: { enabled: l.enabled === true, time: String(l.time), day: int(l.day), threshold: int(l.threshold), audience: cleanAudience(l.audience) },
+      MONTHLY_STATEMENT: { enabled: m.enabled === true, time: String(m.time), dayOfMonth: int(m.dayOfMonth), audience: cleanAudience(m.audience) },
     },
   };
 }
