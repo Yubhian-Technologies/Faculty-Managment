@@ -492,6 +492,20 @@ export const NAV_ITEMS: NavItem[] = [
   // R&D Coordinator (seat, one per department) - the only position module; everything
   // personal stays under the holder's own primary role.
   { label: "Dashboard", href: "/rnd-coordinator", iconName: "LayoutDashboard", roles: ["RND_COORDINATOR"] },
+  // One page per module, mirroring R&D's own Research menu above - a
+  // coordinator reviews the same eleven kinds of record, scoped to their
+  // department(s) by the server.
+  { label: "Publications", href: "/rnd-coordinator/publications", iconName: "FlaskConical", roles: ["RND_COORDINATOR"], section: "Research" },
+  { label: "Research Profiles", href: "/rnd-coordinator/research-profiles", iconName: "IdCard", roles: ["RND_COORDINATOR"] },
+  { label: "Citation Metrics", href: "/rnd-coordinator/citation-metrics", iconName: "TrendingUp", roles: ["RND_COORDINATOR"] },
+  { label: "Consultancy Projects", href: "/rnd-coordinator/consultancy-projects", iconName: "HandCoins", roles: ["RND_COORDINATOR"] },
+  { label: "Seed Funding", href: "/rnd-coordinator/seed-funding", iconName: "PiggyBank", roles: ["RND_COORDINATOR"] },
+  { label: "Sponsored Projects", href: "/rnd-coordinator/sponsored-projects", iconName: "Landmark", roles: ["RND_COORDINATOR"] },
+  { label: "Discovery & Innovation", href: "/rnd-coordinator/discovery-innovation", iconName: "Lightbulb", roles: ["RND_COORDINATOR"] },
+  { label: "Ph.D. Supervision", href: "/rnd-coordinator/phd-supervision", iconName: "GraduationCap", roles: ["RND_COORDINATOR"] },
+  { label: "Research Services", href: "/rnd-coordinator/research-services", iconName: "Presentation", roles: ["RND_COORDINATOR"] },
+  { label: "Hackathons", href: "/rnd-coordinator/hackathons", iconName: "Trophy", roles: ["RND_COORDINATOR"] },
+  { label: "Innovations", href: "/rnd-coordinator/innovations", iconName: "Sparkles", roles: ["RND_COORDINATOR"] },
   { label: "My Profile", href: "/rnd-coordinator/profile", iconName: "UserCircle", roles: ["RND_COORDINATOR"], section: "Personal" },
 
 // Faculty (PANEL_MEMBER) — My Interviews is injected dynamically in Sidebar when assigned

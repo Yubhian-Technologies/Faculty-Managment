@@ -1,183 +1,67 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CornerUpLeft, Eye, Pencil, X } from "lucide-react";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronRight, CheckCircle2, AlertTriangle } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { ResearchRecordDetails } from "@/components/research/ResearchRecordDetails";
-import { PendingChangesPanel } from "@/components/research/PendingChangesPanel";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { RESEARCH_FIELD_LABELS } from "@/lib/research/fieldLabels";
-import { toast } from "@/hooks/useToast";
-import { ROLE_LABELS } from "@/types";
+import { Badge } from "@/components/ui/badge";
+import { REVIEWABLE_MODULES } from "@/lib/research/coordinatorReview";
 import { useAuthStore } from "@/store/authStore";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
-import type { UserRole } from "@/types";
+import { useNavVisibility } from "@/hooks/useNavVisibility";
+import { isPathHidden } from "@/components/layout/navConfig";
+import { ROLE_LABELS } from "@/types";
 
-// The R&D Coordinator's review queue: every Research & Innovation submission
-// from the department(s) they coordinate, across all modules. They verify it,
-// correct it if needed, and either forward it to R&D, send it back to the
-// faculty member to fix, or reject it. Scoping happens on the server
-// (api/college/research-review) - this page just renders what comes back.
+// The R&D Coordinator's landing page, laid out like R&D's own: "what is
+// waiting on me", module by module, each linking to that module's page.
+//
+// The difference is where the counts come from. R&D fans out across eleven
+// list endpoints; a coordinator's whole queue is already one request
+// (api/college/research-review, scoped server-side to the departments they
+// hold a seat for), so this counts that single response per module instead -
+// and the module pages share its cache.
+//
+// What counts here is COORDINATOR_REVIEW, the step this role owns. A record
+// they have already forwarded sits at PENDING with R&D and is no longer
+// theirs to act on, so it is not "awaiting verification" on this page.
 
-interface Item {
+const MODULES = Object.entries(REVIEWABLE_MODULES).map(([slug, cfg]) => ({ slug, label: cfg.label }));
+
+interface QueueItem {
   module: string;
-  moduleLabel: string;
-  id: string;
-  record: Record<string, unknown> & {
-    status?: string; title?: string; ownerName?: string; ownerRole?: UserRole; ownerDesignation?: string;
-    reviewDepartment?: string; sentBackReason?: string; rejectionReason?: string; coordinatorNote?: string;
-  };
-}
-type Action = "FORWARD" | "SEND_BACK" | "REJECT" | "EDIT";
-
-// Keys that are plumbing rather than something the submitter typed - never
-// offered for editing (the server also refuses them).
-const NOT_EDITABLE = new Set([
-  "id", "uid", "collegeId", "status", "createdAt", "updatedAt", "addedBy", "addedByName", "ownerName", "ownerRole",
-  "ownerDesignation", "reviewDepartment", "coordinatorUid", "reviewedBy", "reviewedByName", "reviewedAt", "rejectionReason",
-  "changeLog", "coordinatorReviewedBy", "coordinatorReviewedByName", "coordinatorReviewedAt", "coordinatorNote",
-  "sentBackReason", "coordinatorEdits", "internalAuthorUids", "verifiedSnapshot", "pendingChanges",
-]);
-
-type Scalar = string | number | boolean | null;
-const isScalar = (v: unknown): v is Scalar => v === null || ["string", "number", "boolean"].includes(typeof v);
-
-// One level of nesting is enough for the records here (publications keep their
-// form under `details`); deeper structures are shown read-only.
-function editableFields(record: Record<string, unknown>): { path: string; value: Scalar }[] {
-  const out: { path: string; value: Scalar }[] = [];
-  for (const [k, v] of Object.entries(record)) {
-    if (NOT_EDITABLE.has(k)) continue;
-    if (isScalar(v)) out.push({ path: k, value: v });
-    else if (v && typeof v === "object" && !Array.isArray(v) && !(typeof (v as { toDate?: unknown }).toDate === "function") && !("_seconds" in v)) {
-      for (const [ik, iv] of Object.entries(v as Record<string, unknown>)) {
-        if (isScalar(iv)) out.push({ path: `${k}.${ik}`, value: iv });
-      }
-    }
-  }
-  return out;
+  record: { status?: string };
 }
 
-const humanize = (s: string) => s.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
-const labelFor = (module: string, path: string) => {
-  const key = path.split(".").pop() ?? path;
-  return RESEARCH_FIELD_LABELS[module]?.[key] ?? humanize(key);
-};
-
-const STATUS_LABEL: Record<string, string> = {
-  COORDINATOR_REVIEW: "To review", PENDING: "With R&D", APPROVED: "Approved", REJECTED: "Rejected", SENT_BACK: "Sent back",
-};
-
-export default function RndCoordinatorPage() {
+export default function RndCoordinatorDashboard() {
   const user = useAuthStore((s) => s.user);
   const { nameFor } = useFacultyDisplayNames();
-  const qc = useQueryClient();
-  const [tab, setTab] = useState<"review" | "done">("review");
-  const [open, setOpen] = useState<Item | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [reasonFor, setReasonFor] = useState<{ item: Item; action: "SEND_BACK" | "REJECT" } | null>(null);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { hiddenModules, hiddenItems } = useNavVisibility();
+  const isHidden = (href: string) => !!user?.role && isPathHidden(href, user.role, hiddenModules, hiddenItems);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
+    // Same key as the module pages, so this shares one fetch with them.
     queryKey: ["rnd-coordinator-queue"],
     queryFn: async () => {
       const res = await fetch("/api/college/research-review");
-      const json = await res.json() as { departments?: string[]; items?: Item[]; error?: string };
+      const json = await res.json() as { departments?: string[]; items?: QueueItem[]; error?: string };
       if (!res.ok) throw new Error(json.error ?? "Unable to load");
       return { departments: json.departments ?? [], items: json.items ?? [] };
     },
   });
+
   const departments = data?.departments ?? [];
-  const items = useMemo(() => data?.items ?? [], [data]);
-  const toReview = useMemo(() => items.filter((i) => i.record.status === "COORDINATOR_REVIEW"), [items]);
-  const done = useMemo(() => items.filter((i) => i.record.status !== "COORDINATOR_REVIEW"), [items]);
-  const shown = tab === "review" ? toReview : done;
+  const waiting = (data?.items ?? []).filter((i) => i.record.status === "COORDINATOR_REVIEW");
+  const total = waiting.length;
 
-  const fields = useMemo(() => (open ? editableFields(open.record) : []), [open]);
-
-  function startReview(item: Item) {
-    setOpen(item);
-    setEditing(false);
-    setDraft({});
-  }
-
-  async function send(item: Item, action: Action, extra?: { reason?: string; edits?: Record<string, unknown> }) {
-    setBusy(true);
-    try {
-      const res = await fetch("/api/college/research-review", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ module: item.module, id: item.id, action, ...extra }),
-      });
-      const json = await res.json() as { error?: string };
-      if (!res.ok) throw new Error(json.error ?? "Failed");
-      await qc.invalidateQueries({ queryKey: ["rnd-coordinator-queue"] });
-      return true;
-    } catch (e) {
-      toast({ variant: "destructive", title: e instanceof Error ? e.message : "Failed" });
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // Draft values are strings; put each back in the type it had so the server's
-  // same-type check accepts it.
-  function collectEdits(): Record<string, unknown> {
-    const edits: Record<string, unknown> = {};
-    for (const f of fields) {
-      const raw = draft[f.path];
-      if (raw === undefined) continue;
-      if (typeof f.value === "number") {
-        if (raw.trim() === "" || Number.isNaN(Number(raw))) continue;
-        edits[f.path] = Number(raw);
-      } else if (typeof f.value === "boolean") {
-        edits[f.path] = raw === "true";
-      } else {
-        edits[f.path] = raw;
-      }
-    }
-    return edits;
-  }
-
-  async function saveEdits() {
-    if (!open) return;
-    const edits = collectEdits();
-    if (Object.keys(edits).length === 0) { toast({ title: "No changes to save" }); return; }
-    if (await send(open, "EDIT", { edits })) {
-      toast({ variant: "success", title: "Changes saved" });
-      setOpen(null);
-    }
-  }
-
-  async function forward() {
-    if (!open) return;
-    if (await send(open, "FORWARD", { edits: collectEdits() })) {
-      toast({ variant: "success", title: "Forwarded to R&D" });
-      setOpen(null);
-    }
-  }
-
-  async function submitReason() {
-    if (!reasonFor) return;
-    if (await send(reasonFor.item, reasonFor.action, { reason: reason.trim() })) {
-      toast({ variant: "success", title: reasonFor.action === "SEND_BACK" ? "Sent back to the submitter" : "Rejected" });
-      setReasonFor(null); setReason(""); setOpen(null);
-    }
-  }
-
-  const ownerLine = (i: Item) =>
-    [i.record.ownerName, i.record.ownerDesignation ?? (i.record.ownerRole ? ROLE_LABELS[i.record.ownerRole] : undefined)].filter(Boolean).join(" · ");
+  const rows = MODULES
+    .map((m) => ({ ...m, pending: waiting.filter((i) => i.module === m.slug).length }))
+    .filter((m) => !isHidden(`/rnd-coordinator/${m.slug}`))
+    // Only what actually needs verifying - a module with nothing outstanding
+    // would just bury the ones that do. On a failed load nothing is shown as
+    // up to date; the error state below says so instead.
+    .filter((m) => m.pending > 0)
+    .sort((a, b) => b.pending - a.pending || a.label.localeCompare(b.label));
 
   return (
     <div className="space-y-6">
@@ -186,142 +70,82 @@ export default function RndCoordinatorPage() {
         description={departments.length > 0 ? `${ROLE_LABELS.RND_COORDINATOR} - ${departments.join(", ")}` : ROLE_LABELS.RND_COORDINATOR}
       />
 
-      <div className="flex gap-2 border-b">
-        {([["review", "To review", toReview.length], ["done", "Reviewed", 0]] as const).map(([key, label, count]) => (
-          <button
-            key={key} type="button" onClick={() => setTab(key)}
-            className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px flex items-center gap-1.5 ${tab === key ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-          >
-            {label}
-            {count > 0 && <Badge variant="destructive" className="text-xs">{count}</Badge>}
-          </button>
-        ))}
-      </div>
-
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : departments.length === 0 ? (
-        <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">You aren&apos;t assigned as an R&amp;D Coordinator for any department.</CardContent></Card>
-      ) : shown.length === 0 ? (
+      {!isLoading && !isError && departments.length === 0 ? (
         <Card>
-          <CardContent className="p-8 text-center">
-            <p className="text-sm font-medium">{tab === "review" ? "Nothing waiting for you" : "Nothing reviewed yet"}</p>
-            <p className="text-xs text-muted-foreground mt-1">
-              {tab === "review" ? "Research submissions from your department show up here." : "Records you've forwarded, sent back or rejected show up here."}
-            </p>
+          <CardContent className="p-8 text-center text-sm text-muted-foreground">
+            You aren&apos;t assigned as an R&amp;D Coordinator for any department.
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-2">
-          {shown.map((i) => (
-            <Card key={`${i.module}:${i.id}`}>
-              <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="secondary" className="text-xs font-normal">{i.moduleLabel}</Badge>
-                    <Badge variant="outline" className="text-xs font-normal">{STATUS_LABEL[i.record.status ?? ""] ?? i.record.status}</Badge>
-                  </div>
-                  <p className="font-medium truncate">{i.record.title ?? "(untitled)"}</p>
-                  <p className="text-xs text-muted-foreground">{ownerLine(i)}{i.record.reviewDepartment ? ` · ${i.record.reviewDepartment}` : ""}</p>
+        <Card>
+          <CardContent className="p-4">
+            {/* Reads as a warning, not a neutral stat - these are submissions
+                blocking someone else until they're looked at. */}
+            {!isLoading && total > 0 && (
+              <div className="flex items-start gap-2 rounded-lg bg-red-600 px-3 py-2.5 mb-4">
+                <AlertTriangle className="h-4 w-4 text-white mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white">
+                    {total} record{total === 1 ? "" : "s"} awaiting your verification
+                  </p>
+                  <p className="text-xs text-white/85 mt-0.5">
+                    Submitted by faculty of your department across {rows.length} module{rows.length === 1 ? "" : "s"}.
+                  </p>
                 </div>
-                <Button variant={tab === "review" ? "default" : "outline"} size="sm" onClick={() => startReview(i)}>
-                  <Eye className="h-4 w-4 mr-1" />{tab === "review" ? "Review" : "View"}
-                </Button>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+              </div>
+            )}
+
+            <p className="text-sm font-semibold">Awaiting your review</p>
+
+            {isLoading ? (
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 mt-4">
+                {MODULES.map((m) => (
+                  <div key={m.slug} className="rounded-lg border px-3 py-2.5">
+                    <div className="h-3 w-28 rounded bg-muted animate-pulse" />
+                    <div className="h-3 w-10 rounded bg-muted animate-pulse mt-2" />
+                  </div>
+                ))}
+              </div>
+            ) : isError ? (
+              <div className="py-8 text-center">
+                <AlertTriangle className="h-8 w-8 mx-auto text-muted-foreground mb-2" />
+                <p className="text-sm font-medium">Unable to load your queue</p>
+                <p className="text-xs text-muted-foreground mt-1">Reload the page; if it continues, contact the administrator.</p>
+              </div>
+            ) : rows.length === 0 ? (
+              <div className="py-8 text-center">
+                <CheckCircle2 className="h-8 w-8 mx-auto text-muted-foreground mb-2" />
+                <p className="text-sm font-medium">Nothing awaiting verification</p>
+                <p className="text-xs text-muted-foreground mt-1">New submissions from your department appear here.</p>
+              </div>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 mt-4">
+                {rows.map((m) => (
+                  <Link key={m.slug} href={`/rnd-coordinator/${m.slug}`}>
+                    <div className="rounded-lg border border-red-300 px-3 py-2.5 h-full flex items-center justify-between gap-2 transition-colors hover:bg-muted/50 hover:border-primary/40">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium truncate">{m.label}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">{m.pending} awaiting verification</p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Badge className="border-transparent bg-red-600 text-white hover:bg-red-600">{m.pending}</Badge>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
       )}
 
-      <Dialog open={!!open} onOpenChange={(o) => { if (!o) setOpen(null); }}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{open?.moduleLabel}: {open?.record.title}</DialogTitle>
-            <DialogDescription>{open ? ownerLine(open) : ""}</DialogDescription>
-          </DialogHeader>
-
-          {open && (open.record.sentBackReason || open.record.rejectionReason) && (
-            <p className="text-xs rounded-md border p-2.5 text-muted-foreground">
-              <span className="font-medium text-foreground/80">Reason:</span> {open.record.sentBackReason ?? open.record.rejectionReason}
-            </p>
-          )}
-
-          {open && !editing && (
-            <>
-              <PendingChangesPanel record={open.record} />
-              <ResearchRecordDetails record={open.record} labels={RESEARCH_FIELD_LABELS[open.module]} />
-            </>
-          )}
-
-          {open && editing && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {fields.map((f) => (
-                <div key={f.path} className="space-y-1">
-                  <Label className="text-xs">{labelFor(open.module, f.path)}</Label>
-                  {typeof f.value === "boolean" ? (
-                    <select
-                      className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-                      value={draft[f.path] ?? String(f.value)}
-                      onChange={(e) => setDraft((d) => ({ ...d, [f.path]: e.target.value }))}
-                    >
-                      <option value="true">Yes</option>
-                      <option value="false">No</option>
-                    </select>
-                  ) : (
-                    <Input
-                      type={typeof f.value === "number" ? "number" : "text"}
-                      value={draft[f.path] ?? (f.value === null ? "" : String(f.value))}
-                      onChange={(e) => setDraft((d) => ({ ...d, [f.path]: e.target.value }))}
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {open?.record.status === "COORDINATOR_REVIEW" && (
-            <DialogFooter className="flex-wrap gap-2 sm:justify-between">
-              <div className="flex gap-2">
-                {editing ? (
-                  <>
-                    <Button variant="outline" onClick={() => { setEditing(false); setDraft({}); }} disabled={busy}>Cancel edit</Button>
-                    <Button variant="outline" onClick={() => void saveEdits()} loading={busy}>Save changes</Button>
-                  </>
-                ) : (
-                  <Button variant="outline" onClick={() => setEditing(true)}><Pencil className="h-4 w-4 mr-1" />Edit</Button>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => { setReasonFor({ item: open, action: "REJECT" }); setReason(""); }} disabled={busy}>
-                  <X className="h-4 w-4 mr-1" />Reject
-                </Button>
-                <Button variant="outline" onClick={() => { setReasonFor({ item: open, action: "SEND_BACK" }); setReason(""); }} disabled={busy}>
-                  <CornerUpLeft className="h-4 w-4 mr-1" />Send back
-                </Button>
-                <Button onClick={() => void forward()} loading={busy}>
-                  <Check className="h-4 w-4 mr-1" />Accept &amp; forward to R&amp;D
-                </Button>
-              </div>
-            </DialogFooter>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      <ConfirmDialog
-        open={!!reasonFor}
-        onOpenChange={(o) => { if (!o) { setReasonFor(null); setReason(""); } }}
-        title={reasonFor?.action === "REJECT" ? "Reject this submission?" : "Send back for changes?"}
-        description={reasonFor?.action === "REJECT"
-          ? `${reasonFor.item.record.ownerName} will be notified and can correct and resubmit it.`
-          : `${reasonFor?.item.record.ownerName} will be notified and can edit and resubmit it to you.`}
-        confirmLabel={reasonFor?.action === "REJECT" ? "Reject" : "Send back"}
-        variant={reasonFor?.action === "REJECT" ? "destructive" : "default"}
-        loading={busy}
-        confirmDisabled={!reason.trim()}
-        onConfirm={() => void submitReason()}
-      >
-        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (required)..." rows={3} />
-      </ConfirmDialog>
+      <Card>
+        <CardContent className="p-4 text-xs text-muted-foreground">
+          You verify your department&apos;s research submissions first; once you forward a record it goes
+          to R&amp;D for final approval, and only then does it reach the staff member&apos;s profile.
+        </CardContent>
+      </Card>
     </div>
   );
 }
