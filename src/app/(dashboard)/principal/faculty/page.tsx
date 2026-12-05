@@ -6,7 +6,7 @@ import { useFacultyListFilters } from "@/components/faculty/FacultyListFilters";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Eye, FileDown, ScanEye, LogIn, Pencil, Search, Trash2, Upload, UserPlus, Users, RotateCcw } from "lucide-react";
+import { Briefcase, Eye, FileDown, ScanEye, LogIn, Pencil, Search, Trash2, Upload, UserPlus, Users, RotateCcw } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import {
   FacultyExperienceCell,
   FacultyStatusCell,
   JoiningLine,
+  OfficeOnlyBadge,
   type FacultyListRow,
 } from "@/components/faculty/facultyListCells";
 import { toast } from "@/hooks/useToast";
@@ -304,6 +305,7 @@ function PrincipalFacultyContent() {
           <Avatar name={shownName(row)} photoUrl={row.profilePhotoUrl} size="sm" className="mt-0.5" />
           <div className="space-y-0.5 min-w-0">
             <p className="font-medium leading-tight">{shownName(row)}</p>
+            <OfficeOnlyBadge row={row} />
             <p className="text-xs text-muted-foreground">ID: {row.employeeId || "-"}</p>
             <JoiningLine row={row} />
           </div>
@@ -466,6 +468,10 @@ function PrincipalFacultyContent() {
                 </Button>
               </span>
             )}
+            {/* Office-Only Faculty (lib/faculty/officeOnly.ts): the College Office's own page, or the Principal's / VP's. */}
+            <Button variant="outline" onClick={() => router.push(viewOnly ? "/college-office/faculty/office-only" : "/principal/faculty/office-only")}>
+              <Briefcase className="h-4 w-4 mr-1.5" />Office-Only Faculty
+            </Button>
             {hasLoaded && faculty.length > 0 && (
               <ExportFacultyDialog
                 faculty={selectedFaculty.length > 0 ? selectedFaculty : displayedFaculty}
