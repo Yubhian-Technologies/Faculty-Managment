@@ -6,9 +6,9 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { getNoClassReason } from "@/lib/studentAttendance/classDay";
-import { getFacultyPeriodsForDate, UNAVAILABLE_MESSAGES } from "@/lib/timetable/currentPeriod";
-import { dateInRanges, getAllocatedPeriodsForDate, loadFacultyAllocations } from "@/lib/studentAttendance/labAllocation";
-import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
+import { UNAVAILABLE_MESSAGES } from "@/lib/timetable/currentPeriod";
+import { facultyDayPeriods, todayMarkState } from "@/lib/attendance/checkInRuleServer";
+import { dateInRanges, loadFacultyAllocations } from "@/lib/studentAttendance/labAllocation";
 import { applyOnDutyToEntries, loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
 import { sortStudentsForList } from "@/lib/students/listOrder";
@@ -80,26 +80,16 @@ export async function GET(request: Request) {
       ? dateParam
       : today;
     const isToday = date === today;
-    const [closedReason, ownSlots, allocatedSlots] = await Promise.all([
+    const [closedReason, slots, checkIn] = await Promise.all([
       getNoClassReason(db, session.collegeId, date),
-      // A past date is only ever the allocated lab periods, never the day's ordinary classes.
-      isToday ? getFacultyPeriodsForDate(db, session.collegeId, facultyMemberId, date, undefined, { lenient: true }) : Promise.resolve([]),
-      getAllocatedPeriodsForDate(db, session.collegeId, facultyMemberId, allocations, date),
+      // The same list the check-out rule reads (lib/attendance/checkInRuleServer.ts): the timetable of the day, labs
+      // only on the faculty's own lab dates, plus labs an HOD / Incharge allocated (a past date = only those).
+      facultyDayPeriods(db, session.collegeId, facultyMemberId, date, { isToday, allocations }),
+      // Check-in for classes (per college): whether marking is open today - the page's banner; the routes enforce it.
+      isToday ? todayMarkState(db, session.collegeId, { uid: session.uid, role: session.role }) : Promise.resolve({ required: false as const }),
     ]);
     // Holiday / summer break / non-working day: nothing to mark today.
     if (closedReason) return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason: closedReason });
-    const allocatedKeys = new Set(allocatedSlots.map((a) => `${a.slot.assignmentId}_${a.slot.periodNumber}`));
-    // A lab's faculty teach it on their own dates (set by the section's faculty incharge): outside
-    // them the period is not theirs to take - unless an HOD/Incharge allocated it to them.
-    const labWindows = await loadLabWindows(db, session.collegeId, ownSlots.map((s) => ({ sectionId: s.slot.sectionId, subjectId: s.slot.subjectId })));
-    // An allocated period comes from the allocation (its own resolved times); the faculty's own
-    // copy of it is not listed twice.
-    const slots = [
-      ...ownSlots.filter((o) =>
-        !allocatedKeys.has(`${o.slot.assignmentId}_${o.slot.periodNumber}`)
-        && (!!o.adjustedFrom || facultyActiveOn(labWindows, o.slot.sectionId, o.slot.subjectId, o.slot.facultyId, date))),
-      ...allocatedSlots,
-    ].sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
 
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     // One batched read for the assignment docs and one for today's sessions,
@@ -122,10 +112,9 @@ export async function GET(request: Request) {
     // A lab the section's faculty incharge set to "no batch" shows (and rosters) as the whole section.
     const labModes = await loadLabBatchModes(db, session.collegeId, slots.map((s) => ({ sectionId: s.slot.sectionId, subjectId: s.slot.subjectId })));
     const periods = await Promise.all(
-      slots.map(async ({ slot, startTime, endTime, closeTime, unavailableReason, ...rest }) => {
+      slots.map(async ({ slot, startTime, endTime, closeTime, unavailableReason, allocated, ...rest }) => {
         const adjustedFrom = "adjustedFrom" in rest ? rest.adjustedFrom : undefined;
         // An allocated lab period is open all day on its allocated dates.
-        const allocated = allocatedKeys.has(`${slot.assignmentId}_${slot.periodNumber}`);
         const isOpen = allocated || (!unavailableReason && nowMinutes >= toMinutes(startTime) && nowMinutes < toMinutes(closeTime));
         // Where "now" sits against the period: not started yet, running, or over.
         const phase: "UPCOMING" | "OPEN" | "ENDED" = isOpen ? "OPEN" : unavailableReason || nowMinutes < toMinutes(startTime) ? "UPCOMING" : "ENDED";
@@ -191,10 +180,10 @@ export async function GET(request: Request) {
       }));
       const rosterBy = new Map(rosters.filter((r): r is NonNullable<typeof r> => !!r).map((r) => [r.key, r.entries]));
       const withRosters = periods.map((p) => ({ ...p, roster: rosterBy.get(`${p.assignmentId}_${p.periodNumber}`) ?? null }));
-      return NextResponse.json({ date, periods: withRosters, allocations: allocationSummaries(allocations) });
+      return NextResponse.json({ date, periods: withRosters, allocations: allocationSummaries(allocations), checkIn });
     }
 
-    return NextResponse.json({ date, periods, allocations: allocationSummaries(allocations) });
+    return NextResponse.json({ date, periods, allocations: allocationSummaries(allocations), checkIn });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
