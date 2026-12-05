@@ -105,7 +105,7 @@ export interface MissedPeriod {
 
 /** The faculty member's periods of the Late Marking days whose posting closed and were never submitted. */
 export async function missedPeriods(
-  db: Firestore, collegeId: string, who: { uid: string; facultyMemberId: string }, now: Date = new Date(),
+  db: Firestore, collegeId: string, who: { uid: string; facultyMemberId: string; role?: string }, now: Date = new Date(),
 ): Promise<{ days: number; periods: MissedPeriod[] }> {
   const days = await lateMarkDays(db, collegeId);
   if (days <= 0) return { days, periods: [] };
@@ -123,10 +123,18 @@ export async function missedPeriods(
       dayContext(db, collegeId, who.uid, date, permDocs),
       db.getAll(...periods.map((p) => college.collection("studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`))),
     ]);
+    // Check-in for classes (per college): a day they weren't present is shown greyed with the reason (the write gate
+    // in the student-attendance routes refuses it anyway). Loaded lazily - checkInRuleServer reads lateMarkDays here.
+    let dayBlock: string | null = null;
+    if (!ctx.checkedIn && who.role) {
+      const { checkMarkGate } = await import("@/lib/attendance/checkInRuleServer");
+      const gate = await checkMarkGate(db, collegeId, { uid: who.uid, role: who.role }, date, "LATE", null, now);
+      if (!gate.ok) dayBlock = gate.message;
+    }
     periods.forEach((p, i) => {
       const s = sessions[i].exists ? (sessions[i].data() as StudentAttendanceSession) : null;
       if (s?.status === "SUBMITTED") return;
-      const blocked = blockFor(p, date, today, nowMinutes, days, ctx);
+      const blocked = blockFor(p, date, today, nowMinutes, days, ctx) ?? dayBlock;
       out.push({
         date, assignmentId: p.slot.assignmentId, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
         subjectName: p.slot.subjectName ?? "", sectionId: p.slot.sectionId ?? "", department: p.slot.department ?? "", year: p.slot.year,
