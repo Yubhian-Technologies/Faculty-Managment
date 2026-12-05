@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDialog";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { PhoneCheckInCard } from "@/components/attendance/PhoneCheckInCard";
+import { MyAttendancePermission } from "@/components/attendance/permissions/MyAttendancePermission";
 import { toast } from "@/hooks/useToast";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { formatDate, toDate } from "@/lib/utils";
@@ -308,6 +309,7 @@ export default function FacultyAttendancePage() {
         </Card>
       )}
 
+      <MyAttendancePermission />
       {!readOnly && <PhoneCheckInCard onChanged={() => void loadFaceRegistration()} />}
 
       {dialogMode && (

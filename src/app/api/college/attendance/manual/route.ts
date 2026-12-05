@@ -12,6 +12,7 @@ import { collegeLateAfter } from "@/lib/attendance/attendanceTimingsServer";
 import { recordLateCheckIn, reverseLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
 import { isOnApprovedLeaveToday } from "@/lib/leave/leaveStatusToday";
 import { resolveCheckInPermission } from "@/lib/attendance/checkInPermission";
+import { applyPermission, permissionOn } from "@/lib/attendance/attendancePermissionServer";
 import { istDateFromParts, istMidnightUTC } from "@/lib/attendance/istTime";
 import { ROLE_DASHBOARD_PATHS } from "@/types/core";
 import { notify } from "@/lib/notify";
@@ -178,10 +179,16 @@ export async function POST(request: Request) {
       updatedAt: now,
     };
     // The day's Late cut-off: the one already on the record, else the college's Attendance Timings now.
-    const lateAfter = checkIn ? ((existing as { lateAfter?: string } | undefined)?.lateAfter ?? await collegeLateAfter(db, session.collegeId)) : undefined;
+    // A first mark of the day reads the person's standing Attendance Permission (its Check In By is the cut-off).
+    const existingLateAfter = (existing as { lateAfter?: string } | undefined)?.lateAfter;
+    const firstMark = checkIn && !existingLateAfter
+      ? applyPermission(await collegeLateAfter(db, session.collegeId), await permissionOn(db, session.collegeId, facultyId, docSuffix))
+      : null;
+    const lateAfter = checkIn ? (existingLateAfter ?? firstMark!.lateAfter) : undefined;
     if (checkIn) {
       update.checkIn = checkIn;
       update.lateAfter = lateAfter;
+      if (firstMark?.snapshot) update.attendancePermission = firstMark.snapshot;
       if (permittedCheckInTime) update.permittedCheckInTime = permittedCheckInTime;
     }
     if (checkOut) update.checkOut = checkOut;
