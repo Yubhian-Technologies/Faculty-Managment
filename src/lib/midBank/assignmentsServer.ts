@@ -1,3 +1,4 @@
+import { isOfficeOnly } from "@/lib/faculty/officeOnly";
 import type { HodDepartmentScope } from "@/lib/departments/scope";
 import { reviewingDepartment } from "./reviewer";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
@@ -57,7 +58,7 @@ export function loadFacultyIndexCached(db: Db, collegeId: string): Promise<Facul
 
 export async function loadFacultyIndex(db: Db, collegeId: string): Promise<FacultyIndex> {
   // Only what the pick lists use (name, title, department, status) - the full records are large.
-  const snap = await midBankRefs(db, collegeId).college.collection("facultyMembers").select("legalName", "honorific", "department", "status").get();
+  const snap = await midBankRefs(db, collegeId).college.collection("facultyMembers").select("legalName", "honorific", "department", "status", "officeOnly").get();
   const byId = new Map<string, FacultyMember>();
   const byDept = new Map<string, { id: string; f: FacultyMember }[]>();
   for (const d of snap.docs) {
@@ -80,12 +81,13 @@ export function candidatesFor(index: FacultyIndex, rows: TeachingRow[], subjectI
   }
   for (const [id, t] of [...teachers]) {
     const f = index.byId.get(id);
-    if (f && !isFacultyAvailable(f.status)) { teachers.delete(id); continue; }
+    if (f && (!isFacultyAvailable(f.status) || isOfficeOnly(f as { officeOnly?: unknown }))) { teachers.delete(id); continue; }
     if (f) { t.name = facultyDisplayName(f) || t.name; t.department = f.department ?? ""; }
   }
   const out = [...teachers.values()];
   for (const dept of new Set(departments)) for (const { id, f } of index.byDept.get(dept) ?? []) {
-    if (teachers.has(id) || !isFacultyAvailable(f.status)) continue;
+    // Office-Only Faculty set no papers (lib/faculty/officeOnly.ts).
+    if (teachers.has(id) || !isFacultyAvailable(f.status) || isOfficeOnly(f as { officeOnly?: unknown })) continue;
     out.push({ facultyId: id, name: facultyDisplayName(f), department: f.department ?? "", teaches: false });
   }
   return out.sort((a, b) => Number(b.teaches) - Number(a.teaches) || a.name.localeCompare(b.name));

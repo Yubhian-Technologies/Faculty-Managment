@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireCollegeMember, isDepartmentOffice } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -155,6 +156,8 @@ export async function POST(request: Request) {
     // the seat directly rather than through assignSeat, so it needs its own check).
     const block = await seatBlockReason(db, session.collegeId, uid, target.name);
     if (block) return NextResponse.json({ error: block.message }, { status: block.status });
+    const officeOnly = await officeOnlyBlock(db, session.collegeId, { uid, name: target.name });
+    if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
 
     const holder = await currentHolder(db, session.collegeId, department);
     if (holder) {

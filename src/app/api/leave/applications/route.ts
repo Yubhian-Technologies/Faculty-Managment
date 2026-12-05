@@ -4,6 +4,7 @@ import { loadGroupLeavePolicy } from "@/lib/leave/groupLeavePolicy";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { canAccessLeaveProfile } from "@/lib/leave/access";
@@ -711,6 +712,8 @@ export async function POST(request: Request) {
       }
       if (tooLong || tooMuchLop) approverStage = "PRINCIPAL";
     }
+    // Office-Only Faculty (lib/faculty/officeOnly.ts): their leave skips the HOD and goes to the Principal.
+    if (approverStage === "HOD" && await officeOnlyBlock(db, session.collegeId, { uid: session.uid })) approverStage = "PRINCIPAL";
     const postAcceptanceStatus = approverStageToStatus(approverStage);
 
     // Every named substitute/handover person must accept before this can
@@ -778,6 +781,13 @@ export async function POST(request: Request) {
       // approver, so they need to hear about it now, not just via
       // LEAVE_APPLIED's audit-log trail.
       await notifyPendingApprover(db, session.collegeId, initialStatus, newRequest);
+    }
+    // Office-Only Faculty: the College Office is told of the request (the Principal decides it).
+    if (await officeOnlyBlock(db, session.collegeId, { uid: session.uid })) {
+      await notifyRole(
+        db, session.collegeId, "COLLEGE_OFFICE", "LEAVE_APPLIED_OFFICE_ONLY", "Leave Applied (Office-Only Faculty)",
+        `${identity.name} (Office-Only) applied for ${totalDays} day(s) of leave. It is with the Principal for a decision.`,
+      ).catch(() => undefined);
     }
     // An exam-duty reason also tells Exam Cell directly, on top of whatever
     // approval-chain notification already fired above - they're not in that

@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { cascadeDeleteSection, findSectionHistory, sectionHistoryMessage } from "@/lib/sections/sectionDeletion";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -423,6 +424,11 @@ export async function PATCH(
     }
     if (body.studentCount != null) updates.studentCount = Math.max(0, Number(body.studentCount));
     if ("facultyInchargeUid" in body) {
+      // Office-Only Faculty can't be a class in-charge (lib/faculty/officeOnly.ts).
+      if (body.facultyInchargeUid) {
+        const officeOnly = await officeOnlyBlock(db, session.collegeId, { facultyId: body.facultyInchargeUid });
+        if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
+      }
       // See sections/route.ts POST - the picker supplies a FacultyMember doc
       // id, but this field is read by comparing against the login uid.
       updates.facultyInchargeUid = body.facultyInchargeUid

@@ -13,6 +13,7 @@ import { recordLateCheckIn, reverseLateCheckIn } from "@/lib/leave/lateAttendanc
 import { isOnApprovedLeaveToday } from "@/lib/leave/leaveStatusToday";
 import { resolveCheckInPermission } from "@/lib/attendance/checkInPermission";
 import { applyPermission, permissionOn } from "@/lib/attendance/attendancePermissionServer";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { istDateFromParts, istMidnightUTC } from "@/lib/attendance/istTime";
 import { ROLE_DASHBOARD_PATHS } from "@/types/core";
 import { notify } from "@/lib/notify";
@@ -122,9 +123,15 @@ export async function POST(request: Request) {
       );
     }
 
+    // Office-Only Faculty (lib/faculty/officeOnly.ts): their attendance is the College Office's (or the Principal's /
+    // VP's) to mark, never the HOD's.
+    const targetOfficeOnly = target.role === "PANEL_MEMBER" && !!(await officeOnlyBlock(db, session.collegeId, { uid: facultyId }));
     if (session.role === "HOD") {
       if (target.role !== "PANEL_MEMBER") {
         return NextResponse.json({ error: "You can only mark attendance for Faculty" }, { status: 403 });
+      }
+      if (targetOfficeOnly) {
+        return NextResponse.json({ error: `${target.name ?? "This faculty member"} is Office-Only - the College Office marks their attendance.` }, { status: 403 });
       }
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
       if (!canHodEditDepartment(scope, target.department ?? "")) {
@@ -133,6 +140,8 @@ export async function POST(request: Request) {
           { status: 403 }
         );
       }
+    } else if (session.role === "COLLEGE_OFFICE" && targetOfficeOnly) {
+      // The College Office marks Office-Only Faculty.
     } else if (isCollegeStaffUnitHead(session.role)) {
       // Unit head - marks a COLLEGE_STAFF member belonging to their own unit
       // (same department-string link as attendance/route.ts).
@@ -141,7 +150,7 @@ export async function POST(request: Request) {
       }
     } else {
       // PRINCIPAL / VICE_PRINCIPAL - one tier up, marks an HOD or a unit head in the same college.
-      if (!isHodOrUnitHead(target)) {
+      if (!isHodOrUnitHead(target) && !targetOfficeOnly) {
         return NextResponse.json({ error: "You can only mark attendance for an HOD or unit head" }, { status: 403 });
       }
     }

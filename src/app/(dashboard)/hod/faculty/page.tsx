@@ -28,7 +28,7 @@ import { DEFAULT_RESUME_SECTIONS } from "@/lib/pdf/resumeSections";
 import { ResumeSectionsDialog } from "@/components/faculty/ResumeSectionsDialog";
 import { ResearchAreaFilter } from "@/components/faculty/ResearchAreaFilter";
 import { filterByResearchArea, researchQueryActive } from "@/lib/faculty/researchAreas";
-import { FacultyDesignationCell, FacultyExperienceCell, FacultyStatusCell, JoiningLine } from "@/components/faculty/facultyListCells";
+import { FacultyDesignationCell, FacultyExperienceCell, FacultyStatusCell, JoiningLine, OfficeOnlyBadge } from "@/components/faculty/facultyListCells";
 import type { ResumeSectionKey } from "@/lib/pdf/resumeSections";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
@@ -615,6 +615,7 @@ function HODFacultyContent() {
                   too (not just this HOD's own), without this a faculty added
                   under a branch reads as if they belonged to the HOD's own
                   department instead. */}
+              <OfficeOnlyBadge row={row} />
               {(row.department as string) && (
                 <Badge variant="secondary" className="text-[10px]">{row.department as string}</Badge>
               )}

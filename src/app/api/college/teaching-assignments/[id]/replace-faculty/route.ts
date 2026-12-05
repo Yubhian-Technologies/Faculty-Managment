@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -29,6 +30,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const college = db.collection("colleges").doc(session.collegeId);
     const snap = await college.collection("teachingAssignments").doc(id).get();
     if (!snap.exists) return NextResponse.json({ error: "Teaching assignment not found. It may have been deleted." }, { status: 404 });
+    const officeOnly = await officeOnlyBlock(db, session.collegeId, { facultyId: newFacultyId });
+    if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
     const assignment = snap.data() as { department?: string; year?: number; courseId?: string; facultyId?: string; sectionName?: string; subjectName?: string };
 
     if (session.role === "HOD") {

@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { NextResponse } from "next/server";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
@@ -88,6 +89,10 @@ export async function GET(request: Request) {
       // Check-in for classes (per college): whether marking is open today - the page's banner; the routes enforce it.
       isToday ? todayMarkState(db, session.collegeId, { uid: session.uid, role: session.role }) : Promise.resolve({ required: false as const }),
     ]);
+    // Office-Only Faculty (lib/faculty/officeOnly.ts) have no classes - say so instead of "No class assigned".
+    if (slots.length === 0 && (await officeOnlyBlock(db, session.collegeId, { facultyId: facultyMemberId }))) {
+      return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason: "you are Office-Only Faculty (College Office) and have no classes" });
+    }
     // Holiday / summer break / non-working day: nothing to mark today.
     if (closedReason) return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason: closedReason });
 

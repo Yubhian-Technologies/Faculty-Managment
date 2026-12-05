@@ -131,7 +131,7 @@ export class FakeDocRef {
   collection(name: string): FakeCollectionRef { return new FakeCollectionRef(this.db, `${this.path}/${name}`); }
 }
 
-type Op = "==" | "in" | "!=" | "<" | "<=" | ">" | ">=";
+type Op = "==" | "in" | "!=" | "<" | "<=" | ">" | ">=" | "array-contains";
 type Filter = [field: string, op: Op, value: unknown];
 
 export class FakeQuery {
@@ -160,6 +160,7 @@ export class FakeQuery {
         if (op === "==") return actual === v;
         if (op === "!=") return actual !== undefined && actual !== v;
         if (op === "in") return (v as unknown[]).includes(actual);
+        if (op === "array-contains") return Array.isArray(actual) && actual.includes(v);
         if (actual === undefined || actual === null) return false;
         const a = actual instanceof Date ? actual.getTime() : (actual as number | string);
         const b = v instanceof Date ? v.getTime() : (v as number | string);

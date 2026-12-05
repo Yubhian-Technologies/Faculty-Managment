@@ -4,6 +4,7 @@ import { isHodOrUnitHead } from "@/lib/attendance/collegeStaffUnits";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { ROLE_DASHBOARD_PATHS } from "@/types/core";
+import { officeOnlySetOrNone } from "@/lib/faculty/officeOnly";
 import { addDays, weekdayOf } from "./attendancePermission";
 
 // Who may give whom an Attendance Permission: the HOD - faculty (PANEL_MEMBER) of their departments; the Principal /
@@ -28,10 +29,14 @@ export function canGrantTo(session: { uid: string; role: string }, scope: Scope 
 
 /** Everyone the caller may give a permission to (active logins), by name. */
 export async function grantablePeople(db: Firestore, collegeId: string, session: { uid: string; role: string }, scope: Scope | null): Promise<Person[]> {
-  const snap = await db.collection("colleges").doc(collegeId).collection("users").get();
+  const [snap, officeOnly] = await Promise.all([
+    db.collection("colleges").doc(collegeId).collection("users").get(),
+    session.role === "HOD" ? officeOnlySetOrNone(db, collegeId) : Promise.resolve(null),
+  ]);
   return snap.docs
     .map((d) => ({ uid: d.id, ...(d.data() as { name?: string; department?: string; role?: string; isActive?: boolean }) }))
-    .filter((u) => u.isActive !== false && canGrantTo(session, scope, u))
+    // Office-Only Faculty belong to the College Office: the Principal / VP give their permissions, not the HOD.
+    .filter((u) => u.isActive !== false && canGrantTo(session, scope, u) && !officeOnly?.uids.has(u.uid))
     .map((u) => ({ uid: u.uid, name: u.name ?? "", department: u.department ?? "", role: u.role ?? "" }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

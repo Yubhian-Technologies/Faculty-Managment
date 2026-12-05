@@ -15,6 +15,7 @@ import {
   type AttendancePermission,
 } from "@/lib/attendance/attendancePermission";
 import { permissionsCol, readPermission, rejudgeDays } from "@/lib/attendance/attendancePermissionServer";
+import { officeOnlySet } from "@/lib/faculty/officeOnly";
 import {
   attendancePageFor, canGrantTo, canSeePermission, classesAfter, grantablePeople, grantScope,
 } from "@/lib/attendance/attendancePermissionAccess";
@@ -93,7 +94,8 @@ export async function POST(request: Request) {
     const scope = await grantScope(db, session.collegeId, session);
     const userSnaps = await db.getAll(...uids.map((u) => college.collection("users").doc(u)));
     const targets = userSnaps.map((s) => ({ uid: s.id, exists: s.exists, ...(s.data() as { name?: string; department?: string; role?: string } | undefined) }));
-    const notAllowed = targets.filter((t) => !t.exists || !canGrantTo(session, scope, t));
+    const officeOnly = session.role === "HOD" ? await officeOnlySet(db, session.collegeId) : null;
+    const notAllowed = targets.filter((t) => !t.exists || !canGrantTo(session, scope, t) || officeOnly?.uids.has(t.uid));
     if (notAllowed.length) {
       return NextResponse.json({ error: `You can't give a permission to ${notAllowed.map((t) => t.name || "this person").join(", ")}.` }, { status: 403 });
     }
