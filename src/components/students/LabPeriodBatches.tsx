@@ -10,16 +10,17 @@ import { cn } from "@/lib/utils";
 import { DAY_LABELS, type DayOfWeek } from "@/types";
 
 // Students -> Lab Batches: periods where two labs of the section run side by side (Physics lab + Chemistry lab in
-// Monday's periods 5-7). The class in-charge decides which batch goes to which lab in each period - the same every
-// week (Batch 1 -> Physics, Batch 2 -> Chemistry on Monday; swapped on Thursday). Each lab's faculty then marks
-// only that batch (lib/students/labPeriodBatches.ts, effectiveLabBatch).
+// Monday's periods 5-7), or one lab is taken by two faculty at once. The class in-charge decides which batch goes to
+// which lab (or faculty) in each period - the same every week (Batch 1 -> Physics, Batch 2 -> Chemistry on Monday;
+// swapped on Thursday). Each faculty then marks only that batch (lib/students/labPeriodBatches.ts, effectiveLabBatch).
 
-interface PeriodLab { subjectId: string; subjectName: string; subjectCode: string; batch: string | null }
+/** `unit` = the subject, or subject~faculty when one lab is shared by two faculty in the period. */
+interface PeriodLab { unit: string; subjectId: string; subjectName: string; subjectCode: string; facultyName?: string; optional?: boolean; batch: string | null }
 interface LabPeriod { key: string; day: DayOfWeek; periodNumber: number; labs: PeriodLab[] }
 /** Consecutive periods of one day with the same labs and the same choices - shown and saved as one row. */
 interface Block { id: string; day: DayOfWeek; from: number; to: number; keys: string[]; labs: PeriodLab[] }
 
-const sig = (p: LabPeriod) => p.labs.map((l) => `${l.subjectId}:${(l.batch ?? "").toLowerCase()}`).join("|");
+const sig = (p: LabPeriod) => p.labs.map((l) => `${l.unit}:${(l.batch ?? "").toLowerCase()}`).join("|");
 
 function toBlocks(periods: LabPeriod[]): Block[] {
   const out: Block[] = [];
@@ -60,14 +61,15 @@ export function LabPeriodBatches({ sectionId }: { sectionId: string }) {
 
   const blocks = useMemo(() => toBlocks(periods ?? []), [periods]);
   if (!periods || periods.length === 0) return null;
-  const unset = blocks.filter((b) => b.labs.some((l) => !l.batch)).length;
+  // A faculty of a shared lab is optional: blank is fine, so only the required choices are counted.
+  const unset = blocks.filter((b) => b.labs.some((l) => !l.optional && !l.batch)).length;
 
-  const start = (b: Block) => { setEditing(b.id); setDraft(Object.fromEntries(b.labs.map((l) => [l.subjectId, l.batch]))); };
-  const pick = (subjectId: string, batch: string) => setDraft((d) => {
+  const start = (b: Block) => { setEditing(b.id); setDraft(Object.fromEntries(b.labs.map((l) => [l.unit, l.batch]))); };
+  const pick = (unit: string, batch: string) => setDraft((d) => {
     const next = { ...d };
-    // A batch goes to one lab per period: picking it here takes it off the other lab.
-    for (const [id, b] of Object.entries(next)) if (id !== subjectId && b && b.toLowerCase() === batch.toLowerCase()) next[id] = null;
-    next[subjectId] = d[subjectId] === batch ? null : batch;
+    // A batch goes to one lab (or faculty) per period: picking it here takes it off the other.
+    for (const [id, b] of Object.entries(next)) if (id !== unit && b && b.toLowerCase() === batch.toLowerCase()) next[id] = null;
+    next[unit] = d[unit] === batch ? null : batch;
     return next;
   });
 
@@ -96,7 +98,7 @@ export function LabPeriodBatches({ sectionId }: { sectionId: string }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base"><FlaskConical className="h-4 w-4" />Labs in the Same Period</CardTitle>
         <CardDescription>
-          Assign student batches to their respective labs for periods scheduled simultaneously. These assignments remain fixed weekly.
+          Assign student batches to their respective labs for periods scheduled simultaneously. When one lab is taken by two faculty at once, you may also split it: assign a batch to each faculty and swap them on another day. That is optional - leave it blank and one faculty marks the whole section as before. These assignments remain fixed weekly.
           Faculty can mark attendance only for their assigned batches, and students can view only their allotted labs.
           {unset > 0 && <span className="mt-1 block font-medium text-amber-700 dark:text-amber-300">{unset} period{unset === 1 ? "" : "s"} still need a choice - until then the lab faculty can&apos;t mark attendance there.</span>}
         </CardDescription>
@@ -125,14 +127,15 @@ export function LabPeriodBatches({ sectionId }: { sectionId: string }) {
               </div>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 {b.labs.map((l) => {
-                  const chosen = isEditing ? draft[l.subjectId] : l.batch;
+                  const chosen = isEditing ? draft[l.unit] : l.batch;
                   return (
-                    <div key={l.subjectId} className="rounded-md bg-muted/30 px-3 py-2">
+                    <div key={l.unit} className="rounded-md bg-muted/30 px-3 py-2">
                       <p className="text-sm">{l.subjectName} <span className="font-mono text-xs text-muted-foreground">{l.subjectCode}</span></p>
+                      {l.facultyName && <p className="text-xs font-medium text-muted-foreground">{l.facultyName}</p>}
                       {isEditing ? (
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {batches.map((batch) => (
-                            <button key={batch} type="button" onClick={() => pick(l.subjectId, batch)} aria-pressed={chosen === batch}
+                            <button key={batch} type="button" onClick={() => pick(l.unit, batch)} aria-pressed={chosen === batch}
                               className={cn("rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
                                 chosen === batch ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary")}>{batch}</button>
                           ))}
@@ -140,7 +143,9 @@ export function LabPeriodBatches({ sectionId }: { sectionId: string }) {
                       ) : chosen ? (
                         <Badge variant="approved" className="mt-1 text-[10px]">{chosen}</Badge>
                       ) : (
-                        <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">No batch chosen</p>
+                        l.optional
+                          ? <p className="mt-1 text-xs text-muted-foreground">Optional - not split (one faculty marks the whole section)</p>
+                          : <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">No batch chosen</p>
                       )}
                     </div>
                   );

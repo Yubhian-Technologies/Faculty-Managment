@@ -819,7 +819,8 @@ function OfficeStudentsContent() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={setActiveTab} />
-            <Button variant="outline" asChild><Link href="/college-office/detained-students">Detained &amp; Discontinued</Link></Button>
+            <Button variant="outline" asChild><Link href="/college-office/semester-promotion">Semester Promotion</Link></Button>
+          <Button variant="outline" asChild><Link href="/college-office/detained-students">Detained &amp; Discontinued</Link></Button>
             {activeTab === "roster" && (
               <div className="flex gap-2">
                 <Button variant="outline" onClick={() => setExportOpen(true)}>

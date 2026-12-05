@@ -1,6 +1,7 @@
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { scopedSections, type ScopedSection } from "@/lib/dashboard/hodDashboardServer";
+import { facultyMobileNo } from "@/lib/faculty/mobileNo";
 import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester, SEMESTERS_ENDED } from "@/lib/college/semester";
 import { loadAcademicYearConfig, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
@@ -12,7 +13,7 @@ import { getMessage, retryMessage, sendTemplate, TreeexError } from "./treeex";
 import { recipientNumbers, type ContactFields } from "./rules";
 import {
   campaignStatus, canRetry, claimId, countRecipients, fromTreeexStatus, ineligibleReasons, maskNumber,
-  midReportVariables, FINAL_STATUSES, type CampaignCounts, type CampaignStatus, type Ineligible, type RecipientStatus, type SubjectMark,
+  midReportVariables, fitMidReportVariables, DEFAULT_MID_REPORT_VARIABLES, FINAL_STATUSES, type CampaignCounts, type CampaignStatus, type Ineligible, type RecipientStatus, type SubjectMark,
 } from "./midReport";
 import type { MidReportConfig } from "./midReportConfig";
 import type { MidMarksSheet } from "@/types/midMarks";
@@ -63,8 +64,8 @@ export interface ReportRow {
   variables: string[];
 }
 
-/** One row per student of the picked sections (the HOD's only): attendance, the Mid's marks, number, eligibility, the 8 variables. */
-export async function loadReportRows(db: Db, collegeId: string, hodUid: string, f: ReportFilters, today = istDateKey(new Date())):
+/** One row per student of the picked sections (the HOD's only): attendance, the Mid's marks, number, eligibility, the template's values (the college's order). */
+export async function loadReportRows(db: Db, collegeId: string, hodUid: string, f: ReportFilters, keys: readonly string[] = DEFAULT_MID_REPORT_VARIABLES, body = "", today = istDateKey(new Date())):
   Promise<{ rows: ReportRow[]; numbers: Map<string, string> }> {
   const { sections } = await scopedSections(db, collegeId, { kind: "hod", uid: hodUid });
   const mine = sections.filter((s) => s.year === f.year && (f.sectionIds.length === 0 || f.sectionIds.includes(s.id)));
@@ -77,6 +78,36 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
     .filter((t) => t.year === f.year && t.semester === f.semester);
   const rows: ReportRow[] = [];
   const numbers = new Map<string, string>();
+  // Values only some colleges' templates use - read only when picked (Super Admin > HOD WhatsApp Notifications).
+  const wants = (k: string) => keys.includes(k);
+  const [inchargeDocs, hodDoc, collegeDoc, courseDocs] = await Promise.all([
+    (wants("classInCharge") || wants("classInChargeMobile")) && mine.length ? db.getAll(...mine.map((x) => college.collection("sections").doc(x.id))) : Promise.resolve([]),
+    wants("hodName") ? college.collection("users").doc(hodUid).get() : null,
+    wants("collegeName") ? college.get() : null,
+    wants("classSection") && mine.length ? db.getAll(...[...new Set(mine.map((x) => x.courseId).filter(Boolean))].map((id) => college.collection("courses").doc(id))) : Promise.resolve([]),
+  ]);
+  const courseNameOf = new Map(courseDocs.map((d) => [d.id, String(d.get("name") ?? "")]));
+  const inchargeOf = new Map(inchargeDocs.map((d) => [d.id, String(d.get("facultyInchargeName") ?? "")]));
+  const hodName = String(hodDoc?.get("name") ?? "");
+  // Mobiles of the class in-charges (Section.facultyInchargeUid = their login) and the sending HOD: the faculty
+  // record's Mobile No, else the login's phone (facultyMobileNo).
+  const mobileOf = new Map<string, string>();
+  if (wants("classInChargeMobile") || wants("hodMobile")) {
+    const uids = [...new Set([
+      ...(wants("hodMobile") ? [hodUid] : []),
+      ...(wants("classInChargeMobile") ? inchargeDocs.map((d) => String(d.get("facultyInchargeUid") ?? "")) : []),
+    ].filter(Boolean))];
+    for (const group of chunk(uids, 30)) {
+      const [fac, logins] = await Promise.all([
+        college.collection("facultyMembers").where("userUid", "in", group).get(),
+        db.getAll(...group.map((u) => college.collection("users").doc(u))),
+      ]);
+      for (const d of logins) { const m = facultyMobileNo(d.data() as never); if (m) mobileOf.set(d.id, m); }
+      for (const d of fac.docs) { const m = facultyMobileNo(d.data() as never); if (m) mobileOf.set(String(d.get("userUid")), m); }
+    }
+  }
+  const inchargeUidOf = new Map(inchargeDocs.map((d) => [d.id, String(d.get("facultyInchargeUid") ?? "")]));
+  const collegeName = String(collegeDoc?.get("name") ?? "");
 
   for (const group of chunk(mine, 6)) {
     await Promise.all(group.map(async (sec) => {
@@ -110,6 +141,10 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
       const claimIds = roster.map((st) => claimId(st.id, f.academicYear, f.semester, f.midNumber));
       const claimDocs = claimIds.length ? await db.getAll(...claimIds.map((id) => claimsCol(db, collegeId).doc(id))) : [];
       const claimed = new Map(claimDocs.filter((d) => d.exists).map((d) => [String(d.get("studentId")), String(d.get("at") ?? "")]));
+      // A message that failed for good (too long, number not on WhatsApp ...) never counts as sent: the HOD can send it again.
+      const held = claimDocs.filter((d) => d.exists && d.get("campaignId"));
+      const recs = held.length ? await db.getAll(...held.map((d) => campaignsCol(db, collegeId).doc(String(d.get("campaignId"))).collection("recipients").doc(String(d.get("studentId"))))) : [];
+      for (const r of recs) if (r.exists && failedForGood(r.data() as Recipient)) claimed.delete(r.id);
 
       for (const st of roster as (StudentRecord & { id: string })[]) {
         if (SKIP_STATUS.has(String(st.status))) continue;
@@ -127,7 +162,8 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
           held: fig.held, attended: fig.attended, percent: fig.pct ?? null,
           marks, expectedSubjects: expected.size, publishedSubjects,
           maskedNumber: maskNumber(to164), eligible: reasons.length === 0, reasons, alreadySentAt,
-          variables: midReportVariables({ studentName: st.name, rollNumber: st.rollNumber ?? "", reportDate: today, held: fig.held, attended: fig.attended, percent: fig.pct ?? null, midNumber: f.midNumber, marks }),
+          variables: fitMidReportVariables(body, keys, midReportVariables({ studentName: st.name, rollNumber: st.rollNumber ?? "", reportDate: today, held: fig.held, attended: fig.attended, percent: fig.pct ?? null, midNumber: f.midNumber, marks,
+            classInCharge: inchargeOf.get(sec.id) ?? "", classInChargeMobile: mobileOf.get(inchargeUidOf.get(sec.id) ?? "") ?? "", hodName, hodMobile: mobileOf.get(hodUid) ?? "", section: sec.label, sectionName: sec.name, courseName: courseNameOf.get(sec.courseId) ?? "", branch: sec.department, year: sec.year, semester: f.semester, academicYear: f.academicYear, collegeName }, keys), marks),
         });
       }
     }));
@@ -163,7 +199,7 @@ export interface Recipient {
 export async function createCampaign(db: Db, collegeId: string, actor: { uid: string; name: string }, config: MidReportConfig, f: ReportFilters, studentIds: string[], resend?: { reason: string }) {
   if (!studentIds.length) throw new MidReportError("Select at least one student.");
   if (resend && !resend.reason.trim()) throw new MidReportError("Enter the reason for sending again.");
-  const { rows, numbers } = await loadReportRows(db, collegeId, actor.uid, f);
+  const { rows, numbers } = await loadReportRows(db, collegeId, actor.uid, f, config.variables, config.body);
   const byId = new Map(rows.map((r) => [r.studentId, r]));
   const picked = studentIds.map((id) => byId.get(id)).filter((r): r is ReportRow => !!r);
   if (picked.length !== studentIds.length) throw new MidReportError("A selected student is not in your sections. Fetch the reports again.", 403);
@@ -185,7 +221,10 @@ export async function createCampaign(db: Db, collegeId: string, actor: { uid: st
   await db.runTransaction(async (tx) => {
     const claimRefs = picked.map((r) => claimsCol(db, collegeId).doc(claimId(r.studentId, f.academicYear, f.semester, f.midNumber)));
     const claims = await tx.getAll(...claimRefs);
-    const taken = claims.filter((c) => c.exists);
+    const held = claims.filter((c) => c.exists && c.get("campaignId"));
+    const recs = held.length ? await tx.getAll(...held.map((c) => campaignsCol(db, collegeId).doc(String(c.get("campaignId"))).collection("recipients").doc(String(c.get("studentId"))))) : [];
+    const free = new Set(recs.filter((r) => r.exists && failedForGood(r.data() as Recipient)).map((r) => r.id));
+    const taken = claims.filter((c) => c.exists && !free.has(String(c.get("studentId"))));
     if (taken.length && !resend) throw new MidReportError(`${taken.length} student(s) were just sent by someone else. Fetch the reports again.`, 409);
     tx.set(ref, campaign);
     picked.forEach((r, i) => {
@@ -200,6 +239,9 @@ export async function createCampaign(db: Db, collegeId: string, actor: { uid: st
   });
   return campaign;
 }
+
+/** Failed and can't be retried (a permanent WhatsApp error, or Treeex refused the retry). */
+const failedForGood = (r: Recipient) => r.status === "FAILED" && !canRetry(r);
 
 async function recipients(db: Db, collegeId: string, campaignId: string) {
   return (await campaignsCol(db, collegeId).doc(campaignId).collection("recipients").get()).docs.map((d) => d.data() as Recipient);
@@ -234,13 +276,45 @@ export async function ownCampaign(db: Db, collegeId: string, uid: string, campai
  * (Treeex keeps keys 24 h) instead of sending twice. A network error / timeout leaves the recipient QUEUED with its
  * key, so the next call replays it; a Treeex refusal marks it FAILED with the reason.
  */
+// One sender per campaign at a time: two loops (the New Notification page and the campaign's Send, two tabs, a
+// double click) once picked the same queued students and Treeex created a second message for each - Treeex does not
+// reliably replay an Idempotency-Key sent twice at the same moment. The lease outlives one call (maxDuration 120 s).
+const SEND_LEASE_MS = 130_000;
+
 export async function sendNext(db: Db, collegeId: string, campaignId: string, n = 15) {
+  const ref = campaignsCol(db, collegeId).doc(campaignId);
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const got = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const lease = snap.get("sendLease") as { token: string; until: number } | undefined;
+    if (lease && lease.until > Date.now()) return false;
+    tx.update(ref, { sendLease: { token, until: Date.now() + SEND_LEASE_MS } });
+    return true;
+  });
+  if (!got) {
+    const c = (await ref.get()).data() as Campaign;
+    return { sent: 0, failed: 0, deferred: 0, busy: true, remaining: c.counts.queued, campaign: c };
+  }
+  try {
+    return await sendChunk(db, collegeId, campaignId, n);
+  } finally {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if ((snap.get("sendLease") as { token?: string } | undefined)?.token === token) tx.update(ref, { sendLease: FieldValue.delete() });
+    }).catch(() => undefined);
+  }
+}
+
+async function sendChunk(db: Db, collegeId: string, campaignId: string, n: number) {
   const ref = campaignsCol(db, collegeId).doc(campaignId);
   const camp = (await ref.get()).data() as Campaign;
   const queued = (await ref.collection("recipients").where("status", "==", "QUEUED").limit(n).get()).docs;
   let sent = 0, failed = 0, deferred = 0;
   for (const d of queued) {
-    const r = d.data() as Recipient;
+    // Still queued right now (never send a student whose message already went).
+    const fresh = await d.ref.get();
+    if ((fresh.data() as Recipient | undefined)?.status !== "QUEUED") continue;
+    const r = fresh.data() as Recipient;
     const key = r.idempotencyKey ?? `WAMR-${campaignId}-${r.studentId}-${r.retryCount}`;
     if (!r.idempotencyKey) await d.ref.update({ idempotencyKey: key });
     try {
@@ -256,7 +330,7 @@ export async function sendNext(db: Db, collegeId: string, campaignId: string, n 
     }
   }
   const after = await rollUp(db, collegeId, campaignId, { anySent: camp.anySent || sent > 0 });
-  return { sent, failed, deferred, remaining: after.counts.queued, campaign: after };
+  return { sent, failed, deferred, busy: false, remaining: after.counts.queued, campaign: after };
 }
 
 /** Reads the status of recipients not final yet (GET /v1/messages/{id}) - read only, never sends. */

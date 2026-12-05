@@ -98,10 +98,11 @@ export function NewNotification({ onSent }: { onSent: (campaignId: string) => vo
       setProgress({ total: picked.length, done: 0 });
       let remaining = picked.length;
       for (let guard = 0; remaining > 0 && guard < 400 && !stop.current; guard++) {
-        const r = await post<{ remaining: number; deferred: number }>(`/api/college/hod/whatsapp/campaigns/${campaign.id}/send`);
+        const r = await post<{ remaining: number; deferred: number; busy?: boolean }>(`/api/college/hod/whatsapp/campaigns/${campaign.id}/send`);
         remaining = r.remaining;
         setProgress({ total: picked.length, done: picked.length - remaining });
-        if (r.deferred) await new Promise((res) => setTimeout(res, 3000));
+        if (r.busy) await new Promise((res) => setTimeout(res, 5000));
+        else if (r.deferred) await new Promise((res) => setTimeout(res, 3000));
       }
       toast({ title: remaining ? "Sending paused. Open the campaign to continue." : `WhatsApp messages submitted for ${picked.length} student${picked.length === 1 ? "" : "s"}.` });
       setProgress(null); setRows(null); setSelected(new Set()); setResendReason("");

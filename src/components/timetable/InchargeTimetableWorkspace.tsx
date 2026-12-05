@@ -179,6 +179,11 @@ export function InchargeTimetableWorkspace({ basePath }: { basePath: string }) {
       <PageHeader
         title="Timetable"
         description="Select the course and year you are Timetable Incharge for, a semester and a section, then load its timetable."
+        actions={incharges.length > 0 ? (
+          <Button variant="outline" asChild>
+            <Link href={basePath.replace(/\/timetable-incharge$/, "/students/batches")}>Lab Batches</Link>
+          </Button>
+        ) : undefined}
       />
 
       {isLoading ? (

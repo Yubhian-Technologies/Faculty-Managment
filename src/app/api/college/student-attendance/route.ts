@@ -6,6 +6,8 @@ import { NextResponse } from "next/server";
 import { offlineStamp, parseOfflineMark } from "@/lib/studentAttendance/offlineMark";
 import { parseLateMark } from "@/lib/studentAttendance/lateMark";
 import { checkLatePeriod } from "@/lib/studentAttendance/lateMarkServer";
+import { checkMarkGate } from "@/lib/attendance/checkInRuleServer";
+import { istDateKey } from "@/lib/attendance/istTime";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -177,6 +179,13 @@ export async function POST(request: Request) {
     }
     if (!windowCheck.ok) {
       return NextResponse.json({ error: periodWindowMessage(windowCheck) }, { status: 403 });
+    }
+    // Check-in for classes (per college, lib/attendance/checkInRule.ts): marked only on a day the faculty member is
+    // present. A lab an HOD / Incharge allocated for an earlier date is that HOD's call, not judged here.
+    if (!(viaAllocation && date < istDateKey(now))) {
+      const gate = await checkMarkGate(db, session.collegeId, { uid: session.uid, role: session.role }, date,
+        lateMark ? "LATE" : offline ? "OFFLINE" : "LIVE", { startTime: windowCheck.startTime }, now);
+      if (!gate.ok) return NextResponse.json({ error: gate.message, code: gate.code }, { status: 403 });
     }
     // A period taken over through "Adjust / Swap a Class" (lib/classAdjustments): taught as the taker's own subject.
     const adjustedFrom = (windowCheck.slot as { adjustedFrom?: AdjustedFrom }).adjustedFrom ?? null;

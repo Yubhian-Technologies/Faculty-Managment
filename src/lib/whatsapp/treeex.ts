@@ -9,7 +9,8 @@ const TIMEOUT_MS = 15_000;
 const MAX_429_TRIES = 4;
 
 /** WhatsApp error codes that won't succeed on retry (recipient not on WhatsApp, outside 24h, variable mismatch, billing). */
-export const PERMANENT_WA_ERRORS = new Set(["131026", "131047", "132000", "130472"]);
+// 132005 = the message with its values filled in is over WhatsApp's 1,024 characters: resending the same text fails again.
+export const PERMANENT_WA_ERRORS = new Set(["131026", "131047", "132000", "130472", "132005"]);
 
 export class TreeexError extends Error {
   constructor(message: string, readonly status: number, readonly code: string, readonly detail?: unknown) { super(message); }

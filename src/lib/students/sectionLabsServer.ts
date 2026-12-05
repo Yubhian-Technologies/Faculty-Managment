@@ -71,16 +71,22 @@ export async function sectionLabPeriods(collegeId: string, section: Section & { 
     batchesOfSection(collegeId, section),
     col.collection("timetableSlots").where("sectionId", "==", section.id).get(),
   ]);
-  if (labs.length < 2) return { periods: [], batches };
+  // One lab is enough now: two faculty may take it in the same period (each a batch).
+  if (labs.length < 1) return { periods: [], batches };
   const labIds = new Set(labs.map((l) => l.subjectId));
   const slots = slotSnap.docs
     .map((d) => d.data() as TimetableSlot)
     .filter((s) => labIds.has(s.subjectId));
   const live = await activeSlotsOn(db, collegeId, slots, istDateKey(new Date()));
   const settings = await db.getAll(...labs.map((l) => col.collection(LAB_BATCH_SETTINGS).doc(labBatchSettingId(section.id, l.subjectId))));
-  const periodsBySubject = new Map(settings.filter((s) => s.exists).map((s) => [(s.data() as SectionLabBatchSetting).subjectId, (s.data() as SectionLabBatchSetting).batchByPeriod]));
+  const settingBySubject = new Map(settings.filter((s) => s.exists).map((s) => [(s.data() as SectionLabBatchSetting).subjectId, s.data() as SectionLabBatchSetting]));
   return {
-    periods: sideBySideLabPeriods(live, labs.map((l) => ({ ...l, batchByPeriod: periodsBySubject.get(l.subjectId) }))),
+    periods: sideBySideLabPeriods(live, labs.map((l) => ({
+      ...l,
+      batchWise: settingBySubject.has(l.subjectId) ? settingBySubject.get(l.subjectId)!.batchWise !== false : null,
+      batchByPeriod: settingBySubject.get(l.subjectId)?.batchByPeriod,
+      batchByPeriodFaculty: settingBySubject.get(l.subjectId)?.batchByPeriodFaculty,
+    }))),
     batches,
   };
 }

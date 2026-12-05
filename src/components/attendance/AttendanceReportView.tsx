@@ -1,5 +1,6 @@
 "use client";
 
+import { PermissionDialog } from "@/components/attendance/permissions/PermissionDialog";
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useState } from "react";
@@ -46,6 +47,8 @@ interface RosterEntry {
   // HOD-granted exception for this specific day (see "Permission" below) -
   // arriving at/before this time never counts as Late, even past 09:05.
   permittedCheckInTime?: string | null;
+  // Check In By of a standing Attendance Permission that covered the day (Faculty Attendance > Permissions).
+  permissionBy?: string | null;
   // The college's Late cut-off on that day (Attendance Timings); absent = 09:05.
   lateAfter?: string | null;
   // The reason an HOD/Principal/VP wrote when manually marking/correcting
@@ -289,16 +292,9 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   const [manualReason, setManualReason] = useState("");
   const [isMarking, setIsMarking] = useState(false);
 
-  // "Permission" (HOD-only, Faculty only - see check-in-permission/route.ts):
-  // excuses a specific late arrival time in advance of the person's OWN
-  // self-check-in, distinct from Mark above (which sets the check-in/out
-  // time directly on their behalf).
+  // "Permission": opens Faculty Attendance > Permissions' form for this person from the picked date
+  // (lib/attendance/attendancePermission.ts). Day-only permissions granted before it still read as before.
   const [permissionTarget, setPermissionTarget] = useState<RosterEntry | null>(null);
-  const [permissionTime, setPermissionTime] = useState("");
-  const [permissionReason, setPermissionReason] = useState("");
-  // Last day the permission covers (same as `date` = just that day).
-  const [permissionUntil, setPermissionUntil] = useState("");
-  const [isGrantingPermission, setIsGrantingPermission] = useState(false);
 
   const loadRoster = useCallback(async () => {
     setIsLoading(true);
@@ -358,45 +354,6 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
 
   function openPermissionDialog(row: RosterEntry) {
     setPermissionTarget(row);
-    setPermissionTime(row.permittedCheckInTime ?? "");
-    setPermissionReason("");
-    setPermissionUntil(date);
-  }
-
-  async function handleGrantPermission() {
-    if (!permissionTarget) return;
-    setIsGrantingPermission(true);
-    try {
-      const res = await fetch("/api/college/attendance/check-in-permission", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          facultyId: permissionTarget.uid,
-          date,
-          toDate: permissionUntil && permissionUntil > date ? permissionUntil : date,
-          permittedCheckInTime: permissionTime,
-          reason: permissionReason,
-        }),
-      });
-      const json = await res.json() as { error?: string; days?: number };
-      if (!res.ok) {
-        toast({ variant: "destructive", title: json.error ?? "Unable to grant permission" });
-        return;
-      }
-      const ranged = permissionUntil && permissionUntil > date;
-      toast({
-        title: `Check-in permission granted for ${permissionTarget.name}.`,
-        description: ranged
-          ? `${date} to ${permissionUntil} (${json.days ?? ""} days, Sundays left out): check-in up to ${permissionTime} won't count as late.`
-          : `${date} is excused - won't count as late no matter when they check in.`,
-      });
-      setPermissionTarget(null);
-      await loadRoster();
-    } catch {
-      toast({ variant: "destructive", title: "Unable to grant permission" });
-    } finally {
-      setIsGrantingPermission(false);
-    }
   }
 
   useEffect(() => {
@@ -453,7 +410,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   // (matching check-in-permission/route.ts's own rule) instead of Mark's
   // current-month/25th-cutoff window, which would wrongly block granting one
   // for today once the month passes the 25th.
-  const canGrantPermission = date >= todayISO();
+  const canGrantPermission = date >= todayISO() || canEditSelectedDate;
 
   const columns: Column<RosterEntry>[] = [
     { key: "name", header: "Faculty" },
@@ -504,9 +461,9 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
                   // reopening a dialog that would just re-submit the same
                   // thing. permittedCheckInTime is set by the grant and comes
                   // back on the reloaded roster.
-                  row.permittedCheckInTime ? (
+                  row.permittedCheckInTime || row.permissionBy ? (
                     <span className="inline-flex items-center gap-1 text-xs text-emerald-700">
-                      <Clock3 className="h-3.5 w-3.5" /> Permitted {row.permittedCheckInTime}
+                      <Clock3 className="h-3.5 w-3.5" /> Permitted {row.permittedCheckInTime || row.permissionBy}
                     </span>
                   ) : (
                     <Button variant="outline" size="sm" onClick={() => openPermissionDialog(row)}>
@@ -902,48 +859,13 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
       })()}
 
       {allowManualMark && (
-        <ConfirmDialog
+        <PermissionDialog
           open={!!permissionTarget}
           onOpenChange={(open) => { if (!open) setPermissionTarget(null); }}
-          title={`Grant check-in permission to ${permissionTarget?.name ?? "faculty"}?`}
-          description={`From ${date}. Each day in the range is excused - however late they actually check in, it won't count as Late (or toward the 3-late -> 0.5 Casual Leave deduction). They still check in themselves as normal; the time below is the agreed check-in time for those days.`}
-          confirmLabel="Grant"
-          loading={isGrantingPermission}
-          confirmDisabled={!permissionReason.trim() || !permissionTime}
-          onConfirm={() => void handleGrantPermission()}
-        >
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="permission-until">Until</Label>
-                <Input
-                  id="permission-until" type="date" value={permissionUntil || date} min={date}
-                  max={(() => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 61); return d.toISOString().slice(0, 10); })()}
-                  onChange={(e) => setPermissionUntil(e.target.value || date)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="permission-time">Permitted Check-In Time</Label>
-                <Input id="permission-time" type="time" value={permissionTime} onChange={(e) => setPermissionTime(e.target.value)} />
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {permissionUntil && permissionUntil > date
-                ? `Applies every day from ${date} to ${permissionUntil}, Sundays left out (at most 62 days).`
-                : "Only this day. Pick a later Until date to give the same time for several days."}
-            </p>
-            <div className="space-y-1.5">
-              <Label htmlFor="permission-reason">Reason (required)</Label>
-              <Textarea
-                id="permission-reason"
-                value={permissionReason}
-                onChange={(e) => setPermissionReason(e.target.value)}
-                rows={3}
-                placeholder="Reason for granting, for example: attending a family function in the morning."
-              />
-            </div>
-          </div>
-        </ConfirmDialog>
+          people={permissionTarget ? [{ uid: permissionTarget.uid, name: permissionTarget.name, department: permissionTarget.department ?? "", role: permissionTarget.role ?? "" }] : []}
+          preset={permissionTarget ? { uid: permissionTarget.uid, date } : null}
+          onSaved={() => void loadRoster()}
+        />
       )}
     </div>
   );

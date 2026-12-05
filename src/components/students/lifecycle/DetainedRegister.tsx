@@ -23,7 +23,7 @@ import { PlaceStudentsDialog } from "./PlaceStudentsDialog";
 
 const TABS: { key: RegisterTab; label: string; hint: string }[] = [
   { key: "TO_PLACE", label: "Detained - To Be Placed", hint: "Detained students stay in their section until the Class-Work End of the semester they were detained in, then leave its class list until placed in a junior batch." },
-  { key: "REPEATING", label: "Repeating", hint: "Detained students placed in a junior batch, repeating the year." },
+  { key: "REPEATING", label: "Repeating", hint: "Detained students placed in a junior batch, repeating the semester they missed." },
   { key: "DISCONTINUED", label: "Discontinued", hint: "Students who left the college. Their records are kept; they are in no class and their login is off." },
   { key: "REINSTATED", label: "Reinstated", hint: "Discontinued students taken back by the Principal." },
 ];

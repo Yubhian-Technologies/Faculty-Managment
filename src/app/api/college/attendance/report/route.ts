@@ -55,6 +55,8 @@ interface RosterEntry {
   // this together (see lib/attendance/lateStatus.ts's isLateCheckIn).
   permittedCheckInTime: string | null;
   lateAfter?: string | null;
+  /** Check In By of a standing Attendance Permission that covered the day. */
+  permissionBy?: string | null;
   registered: boolean;
   // The reason an HOD/Principal/VP wrote when manually marking/correcting
   // this record (see /api/college/attendance/manual), or the auto-generated
@@ -75,7 +77,7 @@ type EarlyOut = { reason: string; closingTime: string | null; withPermission: bo
 function earlyOutOf(rec: AttendanceRecord): EarlyOut | null {
   const e = rec.earlyCheckOut;
   if (!e) return null;
-  return { reason: e.reason ?? "", closingTime: e.closingTime ?? null, withPermission: !!e.permissionIds?.length, adjusted: !!e.adjustmentIds?.length };
+  return { reason: e.reason ?? "", closingTime: e.closingTime ?? null, withPermission: !!e.permissionIds?.length || !!(e as { attendancePermissionId?: string }).attendancePermissionId, adjusted: !!e.adjustmentIds?.length };
 }
 
 // Daily oversight roster: every PANEL_MEMBER in scope (HOD: own department +
@@ -146,6 +148,7 @@ export async function GET(request: Request) {
         checkInHow: CheckInHow | null;
         permittedCheckInTime: string | null;
         lateAfter?: string | null;
+        permissionBy?: string | null;
         lateReason: string | null;
         earlyOut?: EarlyOut | null;
         entry: RosterEntry;
@@ -163,6 +166,7 @@ export async function GET(request: Request) {
           checkInHow: checkInHowOf(rec),
           permittedCheckInTime: rec.permittedCheckInTime ?? null,
           lateAfter: (rec as { lateAfter?: string }).lateAfter ?? null,
+        permissionBy: (rec as { attendancePermission?: { checkInBy?: string | null } }).attendancePermission?.checkInBy ?? null,
           lateReason: rec.lateReason ?? null,
           earlyOut: earlyOutOf(rec),
           entry: rosterByUid.get(rec.facultyId)!,
@@ -180,6 +184,7 @@ export async function GET(request: Request) {
         p.entry.checkOutVerified = p.checkOutVerified;
         p.entry.permittedCheckInTime = p.permittedCheckInTime;
         p.entry.lateAfter = p.lateAfter;
+      p.entry.permissionBy = p.permissionBy ?? null;
         p.entry.remarks = p.remarks;
         p.entry.lateReason = p.lateReason;
         p.entry.earlyOut = p.earlyOut ?? null;
@@ -312,6 +317,7 @@ export async function GET(request: Request) {
       checkInHow: CheckInHow | null;
       permittedCheckInTime: string | null;
       lateAfter?: string | null;
+      permissionBy?: string | null;
       lateReason: string | null;
       earlyOut?: EarlyOut | null;
       entry: RosterEntry;
@@ -334,6 +340,7 @@ export async function GET(request: Request) {
         checkInHow: checkInHowOf(rec),
         permittedCheckInTime: rec.permittedCheckInTime ?? null,
         lateAfter: (rec as { lateAfter?: string }).lateAfter ?? null,
+        permissionBy: (rec as { attendancePermission?: { checkInBy?: string | null } }).attendancePermission?.checkInBy ?? null,
         lateReason: rec.lateReason ?? null,
           earlyOut: earlyOutOf(rec),
         entry: rosterByUid.get(rec.facultyId)!,
@@ -351,6 +358,7 @@ export async function GET(request: Request) {
       p.entry.checkOutVerified = p.checkOutVerified;
       p.entry.permittedCheckInTime = p.permittedCheckInTime;
       p.entry.lateAfter = p.lateAfter;
+      p.entry.permissionBy = p.permissionBy ?? null;
       p.entry.remarks = p.remarks;
       p.entry.lateReason = p.lateReason;
         p.entry.earlyOut = p.earlyOut ?? null;

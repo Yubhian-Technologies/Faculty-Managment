@@ -1,6 +1,6 @@
 "use client";
 
-import { cellFacultyLabel } from "@/lib/dashboard/hodDashboard";
+import { cellFacultyLabel, cellPartLabel } from "@/lib/dashboard/hodDashboard";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRight, BookOpenCheck, CalendarOff, Clock, UserCheck, UserX } from "lucide-react";
@@ -316,7 +316,9 @@ function CellDialog({ data, picked, onClose }: { data?: DayData; picked: { key: 
               <div key={l} className="rounded-lg border p-2"><p className="text-xs text-muted-foreground">{l}</p><p className="text-xl font-bold tabular-nums">{v}</p></div>
             ))}
           </div>
-          {(c.absent?.length ?? 0) > 0 && <div><p className="text-sm font-semibold">Absent</p><p className="text-sm text-muted-foreground">{c.absent!.map((a) => `${a.rollNumber} ${a.name}`).join(", ")}</p></div>}
+          {c.parts ? c.parts.map((x, i) => (
+            <div key={i}><p className="text-sm font-semibold">{cellPartLabel(x)}</p><p className="text-sm text-muted-foreground">{x.absent.length ? `Absent: ${x.absent.map((a) => `${a.rollNumber} ${a.name}`).join(", ")}` : "Everyone was present."}</p></div>
+          )) : (c.absent?.length ?? 0) > 0 && <div><p className="text-sm font-semibold">Absent</p><p className="text-sm text-muted-foreground">{c.absent!.map((a) => `${a.rollNumber} ${a.name}`).join(", ")}</p></div>}
           <div><p className="text-sm font-semibold">Class Work</p><p className={cn("text-sm", c.classWork ? "text-foreground" : "text-muted-foreground")}>{c.classWork || "Not recorded."}</p></div>
           {f && (
             <ul className="space-y-1 text-sm">

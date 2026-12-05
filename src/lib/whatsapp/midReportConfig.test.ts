@@ -48,3 +48,25 @@ describe("on / preview", () => {
     expect(text).not.toMatch(/\{\{\d\}\}/);
   });
 });
+
+describe("values chosen per college", () => {
+  const base = { enabled: true, templateName: "student_report", templateId: VWU_APPROVED_TEMPLATE.templateId, channelId: VWU_APPROVED_TEMPLATE.channelId, languageCode: "en_US" };
+  const eleven = Array.from({ length: 11 }, (_, i) => `v${i + 1}: {{${i + 1}}}`).join("\n");
+  it("an 11-value template saves when 11 values are chosen", () => {
+    const r = cleanMidReportConfig({ ...base, body: eleven, variables: ["studentName", "rollNumber", "section", "reportDate", "academicYear", "held", "attended", "percent", "subjectMarks", "classInCharge", "hodName"] });
+    expect(r.ok).toBe(true);
+  });
+  it("more {{n}} in the text than values chosen is refused with what to do", () => {
+    const r = cleanMidReportConfig({ ...base, body: eleven });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("{{9}} to {{11}}");
+  });
+  it("an unchosen value is refused by its number", () => {
+    const r = cleanMidReportConfig({ ...base, body: "{{1}} {{2}}", variables: ["studentName", ""] });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe("Choose what fills {{2}}.");
+  });
+  it("a setting saved before the choice reads as the original 8", () => {
+    expect(readMidReportConfig({ enabled: true }).variables).toEqual(["studentName", "rollNumber", "reportDate", "held", "attended", "percent", "midLabel", "subjectMarks"]);
+  });
+});

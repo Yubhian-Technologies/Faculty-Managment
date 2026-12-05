@@ -23,10 +23,25 @@ export interface ClassCell {
   total?: number;
   /** Those marked absent in it (for the cell's detail). */
   absent?: { name: string; rollNumber: string }[];
+  /**
+   * Two or more lists marked for the same section + period (split lab batches, each with its own subject / teacher):
+   * one entry each, so a cell never pairs one lab's subject with another lab's teacher. Absent for a single list.
+   */
+  parts?: CellPart[];
   /** A posted period (Day Report): students on duty, the class work recorded, and how it was posted. */
   onDuty?: number;
   classWork?: string;
   flags?: CellFlags;
+}
+
+/** One marked list in a period several marked (split lab batches). */
+export interface CellPart {
+  subject: string;
+  faculty: string;
+  batch?: string;
+  present: number;
+  total: number;
+  absent: { name: string; rollNumber: string }[];
 }
 
 /** How a posted period came to be (Day Report badges): late, offline, edited, adjusted, substitute, attendance only. */
@@ -59,12 +74,19 @@ export function mergeCell(a: ClassCell | undefined, b: ClassCell): ClassCell {
   return { ...pick, covered: a.covered || b.covered, ...(sharedWith.length ? { sharedWith } : {}) };
 }
 
+/** "Physics Lab (Batch 1) · A - 31/33" - one line per marked list of a split period. */
+export const cellPartLabel = (x: CellPart) => `${x.subject}${x.batch ? ` (${x.batch})` : ""} · ${x.faculty} - ${x.present}/${x.total}`;
+
+/** Who marked a posted period: each marker of a split period, else the one who marked it. */
+export const cellPosters = (cell: Pick<ClassCell, "faculty" | "parts">): string[] =>
+  cell.parts?.length ? [...new Set(cell.parts.map((x) => x.faculty).filter(Boolean))] : cell.faculty ? [cell.faculty] : [];
+
 /**
  * The name a class cell shows: a posted period = who marked it (the server puts them in `faculty`; with a lab
  * several teach, not whichever was timetabled first); otherwise every teacher timetabled in it ("A, B, C").
  */
-export function cellFacultyLabel(cell: Pick<ClassCell, "faculty" | "sharedWith" | "status">): string {
-  if (cell.status === "POSTED") return cell.faculty;
+export function cellFacultyLabel(cell: Pick<ClassCell, "faculty" | "sharedWith" | "status" | "parts">): string {
+  if (cell.status === "POSTED") return cell.parts?.length ? [...new Set(cell.parts.map((x) => x.faculty).filter(Boolean))].join(", ") : cell.faculty;
   return [cell.faculty, ...(cell.sharedWith ?? [])].filter(Boolean).join(", ");
 }
 

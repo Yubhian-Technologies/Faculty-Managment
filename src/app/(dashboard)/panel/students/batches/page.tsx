@@ -26,7 +26,9 @@ const UNASSIGNED = "__unassigned__";
 // StudentRecord.labBatch). The Faculty Incharge sets how many batches there are, then moves students
 // between them on a board: one column per batch plus "Unassigned". Moves are staged and saved together
 // with Update; deleting a batch takes effect straight away (its students become unassigned).
-// Only reaches sections this login is in charge of - enforced server-side on every write.
+// Only reaches sections this login manages - its class in-charge section, the course and year it is Timetable
+// Incharge for, or its HOD department - enforced server-side on every read and write. The same page is served at
+// /hod/students/batches and /college-staff/students/batches.
 export default function LabBatchesPage() {
   const [sections, setSections] = useState<Section[]>([]);
   const [students, setStudents] = useState<StudentRecord[]>([]);
@@ -50,14 +52,16 @@ export default function LabBatchesPage() {
   const [isSavingBatches, setIsSavingBatches] = useState(false);
   // Bumped on each reload so the lab list below re-reads the batches just saved.
   const [savedVersion, setSavedVersion] = useState(0);
+  // Bumped when a lab's batch-wise setting is saved: "Labs in the Same Period" reloads (it lists shared labs only
+  // for labs set to batch wise).
+  const [labModesVersion, setLabModesVersion] = useState(0);
 
   // Only the picked section's students are read - never the whole in-charge roster.
   async function loadStudentsOf(sec: Section | null) {
     if (!sec) { setStudents([]); return; }
     setIsLoadingStudents(true);
     try {
-      const qs = new URLSearchParams({ section: sec.name, year: String(sec.year) });
-      const res = await fetch(`/api/college/students?${qs}`);
+      const res = await fetch(`/api/college/section-lab-batches?sectionId=${encodeURIComponent(sec.id)}`);
       const d = (await res.json()) as { students?: StudentRecord[]; error?: string };
       if (!res.ok) throw new Error(d.error ?? "Failed");
       setStudents(d.students ?? []);
@@ -79,7 +83,7 @@ export default function LabBatchesPage() {
 
   function load() {
     setIsLoading(true);
-    fetch("/api/college/sections").then((r) => r.json() as Promise<{ sections: Section[] }>).then((d) => d.sections ?? [])
+    fetch("/api/college/section-lab-batch-settings/sections").then((r) => r.json() as Promise<{ sections: Section[] }>).then((d) => d.sections ?? [])
       .then((sec) => {
         setSections(sec);
         resetEdits();
@@ -318,7 +322,7 @@ export default function LabBatchesPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Lab Batches" description="Organise students from your assigned sections into lab batches (Batch 1, Batch 2, etc.) for practical sessions." />
+      <PageHeader title="Lab Batches" description="Organise students from your sections into lab batches (Batch 1, Batch 2, etc.) for practical sessions." />
 
       {!isLoading && sections.length === 0 ? (
         <Card>
@@ -338,7 +342,7 @@ export default function LabBatchesPage() {
                     <SelectTrigger><SelectValue placeholder="Select a section" /></SelectTrigger>
                     <SelectContent>
                       {sections.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>{s.name} (Year {s.year})</SelectItem>
+                        <SelectItem key={s.id} value={s.id}>{[s.courseName, s.department].filter(Boolean).join(" · ")}{s.courseName || s.department ? " · " : ""}Year {s.year} · Section {s.name}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -501,8 +505,8 @@ export default function LabBatchesPage() {
         </>
       )}
 
-      {sectionId && sections.length > 0 && <SectionLabBatchModes key={`${sectionId}-${savedVersion}`} sectionId={sectionId} />}
-      {sectionId && sections.length > 0 && <LabPeriodBatches key={`periods-${sectionId}-${savedVersion}`} sectionId={sectionId} />}
+      {sectionId && sections.length > 0 && <SectionLabBatchModes key={`${sectionId}-${savedVersion}`} sectionId={sectionId} onSaved={() => setLabModesVersion((v) => v + 1)} />}
+      {sectionId && sections.length > 0 && <LabPeriodBatches key={`periods-${sectionId}-${savedVersion}-${labModesVersion}`} sectionId={sectionId} />}
 
       <ConfirmDialog
         open={deleteTarget !== null}

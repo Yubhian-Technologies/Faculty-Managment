@@ -13,6 +13,7 @@ import { lateMarkDays } from "@/lib/studentAttendance/lateMarkServer";
 // GET -> { extraMinutes, canEdit, lateMarkDays, canEditLateMark }
 // PUT { extraMinutes } (College Admin only) -> { extraMinutes }
 // PUT { lateMarkDays } (Principal / VP, College Admin included) -> { lateMarkDays } - Late Marking (lib/studentAttendance/lateMark.ts)
+// PUT { requireCheckIn } (Principal / VP) -> { requireCheckIn } - Check-in for classes (lib/attendance/checkInRule.ts)
 
 function fail(err: unknown, tag: string) {
   const bad = badBodyResponse(err);
@@ -28,10 +29,14 @@ export async function GET() {
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "HOD");
     const db = getAdminDb();
-    const [extraMinutes, lateDays] = await Promise.all([postingExtraMinutes(db, session.collegeId), lateMarkDays(db, session.collegeId)]);
+    const [extraMinutes, lateDays, requireCheckIn] = await Promise.all([
+      postingExtraMinutes(db, session.collegeId), lateMarkDays(db, session.collegeId),
+      attendancePostingRef(db, session.collegeId).get().then((d) => (d.data() as { requireCheckIn?: unknown } | undefined)?.requireCheckIn === true),
+    ]);
     return NextResponse.json({
       extraMinutes, canEdit: session.realRole === "COLLEGE_ADMIN",
       lateMarkDays: lateDays, canEditLateMark: session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL",
+      requireCheckIn,
     });
   } catch (err) {
     return fail(err, "settings/attendance-posting GET");
@@ -41,7 +46,21 @@ export async function GET() {
 export async function PUT(request: Request) {
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
-    const raw = (await readJsonBody(request)) as { extraMinutes?: unknown; lateMarkDays?: unknown };
+    const raw = (await readJsonBody(request)) as { extraMinutes?: unknown; lateMarkDays?: unknown; requireCheckIn?: unknown };
+    // Check-in for classes (lib/attendance/checkInRule.ts): Principal / VP (College Admin included).
+    if (raw.requireCheckIn !== undefined && raw.extraMinutes === undefined && raw.lateMarkDays === undefined) {
+      if (typeof raw.requireCheckIn !== "boolean") return NextResponse.json({ error: "Choose on or off." }, { status: 400 });
+      const db = getAdminDb();
+      const ref = attendancePostingRef(db, session.collegeId);
+      const before = (await ref.get()).data()?.requireCheckIn === true;
+      const actor = ((await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get()).data() as { name?: string } | undefined)?.name ?? "";
+      await ref.set({ requireCheckIn: raw.requireCheckIn, requireCheckInUpdatedAt: new Date(), requireCheckInUpdatedBy: session.uid, requireCheckInUpdatedByName: actor }, { merge: true });
+      await writeAuditLogSafe(db, session.collegeId, {
+        action: "CHECK_IN_FOR_CLASSES_CHANGED", performedBy: session.uid, performedByName: actor, targetId: "attendancePosting",
+        details: { from: before, to: raw.requireCheckIn },
+      });
+      return NextResponse.json({ requireCheckIn: raw.requireCheckIn });
+    }
     if (raw.lateMarkDays !== undefined && raw.extraMinutes === undefined) {
       const days = cleanLateMarkDays(raw.lateMarkDays);
       if (days === null) return NextResponse.json({ error: `Enter whole days from 0 to ${MAX_LATE_MARK_DAYS}.` }, { status: 400 });

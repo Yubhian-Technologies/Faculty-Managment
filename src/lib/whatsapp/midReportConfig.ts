@@ -1,10 +1,12 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { DEFAULT_MID_REPORT_VARIABLES, MAX_MID_REPORT_VARIABLES, MID_REPORT_VALUE_KEYS, midReportValueLabel, sampleMidReportVariables, type MidReportValueKey } from "./midReport";
 
 // HOD WhatsApp Notifications (attendance + Mid marks) - each college's setup, set by the Super Admin (Settings >
 // HOD WhatsApp Notifications): on / off, and the college's APPROVED Treeex template (id + name + language), the
 // channel it sends from, and the template's header / body / footer text (shown to the HOD as the exact message - what
-// WhatsApp sends is its approved copy). colleges/{c}/settings/whatsappMidReport (+ history). The 8 values and their
-// order are fixed in code (lib/whatsapp/midReport.ts midReportVariables) - what Meta approved.
+// WhatsApp sends is its approved copy). colleges/{c}/settings/whatsappMidReport (+ history). `variables` = what fills
+// {{1}}, {{2}} ... in the college's approved order, picked from MID_REPORT_VALUES (lib/whatsapp/midReport.ts);
+// missing = the original 8 (name, Regd. No, date, held, attended, %, MID-n, subject marks).
 
 export interface MidReportConfig {
   enabled: boolean;
@@ -15,6 +17,8 @@ export interface MidReportConfig {
   header: string;
   body: string;
   footer: string;
+  /** What fills {{1}}, {{2}} ... in order (1-20 values). */
+  variables: MidReportValueKey[];
   updatedAt?: string;
   updatedByName?: string;
 }
@@ -27,6 +31,7 @@ export const VWU_APPROVED_TEMPLATE: Omit<MidReportConfig, "enabled" | "updatedAt
   languageCode: "en",
   header: "Student Academic Performance Report",
   footer: "Vishnu Women's University",
+  variables: [...DEFAULT_MID_REPORT_VARIABLES],
   body: `Dear Parent,
 
 This is the academic performance report of your ward {{1}} (Registration Number: {{2}}) for the current semester, as on {{3}}.
@@ -50,7 +55,7 @@ Regards,
 Vishnu Women's University`,
 };
 
-export const EMPTY_MID_REPORT_CONFIG: MidReportConfig = { enabled: false, templateName: "", templateId: "", channelId: "", languageCode: "en", header: "", body: "", footer: "" };
+export const EMPTY_MID_REPORT_CONFIG: MidReportConfig = { enabled: false, templateName: "", templateId: "", channelId: "", languageCode: "en", header: "", body: "", footer: "", variables: [...DEFAULT_MID_REPORT_VARIABLES] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/;
@@ -60,6 +65,7 @@ const LANGUAGE = /^[a-z]{2,3}(_[A-Z]{2})?$/;
 export function cleanMidReportConfig(raw: unknown): { ok: true; value: Omit<MidReportConfig, "updatedAt" | "updatedByName"> } | { ok: false; error: string } {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const s = (k: string, max: number) => String(r[k] ?? "").trim().slice(0, max);
+  const rawVars = Array.isArray(r.variables) ? r.variables.map(String) : [...DEFAULT_MID_REPORT_VARIABLES];
   const v = {
     enabled: r.enabled === true,
     templateName: s("templateName", 512),
@@ -69,7 +75,11 @@ export function cleanMidReportConfig(raw: unknown): { ok: true; value: Omit<MidR
     header: s("header", 60),
     body: String(r.body ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1024),
     footer: s("footer", 60),
+    variables: rawVars as MidReportValueKey[],
   };
+  if (!rawVars.length || rawVars.length > MAX_MID_REPORT_VARIABLES) return { ok: false, error: `Choose between 1 and ${MAX_MID_REPORT_VARIABLES} values.` };
+  const blank = rawVars.findIndex((k) => !MID_REPORT_VALUE_KEYS.includes(k as MidReportValueKey));
+  if (blank >= 0) return { ok: false, error: `Choose what fills {{${blank + 1}}}.` };
   const touched = v.enabled || v.templateName || v.templateId || v.channelId;
   if (!touched) return { ok: true, value: v };
   if (v.templateName && !TEMPLATE_NAME.test(v.templateName)) return { ok: false, error: "Enter the template name exactly as approved (small letters, numbers and _)." };
@@ -77,15 +87,22 @@ export function cleanMidReportConfig(raw: unknown): { ok: true; value: Omit<MidR
   if (v.channelId && !UUID.test(v.channelId)) return { ok: false, error: "The Channel ID must be the channel's UUID from Treeex." };
   if (!LANGUAGE.test(v.languageCode)) return { ok: false, error: "Enter a language code such as en or en_US." };
   if (v.body) {
-    const missing = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => !v.body.includes(`{{${n}}}`));
-    if (missing.length) return { ok: false, error: `The message text must contain {{1}} to {{8}} as approved - missing ${missing.map((n) => `{{${n}}}`).join(", ")}.` };
-    if (/\{\{(9|\d{2,})\}\}/.test(v.body)) return { ok: false, error: "The message text has a value after {{8}} - this message fills exactly 8." };
+    const n = rawVars.length;
+    const used = bodyVariableCount(v.body);
+    if (used > n) return { ok: false, error: `The message text uses up to {{${used}}}, but only ${n} value${n === 1 ? " is" : "s are"} chosen. Add a value for each of {{${n + 1}}} to {{${used}}}.` };
+    const missing = Array.from({ length: n }, (_, i) => i + 1).filter((i) => !v.body.includes(`{{${i}}}`));
+    if (missing.length) return { ok: false, error: `The message text must contain {{1}} to {{${n}}} as approved - missing ${missing.map((i) => `{{${i}}}`).join(", ")}.` };
   }
   if (v.enabled) {
     if (!v.templateName || !v.templateId || !v.channelId) return { ok: false, error: "To switch it on, enter the template name, Template ID and Channel ID." };
-    if (!v.body) return { ok: false, error: "To switch it on, enter the approved message text (with {{1}} to {{8}})." };
+    if (!v.body) return { ok: false, error: `To switch it on, enter the approved message text (with {{1}} to {{${rawVars.length}}}).` };
   }
   return { ok: true, value: v };
+}
+
+/** The highest {{n}} in a message text (0 = none). */
+export function bodyVariableCount(body: string): number {
+  return Math.max(0, ...[...body.matchAll(/\{\{(\d{1,2})\}\}/g)].map((m) => Number(m[1])));
 }
 
 /** The college's setting as stored, read safely. */
@@ -95,6 +112,7 @@ export function readMidReportConfig(raw: unknown): MidReportConfig {
   return {
     enabled: r.enabled === true, templateName: str("templateName"), templateId: str("templateId"), channelId: str("channelId"),
     languageCode: str("languageCode") || "en", header: str("header"), body: str("body"), footer: str("footer"),
+    variables: Array.isArray(r.variables) && r.variables.length ? (r.variables.map(String).filter((k) => MID_REPORT_VALUE_KEYS.includes(k as MidReportValueKey)) as MidReportValueKey[]) : [...DEFAULT_MID_REPORT_VARIABLES],
     ...(str("updatedAt") ? { updatedAt: str("updatedAt") } : {}), ...(str("updatedByName") ? { updatedByName: str("updatedByName") } : {}),
   };
 }
@@ -118,11 +136,9 @@ export const forgetMidReportConfig = (collegeId: string) => cache.delete(college
 
 /** The approved body with the 8 values filled in (the HOD's preview, the Super Admin's sample). */
 export function renderMidReportBody(body: string, vars: string[]): string {
-  return body.replace(/\{\{(\d)\}\}/g, (_, n: string) => vars[Number(n) - 1] ?? `{{${n}}}`);
+  return body.replace(/\{\{(\d{1,2})\}\}/g, (_, n: string) => vars[Number(n) - 1] ?? `{{${n}}}`);
 }
 
-/** The sample values the Super Admin's preview and test message use. */
-export const SAMPLE_MID_REPORT_VARIABLES = [
-  "K. Anjali", "26BV1A05A1", "04/12/2026", "198", "166", "83.84", "MID-1",
-  "Linear Algebra for AI: 43/50 | Physics for AI: 36/50 | English for Skill Enhancement: 44/50",
-];
+/** The sample values the Super Admin's preview and test message use (the original 8). */
+export const SAMPLE_MID_REPORT_VARIABLES = sampleMidReportVariables(DEFAULT_MID_REPORT_VARIABLES);
+export { midReportValueLabel, sampleMidReportVariables };

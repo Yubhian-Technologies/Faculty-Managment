@@ -97,7 +97,7 @@ type FormerStudent = StudentRecord & { id: string; formerMember: true };
 
 // Students who have left this section (detained and taken out, placed with a junior batch, discontinued), found by the
 // section they were in when it happened; `accept` decides which of them belong to the caller's list.
-async function loadFormerMembers(
+export async function loadFormerMembers(
   collegeRef: FirebaseFirestore.DocumentReference,
   identity: SectionIdentity,
   have: Set<string>,

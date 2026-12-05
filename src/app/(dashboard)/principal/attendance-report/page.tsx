@@ -1,6 +1,7 @@
 "use client";
 
 import { AttendanceReportView } from "@/components/attendance/AttendanceReportView";
+import { AttendanceWithPermissionsTabs } from "@/components/attendance/permissions/AttendanceWithPermissionsTabs";
 
 // "Attendance" = daily self check-in/out marking only, college-wide.
 // Reports/history/completion views live under the separate "Attendance
@@ -10,6 +11,7 @@ import { AttendanceReportView } from "@/components/attendance/AttendanceReportVi
 // separate tab.
 export default function PrincipalAttendanceReportPage() {
   return (
+    <AttendanceWithPermissionsTabs>
     <AttendanceReportView
       title="Attendance Report"
       description="Daily attendance across the college, verified by face and location."
@@ -19,5 +21,6 @@ export default function PrincipalAttendanceReportPage() {
       monthlyViewBasePath="/principal/attendance-report"
       importHref="/principal/attendance-import"
     />
+    </AttendanceWithPermissionsTabs>
   );
 }
