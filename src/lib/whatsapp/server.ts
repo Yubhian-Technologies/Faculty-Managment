@@ -29,6 +29,21 @@ export async function loadTemplates(db: Db): Promise<TemplateSettings> {
   const r = cleanTemplates((await templatesRef(db).get()).data()?.templates);
   return r.ok ? r.value : {};
 }
+
+/** A college's own templates (Super Admin > WhatsApp Templates > the college): colleges/{c}/settings/whatsappTemplates. */
+export const collegeTemplatesRef = (db: Db, c: string) => db.collection("colleges").doc(c).collection("settings").doc("whatsappTemplates");
+export async function loadCollegeTemplates(db: Db, collegeId: string): Promise<TemplateSettings> {
+  const r = cleanTemplates((await collegeTemplatesRef(db, collegeId).get()).data()?.templates);
+  return r.ok ? r.value : {};
+}
+/** What a college sends: its own template for a message, else the group default (the older all-colleges setting). */
+export function effectiveTemplates(own: TemplateSettings, group: TemplateSettings): TemplateSettings {
+  return Object.fromEntries(MESSAGE_KINDS.filter((k) => own[k] || group[k]).map((k) => [k, own[k] ?? group[k]])) as TemplateSettings;
+}
+export async function loadEffectiveTemplates(db: Db, collegeId: string, group?: TemplateSettings): Promise<TemplateSettings> {
+  const [own, g] = await Promise.all([loadCollegeTemplates(db, collegeId), group ? Promise.resolve(group) : loadTemplates(db)]);
+  return effectiveTemplates(own, g);
+}
 export async function loadCollegeSettings(db: Db, collegeId: string): Promise<CollegeWhatsappSettings> {
   return readCollegeSettings((await collegeSettingsRef(db, collegeId).get()).data());
 }
@@ -295,7 +310,7 @@ export async function runKind(db: Db, collegeId: string, kind: MessageKind, t: T
   let row: RunRow;
   try {
     const recipients: BatchRecipient[] = planned.map((p) => ({ to: p.to, name: p.name, variables: p.variables }));
-    const res = await sendBatch({ name: `${KIND_LABEL[kind]} ${date}`, template: t.template, languageCode: t.languageCode, recipients, idempotencyKey: key });
+    const res = await sendBatch({ name: `${KIND_LABEL[kind]} ${date}`, template: t.template, templateId: t.templateId, languageCode: t.languageCode, recipients, idempotencyKey: key });
     row = { ...base, status: "SENT", batchId: res.batchId, batchStatus: res.status || "running", open: true };
     // Consecutive absence: each streak alerted is recorded only now (Treeex accepted it), so a replayed run plans the same students.
     if (claimIds?.length) {
@@ -335,10 +350,10 @@ export async function pollRuns(db: Db, collegeId: string): Promise<number> {
 }
 
 /** One college's tick: each message that is due now, then the batches still running. */
-export async function sweepWhatsappCollege(db: Db, collegeId: string, templates: TemplateSettings, now = new Date()) {
+export async function sweepWhatsappCollege(db: Db, collegeId: string, group: TemplateSettings, now = new Date()) {
   const date = istDateKey(now);
   const clock = { date, time: istTimeHHMM(now), weekday: istDayOfWeek(now) };
-  const s = await loadCollegeSettings(db, collegeId);
+  const [s, templates] = await Promise.all([loadCollegeSettings(db, collegeId), loadEffectiveTemplates(db, collegeId, group)]);
   const ran: RunRow[] = [];
   for (const kind of MESSAGE_KINDS) {
     const t = templates[kind];

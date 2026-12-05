@@ -6,7 +6,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { treeexConfigured } from "@/lib/whatsapp/treeex";
 import { MESSAGE_KINDS } from "@/lib/whatsapp/rules";
-import { loadCollegeSettings, loadTemplates, planFor, sweepWhatsappCollege } from "@/lib/whatsapp/server";
+import { loadCollegeSettings, loadEffectiveTemplates, loadTemplates, planFor, sweepWhatsappCollege } from "@/lib/whatsapp/server";
 import { refreshOpenCampaigns } from "@/lib/whatsapp/midReportServer";
 
 // Every 15 minutes (functions/src/index.ts whatsappSweep, Bearer CRON_SECRET): each college's automatic WhatsApp
@@ -35,12 +35,12 @@ export async function POST(request: Request) {
     if (sp.get("dryRun") === "1") {
       const collegeId = sp.get("collegeId") ?? "";
       if (!collegeId) return NextResponse.json({ error: "Give the collegeId for a dry run." }, { status: 400 });
-      const s = await loadCollegeSettings(db, collegeId);
+      const [s, own] = await Promise.all([loadCollegeSettings(db, collegeId), loadEffectiveTemplates(db, collegeId, templates)]);
       const asked = sp.get("date") ?? "";
       const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : istDateKey();
       const out: Record<string, unknown> = {};
       for (const kind of MESSAGE_KINDS) {
-        const t = templates[kind] ?? { template: "(not set)", languageCode: "en", variables: [] };
+        const t = own[kind] ?? { template: "(not set)", languageCode: "en", variables: [] };
         const p = await planFor(db, collegeId, kind, t, s, date);
         out[kind] = { students: p.students, messages: p.planned.length, noNumber: p.noNumber, sample: p.planned.slice(0, 5).map((x) => ({ rollNumber: x.rollNumber, to: x.to.replace(/\d(?=\d{4})/g, "X"), variables: x.variables })) };
       }
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
       const n = await refreshOpenCampaigns(db, c.id).catch((e) => { console.error("[cron/whatsapp] campaigns", c.id, (e as Error).message); return 0; });
       if (n) tracked[c.id] = n;
     }
-    if (!Object.keys(templates).length) return NextResponse.json({ skipped: "No WhatsApp templates set", tracked });
+    // Each college's own templates (else the group default) are read per college in sweepWhatsappCollege.
     const colleges = await db.collection("colleges").select().get();
     const results: Record<string, unknown> = {};
     const failed: string[] = [];

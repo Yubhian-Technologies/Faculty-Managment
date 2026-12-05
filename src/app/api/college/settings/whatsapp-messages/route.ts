@@ -7,7 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { treeexConfigured } from "@/lib/whatsapp/treeex";
 import { cleanCollegeSettings, MESSAGE_KINDS } from "@/lib/whatsapp/rules";
-import { collegeSettingsRef, loadCollegeSettings, loadTemplates, runsCol } from "@/lib/whatsapp/server";
+import { collegeSettingsRef, loadCollegeSettings, loadEffectiveTemplates, runsCol } from "@/lib/whatsapp/server";
 
 // Settings > WhatsApp Messages to Parents (lib/whatsapp). The College Admin switches each message on and sets when it
 // goes; the Principal / VP see it. GET -> { settings, canEdit, configured, templates: {kind: name}, runs (last 14) }.
@@ -29,7 +29,7 @@ export async function GET() {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL");
     const db = getAdminDb();
     const [settings, templates, runs] = await Promise.all([
-      loadCollegeSettings(db, session.collegeId), loadTemplates(db),
+      loadCollegeSettings(db, session.collegeId), loadEffectiveTemplates(db, session.collegeId),
       runsCol(db, session.collegeId).orderBy("startedAt", "desc").limit(14).get(),
     ]);
     return NextResponse.json({
