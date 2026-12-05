@@ -1,5 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { canHodEditDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
+import { facultyManageableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import { isHodOrUnitHead } from "@/lib/attendance/collegeStaffUnits";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
@@ -7,7 +7,8 @@ import { ROLE_DASHBOARD_PATHS } from "@/types/core";
 import { officeOnlySetOrNone } from "@/lib/faculty/officeOnly";
 import { addDays, weekdayOf } from "./attendancePermission";
 
-// Who may give whom an Attendance Permission: the HOD - faculty (PANEL_MEMBER) of their departments; the Principal /
+// Who may give whom an Attendance Permission: the HOD - faculty (PANEL_MEMBER) of their OWN department and its
+// sub-departments (facultyManageableDepartmentNames - never a branch they only coordinate); the Principal /
 // VP (College Admin included) - any faculty member, an HOD or a unit head.
 
 export interface Person { uid: string; name: string; department: string; role: string }
@@ -20,7 +21,7 @@ export async function grantScope(db: Firestore, collegeId: string, session: { ui
 
 export function canGrantTo(session: { uid: string; role: string }, scope: Scope | null, target: { uid?: string; role?: string; department?: string }): boolean {
   if (target.uid && target.uid === session.uid) return false; // never to oneself
-  if (session.role === "HOD") return target.role === "PANEL_MEMBER" && !!scope && canHodEditDepartment(scope, target.department ?? "");
+  if (session.role === "HOD") return target.role === "PANEL_MEMBER" && inOwnDepartments(scope, target.department);
   if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
     return target.role === "PANEL_MEMBER" || isHodOrUnitHead(target as { role?: string; department?: string });
   }
@@ -41,11 +42,16 @@ export async function grantablePeople(db: Firestore, collegeId: string, session:
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Whose permissions the caller sees in the list: the HOD - their departments' faculty (and what they gave); the
+/** The HOD's own department + sub-departments (the same faculty as their daily attendance list). */
+function inOwnDepartments(scope: Scope | null, department: string | undefined): boolean {
+  return !!scope && !!department && facultyManageableDepartmentNames(scope).includes(department);
+}
+
+/** Whose permissions the caller sees in the list: the HOD - their own departments' faculty; the
  *  Principal / VP - everyone. */
 export function canSeePermission(session: { uid: string; role: string }, scope: Scope | null, p: { department: string; role: string; grantedBy: string }): boolean {
   if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") return true;
-  return p.grantedBy === session.uid || (p.role === "PANEL_MEMBER" && !!scope && canHodEditDepartment(scope, p.department));
+  return p.role === "PANEL_MEMBER" && inOwnDepartments(scope, p.department);
 }
 
 /** For the Check Out From warning: the person's classes that run after that time on the permission's weekdays (each
