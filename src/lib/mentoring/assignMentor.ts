@@ -1,3 +1,4 @@
+import { OFFICE_ONLY_MESSAGE } from "@/lib/faculty/officeOnly";
 import type { Firestore } from "firebase-admin/firestore";
 import { facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
@@ -65,6 +66,10 @@ export async function resolveMentorForHod(
   if (!fac) return { ok: false, status: 404, error: "Mentor not found" };
   if (!(AVAILABLE_FACULTY_STATUSES as string[]).includes(fac.status ?? "")) {
     return { ok: false, status: 400, error: "This faculty member is no longer available to mentor" };
+  }
+  // Office-Only Faculty don't mentor (lib/faculty/officeOnly.ts).
+  if ((facDoc.data() as { officeOnly?: { reason?: string } }).officeOnly?.reason) {
+    return { ok: false, status: 400, error: OFFICE_ONLY_MESSAGE(facultyDisplayName(fac)) };
   }
   if (facultyManageableDepartmentNames(scope).includes(fac.department ?? "")) {
     return { ok: true, name: facultyDisplayName(fac), otherDepartment: false, covers: everyone };

@@ -297,10 +297,11 @@ export async function GET(request: Request) {
     const fullRanges = JSON.stringify(freeWithin([]));
 
     const faculty = facultySnap.docs
-      .map((d) => ({ id: d.id, ...d.data() }) as { id: string; userUid?: string; legalName?: string; status?: string; department?: string; employeeId?: string })
+      .map((d) => ({ id: d.id, ...d.data() }) as { id: string; userUid?: string; legalName?: string; status?: string; department?: string; employeeId?: string; officeOnly?: { reason?: string } })
       // ON_LEAVE is a manual flag with no dates, so it no longer excludes on its
       // own - real approved leave on the chosen date does (leaveByUid).
-      .filter((f) => (isFacultyAvailable(f.status) || f.status === "ON_LEAVE")
+      // Office-Only Faculty (lib/faculty/officeOnly.ts) never cover classes, so they are never "free faculty".
+      .filter((f) => (isFacultyAvailable(f.status) || f.status === "ON_LEAVE") && !f.officeOnly?.reason
         && (!hodDepartments || hodDepartments.has(f.department ?? ""))
         && (!departmentScope || departmentScope.has(f.department ?? "")))
       .map((f) => {

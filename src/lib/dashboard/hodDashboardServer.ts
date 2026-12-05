@@ -169,7 +169,8 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
   const faculty = new Map<string, FacultyMember & { id: string }>();
   for (const d of deptFacultySnap?.docs ?? []) {
     const f = { ...(d.data() as FacultyMember), id: d.id };
-    if (isFacultyAvailable(f.status)) faculty.set(d.id, f);
+    // Office-Only Faculty (lib/faculty/officeOnly.ts) belong to the College Office: not on an HOD's dashboard.
+    if (isFacultyAvailable(f.status) && (college || !(f as { officeOnly?: { reason?: string } }).officeOnly?.reason)) faculty.set(d.id, f);
   }
   const teaching = new Set<string>();
   for (const s of assignmentSnaps) for (const d of s.docs) {

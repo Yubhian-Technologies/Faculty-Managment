@@ -57,6 +57,8 @@ interface RosterEntry {
   lateAfter?: string | null;
   /** Check In By of a standing Attendance Permission that covered the day. */
   permissionBy?: string | null;
+  /** Office-Only Faculty (lib/faculty/officeOnly.ts) - badged on the college-wide report. */
+  officeOnly?: boolean;
   registered: boolean;
   // The reason an HOD/Principal/VP wrote when manually marking/correcting
   // this record (see /api/college/attendance/manual), or the auto-generated
@@ -241,18 +243,22 @@ export async function GET(request: Request) {
     const uidToFacultyMemberId = new Map<string, string>();
     const uidToRegistered = new Map<string, boolean>();
     const uidToRegisteredAt = new Map<string, Date | null>();
+    const officeOnlyUids = new Set<string>();
     for (const doc of facultyMembersSnap.docs) {
-      const fm = doc.data() as { userUid?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
+      const fm = doc.data() as { userUid?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp; officeOnly?: { reason?: string } };
       if (!fm.userUid) continue;
+      if (fm.officeOnly?.reason) officeOnlyUids.add(fm.userUid);
       uidToFacultyMemberId.set(fm.userUid, doc.id);
       uidToRegistered.set(fm.userUid, Array.isArray(fm.faceEmbedding) && fm.faceEmbedding.length > 0);
       uidToRegisteredAt.set(fm.userUid, fm.faceRegisteredAt ? fm.faceRegisteredAt.toDate() : null);
     }
 
     const usersSnap = await usersQuery.get();
-    const roster: RosterEntry[] = usersSnap.docs.map((d) => {
+    // Office-Only Faculty (lib/faculty/officeOnly.ts) are the College Office's: not on the HOD's roster, badged elsewhere.
+    const roster: RosterEntry[] = usersSnap.docs.filter((d) => session.role !== "HOD" || !officeOnlyUids.has(d.id)).map((d) => {
       const u = d.data() as { name?: string; department?: string };
       return {
+        ...(officeOnlyUids.has(d.id) ? { officeOnly: true } : {}),
         uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "PANEL_MEMBER" as const,
         status: "NOT_MARKED", checkIn: null, checkOut: null, checkInVerified: false, checkOutVerified: false,
         permittedCheckInTime: null,

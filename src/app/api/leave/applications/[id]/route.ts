@@ -10,6 +10,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { FieldValue } from "firebase-admin/firestore";
 import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
 import { NextResponse } from "next/server";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -553,6 +554,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         }
         if (tooLong || tooMuchLop) approverStage = "PRINCIPAL";
       }
+      // Office-Only Faculty (lib/faculty/officeOnly.ts): their leave skips the HOD and goes to the Principal.
+      if (approverStage === "HOD" && await officeOnlyBlock(db, session.collegeId, { uid: req.uid })) approverStage = "PRINCIPAL";
       const postAcceptanceStatus = approverStageToStatus(approverStage);
 
       // Rebuilt from scratch rather than diffed against the old picks - since

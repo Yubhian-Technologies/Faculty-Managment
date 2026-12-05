@@ -4,6 +4,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { claimSectionKey, isSectionKeyTaken } from "@/lib/sections/sectionKeys";
 import { getSectionStudentCounts } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -712,6 +713,10 @@ export async function POST(request: Request) {
     // The Class Incharge picker supplies a FacultyMember doc id, but this field
     // is read by comparing against the login uid — resolve it now so the two
     // stay in sync (see resolveFacultyMemberId.ts).
+    if (body.facultyInchargeUid) {
+      const officeOnly = await officeOnlyBlock(db, session.collegeId, { facultyId: body.facultyInchargeUid });
+      if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
+    }
     const facultyInchargeUid = body.facultyInchargeUid
       ? await resolveLoginUidForFacultyMember(db, session.collegeId, body.facultyInchargeUid)
       : null;
