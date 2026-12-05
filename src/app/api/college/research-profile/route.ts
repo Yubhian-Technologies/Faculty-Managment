@@ -7,7 +7,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { holdsRole } from "@/lib/roles/seatRoles";
 import { wantsWholeCollege } from "@/lib/research/listScope";
-import { notifyRole } from "@/lib/notify";
+import { isVisibleToRnD, notifyReviewer, resolveSubmissionRoute, routeFields } from "@/lib/research/coordinatorReview";
 import { buildEditTrail, summarizeFieldChanges } from "@/lib/research/changeTracking";
 import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { resolveOwnerDesignation } from "@/lib/publications/resolveOwnerDesignation";
@@ -27,11 +27,14 @@ export async function GET(request: Request) {
     // R&D sees every submission on its review page, which asks for it; the
     // same endpoint answers the caller's own My Work module page, and there
     // they get only their own (see wantsWholeCollege). (there's exactly one doc, keyed by their uid).
-    const query = wantsWholeCollege(request, holdsRole(session, "R_AND_D"))
-      ? coll
-      : coll.where("uid", "==", session.uid);
+    const wholeCollege = wantsWholeCollege(request, holdsRole(session, "R_AND_D"));
+    const query = wholeCollege ? coll : coll.where("uid", "==", session.uid);
     const snap = await query.get();
-    const requests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // A record still with the department's coordinator, or sent back to its
+    // owner, is not R&D's to see yet - only the owner's own read shows it.
+    const requests = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((r) => !wholeCollege || isVisibleToRnD((r as { status?: string }).status));
 
     return NextResponse.json({ requests });
   } catch (err) {
@@ -76,9 +79,12 @@ export async function POST(request: Request) {
     };
 
     const now = new Date();
-    // Every submission is verified, R&D's own included - they approve it for
-    // themselves from the review page. See resolveSubmissionRoute.
-    const status: PublicationStatus = "PENDING";
+    // Two-step verification: the submitter's own department R&D Coordinator
+    // checks it first, then R&D. Every submission is verified, R&D's own
+    // included - they approve it for themselves from the review page. See
+    // resolveSubmissionRoute for the cases that skip the coordinator step.
+    const route = await resolveSubmissionRoute(db, session.collegeId, session.uid, holdsRole(session, "R_AND_D"));
+    const status: PublicationStatus = route.status;
 
     // An already-verified record that is edited carries exactly what changed
     // (field, verified value, new value) so the reviewer sees it again.
@@ -97,6 +103,7 @@ export async function POST(request: Request) {
       ...(ownerDesignation ? { ownerDesignation } : {}),
       ...fields,
       status,
+      ...routeFields(route),
       ...trail.updates,
       createdAt: existing.exists ? (existing.data() as { createdAt?: unknown }).createdAt ?? now : now,
       updatedAt: now,
@@ -105,16 +112,17 @@ export async function POST(request: Request) {
     await writeAuditLogSafe(db, session.collegeId, { action: existing.exists ? "RD_RESEARCH_PROFILE_UPDATED" : "RD_RESEARCH_PROFILE_CREATED", performedBy: session.uid, performedByName: owner?.name ?? "Unknown", targetId: session.uid, details: { uid: session.uid, orcidId: fields.orcidId } });
 
     // The values reach the faculty profile only once R&D approves (the
-    // approval route calls applyResearchProfileFields) - never on submission.
-    await notifyRole(
-      db, session.collegeId, "R_AND_D",
-      "RESEARCH_PROFILE_PENDING_VERIFICATION",
-      trail.reopened ? "Research profile edited after verification - re-verification needed" : "Research profile submitted for verification",
-      trail.reopened
+    // approval route calls applyResearchProfileFields) - never on submission,
+    // and never on the coordinator's forward either: both steps must pass.
+    // Whoever reviews next is told - the coordinator, or R&D when there is none.
+    await notifyReviewer(db, session.collegeId, route, {
+      type: "RESEARCH_PROFILE_PENDING_VERIFICATION",
+      title: trail.reopened ? "Research profile edited after verification - re-verification needed" : "Research profile submitted for verification",
+      message: trail.reopened
         ? `${owner?.name ?? "A staff member"} edited their verified researcher IDs - changed: ${summarizeFieldChanges(trail.changes)}`
         : `${owner?.name ?? "A staff member"} submitted their researcher IDs for verification`,
-      "/r-and-d/research-profiles"
-    );
+      rndLink: "/r-and-d/research-profiles",
+    });
 
     return NextResponse.json({ ok: true, status });
   } catch (err) {
