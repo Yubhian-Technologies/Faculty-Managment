@@ -117,3 +117,32 @@ describe("whatsapp rules", () => {
     expect(readCollegeSettings({}).MONTHLY_STATEMENT).toEqual({ enabled: false, time: "10:00", dayOfMonth: 1 });
   });
 });
+
+describe("templates per college: Template ID, Channel ID, approved text", async () => {
+  const { cleanTemplates, renderTemplateBody, VWU_TEMPLATE_TEXT, DEFAULT_TEMPLATES } = await import("./rules");
+  const { effectiveTemplates } = await import("./server");
+  const ID = "0c484536-7390-401e-855a-cfe2ccfe24ec";
+  const CH = "618e486b-7d85-442c-8b26-d654e9fc2564";
+  const vwu = { ...DEFAULT_TEMPLATES.ABSENT_TODAY, ...VWU_TEMPLATE_TEXT.ABSENT_TODAY! };
+
+  it("keeps IDs and text; the approved VWU text passes the {{n}} check", () => {
+    const r = cleanTemplates({ ABSENT_TODAY: { ...vwu, templateId: ID.toUpperCase(), channelId: CH } });
+    expect(r.ok && r.value.ABSENT_TODAY).toMatchObject({ template: "period_wise_absence_alert_v1", templateId: ID, channelId: CH, header: "Daily Attendance Alert" });
+  });
+  it("refuses a bad UUID, and text that doesn't match the values", () => {
+    expect(cleanTemplates({ ABSENT_TODAY: { ...vwu, templateId: "abc" } }).ok).toBe(false);
+    expect(cleanTemplates({ ABSENT_TODAY: { ...vwu, body: "Hi {{1}} {{9}}" } }).ok).toBe(false);
+    expect(cleanTemplates({ ABSENT_TODAY: { ...vwu, body: "Hi {{1}}" } }).ok).toBe(false);
+  });
+  it("preview fills the values in order", () => {
+    expect(renderTemplateBody("{{1}} was absent on {{2}}", ["Anjali", "04/12/2026"])).toBe("Anjali was absent on 04/12/2026");
+  });
+  it("a college's own template wins; otherwise the group default", () => {
+    const group = { ABSENT_TODAY: { template: "g", languageCode: "en", variables: [] }, LOW_ATTENDANCE: { template: "g2", languageCode: "en", variables: [] } };
+    const own = { ABSENT_TODAY: { template: "own", languageCode: "en", variables: [], templateId: ID } };
+    const e = effectiveTemplates(own, group);
+    expect(e.ABSENT_TODAY?.template).toBe("own");
+    expect(e.LOW_ATTENDANCE?.template).toBe("g2");
+    expect(e.MONTHLY_STATEMENT).toBeUndefined();
+  });
+});

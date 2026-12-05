@@ -76,10 +76,33 @@ export const DEFAULT_TEMPLATES: Record<MessageKind, { template: string; language
   MONTHLY_STATEMENT: { template: "monthly_attendance_statement", languageCode: "en", variables: ["studentName", "regdNo", "classLabel", "section", "monthAttended", "monthHeld", "monthLabel", "monthPct", "semesterPct", "collegeName"] },
 };
 
-export interface TemplateSetting { template: string; languageCode: string; variables: string[] }
+/** One message's approved template. Per college (colleges/{c}/settings/whatsappTemplates), else the group default
+ *  (systemSettings/whatsapp). `templateId` (Treeex UUID) is what is sent when set - no name lookup in the workspace;
+ *  `channelId` is used by the test send (a bulk send goes out from the workspace's active number); header / body /
+ *  footer are the approved text, for the preview only (WhatsApp sends its approved copy). */
+export interface TemplateSetting {
+  template: string; languageCode: string; variables: string[];
+  templateId?: string; channelId?: string; header?: string; body?: string; footer?: string;
+}
 export type TemplateSettings = Partial<Record<MessageKind, TemplateSetting>>;
 
 const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The approved text with values filled in (the preview). */
+export function renderTemplateBody(body: string, vars: string[]): string {
+  return body.replace(/\{\{(\d{1,2})\}\}/g, (_, n: string) => vars[Number(n) - 1] ?? `{{${n}}}`);
+}
+
+/** The approved Period-wise Absence Alert text as registered (VWU) - "Use Approved VWU Template" fills it. */
+export const VWU_TEMPLATE_TEXT: Partial<Record<MessageKind, { template: string; header: string; body: string; footer: string }>> = {
+  ABSENT_TODAY: {
+    template: "period_wise_absence_alert_v1",
+    header: "Daily Attendance Alert",
+    footer: "This is an automated message.",
+    body: "Dear Parent,\n\nThis is to inform you that your ward {{1}} (Regd. No: {{2}}), {{3}}, Section {{4}}, was absent for {{5}} class(es) on {{6}}.\n\nAbsent periods: {{7}}\n\nKindly ensure your ward attends classes regularly. For any queries, please contact the class in-charge.\n\nRegards,\n{{8}}\n\nThank you.",
+  },
+};
 const LANGUAGE = /^[a-z]{2,3}(_[A-Z]{2})?$/;
 
 /** The Super Admin's template list, checked. Returns the problem, or the cleaned value. */
@@ -98,7 +121,26 @@ export function cleanTemplates(raw: unknown): { ok: true; value: TemplateSetting
     const bad = variables.find((v) => !allowed.has(v));
     if (bad) return { ok: false, error: `${KIND_LABEL[kind]}: "${bad}" is not a value this message can fill.` };
     if (variables.length > 10) return { ok: false, error: `${KIND_LABEL[kind]}: at most 10 variables.` };
-    value[kind] = { template, languageCode, variables };
+    const opt = (k: string, max: number) => String((t as Record<string, unknown>)[k] ?? "").trim().slice(0, max);
+    const templateId = opt("templateId", 64).toLowerCase();
+    const channelId = opt("channelId", 64).toLowerCase();
+    if (templateId && !UUID.test(templateId)) return { ok: false, error: `${KIND_LABEL[kind]}: the Template ID must be the template's UUID from Treeex (Templates).` };
+    if (channelId && !UUID.test(channelId)) return { ok: false, error: `${KIND_LABEL[kind]}: the Channel ID must be the channel's UUID from Treeex (Channels).` };
+    const header = opt("header", 60);
+    const footer = opt("footer", 60);
+    const body = String((t as Record<string, unknown>).body ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1024);
+    if (body) {
+      const n = variables.length;
+      const used = Math.max(0, ...[...body.matchAll(/\{\{(\d{1,2})\}\}/g)].map((m) => Number(m[1])));
+      if (used > n) return { ok: false, error: `${KIND_LABEL[kind]}: the message text uses up to {{${used}}}, but only ${n} value${n === 1 ? " is" : "s are"} chosen.` };
+      const missing = Array.from({ length: n }, (_, i) => i + 1).filter((i) => !body.includes(`{{${i}}}`));
+      if (missing.length) return { ok: false, error: `${KIND_LABEL[kind]}: the message text must contain {{1}} to {{${n}}} as approved - missing ${missing.map((i) => `{{${i}}}`).join(", ")}.` };
+    }
+    value[kind] = {
+      template, languageCode, variables,
+      ...(templateId ? { templateId } : {}), ...(channelId ? { channelId } : {}),
+      ...(header ? { header } : {}), ...(body ? { body } : {}), ...(footer ? { footer } : {}),
+    };
   }
   return { ok: true, value };
 }
