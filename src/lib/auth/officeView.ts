@@ -7,6 +7,7 @@
 export const OFFICE_VIEW_PAGES = [
   "/principal",
   "/principal/day-report",
+  "/principal/monthly-report",
   "/principal/faculty",
   "/principal/attendance-report",
   "/principal/attendance-reports",

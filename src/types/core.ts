@@ -3254,6 +3254,9 @@ export interface StudentDepartmentHistoryEntry {
 
 export type NotificationType =
   | "COLLEGE_EMAIL_CHANGED"
+  // Monthly Department Report (types/monthlyReport.ts)
+  | "MONTHLY_REPORT_SUBMITTED"
+  | "MONTHLY_REPORT_REOPENED"
   // Detained / discontinued students (lib/students/lifecycleServer.ts)
   | "STUDENT_DETAINED"
   | "STUDENT_DETAINED_PLACED"
@@ -3411,6 +3414,10 @@ export type AuditAction =
   // HIRING_DECISION_MADE/DOCUMENTS_VERIFIED/JOINING_LETTER_UPLOADED all log targetId as
   // the CandidateApplication id (not the Candidate id) since that's where this state lives.
   | "VACANCY_REQUEST_CREATED"
+  // Monthly Department Report (types/monthlyReport.ts)
+  | "MONTHLY_REPORT_SUBMITTED"
+  | "MONTHLY_REPORT_SECTIONS_CHANGED"
+  | "MONTHLY_REPORT_REOPENED"
   | "VACANCY_REQUEST_APPROVED"
   | "VACANCY_REQUEST_REJECTED"
   | "VACANCY_REQUEST_DELETED"
