@@ -22,6 +22,7 @@ import {
 import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDialog";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { PhoneCheckInCard } from "@/components/attendance/PhoneCheckInCard";
+import { MyAttendancePermission } from "@/components/attendance/permissions/MyAttendancePermission";
 import { toast } from "@/hooks/useToast";
 import { formatDate, toDate } from "@/lib/utils";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
@@ -370,6 +371,7 @@ export default function HODAttendancePage() {
         </Card>
       )}
 
+      <MyAttendancePermission />
       <PhoneCheckInCard onChanged={() => void loadFaceRegistration()} />
 
       {dialogMode && (

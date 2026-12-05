@@ -9,9 +9,10 @@ import { isManualEditWindowOpen, MANUAL_EDIT_WINDOW_CLOSED_MESSAGE } from "@/lib
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, isHodOrUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { collegeLateAfter } from "@/lib/attendance/attendanceTimingsServer";
-import { recordLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
+import { recordLateCheckIn, reverseLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
 import { isOnApprovedLeaveToday } from "@/lib/leave/leaveStatusToday";
 import { resolveCheckInPermission } from "@/lib/attendance/checkInPermission";
+import { applyPermission, permissionOn } from "@/lib/attendance/attendancePermissionServer";
 import { istDateFromParts, istMidnightUTC } from "@/lib/attendance/istTime";
 import { ROLE_DASHBOARD_PATHS } from "@/types/core";
 import { notify } from "@/lib/notify";
@@ -178,10 +179,16 @@ export async function POST(request: Request) {
       updatedAt: now,
     };
     // The day's Late cut-off: the one already on the record, else the college's Attendance Timings now.
-    const lateAfter = checkIn ? ((existing as { lateAfter?: string } | undefined)?.lateAfter ?? await collegeLateAfter(db, session.collegeId)) : undefined;
+    // A first mark of the day reads the person's standing Attendance Permission (its Check In By is the cut-off).
+    const existingLateAfter = (existing as { lateAfter?: string } | undefined)?.lateAfter;
+    const firstMark = checkIn && !existingLateAfter
+      ? applyPermission(await collegeLateAfter(db, session.collegeId), await permissionOn(db, session.collegeId, facultyId, docSuffix))
+      : null;
+    const lateAfter = checkIn ? (existingLateAfter ?? firstMark!.lateAfter) : undefined;
     if (checkIn) {
       update.checkIn = checkIn;
       update.lateAfter = lateAfter;
+      if (firstMark?.snapshot) update.attendancePermission = firstMark.snapshot;
       if (permittedCheckInTime) update.permittedCheckInTime = permittedCheckInTime;
     }
     if (checkOut) update.checkOut = checkOut;
@@ -203,11 +210,8 @@ export async function POST(request: Request) {
       // campus), so the same "3 late check-ins -> 0.5 CL" rule the live
       // check-in route enforces (see lib/leave/lateAttendancePenalty.ts)
       // should apply exactly as if they'd checked in themselves. Never
-      // applied when correcting an EXISTING record's time (existing is
-      // truthy) - that check-in was already evaluated once, whether live or
-      // via an earlier manual mark, and recordLateCheckIn has no way to
-      // undo a wrongly-applied penalty, so re-evaluating on every edit would
-      // risk double-counting the same day.
+      // A correction of an EXISTING record's time is reconciled below instead
+      // (counted once, or taken back with reverseLateCheckIn).
       if (checkIn && isLateCheckIn(checkIn, permittedCheckInTime, lateAfter)) {
         try {
           await recordLateCheckIn(db, session.collegeId, facultyId, target.name ?? "", target.department ?? "", docDate);
@@ -219,6 +223,21 @@ export async function POST(request: Request) {
       }
     } else {
       await recordRef.update(update);
+      // A corrected check-in time can change whether the day is late: the "3 late -> 0.5 CL" count follows it (added,
+      // or taken back with its deduction). Only a day the count already saw (a self / HOD check-in, never an import,
+      // never one a leave already excused) can be taken back, so nothing is counted twice.
+      if (checkIn && checkIn !== existing.checkIn) {
+        const prev = existing as AttendanceRecord & { lateAfter?: string; permittedCheckInTime?: string; lateExcused?: unknown };
+        const wasCounted = !!prev.checkIn && prev.source !== "IMPORTED" && !prev.lateExcused
+          && isLateCheckIn(prev.checkIn, prev.permittedCheckInTime, prev.lateAfter);
+        const nowLate = isLateCheckIn(checkIn, permittedCheckInTime ?? prev.permittedCheckInTime, lateAfter);
+        try {
+          if (wasCounted && !nowLate) await reverseLateCheckIn(db, session.collegeId, facultyId, docDate);
+          else if (!wasCounted && nowLate && !prev.lateExcused) await recordLateCheckIn(db, session.collegeId, facultyId, target.name ?? "", target.department ?? "", docDate);
+        } catch (err) {
+          console.error("[college/attendance/manual] late-penalty reconciliation failed", err);
+        }
+      }
     }
 
     await collegeRef.collection("auditLogs").add({

@@ -81,7 +81,15 @@ export interface EarlyCheckOutState {
   uncovered: RemainingPeriod[];
   permissionIds: string[];
   pendingAdjustmentIds: string[];
+  /** A standing Attendance Permission lets them leave from its Check Out From time: no early reason is needed
+   *  (classes still left must still be adjusted). Set only when early and that time has come. */
+  permission?: { id: string; checkOutFrom: string; reason: string } | null;
 }
 
 export const CLASSES_LEFT_MESSAGE = "You still have classes today. Adjust each class or apply for a permission before you check out.";
 export const EARLY_REASON_MESSAGE = "You are checking out before the college's closing time. Enter a reason.";
+
+/** A standing permission's Check Out From has come: leaving now is permitted (no reason asked). */
+export function permittedToLeave(now: string, checkOutFrom: string | null | undefined): boolean {
+  return !!checkOutFrom && toMin(now) >= toMin(checkOutFrom);
+}

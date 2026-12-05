@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       if (early.uncovered.length > 0) {
         return NextResponse.json({ error: CLASSES_LEFT_MESSAGE, code: "CLASSES_LEFT", state: early }, { status: 409 });
       }
-      if (!earlyReason) {
+      if (!earlyReason && !early.permission) {
         return NextResponse.json({ error: EARLY_REASON_MESSAGE, code: "EARLY_REASON_NEEDED", state: early }, { status: 409 });
       }
     }
@@ -113,8 +113,9 @@ export async function POST(request: Request) {
       checkOutProof: proof.evidence,
       ...(early.early ? {
         earlyCheckOut: {
-          reason: earlyReason,
+          reason: earlyReason || `Permission to leave from ${early.permission?.checkOutFrom}: ${early.permission?.reason ?? ""}`.trim(),
           closingTime: early.closingTime,
+          ...(early.permission ? { attendancePermissionId: early.permission.id } : {}),
           ...(early.permissionIds.length ? { permissionIds: early.permissionIds } : {}),
           ...(early.pendingAdjustmentIds.length ? { adjustmentIds: early.pendingAdjustmentIds } : {}),
           ...(early.periods.length ? { periods: early.periods.map((p) => ({ periodNumber: p.periodNumber, startTime: p.startTime, endTime: p.endTime, subjectName: p.subjectName, coveredBy: p.coveredBy ?? null })) } : {}),

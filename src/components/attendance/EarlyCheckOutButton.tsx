@@ -22,6 +22,14 @@ const COVERED_LABEL: Record<NonNullable<RemainingPeriod["coveredBy"]>, string> =
   LEAVE: "On leave",
 };
 
+/** Nothing to ask before the face / phone check: not early (or leaving under a standing Attendance Permission) with
+ *  no classes left to adjust and none to mark. */
+function nothingToAsk(s: CheckOutState): boolean {
+  if (s.toMark?.length) return false;
+  if (!s.early) return true;
+  return !!s.permission && s.uncovered.length === 0;
+}
+
 // The self-attendance pages' Check Out button. Before the college's End Time (Settings > Attendance Timings) a
 // check-out is early: classes still left today must each be adjusted (Work Adjustments) or covered by a permission,
 // then a reason is asked; only then does the face / phone check open (`onProceed(reason)`). The server
@@ -51,7 +59,7 @@ export function EarlyCheckOutButton({ onProceed }: { onProceed: (earlyReason?: s
   async function start() {
     const s = await check();
     if (!s) return;
-    if (!s.early && !s.toMark?.length) { onProceed(undefined); return; }
+    if (nothingToAsk(s)) { onProceed(undefined); return; }
     setReason("");
     setState(s);
   }
@@ -59,7 +67,7 @@ export function EarlyCheckOutButton({ onProceed }: { onProceed: (earlyReason?: s
   async function recheck() {
     const s = await check();
     if (!s) return;
-    if (!s.early && !s.toMark?.length) { setState(null); onProceed(undefined); return; }
+    if (nothingToAsk(s)) { setState(null); onProceed(undefined); return; }
     setState(s);
   }
 

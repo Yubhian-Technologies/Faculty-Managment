@@ -4,10 +4,11 @@ import { collegeEndTime } from "@/lib/attendance/attendanceTimingsServer";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
+import { permissionOn } from "@/lib/attendance/attendancePermissionServer";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
 import type { ClassAdjustment } from "@/types/classAdjustment";
 import {
-  effectiveEndTime, isEarly, markCoverage, periodsLeft,
+  effectiveEndTime, isEarly, markCoverage, periodsLeft, permittedToLeave,
   type EarlyCheckOutState, type PermissionWindow, type RemainingPeriod,
 } from "./earlyCheckOut";
 
@@ -21,19 +22,23 @@ export async function earlyCheckOutState(
 ): Promise<EarlyCheckOutState> {
   const today = istDateKey(at);
   const now = istTimeHHMM(at);
-  const [endTime, leavePart] = await Promise.all([
+  const [endTime, leavePart, standing] = await Promise.all([
     collegeEndTime(db, collegeId),
     approvedLeavePartOn(db, collegeId, uid, at),
+    permissionOn(db, collegeId, uid, today),
   ]);
   const closingTime = effectiveEndTime(endTime, leavePart);
   const none: EarlyCheckOutState = { closingTime, early: false, periods: [], uncovered: [], permissionIds: [], pendingAdjustmentIds: [] };
   if (!isEarly(now, closingTime)) return none;
-  if (!TEACHING_ROLES.has(role)) return { ...none, early: true };
+  // Faculty Attendance > Permissions: Check Out From has come - no reason needed (classes left still checked below).
+  const permission = standing && permittedToLeave(now, standing.checkOutFrom)
+    ? { id: standing.id, checkOutFrom: standing.checkOutFrom!, reason: standing.reason } : null;
+  if (!TEACHING_ROLES.has(role)) return { ...none, early: true, permission };
 
   const facultyId = await resolveFacultyMemberId(db, collegeId, uid);
   const college = db.collection("colleges").doc(collegeId);
   const left = periodsLeft(await getFacultyPeriodsForDate(db, collegeId, facultyId, today), now);
-  if (left.length === 0) return { ...none, early: true };
+  if (left.length === 0) return { ...none, early: true, permission };
 
   const [permSnap, adjSnap, sectionSnaps] = await Promise.all([
     college.collection("permissionRequests").where("uid", "==", uid).get(),
@@ -71,5 +76,6 @@ export async function earlyCheckOutState(
   return {
     closingTime, early: true, periods, uncovered: periods.filter((p) => !p.coveredBy),
     permissionIds, pendingAdjustmentIds: periods.some((p) => p.coveredBy === "ADJUSTMENT") ? pendingAdjustmentIds : [],
+    permission,
   };
 }

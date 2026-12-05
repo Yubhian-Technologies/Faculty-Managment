@@ -18,6 +18,7 @@ import { recordLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
 import { resolveCheckInPermission } from "@/lib/attendance/checkInPermission";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { verifyAttendanceProof, type AttendanceProofBody } from "@/lib/attendance/attendanceProof";
+import { applyPermission, permissionOn } from "@/lib/attendance/attendancePermissionServer";
 import type { College, UserRole } from "@/types";
 
 // Self-attendance check-in. The browser captures a face descriptor and a GPS
@@ -88,14 +89,17 @@ export async function POST(request: Request) {
     const recordId = `${session.uid}_${docSuffix}`;
     const recordRef = collegeRef.collection("attendanceRecords").doc(recordId);
     const now = new Date();
-    const [permittedCheckInTime, lateAfter] = await Promise.all([
+    const [permittedCheckInTime, baseLateAfter, standing] = await Promise.all([
       resolveCheckInPermission(db, session.collegeId, session.uid, docSuffix),
       // The college's own cut-off (Attendance Timings); stored on the record so the day always reads the same.
       // On a forenoon-leave day the working day starts at 1 PM, so the cut-off is 1 PM + the college's grace.
       leavePart === "FN"
         ? loadAttendanceTimings(db, session.collegeId).then((t) => lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: t.graceMinutes }))
         : collegeLateAfter(db, session.collegeId),
+      // A standing Attendance Permission (Faculty Attendance > Permissions): Check In By is the day's cut-off.
+      permissionOn(db, session.collegeId, session.uid, docSuffix),
     ]);
+    const { lateAfter, snapshot: permissionSnapshot } = applyPermission(baseLateAfter, standing);
     const late = isLateCheckIn(checkIn, permittedCheckInTime, lateAfter);
     const lateReason = body.lateReason?.trim();
     if (late && !lateReason) {
@@ -128,6 +132,7 @@ export async function POST(request: Request) {
           checkInVerified: true,
           checkInProof: proof.evidence,
           ...(permittedCheckInTime ? { permittedCheckInTime } : {}),
+          ...(permissionSnapshot ? { attendancePermission: permissionSnapshot } : {}),
           ...(late && lateReason ? { lateReason } : {}),
           updatedAt: now,
           ...(snap.exists ? {} : { createdAt: now }),
