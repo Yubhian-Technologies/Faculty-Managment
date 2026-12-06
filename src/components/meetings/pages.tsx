@@ -19,7 +19,7 @@ function Hub({ description, tabs }: { description: string; tabs: HubTab[] }) {
   const asked = useSearchParams().get("tab");
   const tab = tabs.find((t) => t.key === asked) ?? tabs[0];
   return (
-    <div className="max-w-4xl space-y-5">
+    <div className="space-y-5">
       <PageHeader title="Meetings" description={description} />
       <SegmentedTabs options={tabs.map(({ key, label }) => ({ key, label }))} value={tab.key} onChange={(key) => router.replace(`${path}?tab=${key}`)} />
       <div key={tab.key}>{tab.node}</div>

@@ -69,7 +69,7 @@ export function MyActions({ meetingHref }: { meetingHref: (meetingId: string) =>
       {error && <StateView picture="error" title="Unable to load the action items." description={error} action={<Button variant="outline" onClick={() => load(null)}>Try Again</Button>} />}
       {!error && !busy && items.length === 0 && <StateView picture={PICTURE[tab] ?? "todo"} title={TABS.find((t) => t.key === tab)?.empty ?? ""} />}
       {busy && items.length === 0 && <LoadingRows />}
-      <div className="space-y-2">
+      <div className="grid gap-3 lg:grid-cols-2">
         {items.map((a) => (
           <div key={a.id} className="rounded-lg border bg-card p-3 text-sm">
             <div className="flex flex-wrap items-start justify-between gap-2">

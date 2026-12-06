@@ -22,7 +22,7 @@ export function ManagementMeetings() {
   }, []);
 
   return (
-    <div className="max-w-4xl space-y-4">
+    <div className="space-y-4">
       <PageHeader title="Meetings" description="HOD meetings with the Principal and Vice Principal, one college at a time. Read only." />
       <select className="h-9 rounded-md border bg-background px-3 text-sm" value={collegeId} onChange={(e) => setCollegeId(e.target.value)} aria-label="College">
         {colleges.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -32,6 +32,8 @@ export function MinutesPanel({ meeting, record, sections, editable, onChanged }:
   const [values, setValues] = useState<Record<string, SectionValue>>(() => record?.sections ?? {});
   const [attendance, setAttendance] = useState<Record<string, AttendanceMark>>(() => record?.attendance ?? {});
   const [busy, setBusy] = useState<"" | "save" | "submit">("");
+  // Saved minutes show as text; Edit Minutes opens the form. Nothing saved yet (the first time): the form is open.
+  const [editing, setEditing] = useState(editable && !record);
 
   const text = (k: string) => (typeof values[k] === "string" ? (values[k] as string) : "");
   const lines = (k: string) => (Array.isArray(values[k]) ? (values[k] as unknown[]) : []);
@@ -43,6 +45,7 @@ export function MinutesPanel({ meeting, record, sections, editable, onChanged }:
     try {
       await meetingsApi.saveRecord(meeting.id, { sections: values, attendance, rev: record?.rev ?? 0, submit });
       toast({ title: submit ? "Minutes submitted." : "Draft saved." });
+      setEditing(false);
       onChanged();
     } catch (e) {
       const stale = e instanceof ApiError && e.stale;
@@ -61,7 +64,10 @@ export function MinutesPanel({ meeting, record, sections, editable, onChanged }:
 
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">Minutes{record?.status === "SUBMITTED" ? " (Submitted)" : ""}</CardTitle></CardHeader>
+      <CardHeader className="flex-row items-center justify-between space-y-0">
+        <CardTitle className="text-base">Minutes{record?.status === "SUBMITTED" ? " (Submitted)" : ""}</CardTitle>
+        {editable && !editing && <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil className="mr-1 h-4 w-4" />Edit Minutes</Button>}
+      </CardHeader>
       <CardContent className="space-y-5">
         <div>
           <p className="mb-2 text-sm font-medium">Attendance</p>
@@ -69,7 +75,7 @@ export function MinutesPanel({ meeting, record, sections, editable, onChanged }:
             {people.map((p) => (
               <div key={p.uid} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span>{p.name}</span>
-                {editable ? (
+                {editing ? (
                   <select className={selectCls} value={attendance[p.uid] ?? ""} onChange={(e) => setAttendance((cur) => ({ ...cur, [p.uid]: e.target.value as AttendanceMark }))}>
                     <option value="">Not marked</option>
                     {MARKS.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
@@ -82,8 +88,8 @@ export function MinutesPanel({ meeting, record, sections, editable, onChanged }:
 
         {active.map((s) => (
           <div key={s.key}>
-            <p className="mb-1.5 text-sm font-medium">{s.label}{s.required && editable ? " *" : ""}</p>
-            {!editable ? readOnlyValue(s) : s.kind === "TEXT" ? (
+            <p className="mb-1.5 text-sm font-medium">{s.label}{s.required && editing ? " *" : ""}</p>
+            {!editing ? readOnlyValue(s) : s.kind === "TEXT" ? (
               <Textarea rows={4} value={text(s.key)} onChange={(e) => put(s.key, e.target.value)} />
             ) : s.kind === "LIST" ? (
               <div className="space-y-1.5">
@@ -120,10 +126,11 @@ export function MinutesPanel({ meeting, record, sections, editable, onChanged }:
         ))}
 
         {record?.updatedAt && <p className="text-xs text-muted-foreground">Last saved {formatDateTime(new Date(record.updatedAt))}{record.updatedByName ? ` by ${record.updatedByName}` : ""}.</p>}
-        {editable && (
-          <div className="flex gap-2">
+        {editing && (
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => save(false)} disabled={!!busy}>{busy === "save" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save Draft</Button>
             <Button onClick={() => save(true)} disabled={!!busy}>{busy === "submit" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Submit Minutes</Button>
+            {record && <Button variant="ghost" disabled={!!busy} onClick={() => { setValues(record.sections ?? {}); setAttendance(record.attendance ?? {}); setEditing(false); }}>Cancel</Button>}
           </div>
         )}
       </CardContent>

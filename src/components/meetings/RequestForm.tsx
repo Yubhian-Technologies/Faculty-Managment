@@ -63,8 +63,9 @@ export function RequestForm({ detailHref, onCancel }: { detailHref: (id: string)
   if (!config) return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
 
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="space-y-4">
       <p className="text-sm text-muted-foreground">The Principal and the Vice Principal both receive it; the first to respond decides.</p>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
       <Card>
         <CardHeader><CardTitle className="text-base">Meeting</CardTitle></CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
@@ -107,6 +108,7 @@ export function RequestForm({ detailHref, onCancel }: { detailHref: (id: string)
           <Button variant="outline" size="sm" onClick={() => setAgenda((cur) => [...cur, { title: "", notes: "" }])}><Plus className="mr-1 h-4 w-4" />Add Point</Button>
         </CardContent>
       </Card>
+      </div>
       <div className="flex gap-2">
         <Button onClick={submit} disabled={busy}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send Request</Button>
         <Button variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>

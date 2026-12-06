@@ -58,7 +58,7 @@ export function MeetingList({ tabs, hrefFor, showHod, loader, resetKey }: Props)
           action={<Button variant="outline" onClick={() => load(null)}>Try Again</Button>} />
       )}
       {!error && items.length === 0 && !busy && <StateView picture={current.picture ?? "no-meetings"} title={current.empty} />}
-      <div className="space-y-2">{items.map((m) => <MeetingRow key={m.id} m={m} href={hrefFor(m)} showHod={showHod} />)}</div>
+      <div className="grid gap-3 lg:grid-cols-2">{items.map((m) => <MeetingRow key={m.id} m={m} href={hrefFor(m)} showHod={showHod} />)}</div>
       {busy && items.length === 0 && <LoadingRows />}
       {next && !busy && <div className="flex justify-center"><Button variant="outline" onClick={() => load(next)}>Load More</Button></div>}
     </div>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2, Pencil } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -53,17 +53,18 @@ export function MeetingDetail({ id, backHref, loader }: { id: string; backHref: 
       <StateView picture="error" title="Unable to open the meeting." description={error} action={<Button variant="outline" onClick={() => void load()}>Try Again</Button>} />
     </div>
   );
-  if (!d) return <div className="max-w-4xl space-y-3"><LoadingRows rows={2} /></div>;
+  if (!d) return <div className="space-y-3"><LoadingRows rows={2} /></div>;
   const { meeting: m, can, record, actions, config } = d;
   const showMinutes = can.writeRecord || record !== null;
 
   return (
-    <div className="max-w-4xl space-y-4">
+    <div className="space-y-4">
       <BackLink href={backHref} />
       <PageHeader title={m.title} description={`${m.typeName} · ${m.departmentName} · ${m.hodName}`} actions={<StatusPill status={m.status} />} />
+      <div className="space-y-4 xl:columns-2 xl:gap-4 xl:space-y-0 xl:[&>*]:mb-4 xl:[&>*]:break-inside-avoid">
 
       <Card>
-        <CardContent className="grid gap-x-6 gap-y-2 p-4 text-sm sm:grid-cols-2">
+        <CardContent className="grid gap-x-6 gap-y-2 p-4 text-sm sm:grid-cols-2 xl:grid-cols-1">
           <Fact k="When" v={`${whenOf(m)}${m.date === todayIST() ? " (today)" : ""}`} />
           <Fact k="Where" v={m.mode === "ONLINE" ? <a className="text-primary underline" href={m.link} target="_blank" rel="noreferrer">{m.link}</a> : m.venue} />
           <Fact k="Requested To" v="Principal and Vice Principal" />
@@ -151,6 +152,7 @@ export function MeetingDetail({ id, backHref, loader }: { id: string; backHref: 
             onGo={() => run("Unable to cancel the meeting.", () => meetingsApi.cancel(m.id, remark), "Meeting cancelled.")} />}
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -186,12 +188,15 @@ function PlanPanel({ meeting, onDone }: { meeting: Meeting; onDone: () => void }
   const [chosen, setChosen] = useState<string[]>(meeting.participants.map((p) => p.uid));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  // Shown as text once a coordinator is set; Edit opens the pickers. No coordinator yet: the pickers are open.
+  const [editing, setEditing] = useState(!meeting.coordinator);
 
   useEffect(() => {
+    if (!editing) return;
     meetingsApi.people(meeting.departmentId).then((r) => setPeople(r.people))
       .catch((e: Error) => toast({ variant: "destructive", title: "Unable to load the faculty.", description: e.message }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meeting.departmentId]);
+  }, [meeting.departmentId, editing]);
 
   const changing = !!meeting.coordinator && coordinator !== meeting.coordinator.uid;
 
@@ -200,16 +205,40 @@ function PlanPanel({ meeting, onDone }: { meeting: Meeting; onDone: () => void }
     try {
       await meetingsApi.plan(meeting.id, { coordinatorUid: coordinator, participantUids: chosen.filter((u) => u !== coordinator), reason });
       toast({ title: "Meeting plan saved." });
-      setReason("");
+      setReason(""); setEditing(false);
       onDone();
     } catch (e) {
       toast({ variant: "destructive", title: "Unable to save the plan.", description: (e as Error).message });
     } finally { setBusy(false); }
   }
 
+  function cancel() {
+    setCoordinator(meeting.coordinator?.uid ?? ""); setChosen(meeting.participants.map((p) => p.uid)); setReason(""); setEditing(false);
+  }
+
+  if (!editing) {
+    return (
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0">
+          <CardTitle className="text-base">Coordinator and Faculty</CardTitle>
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil className="mr-1 h-4 w-4" />Edit</Button>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <p><span className="text-muted-foreground">Coordinator: </span>{meeting.coordinator?.name}</p>
+          <div>
+            <p className="mb-1 text-muted-foreground">Faculty attending:</p>
+            {meeting.participants.length === 0 ? <p>No faculty added.</p> : (
+              <div className="flex flex-wrap gap-1.5">{meeting.participants.map((p) => <span key={p.uid} className="rounded-full bg-muted px-2.5 py-0.5 text-xs">{p.name}</span>)}</div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card className="border-primary/40">
-      <CardHeader><CardTitle className="text-base">{meeting.coordinator ? "Coordinator and Faculty" : "Assign Coordinator and Add Faculty"}</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="text-base">{meeting.coordinator ? "Edit Coordinator and Faculty" : "Assign Coordinator and Add Faculty"}</CardTitle></CardHeader>
       <CardContent className="space-y-3">
         {!people ? <Loader2 className="h-4 w-4 animate-spin" /> : (
           <>
@@ -227,7 +256,10 @@ function PlanPanel({ meeting, onDone }: { meeting: Meeting; onDone: () => void }
                 ))}
               </div></div>
             {changing && <div><Label>Reason for Changing the Coordinator</Label><Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></div>}
-            <Button onClick={save} disabled={busy || !coordinator}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save Plan</Button>
+            <div className="flex gap-2">
+              <Button onClick={save} disabled={busy || !coordinator}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save Plan</Button>
+              {meeting.coordinator && <Button variant="outline" onClick={cancel} disabled={busy}>Cancel</Button>}
+            </div>
           </>
         )}
       </CardContent>
