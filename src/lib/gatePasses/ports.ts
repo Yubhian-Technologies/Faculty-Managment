@@ -35,7 +35,10 @@ export interface ApproverDirectory {
   heads(collegeId: string, uid: string, department: string): Promise<boolean>;
   /** The departments this HOD login may decide for. */
   editableDepartments(collegeId: string, uid: string): Promise<string[]>;
-  isClassDay(collegeId: string, date: string): Promise<boolean>;
+  /** Are classes held on `date` for this student's class (holidays set for some years / branches count)? */
+  isClassDay(collegeId: string, date: string, student: StudentView): Promise<boolean>;
+  /** The college's closing time "HH:MM", or null when none is set. */
+  endTime(collegeId: string): Promise<string | null>;
 }
 
 export interface Recipient { uid: string; capacity: GatePassCapacity }

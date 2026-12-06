@@ -43,8 +43,9 @@ export function checkEligibility(student: Pick<StudentView, "status" | "hostelle
 }
 
 /** The requested window must start about now or later, and end after it starts and after now (same day). */
-export function checkWindow(fromTime: string, toTime: string, now: Date): void {
+export function checkWindow(fromTime: string, toTime: string, now: Date, collegeEndTime?: string | null): void {
   const from = minutesOf(fromTime), to = minutesOf(toTime), at = nowMinutes(now);
+  if (collegeEndTime && to > minutesOf(collegeEndTime)) throw new GatePassError("INVALID", `Valid Until can't be later than the college end time (${collegeEndTime}).`);
   if (to <= from) throw new GatePassError("INVALID", "Valid Until must be later than Leave At.");
   if (from < at - CLOCK_GRACE_MINUTES) throw new GatePassError("INVALID", "Leave At can't be earlier than the current time.");
   if (to <= at) throw new GatePassError("INVALID", "Valid Until has already passed.");

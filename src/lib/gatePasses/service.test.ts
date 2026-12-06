@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GatePassError } from "./errors";
 import { FixedClock, MemoryDirectory, MemoryGatePassStore, RecordingAudit, RecordingNotifier } from "./memoryStore";
 import type { GatePassDeps } from "./ports";
-import { getPass, listForDepartment, listInbox, listMine, toView } from "./queries";
+import { canRaisePass, getPass, listForDepartment, listInbox, listMine, toView } from "./queries";
 import { createPass, decide } from "./service";
 import type { ActingUser, StudentView } from "./types";
 
@@ -150,11 +150,12 @@ describe("decide", () => {
     expect(await code(() => getPass({ store, directory }, user("stranger"), p.id))).toBe("NOT_FOUND");
   });
 
-  it("refuses any action once the window has passed", async () => {
+  it("refuses to approve or reject once the window has passed (cancel and revoke stay open)", async () => {
     const p = await raise();
     clock.at = ist(13, 1);
     expect(await code(() => decide(deps, user("mentor1"), p.id, { action: "APPROVE" }))).toBe("EXPIRED");
-    expect(await code(() => decide(deps, user("stu1", ["STUDENT"]), p.id, { action: "CANCEL" }))).toBe("EXPIRED");
+    expect(await code(() => decide(deps, user("mentor1"), p.id, { action: "REJECT", remark: "Too late" }))).toBe("EXPIRED");
+    expect(await code(() => decide(deps, user("stu1", ["STUDENT"]), p.id, { action: "CANCEL" }))).toBeNull();
   });
 
   it("hands out pass numbers in order and writes one audit entry per action", async () => {
@@ -190,5 +191,40 @@ describe("queries", () => {
     await decide(deps, user("mentor1"), p.id, { action: "REJECT", remark: "Exam today" });
     expect((await listForDepartment({ store, directory }, user("hod1", ["HOD"]), clock.now())).length).toBe(1);
     expect(await code(() => listForDepartment({ store, directory }, user("mentor1"), clock.now()))).toBe("FORBIDDEN");
+  });
+});
+
+describe("review fixes", () => {
+  it("refuses a window that ends after the college end time", async () => {
+    directory.data.endTime = "16:30";
+    expect(await code(() => createPass(deps, user("stu1", ["STUDENT"]), { ...body, toTime: "16:31" }))).toBe("INVALID");
+    expect((await createPass(deps, user("stu1", ["STUDENT"]), { ...body, toTime: "16:30" })).status).toBe("PENDING");
+  });
+
+  it("lets an approver revoke or cancel a pass after its window, but not decide one", async () => {
+    const a = await raise();
+    await decide(deps, user("mentor1"), a.id, { action: "APPROVE" });
+    const later = new FixedClock(new Date(clock.now().getTime() + 24 * 3_600_000));
+    const afterDeps = { ...deps, clock: later };
+    expect((await decide(afterDeps, user("inch1"), a.id, { action: "REVOKE", remark: "Closed" })).status).toBe("REVOKED");
+    const b = await createPass(deps, user("stu1", ["STUDENT"]), body);
+    expect(await code(() => decide(afterDeps, user("mentor1"), b.id, { action: "APPROVE" }))).toBe("EXPIRED");
+    expect((await decide(afterDeps, user("stu1", ["STUDENT"]), b.id, { action: "CANCEL" })).status).toBe("CANCELLED");
+  });
+
+  it("follows a mentor change: the old mentor can't decide, the new one can", async () => {
+    const p = await raise();
+    directory.data.students = [student({ mentorUid: "mentor2" })];
+    expect(await code(() => decide(deps, user("mentor1"), p.id, { action: "APPROVE" }))).toBe("NOT_FOUND");
+    expect(await listInbox({ store, directory }, user("mentor1"), clock.now())).toEqual([]);
+    expect((await decide(deps, user("mentor2"), p.id, { action: "APPROVE" })).status).toBe("APPROVED");
+    expect((await getPass({ store, directory }, user("mentor2"), p.id)).id).toBe(p.id);
+  });
+
+  it("canRaisePass is true only for a Day Scholar", async () => {
+    expect(await canRaisePass(directory, user("stu1", ["STUDENT"]))).toBe(true);
+    expect(await canRaisePass(directory, user("stu2", ["STUDENT"]))).toBe(false); // hosteller
+    expect(await canRaisePass(directory, user("stu3", ["STUDENT"]))).toBe(false); // detained
+    expect(await canRaisePass(directory, user("hod1", ["HOD"]))).toBe(false);
   });
 });

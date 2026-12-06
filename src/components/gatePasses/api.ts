@@ -14,6 +14,7 @@ const BASE = "/api/college/gate-passes";
 export type GatePassListView = "mine" | "inbox" | "department";
 
 export const fetchPasses = async (view: GatePassListView) => (await call<{ passes: GatePassView[] }>(`${BASE}?view=${view}`)).passes;
+export const fetchEligible = async () => (await call<{ eligible: boolean }>(`${BASE}?view=eligibility`)).eligible;
 export const fetchPass = async (id: string) => (await call<{ pass: GatePassView }>(`${BASE}/${id}`)).pass;
 export const raisePass = async (body: { reason: string; fromTime: string; toTime: string }) =>
   (await call<{ pass: GatePassView }>(BASE, { method: "POST", body: JSON.stringify(body) })).pass;

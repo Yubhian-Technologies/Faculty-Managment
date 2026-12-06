@@ -60,6 +60,7 @@ export interface FakeDirectoryData {
   sections?: Record<string, { department: string; inchargeUid?: string }>;
   hods?: Record<string, string[]>; // department -> HOD login uids
   classDay?: boolean;
+  endTime?: string | null;
 }
 
 /** A directory over plain data; `heads` / `editableDepartments` follow `hods`. */
@@ -71,6 +72,7 @@ export class MemoryDirectory implements ApproverDirectory {
   async heads(_c: string, uid: string, department: string) { return (this.data.hods?.[department] ?? []).includes(uid); }
   async editableDepartments(_c: string, uid: string) { return Object.entries(this.data.hods ?? {}).filter(([, uids]) => uids.includes(uid)).map(([d]) => d); }
   async isClassDay() { return this.data.classDay ?? true; }
+  async endTime() { return this.data.endTime ?? null; }
 }
 
 export class RecordingNotifier implements Notifier {

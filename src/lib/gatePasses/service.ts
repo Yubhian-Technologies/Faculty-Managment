@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { withLiveApprovers } from "./approvers";
 import { GatePassError } from "./errors";
 import type { GatePassDeps, Recipient } from "./ports";
 import {
@@ -24,8 +25,8 @@ export async function createPass(deps: GatePassDeps, user: ActingUser, raw: unkn
   const student = await deps.directory.studentByUid(user.collegeId, user.uid);
   if (!student) throw new GatePassError("INVALID", "Your login isn't linked to a student record yet. Contact your College Office.");
   checkEligibility(student);
-  checkWindow(input.fromTime, input.toTime, now);
-  if (!(await deps.directory.isClassDay(user.collegeId, passDate))) throw new GatePassError("INVALID", "Today is not a class day.");
+  checkWindow(input.fromTime, input.toTime, now, await deps.directory.endTime(user.collegeId));
+  if (!(await deps.directory.isClassDay(user.collegeId, passDate, student))) throw new GatePassError("INVALID", "Today is not a class day.");
 
   const owner = await deps.directory.ownerOfSection(user.collegeId, student);
   const inchargeUid = owner.inchargeUid && owner.inchargeUid !== user.uid ? owner.inchargeUid : undefined;
@@ -65,10 +66,11 @@ export async function createPass(deps: GatePassDeps, user: ActingUser, raw: unkn
 /** Approve, reject, cancel or revoke. The stored pass is re-checked inside the store's transaction, so a second decision loses. */
 export async function decide(deps: GatePassDeps, user: ActingUser, id: string, raw: unknown): Promise<GatePass> {
   const { action, remark } = parseOrThrow(gatePassActionSchema, raw);
-  const seen = await deps.store.get(user.collegeId, id);
+  const stored = await deps.store.get(user.collegeId, id);
   // The same answer for "doesn't exist" and "not yours", so ids can't be probed.
-  if (!seen) throw new GatePassError("NOT_FOUND", "Gate pass not found. It may have been deleted.");
+  if (!stored) throw new GatePassError("NOT_FOUND", "Gate pass not found. It may have been deleted.");
 
+  const seen = await withLiveApprovers(deps.directory, user.collegeId, stored);
   const facts: ActorFacts = { uid: user.uid, headsDepartment: user.roles.includes("HOD") && (await deps.directory.heads(user.collegeId, user.uid, seen.department)) };
   const capacity = capacityOf(seen, facts);
   const isOwner = seen.studentUid === user.uid;
@@ -79,7 +81,8 @@ export async function decide(deps: GatePassDeps, user: ActingUser, id: string, r
   const now = deps.clock.now();
   const at = now.toISOString();
   const saved = await deps.store.update(user.collegeId, id, (current) => {
-    if (isExpired(current, now)) throw new GatePassError("EXPIRED", "This pass has expired.");
+    // An expired pass can still be cancelled or revoked (closed for the record); it can't be decided.
+    if (action !== "CANCEL" && action !== "REVOKE" && isExpired(current, now)) throw new GatePassError("EXPIRED", "This pass has expired.");
     const status = nextStatus(current.status, action);
     const decided = action !== "CANCEL" && capacity ? { decidedBy: { uid: user.uid, name: user.name, capacity: capacity as GatePassCapacity }, decidedAt: at } : {};
     return {

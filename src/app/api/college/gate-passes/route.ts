@@ -4,11 +4,12 @@ import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { GatePassError } from "@/lib/gatePasses/errors";
 import { actingUser, authenticate, failure, GATE_PASS_ROLES, readJson } from "@/lib/gatePasses/http";
-import { listForDepartment, listInbox, listMine, toView } from "@/lib/gatePasses/queries";
+import { canRaisePass, listForDepartment, listInbox, listMine, toView } from "@/lib/gatePasses/queries";
 import { createPass } from "@/lib/gatePasses/service";
 import { depsOf } from "@/lib/gatePasses/wiring";
 
 // Day Scholar gate passes.
+//   GET  ?view=eligibility { eligible } - is this student a Day Scholar (the menu entry shows only then)
 //   GET  ?view=mine        passes I raised (a student)
 //   GET  ?view=inbox       passes waiting for MY decision (HOD, class in-charge, mentor)
 //   GET  ?view=department  every status, today and the last 7 days, for the departments I head (HOD)
@@ -23,6 +24,7 @@ export async function GET(request: Request) {
     const now = deps.clock.now();
     const view = new URL(request.url).searchParams.get("view") ?? "mine";
 
+    if (view === "eligibility") return NextResponse.json({ eligible: await canRaisePass(deps.directory, user) });
     if (view === "mine") return NextResponse.json({ passes: (await listMine(deps.store, user)).map((p) => toView(p, now)) });
     if (user.roles.every((r) => r === "STUDENT")) throw new GatePassError("FORBIDDEN", "You can't view this.");
     if (view === "inbox") return NextResponse.json({ passes: (await listInbox(deps, user, now)).map((p) => toView(p, now)) });

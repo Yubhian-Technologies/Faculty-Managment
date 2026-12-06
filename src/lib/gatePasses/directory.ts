@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { classScopeOf } from "@/lib/college/holidayScope";
 import { canHodEditDepartment, editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
@@ -63,8 +64,15 @@ export function createDirectory(db: Firestore): ApproverDirectory {
       return editableDepartmentNames(await getHodDepartmentScope(db, collegeId, uid, { activeOnly: false }));
     },
 
-    async isClassDay(collegeId, date) {
-      return (await getClassDays(db, collegeId, date, date)).length > 0;
+    async isClassDay(collegeId, date, student) {
+      const who = classScopeOf({ year: student.year, department: student.department, secondaryDepartments: student.secondaryDepartment ? [student.secondaryDepartment] : [] });
+      return (await getClassDays(db, collegeId, date, date, who)).length > 0;
+    },
+
+    async endTime(collegeId) {
+      // The college's End Time (Settings > Attendance Timings), read directly: this module never imports attendance code.
+      const t = (await college(collegeId).collection("settings").doc("attendanceTimings").get()).data() as { endTime?: string } | undefined;
+      return t?.endTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(t.endTime) ? t.endTime : null;
     },
   };
 }
