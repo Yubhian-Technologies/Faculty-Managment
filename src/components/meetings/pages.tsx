@@ -1,59 +1,107 @@
 "use client";
 
-import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Suspense, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { Button } from "@/components/ui/button";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { MeetingList, type ListTab } from "./MeetingList";
+import { MyActions } from "./MyActions";
+import { RequestForm } from "./RequestForm";
 
-// The role-specific list screens: only the tabs and links differ, so each is a few lines over MeetingList.
+// ONE Meetings screen per role: the sub-tabs live in the page (?tab=), so the menu has a single entry. Each tab is the
+// component that does its job; the server already narrows every list to what the caller may see.
 
-const status = (s: string, scope: string): ListTab["query"] => ({ scope, status: s });
+interface HubTab { key: string; label: string; node: ReactNode }
+
+function Hub({ description, tabs }: { description: string; tabs: HubTab[] }) {
+  const router = useRouter();
+  const path = usePathname();
+  const asked = useSearchParams().get("tab");
+  const tab = tabs.find((t) => t.key === asked) ?? tabs[0];
+  return (
+    <div className="max-w-4xl space-y-5">
+      <PageHeader title="Meetings" description={description} />
+      <SegmentedTabs options={tabs.map(({ key, label }) => ({ key, label }))} value={tab.key} onChange={(key) => router.replace(`${path}?tab=${key}`)} />
+      <div key={tab.key}>{tab.node}</div>
+    </div>
+  );
+}
+
+const q = (scope: string, status?: string): ListTab["query"] => (status ? { scope, status } : { scope });
+const list = (tabs: ListTab[], href: (m: { id: string }) => string, showHod = false) => <MeetingList tabs={tabs} hrefFor={href} showHod={showHod} />;
 
 export function HodMeetingsHome() {
-  const tabs: ListTab[] = [
-    { key: "all", label: "All", query: { scope: "mine" }, empty: "No meeting requests yet. Use New Request to ask the Principal for a meeting." },
-    { key: "wait", label: "Waiting", query: status("REQUESTED", "mine"), empty: "No requests waiting for the Principal or Vice Principal." },
-    { key: "time", label: "New Time Proposed", query: status("RESCHEDULE_PROPOSED", "mine"), empty: "No proposed times to answer." },
-    { key: "plan", label: "To Plan", query: status("ACCEPTED", "mine"), empty: "No accepted meetings waiting for a coordinator." },
-    { key: "planned", label: "Planned", query: status("PLANNED", "mine"), empty: "No planned meetings." },
-    { key: "held", label: "Action Items Running", query: status("HELD", "mine"), empty: "No meetings with action items running." },
-    { key: "closed", label: "Closed", query: status("CLOSED", "mine"), empty: "No closed meetings." },
-  ];
+  const router = useRouter();
+  const path = usePathname();
+  const base = "/hod/meetings";
+  const href = (m: { id: string }) => `${base}/${m.id}`;
   return (
-    <div className="max-w-4xl">
-      <PageHeader title="Meetings" description="Request a meeting with the Principal and Vice Principal, plan it, and follow its action items."
-        actions={<Button asChild><Link href="/hod/meetings/new"><Plus className="mr-1 h-4 w-4" />New Request</Link></Button>} />
-      <MeetingList tabs={tabs} hrefFor={(m) => `/hod/meetings/${m.id}`} />
-    </div>
+    <Suspense fallback={null}>
+      <Hub
+        description="Request a meeting with the Principal and Vice Principal, plan it, and follow its action items."
+        tabs={[
+          { key: "requests", label: "My Requests", node: list([
+            { key: "all", label: "All", query: q("mine"), empty: "No meeting requests yet. Open New Request to ask the Principal for a meeting.", picture: "no-meetings" },
+            { key: "wait", label: "Waiting", query: q("mine", "REQUESTED"), empty: "No requests waiting for the Principal or Vice Principal.", picture: "waiting" },
+            { key: "time", label: "New Time Proposed", query: q("mine", "RESCHEDULE_PROPOSED"), empty: "No proposed times to answer.", picture: "new-time" },
+            { key: "plan", label: "To Plan", query: q("mine", "ACCEPTED"), empty: "No accepted meetings waiting for a coordinator.", picture: "plan-team" },
+            { key: "planned", label: "Planned", query: q("mine", "PLANNED"), empty: "No planned meetings.", picture: "planned" },
+            { key: "held", label: "Action Items Running", query: q("mine", "HELD"), empty: "No meetings with action items running.", picture: "running" },
+          ], href) },
+          { key: "new", label: "New Request", node: <RequestForm detailHref={(id) => `${base}/${id}`} onCancel={() => router.replace(`${path}?tab=requests`)} /> },
+          { key: "actions", label: "My Action Items", node: <MyActions meetingHref={(id) => `${base}/${id}`} /> },
+          { key: "history", label: "History", node: list([
+            { key: "closed", label: "Closed", query: q("mine", "CLOSED"), empty: "No closed meetings.", picture: "done" },
+            { key: "cancelled", label: "Cancelled", query: q("mine", "CANCELLED"), empty: "No cancelled meetings.", picture: "void" },
+            { key: "declined", label: "Declined", query: q("mine", "DECLINED"), empty: "No declined requests.", picture: "void" },
+          ], href) },
+        ]}
+      />
+    </Suspense>
   );
 }
 
 export function LeadershipMeetingsHome() {
-  const tabs: ListTab[] = [
-    { key: "inbox", label: "Requests", query: { scope: "inbox" }, empty: "No meeting requests waiting for you." },
-    { key: "planned", label: "Planned", query: status("PLANNED", "college"), empty: "No planned meetings." },
-    { key: "held", label: "Action Items Running", query: status("HELD", "college"), empty: "No meetings with action items running." },
-    { key: "history", label: "History", query: { scope: "college" }, empty: "No meetings yet." },
-  ];
+  const href = (m: { id: string }) => `/principal/meetings/${m.id}`;
   return (
-    <div className="max-w-4xl">
-      <PageHeader title="Meetings" description="Meeting requests from the HODs, and the college's meeting history." />
-      <MeetingList tabs={tabs} showHod hrefFor={(m) => `/principal/meetings/${m.id}`} />
-    </div>
+    <Suspense fallback={null}>
+      <Hub
+        description="Meeting requests from the HODs, and the college's meeting history."
+        tabs={[
+          { key: "requests", label: "Requests", node: list([
+            { key: "inbox", label: "Waiting for You", query: q("inbox"), empty: "No meeting requests waiting for you.", picture: "done" },
+            { key: "time", label: "New Time Proposed", query: q("college", "RESCHEDULE_PROPOSED"), empty: "No proposed times waiting for the HOD.", picture: "new-time" },
+          ], href, true) },
+          { key: "upcoming", label: "Upcoming", node: list([
+            { key: "accepted", label: "Accepted", query: q("college", "ACCEPTED"), empty: "No accepted meetings waiting to be planned.", picture: "plan-team" },
+            { key: "planned", label: "Planned", query: q("college", "PLANNED"), empty: "No planned meetings.", picture: "planned" },
+          ], href, true) },
+          { key: "running", label: "Action Items Running", node: list([
+            { key: "held", label: "Running", query: q("college", "HELD"), empty: "No meetings with action items running.", picture: "running" },
+          ], href, true) },
+          { key: "history", label: "History", node: list([
+            { key: "all", label: "All", query: q("college"), empty: "No meetings yet.", picture: "history" },
+            { key: "closed", label: "Closed", query: q("college", "CLOSED"), empty: "No closed meetings.", picture: "done" },
+            { key: "cancelled", label: "Cancelled", query: q("college", "CANCELLED"), empty: "No cancelled meetings.", picture: "void" },
+          ], href, true) },
+        ]}
+      />
+    </Suspense>
   );
 }
 
 export function FacultyMeetingsHome() {
-  const tabs: ListTab[] = [
-    { key: "coordinating", label: "Coordinating", query: { scope: "coordinating" }, empty: "You are not coordinating any meeting." },
-    { key: "participating", label: "My Meetings", query: { scope: "participating" }, empty: "You have no meetings yet." },
-  ];
+  const href = (m: { id: string }) => `/panel/meetings/${m.id}`;
   return (
-    <div className="max-w-4xl">
-      <PageHeader title="Meetings" description="Meetings you coordinate or attend. Open one to write the minutes and manage its action items."
-        actions={<Button variant="outline" asChild><Link href="/panel/meeting-actions">My Action Items</Link></Button>} />
-      <MeetingList tabs={tabs} showHod hrefFor={(m) => `/panel/meetings/${m.id}`} />
-    </div>
+    <Suspense fallback={null}>
+      <Hub
+        description="Meetings you coordinate or attend, and the work assigned to you."
+        tabs={[
+          { key: "coordinating", label: "Coordinating", node: list([{ key: "c", label: "Coordinating", query: q("coordinating"), empty: "You are not coordinating any meeting.", picture: "plan-team" }], href, true) },
+          { key: "meetings", label: "My Meetings", node: list([{ key: "p", label: "My Meetings", query: q("participating"), empty: "You have no meetings yet.", picture: "no-meetings" }], href, true) },
+          { key: "actions", label: "My Action Items", node: <MyActions meetingHref={(id) => `/panel/meetings/${id}`} /> },
+        ]}
+      />
+    </Suspense>
   );
 }

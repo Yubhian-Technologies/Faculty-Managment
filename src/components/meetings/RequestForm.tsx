@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus, Trash2 } from "lucide-react";
-import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -13,13 +12,14 @@ import { useToast } from "@/hooks/useToast";
 import { meetingsApi } from "@/lib/meetings/client";
 import type { MeetingConfig, MeetingMode } from "@/types/meeting";
 import { todayIST } from "./common";
+import { StateView } from "./StateView";
 
 // HOD > Meetings > New Request. The meeting types, their extra fields and the agenda template come from the college's
 // meeting setup; the request goes to the Principal and the Vice Principal together.
 
 const selectCls = "h-9 w-full rounded-md border bg-background px-3 text-sm";
 
-export function RequestForm({ doneHref }: { doneHref: string }) {
+export function RequestForm({ detailHref, onCancel }: { detailHref: (id: string) => string; onCancel: () => void }) {
   const router = useRouter();
   const { toast } = useToast();
   const [config, setConfig] = useState<MeetingConfig | null>(null);
@@ -28,11 +28,12 @@ export function RequestForm({ doneHref }: { doneHref: string }) {
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [agenda, setAgenda] = useState<{ title: string; notes: string }[]>([{ title: "", notes: "" }]);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     meetingsApi.config()
       .then((c) => { setConfig(c); const t = c.types.find((x) => x.active); if (t) pickType(t.id, c); })
-      .catch((e: Error) => toast({ variant: "destructive", title: "Unable to load the meeting types.", description: e.message }));
+      .catch((e: Error) => setLoadError(e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -51,18 +52,19 @@ export function RequestForm({ doneHref }: { doneHref: string }) {
     try {
       const { meeting } = await meetingsApi.create({ ...f, typeId, extra, agenda: agenda.filter((a) => a.title.trim()) });
       toast({ title: "Meeting request sent." });
-      router.push(`${doneHref}/${meeting.id}`);
+      router.push(detailHref(meeting.id));
     } catch (e) {
       toast({ variant: "destructive", title: "Unable to send the request.", description: (e as Error).message });
       setBusy(false);
     }
   }
 
+  if (loadError) return <StateView picture="error" title="Unable to load the meeting types." description={loadError} action={<Button variant="outline" onClick={onCancel}>Back</Button>} />;
   if (!config) return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
 
   return (
     <div className="max-w-3xl space-y-4">
-      <PageHeader title="New Meeting Request" description="The Principal and the Vice Principal both receive it; the first to respond decides." />
+      <p className="text-sm text-muted-foreground">The Principal and the Vice Principal both receive it; the first to respond decides.</p>
       <Card>
         <CardHeader><CardTitle className="text-base">Meeting</CardTitle></CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
@@ -107,7 +109,7 @@ export function RequestForm({ doneHref }: { doneHref: string }) {
       </Card>
       <div className="flex gap-2">
         <Button onClick={submit} disabled={busy}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send Request</Button>
-        <Button variant="outline" onClick={() => router.push(doneHref)} disabled={busy}>Cancel</Button>
+        <Button variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
       </div>
     </div>
   );

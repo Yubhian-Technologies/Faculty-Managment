@@ -33,6 +33,10 @@ export function failure(tag: string, err: unknown): NextResponse {
     return NextResponse.json({ error: GENERIC_401 }, { status: 401 });
   }
   console.error(`[${tag}]`, err);
+  // Firestore code 9 (FAILED_PRECONDITION) on a query = its composite index is not deployed (or still building).
+  if ((err as { code?: number })?.code === 9 && /index/i.test(String((err as Error).message))) {
+    return NextResponse.json({ error: "The meeting lists are not ready yet. Ask the administrator to deploy the database indexes, then try again.", code: "INDEX_MISSING" }, { status: 503 });
+  }
   return NextResponse.json({ error: GENERIC_500 }, { status: 500 });
 }
 

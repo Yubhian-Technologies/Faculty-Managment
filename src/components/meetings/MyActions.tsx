@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
-import { PageHeader } from "@/components/shared/PageHeader";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/useToast";
+import { LoadingRows, StateView, type Picture } from "./StateView";
 import { meetingsApi } from "@/lib/meetings/client";
 import { dmy } from "@/lib/utils";
 import type { MeetingAction } from "@/types/meeting";
@@ -23,26 +23,28 @@ const TABS = [
   { key: "done", label: "Accepted", empty: "No accepted work yet." },
 ];
 
+const PICTURE: Record<string, Picture> = { open: "todo", submitted: "waiting", done: "done" };
+
 export function MyActions({ meetingHref }: { meetingHref: (meetingId: string) => string }) {
   const { toast } = useToast();
   const [tab, setTab] = useState("open");
   const [items, setItems] = useState<MeetingAction[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
   const [writing, setWriting] = useState("");
   const [summary, setSummary] = useState("");
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async (cursor: string | null) => {
-    setBusy(true);
+    setBusy(true); setError("");
     try {
       const p = await meetingsApi.myActions(tab, cursor);
       setItems((cur) => (cursor ? [...cur, ...p.items] : p.items));
       setNext(p.nextCursor);
     } catch (e) {
-      toast({ variant: "destructive", title: "Unable to load the action items.", description: (e as Error).message });
+      setError((e as Error).message);
     } finally { setBusy(false); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
   // load() sets state only after the fetch resolves
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -62,9 +64,11 @@ export function MyActions({ meetingHref }: { meetingHref: (meetingId: string) =>
 
   return (
     <div className="max-w-4xl space-y-4">
-      <PageHeader title="My Action Items" description="Work assigned to you in meetings. Submit a summary any time; it is reviewed by the coordinator or HOD." />
+      <p className="text-sm text-muted-foreground"></p>
       <SegmentedTabs options={TABS.map(({ key, label }) => ({ key, label }))} value={tab} onChange={setTab} />
-      {!busy && items.length === 0 && <p className="text-sm text-muted-foreground">{TABS.find((t) => t.key === tab)?.empty}</p>}
+      {error && <StateView picture="error" title="Unable to load the action items." description={error} action={<Button variant="outline" onClick={() => load(null)}>Try Again</Button>} />}
+      {!error && !busy && items.length === 0 && <StateView picture={PICTURE[tab] ?? "todo"} title={TABS.find((t) => t.key === tab)?.empty ?? ""} />}
+      {busy && items.length === 0 && <LoadingRows />}
       <div className="space-y-2">
         {items.map((a) => (
           <div key={a.id} className="rounded-lg border bg-card p-3 text-sm">

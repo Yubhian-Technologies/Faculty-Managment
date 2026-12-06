@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { useToast } from "@/hooks/useToast";
 import { managementMeetingsApi } from "@/lib/meetings/client";
 import { MeetingList } from "./MeetingList";
+import { StateView } from "./StateView";
 
 // Management > Meetings: read-only history of one college at a time.
 
@@ -26,6 +27,7 @@ export function ManagementMeetings() {
       <select className="h-9 rounded-md border bg-background px-3 text-sm" value={collegeId} onChange={(e) => setCollegeId(e.target.value)} aria-label="College">
         {colleges.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
+      {!collegeId && <StateView picture="pick" title="Select a college to see its meetings." />}
       {collegeId && (
         <MeetingList
           resetKey={collegeId} showHod

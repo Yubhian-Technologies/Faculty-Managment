@@ -16,6 +16,7 @@ import type { Meeting, MeetingPerson } from "@/types/meeting";
 import { ActionsPanel } from "./ActionsPanel";
 import { MinutesPanel } from "./MinutesPanel";
 import { StatusPill, todayIST, whenOf } from "./common";
+import { LoadingRows, StateView } from "./StateView";
 
 // One meeting, for every role. What each viewer can do comes from the server's `can` flags (the routes enforce the
 // same rules); this screen never decides permissions itself. `loader` lets Management read through its own route.
@@ -47,8 +48,12 @@ export function MeetingDetail({ id, backHref, loader }: { id: string; backHref: 
     finally { setBusy(false); }
   }
 
-  if (error) return <div className="space-y-3"><BackLink href={backHref} /><p className="text-sm text-destructive">{error}</p></div>;
-  if (!d) return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
+  if (error) return (
+    <div className="space-y-3"><BackLink href={backHref} />
+      <StateView picture="error" title="Unable to open the meeting." description={error} action={<Button variant="outline" onClick={() => void load()}>Try Again</Button>} />
+    </div>
+  );
+  if (!d) return <div className="max-w-4xl space-y-3"><LoadingRows rows={2} /></div>;
   const { meeting: m, can, record, actions, config } = d;
   const showMinutes = can.writeRecord || record !== null;
 
