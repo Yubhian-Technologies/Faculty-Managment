@@ -16,6 +16,7 @@ import type { AttendanceMark, Meeting, MeetingRecord, RecordItem, RecordSectionD
 
 const MARKS: { v: AttendanceMark; label: string }[] = [{ v: "PRESENT", label: "Present" }, { v: "ABSENT", label: "Absent" }, { v: "EXCUSED", label: "Excused" }];
 const selectCls = "h-9 rounded-md border bg-background px-2 text-sm";
+const MARK_ON: Record<AttendanceMark, string> = { PRESENT: "bg-green-100 text-green-800", ABSENT: "bg-red-100 text-red-800", EXCUSED: "bg-amber-100 text-amber-800" };
 
 interface Props {
   meeting: Meeting;
@@ -68,19 +69,23 @@ export function MinutesPanel({ meeting, record, sections, editable, onChanged }:
         <CardTitle className="text-base">Minutes{record?.status === "SUBMITTED" ? " (Submitted)" : ""}</CardTitle>
         {editable && !editing && <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil className="mr-1 h-4 w-4" />Edit Minutes</Button>}
       </CardHeader>
-      <CardContent className="space-y-5">
+      <CardContent className="space-y-6">
         <div>
-          <p className="mb-2 text-sm font-medium">Attendance</p>
-          <div className="space-y-1.5">
+          <p className="mb-2 text-sm font-semibold">Attendance</p>
+          <div className="grid gap-2 md:grid-cols-2">
             {people.map((p) => (
-              <div key={p.uid} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span>{p.name}</span>
+              <div key={p.uid} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
+                <span className="min-w-0 truncate">{p.name}</span>
                 {editing ? (
-                  <select className={selectCls} value={attendance[p.uid] ?? ""} onChange={(e) => setAttendance((cur) => ({ ...cur, [p.uid]: e.target.value as AttendanceMark }))}>
-                    <option value="">Not marked</option>
-                    {MARKS.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
-                  </select>
-                ) : <span className="text-muted-foreground">{MARKS.find((m) => m.v === attendance[p.uid])?.label ?? "Not marked"}</span>}
+                  <div className="inline-flex overflow-hidden rounded-md border" role="group" aria-label={`Attendance of ${p.name}`}>
+                    {MARKS.map((m) => (
+                      <button key={m.v} type="button" onClick={() => setAttendance((cur) => ({ ...cur, [p.uid]: m.v }))}
+                        className={`px-2.5 py-1 text-xs font-medium transition-colors ${attendance[p.uid] === m.v ? MARK_ON[m.v] : "bg-background text-muted-foreground hover:bg-muted"}`}>{m.label}</button>
+                    ))}
+                  </div>
+                ) : attendance[p.uid]
+                  ? <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${MARK_ON[attendance[p.uid]]}`}>{MARKS.find((m) => m.v === attendance[p.uid])?.label}</span>
+                  : <span className="text-xs text-muted-foreground">Not marked</span>}
               </div>
             ))}
           </div>
@@ -88,9 +93,9 @@ export function MinutesPanel({ meeting, record, sections, editable, onChanged }:
 
         {active.map((s) => (
           <div key={s.key}>
-            <p className="mb-1.5 text-sm font-medium">{s.label}{s.required && editing ? " *" : ""}</p>
+            <p className="mb-1.5 text-sm font-semibold">{s.label}{s.required && editing ? " *" : ""}</p>
             {!editing ? readOnlyValue(s) : s.kind === "TEXT" ? (
-              <Textarea rows={4} value={text(s.key)} onChange={(e) => put(s.key, e.target.value)} />
+              <Textarea rows={6} value={text(s.key)} onChange={(e) => put(s.key, e.target.value)} />
             ) : s.kind === "LIST" ? (
               <div className="space-y-1.5">
                 {(lines(s.key) as string[]).map((l, i) => (

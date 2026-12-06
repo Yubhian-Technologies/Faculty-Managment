@@ -73,15 +73,7 @@ export const canAddActions = (status: MeetingStatus, date: string, today: string
 /** Coordinator / participants can be changed any time up to and including HELD (not once closed). */
 export const canReplan = (status: MeetingStatus) => status === "ACCEPTED" || status === "PLANNED" || status === "HELD";
 
-/**
- * A held meeting closes itself once it has action items and every one is accepted. A meeting with none stays open
- * (the coordinator may still add some after the minutes) until the coordinator or HOD closes it - see canCloseMeeting.
- */
-export function shouldClose(status: MeetingStatus, actionTotal: number, actionDone: number): boolean {
-  return status === "HELD" && actionTotal > 0 && actionDone >= actionTotal;
-}
-
-/** Closing by hand: held, and nothing left to review (zero action items is fine). */
+/** Closing (HOD only): held, and nothing left to review (zero action items is fine). Nothing closes by itself. */
 export const canCloseMeeting = (status: MeetingStatus, actionTotal: number, actionDone: number) =>
   status === "HELD" && actionDone >= actionTotal;
 

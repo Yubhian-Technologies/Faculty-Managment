@@ -265,12 +265,13 @@ describe("minutes", () => {
   });
 });
 
-describe("closing by hand (a meeting with no action items)", () => {
-  it("the coordinator or HOD closes a held meeting; others can't; not twice", async () => {
+describe("closing (HOD only)", () => {
+  it("only the HOD closes a held meeting; the coordinator and others can't; not twice", async () => {
     const id = await held(w.fs);
     await fails(closeMeeting(w.fs, C, f2, id, ON_DAY), 403);
     await fails(closeMeeting(w.fs, C, principal, id, ON_DAY), 403);
-    const out = await closeMeeting(w.fs, C, coord, id, ON_DAY);
+    await fails(closeMeeting(w.fs, C, coord, id, ON_DAY), 403);
+    const out = await closeMeeting(w.fs, C, hod, id, ON_DAY);
     expect(out.data).toMatchObject({ status: "CLOSED" });
     expect(out.data.closedAt).toBeDefined();
     await fails(closeMeeting(w.fs, C, hod, id, ON_DAY), 409, "BAD_STATE");
@@ -386,7 +387,7 @@ describe("submit -> return -> revise -> accept", () => {
     await fails(reviewAction(w.fs, C, coord, a.id, { decision: "RETURN", remark: "x", rev: 3 }, ON_DAY), 409, "BAD_STATE");
     await fails(submitAction(w.fs, C, f2, a.id, { summary: "again" }, ON_DAY), 409, "BAD_STATE");
   });
-  it("the meeting closes by itself when the last action item is accepted", async () => {
+  it("accepting the last action item does not close the meeting; the HOD closes it", async () => {
     const { id } = await withAction();
     const mine = (await listMyActions(w.fs, C, "f2", "open", {})).items[0];
     const theirs = (await listMyActions(w.fs, C, "f3", "open", {})).items[0];
@@ -395,9 +396,11 @@ describe("submit -> return -> revise -> accept", () => {
     const first = await reviewAction(w.fs, C, coord, mine.id, { decision: "ACCEPT", rev: 2 }, ON_DAY);
     expect(first.notices.map((n) => n.type)).toEqual(["MEETING_ACTION_ACCEPTED"]);
     const last = await reviewAction(w.fs, C, coord, theirs.id, { decision: "ACCEPT", rev: 2 }, ON_DAY);
-    expect(last.notices.map((n) => n.type)).toEqual(["MEETING_ACTION_ACCEPTED", "MEETING_CLOSED"]);
-    expect(last.audits).toEqual([expect.objectContaining({ action: "MEETING_CLOSED" })]);
-    expect(w.db.get(`colleges/${C}/meetings/${id}`)).toMatchObject({ status: "CLOSED", actionDone: 2 });
+    expect(last.notices.map((n) => n.type)).toEqual(["MEETING_ACTION_ACCEPTED"]);
+    expect(w.db.get(`colleges/${C}/meetings/${id}`)).toMatchObject({ status: "HELD", actionDone: 2 });
+    await fails(closeMeeting(w.fs, C, coord, id, ON_DAY), 403);
+    await closeMeeting(w.fs, C, hod, id, ON_DAY);
+    expect(w.db.get(`colleges/${C}/meetings/${id}`)).toMatchObject({ status: "CLOSED" });
     await fails(addAction(w.fs, C, coord, id, actionBody(), ON_DAY), 409, "BAD_STATE");
   });
 });
@@ -421,6 +424,7 @@ describe("reading a meeting", () => {
     const done = await held(w.fs);
     expect((await getMeetingDetail(w.fs, C, hod, done, ON_DAY)).can.close).toBe(true);
     expect((await getMeetingDetail(w.fs, C, f2, done, ON_DAY)).can.close).toBe(false);
+    expect((await getMeetingDetail(w.fs, C, coord, done, ON_DAY)).can.close).toBe(false);
   });
   it("lists the actions with per-person buttons", async () => {
     const id = await held(w.fs);

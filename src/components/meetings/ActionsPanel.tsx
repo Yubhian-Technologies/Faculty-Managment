@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -55,19 +55,6 @@ function ActionForm({ meeting, record, initial, onSave, onCancel }: {
         <div><Label>Deadline</Label><Input type="date" min={meeting.date} value={v.deadline} onChange={(e) => set("deadline", e.target.value)} /></div>
         <div className="sm:col-span-2"><Label>Responsibility</Label><Textarea rows={2} value={v.responsibility} onChange={(e) => set("responsibility", e.target.value)} /></div>
         <div className="sm:col-span-2"><Label>Details (optional)</Label><Textarea rows={2} value={v.details} onChange={(e) => set("details", e.target.value)} /></div>
-      </div>
-      <div>
-        <Label>Mappings</Label>
-        <div className="space-y-1.5">
-          {v.mappings.map((m, i) => (
-            <div key={i} className="flex gap-2">
-              <Input placeholder="Label (e.g. Target)" value={m.label} onChange={(e) => set("mappings", v.mappings.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
-              <Input placeholder="Value" value={m.value} onChange={(e) => set("mappings", v.mappings.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
-              <Button variant="ghost" size="icon" aria-label="Remove mapping" onClick={() => set("mappings", v.mappings.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button>
-            </div>
-          ))}
-          <Button variant="outline" size="sm" onClick={() => set("mappings", [...v.mappings, { label: "", value: "" }])}><Plus className="mr-1 h-4 w-4" />Add Mapping</Button>
-        </div>
       </div>
       {items.length > 0 && (
         <div>
@@ -125,7 +112,6 @@ function ActionCard({ a, meeting, record, onChanged }: { a: ActionView; meeting:
       </div>
       <p className="mt-1 whitespace-pre-wrap">{a.responsibility}</p>
       {a.details && <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{a.details}</p>}
-      {a.mappings.length > 0 && <p className="mt-1 flex flex-wrap gap-1.5">{a.mappings.map((m, i) => <span key={i} className="rounded bg-muted px-1.5 py-0.5 text-xs">{m.label}: {m.value}</span>)}</p>}
       <RoundHistory a={a} />
 
       {a.can.submit && mode !== "submit" && <Button size="sm" className="mt-2" onClick={() => setMode("submit")}>{a.status === "RETURNED" ? "Revise and Resubmit" : "Submit Work Summary"}</Button>}

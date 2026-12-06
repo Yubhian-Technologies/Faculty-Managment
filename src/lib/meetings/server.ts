@@ -11,7 +11,7 @@ import {
 } from "./access";
 import {
   canAddActions, canCloseMeeting, canReplan, canWriteRecord, cleanAction, cleanConfig, cleanDecision, cleanPlan, cleanRecord, cleanRequest,
-  clip, coordinatorChangeError, DEFAULT_CONFIG, isLate, LIMITS, nextActionStatus, nextMeetingStatus, shouldClose,
+  clip, coordinatorChangeError, DEFAULT_CONFIG, isLate, LIMITS, nextActionStatus, nextMeetingStatus,
 } from "./rules";
 
 // Firestore side of HOD meetings (types/meeting.ts). Every function takes the database, so it runs on the real
@@ -392,8 +392,7 @@ export async function saveRecord(db: Firestore, c: string, actor: Actor, id: str
     let meeting = m;
     if (submit) {
       const held = nextMeetingStatus("SUBMIT_RECORD", m.status)!;
-      const closes = shouldClose(held, m.actionTotal, m.actionDone);
-      const patch = { status: closes ? "CLOSED" : held, heldAt: ctx.now, ...(closes ? { closedAt: ctx.now } : {}), rev: m.rev + 1, updatedAt: ctx.now };
+      const patch = { status: held, heldAt: ctx.now, rev: m.rev + 1, updatedAt: ctx.now };
       tx.update(mRef, patch);
       meeting = toMeeting(id, { ...m, ...patch } as FirebaseFirestore.DocumentData);
     }
@@ -406,12 +405,12 @@ export async function saveRecord(db: Firestore, c: string, actor: Actor, id: str
   };
 }
 
-/** Closing by hand (coordinator or HOD): the minutes are in and no action item is waiting. Needed when a meeting has none. */
+/** Only the HOD closes a meeting: the minutes are in and no action item is waiting (a meeting with none can be closed too). */
 export async function closeMeeting(db: Firestore, c: string, actor: Actor, id: string, ctx: Ctx): Promise<Outcome<Meeting>> {
   const ref = meetingsCol(db, c).doc(id);
   const meeting = await db.runTransaction(async (tx) => {
     const cur = await loadMeetingTx(tx, ref);
-    if (!isMeetingHod(cur, actor) && !isCoordinator(cur, actor)) throw forbidden("Only the coordinator or the HOD can close the meeting.");
+    if (!isMeetingHod(cur, actor)) throw forbidden("Only the HOD can close the meeting.");
     const next = nextMeetingStatus("CLOSE", cur.status);
     if (!next) throw conflict("Only a meeting whose minutes are submitted can be closed.", "BAD_STATE");
     if (!canCloseMeeting(cur.status, cur.actionTotal, cur.actionDone)) throw conflict("Some action items are not accepted yet.", "OPEN_ACTIONS");
@@ -495,9 +494,8 @@ export async function removeAction(db: Firestore, c: string, actor: Actor, actio
     if (!canReviewAction(m, actor)) throw forbidden("Only the coordinator or the HOD can remove an action item.");
     if (cur.status !== "ASSIGNED") throw conflict("Only an action item that hasn't been submitted yet can be removed.", "BAD_STATE");
     const total = Math.max(0, m.actionTotal - 1);
-    const closes = shouldClose(m.status, total, m.actionDone);
     tx.delete(aRef);
-    tx.update(mRef, { actionTotal: total, updatedAt: ctx.now, ...(closes ? { status: "CLOSED", closedAt: ctx.now, rev: m.rev + 1 } : {}) });
+    tx.update(mRef, { actionTotal: total, updatedAt: ctx.now });
     return cur;
   });
   return {
@@ -544,7 +542,7 @@ export async function reviewAction(db: Firestore, c: string, actor: Actor, actio
   const text = clip(body.remark, LIMITS.remark);
   if (decision === "RETURN" && !text) throw invalid("Enter what needs to be corrected.");
   const aRef = actionsCol(db, c).doc(actionId);
-  const { action, closed } = await db.runTransaction(async (tx) => {
+  const { action } = await db.runTransaction(async (tx) => {
     const aSnap = await tx.get(aRef);
     if (!aSnap.exists) throw notFound();
     const cur = toAction(actionId, aSnap.data()!);
@@ -560,22 +558,15 @@ export async function reviewAction(db: Firestore, c: string, actor: Actor, actio
     const patch = { status: next, rounds: [...cur.rounds, round].slice(-MAX_ROUNDS), rev: cur.rev + 1, updatedAt: ctx.now };
     tx.update(aRef, patch);
     const done = m.actionDone + (decision === "ACCEPT" ? 1 : 0);
-    const closes = shouldClose(m.status, m.actionTotal, done);
-    tx.update(mRef, {
-      actionAwaiting: Math.max(0, m.actionAwaiting - 1), actionDone: done, updatedAt: ctx.now,
-      ...(closes ? { status: "CLOSED", closedAt: ctx.now, rev: m.rev + 1 } : {}),
-    });
-    return { action: toAction(actionId, { ...aSnap.data()!, ...patch }), closed: closes ? m : null };
+    tx.update(mRef, { actionAwaiting: Math.max(0, m.actionAwaiting - 1), actionDone: done, updatedAt: ctx.now });
+    return { action: toAction(actionId, { ...aSnap.data()!, ...patch }) };
   });
   const notices: Notice[] = [{
     toUids: [action.assigneeUid], type: decision === "ACCEPT" ? "MEETING_ACTION_ACCEPTED" : "MEETING_ACTION_RETURNED",
     title: decision === "ACCEPT" ? "Action Item Accepted" : "Action Item Returned",
     message: decision === "ACCEPT" ? `${actor.name} accepted "${action.title}".` : `${actor.name} returned "${action.title}": ${text}`, link: linkFor("FACULTY", action.meetingId),
   }];
-  if (closed) {
-    notices.push({ toUids: everyone(closed, actor.uid), type: "MEETING_CLOSED", title: "Meeting Closed", message: `Every action item of "${closed.title}" is accepted. The meeting is closed.`, link: linkFor("FACULTY", closed.id) });
-  }
-  return { data: action, notices, audits: closed ? [{ action: "MEETING_CLOSED", targetId: closed.id, details: { title: closed.title } }] : [] };
+  return { data: action, notices, audits: [] };
 }
 
 /* ---------- reads ---------- */

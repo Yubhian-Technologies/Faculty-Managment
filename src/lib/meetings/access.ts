@@ -60,7 +60,7 @@ export function capabilitiesFor(m: Meeting, a: Actor, today: string): Capabiliti
     writeRecord: coordinator && canWriteRecord(m.status, m.date, today),
     addAction: coordinator && canAddActions(m.status, m.date, today),
     reviewActions: (hod || coordinator) && m.status !== "CLOSED",
-    close: (hod || coordinator) && canCloseMeeting(m.status, m.actionTotal, m.actionDone),
+    close: hod && canCloseMeeting(m.status, m.actionTotal, m.actionDone),
   };
 }
 

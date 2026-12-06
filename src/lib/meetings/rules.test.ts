@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canAddActions, canCloseMeeting, canWriteRecord, cleanAction, cleanConfig, cleanDecision, cleanPlan, cleanRecord, cleanRequest,
-  coordinatorChangeError, DEFAULT_SECTIONS, DEFAULT_TYPES, isLate, nextActionStatus, nextMeetingStatus, phaseOf, shouldClose,
+  coordinatorChangeError, DEFAULT_SECTIONS, DEFAULT_TYPES, isLate, nextActionStatus, nextMeetingStatus, phaseOf,
 } from "./rules";
 
 const today = "2026-12-10";
@@ -47,10 +47,6 @@ describe("windows", () => {
     expect(phaseOf("2026-12-11", today)).toBe("UPCOMING");
     expect(phaseOf(today, today)).toBe("TODAY");
     expect(phaseOf("2026-12-09", today)).toBe("PAST_DATE");
-    expect(shouldClose("HELD", 3, 3)).toBe(true);
-    expect(shouldClose("HELD", 3, 2)).toBe(false);
-    expect(shouldClose("HELD", 0, 0)).toBe(false); // none yet: the coordinator may still add some
-    expect(shouldClose("PLANNED", 3, 3)).toBe(false);
     expect(canCloseMeeting("HELD", 0, 0)).toBe(true);
     expect(canCloseMeeting("HELD", 3, 2)).toBe(false);
     expect(canCloseMeeting("PLANNED", 0, 0)).toBe(false);

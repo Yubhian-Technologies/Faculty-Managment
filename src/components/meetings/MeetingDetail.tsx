@@ -64,7 +64,7 @@ export function MeetingDetail({ id, backHref, loader }: { id: string; backHref: 
       <div className="space-y-4 xl:columns-2 xl:gap-4 xl:space-y-0 xl:[&>*]:mb-4 xl:[&>*]:break-inside-avoid">
 
       <Card>
-        <CardContent className="grid gap-x-6 gap-y-2 p-4 text-sm sm:grid-cols-2 xl:grid-cols-1">
+        <CardContent className="grid gap-x-6 gap-y-4 p-5 text-sm sm:grid-cols-2">
           <Fact k="When" v={`${whenOf(m)}${m.date === todayIST() ? " (today)" : ""}`} />
           <Fact k="Where" v={m.mode === "ONLINE" ? <a className="text-primary underline" href={m.link} target="_blank" rel="noreferrer">{m.link}</a> : m.venue} />
           <Fact k="Requested To" v="Principal and Vice Principal" />
@@ -162,7 +162,12 @@ function BackLink({ href }: { href: string }) {
 }
 
 function Fact({ k, v }: { k: string; v: React.ReactNode }) {
-  return <p><span className="text-muted-foreground capitalize">{k}: </span>{v}</p>;
+  return (
+    <div className="min-w-0">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{k}</p>
+      <div className="mt-0.5 break-words text-sm">{v}</div>
+    </div>
+  );
 }
 
 function Reason({ label, value, setValue, busy, cta, onGo, onCancel }: {
