@@ -26,6 +26,7 @@ import { toast } from "@/hooks/useToast";
 import { yearOptionsForDepartment, yearOptionsForCourse } from "@/components/students/RosterFieldInputs";
 import { StudentStrengthDashboard } from "@/components/students/StudentStrengthDashboard";
 import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
+import { ApproverInbox } from "@/components/gatePasses/ApproverInbox";
 import { noOwnSectionsChildren, type DepartmentWithId } from "@/lib/college/academicStructure";
 import { yearOrdinalLabel } from "@/lib/college/academicYears";
 import { disambiguateSectionLabels, sectionFeedsTarget } from "@/lib/sections/sectionLabel";
@@ -82,6 +83,7 @@ const HOD_VIEWS = [
   { key: "roster", label: "Students" },
   { key: "allocation", label: "Students Allocation" },
   { key: "strength", label: "Students Strength" },
+  { key: "gatePasses", label: "Gate Passes" },
 ] as const;
 
 function HodStudentsContent() {
@@ -1286,6 +1288,15 @@ function HodStudentsContent() {
       }
     />
   );
+
+  if (view === "gatePasses") {
+    return (
+      <div className="space-y-6">
+        {studentsHeader}
+        <ApproverInbox showDepartment />
+      </div>
+    );
+  }
 
   if (view === "strength") {
     return (

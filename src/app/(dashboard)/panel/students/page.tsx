@@ -13,13 +13,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Pagination } from "@/components/shared/Pagination";
 import { toast } from "@/hooks/useToast";
+import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
+import { ApproverInbox } from "@/components/gatePasses/ApproverInbox";
 import type { Section, StudentRecord } from "@/types";
 
 const ALL_SECTIONS = "ALL";
 const ALL_BATCHES = "ALL";
 const DEFAULT_PAGE_SIZE = 20;
 
+const PANEL_VIEWS = [
+  { key: "roster", label: "Students" },
+  { key: "gatePasses", label: "Gate Passes" },
+] as const;
+
 export default function StudentsPage() {
+  const [view, setView] = useState<(typeof PANEL_VIEWS)[number]["key"]>("roster");
   const [sections, setSections] = useState<Section[]>([]);
   const [students, setStudents] = useState<StudentRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -245,7 +253,10 @@ export default function StudentsPage() {
       <PageHeader
         title="Students"
         description="Student details and class lists for all sections assigned to you."
+        actions={<StudentsViewTabs tabs={PANEL_VIEWS} value={view} onChange={setView} />}
       />
+
+      {view === "gatePasses" ? <ApproverInbox showDepartment={false} /> : (<>
 
       {!isLoading && !sectionsLoading && sections.length === 0 ? (
         <Card>
@@ -375,6 +386,7 @@ export default function StudentsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </>)}
     </div>
   );
 }

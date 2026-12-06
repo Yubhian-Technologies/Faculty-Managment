@@ -1,0 +1,110 @@
+import { randomUUID } from "node:crypto";
+import { istDateKey } from "@/lib/attendance/istTime";
+import { GatePassError } from "./errors";
+import type { GatePassDeps, Recipient } from "./ports";
+import {
+  capacityOf, checkEligibility, checkRemark, checkWindow, gatePassActionSchema, gatePassInputSchema, isExpired, parseOrThrow,
+  nextStatus, type ActorFacts,
+} from "./rules";
+import type { ActingUser, GatePass, GatePassAction, GatePassCapacity } from "./types";
+
+// Use-cases: raise a pass, and decide / cancel / revoke one. Orchestration only - the rules
+// are in rules.ts and everything that touches a database is behind the ports.
+
+const AUDIT: Record<GatePassAction | "CREATE", string> = {
+  CREATE: "GATE_PASS_REQUESTED", APPROVE: "GATE_PASS_APPROVED", REJECT: "GATE_PASS_REJECTED", CANCEL: "GATE_PASS_CANCELLED", REVOKE: "GATE_PASS_REVOKED",
+};
+
+/** A student raises a pass for themselves, for today. */
+export async function createPass(deps: GatePassDeps, user: ActingUser, raw: unknown): Promise<GatePass> {
+  const input = parseOrThrow(gatePassInputSchema, raw);
+  const now = deps.clock.now();
+  const passDate = istDateKey(now);
+
+  const student = await deps.directory.studentByUid(user.collegeId, user.uid);
+  if (!student) throw new GatePassError("INVALID", "Your login isn't linked to a student record yet. Contact your College Office.");
+  checkEligibility(student);
+  checkWindow(input.fromTime, input.toTime, now);
+  if (!(await deps.directory.isClassDay(user.collegeId, passDate))) throw new GatePassError("INVALID", "Today is not a class day.");
+
+  const owner = await deps.directory.ownerOfSection(user.collegeId, student);
+  const inchargeUid = owner.inchargeUid && owner.inchargeUid !== user.uid ? owner.inchargeUid : undefined;
+  const mentorUid = student.mentorUid && student.mentorUid !== user.uid ? student.mentorUid : undefined;
+  const hodUids = (await deps.directory.hodUidsOf(user.collegeId, owner.department)).filter((u) => u !== user.uid);
+  // A request is never left with nobody who can decide it.
+  if (!inchargeUid && !mentorUid && hodUids.length === 0) {
+    throw new GatePassError("NO_APPROVER", "Unable to raise a gate pass: no approver is available. Contact the College Office.");
+  }
+
+  const at = now.toISOString();
+  const pass: GatePass = {
+    id: randomUUID(), collegeId: user.collegeId,
+    studentId: student.id, studentUid: user.uid, studentName: student.name, rollNumber: student.rollNumber,
+    ...(student.photoUrl ? { photoUrl: student.photoUrl } : {}),
+    department: owner.department, ...(student.courseName ? { courseName: student.courseName } : {}),
+    year: student.year, section: student.section,
+    reason: input.reason, passDate, fromTime: input.fromTime, toTime: input.toTime,
+    status: "PENDING",
+    approverUids: Array.from(new Set([inchargeUid, mentorUid].filter((u): u is string => !!u))),
+    ...(inchargeUid ? { inchargeUid } : {}), ...(mentorUid ? { mentorUid } : {}),
+    history: [{ action: "CREATE", at, actorUid: user.uid, actorName: user.name }],
+    version: 1, createdAt: at, updatedAt: at,
+  };
+  await deps.store.create(user.collegeId, pass); // throws CONFLICT when the student already has a pass today
+
+  await afterCommit(deps, user, pass, "CREATE");
+  const recipients: Recipient[] = [
+    ...hodUids.map((uid): Recipient => ({ uid, capacity: "HOD" })),
+    ...(inchargeUid ? [{ uid: inchargeUid, capacity: "CLASS_INCHARGE" as const }] : []),
+    ...(mentorUid ? [{ uid: mentorUid, capacity: "MENTOR" as const }] : []),
+  ];
+  await swallow(() => deps.notifier.passRaised(pass, recipients));
+  return pass;
+}
+
+/** Approve, reject, cancel or revoke. The stored pass is re-checked inside the store's transaction, so a second decision loses. */
+export async function decide(deps: GatePassDeps, user: ActingUser, id: string, raw: unknown): Promise<GatePass> {
+  const { action, remark } = parseOrThrow(gatePassActionSchema, raw);
+  const seen = await deps.store.get(user.collegeId, id);
+  // The same answer for "doesn't exist" and "not yours", so ids can't be probed.
+  if (!seen) throw new GatePassError("NOT_FOUND", "Gate pass not found. It may have been deleted.");
+
+  const facts: ActorFacts = { uid: user.uid, headsDepartment: user.roles.includes("HOD") && (await deps.directory.heads(user.collegeId, user.uid, seen.department)) };
+  const capacity = capacityOf(seen, facts);
+  const isOwner = seen.studentUid === user.uid;
+  if (!isOwner && !capacity) throw new GatePassError("NOT_FOUND", "Gate pass not found. It may have been deleted.");
+  if (action === "CANCEL" ? !isOwner : !capacity) throw new GatePassError("FORBIDDEN", "You can't do this on this gate pass.");
+  checkRemark(action, remark);
+
+  const now = deps.clock.now();
+  const at = now.toISOString();
+  const saved = await deps.store.update(user.collegeId, id, (current) => {
+    if (isExpired(current, now)) throw new GatePassError("EXPIRED", "This pass has expired.");
+    const status = nextStatus(current.status, action);
+    const decided = action !== "CANCEL" && capacity ? { decidedBy: { uid: user.uid, name: user.name, capacity: capacity as GatePassCapacity }, decidedAt: at } : {};
+    return {
+      assignPassNumber: action === "APPROVE",
+      next: {
+        ...current, status, ...decided, ...(remark ? { remark } : {}), updatedAt: at,
+        history: [...current.history, { action, at, actorUid: user.uid, actorName: user.name, ...(remark ? { remark } : {}) }],
+      },
+    };
+  });
+
+  await afterCommit(deps, user, saved, action);
+  await swallow(() => deps.notifier.passDecided(saved, action));
+  return saved;
+}
+
+function afterCommit(deps: GatePassDeps, user: ActingUser, pass: GatePass, action: GatePassAction | "CREATE") {
+  // The audit trail never holds the free-text reason - only who, when and which window.
+  return swallow(() => deps.audit.record(user.collegeId, {
+    action: AUDIT[action], performedBy: user.uid, performedByName: user.name, targetId: pass.id,
+    details: { studentId: pass.studentId, passDate: pass.passDate, fromTime: pass.fromTime, toTime: pass.toTime },
+  }));
+}
+
+/** Audit and notification are best effort: a failure there never undoes a decision that is already saved. */
+async function swallow(run: () => Promise<void>) {
+  try { await run(); } catch (err) { console.error("[gate-passes] after-commit step failed", err); }
+}

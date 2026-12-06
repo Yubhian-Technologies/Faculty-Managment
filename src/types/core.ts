@@ -3254,6 +3254,12 @@ export interface StudentDepartmentHistoryEntry {
 
 export type NotificationType =
   | "COLLEGE_EMAIL_CHANGED"
+  // Day Scholar Gate Pass (lib/gatePasses)
+  | "GATE_PASS_PENDING"
+  | "GATE_PASS_APPROVED"
+  | "GATE_PASS_REJECTED"
+  | "GATE_PASS_CANCELLED"
+  | "GATE_PASS_REVOKED"
   // Monthly Department Report (types/monthlyReport.ts)
   | "MONTHLY_REPORT_SUBMITTED"
   | "MONTHLY_REPORT_REOPENED"
@@ -3410,6 +3416,12 @@ export interface AppNotification {
 // ─── Audit Log ────────────────────────────────────────────────────────────────
 
 export type AuditAction =
+  // Day Scholar Gate Pass (lib/gatePasses); targetId is the pass id
+  | "GATE_PASS_REQUESTED"
+  | "GATE_PASS_APPROVED"
+  | "GATE_PASS_REJECTED"
+  | "GATE_PASS_CANCELLED"
+  | "GATE_PASS_REVOKED"
   // Recruitment module. CANDIDATE_SHORTLISTED/CANDIDATE_ARRIVED/CANDIDATE_STAGE_ADVANCED/
   // HIRING_DECISION_MADE/DOCUMENTS_VERIFIED/JOINING_LETTER_UPLOADED all log targetId as
   // the CandidateApplication id (not the Candidate id) since that's where this state lives.

@@ -1,0 +1,92 @@
+import { GatePassError } from "./errors";
+import type { ApproverDirectory, AuditEntry, AuditSink, Clock, GatePassStore, Notifier, Recipient, UpdateOutcome } from "./ports";
+import { formatPassNumber, holdsDayLock } from "./rules";
+import type { GatePass, GatePassAction, StudentView } from "./types";
+
+// In-memory versions of the ports, used by tests only. They behave like the Firestore
+// ones: same slot rule, same pass numbering, same "the stored copy is what gets checked".
+
+const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const key = (collegeId: string, id: string) => `${collegeId}/${id}`;
+
+export class MemoryGatePassStore implements GatePassStore {
+  readonly passes = new Map<string, GatePass>();
+  private readonly locks = new Set<string>();
+  private readonly counters = new Map<string, number>();
+
+  async get(collegeId: string, id: string) { const p = this.passes.get(key(collegeId, id)); return p ? copy(p) : null; }
+
+  private all(collegeId: string) { return [...this.passes.values()].filter((p) => p.collegeId === collegeId).map(copy); }
+  async listByStudent(collegeId: string, studentUid: string) { return this.all(collegeId).filter((p) => p.studentUid === studentUid); }
+  async listByDepartments(collegeId: string, departments: string[], dates: string[]) {
+    return this.all(collegeId).filter((p) => departments.includes(p.department) && dates.includes(p.passDate));
+  }
+  async pendingByDepartments(collegeId: string, departments: string[]) {
+    return this.all(collegeId).filter((p) => p.status === "PENDING" && departments.includes(p.department));
+  }
+  async pendingByApprover(collegeId: string, uid: string) {
+    return this.all(collegeId).filter((p) => p.status === "PENDING" && p.approverUids.includes(uid));
+  }
+
+  private lockKey(collegeId: string, p: Pick<GatePass, "studentId" | "passDate">) { return `${collegeId}/${p.studentId}__${p.passDate}`; }
+
+  async create(collegeId: string, pass: GatePass) {
+    const lock = this.lockKey(collegeId, pass);
+    if (this.locks.has(lock)) throw new GatePassError("CONFLICT", "You already have a gate pass request for today.");
+    this.locks.add(lock);
+    this.passes.set(key(collegeId, pass.id), copy(pass));
+  }
+
+  async update(collegeId: string, id: string, mutate: (current: GatePass) => UpdateOutcome) {
+    const current = this.passes.get(key(collegeId, id));
+    if (!current) throw new GatePassError("NOT_FOUND", "Gate pass not found. It may have been deleted.");
+    const { next, assignPassNumber } = mutate(copy(current));
+    const saved: GatePass = { ...next, version: current.version + 1 };
+    if (assignPassNumber) {
+      const ck = `${collegeId}/${saved.passDate}`;
+      const count = (this.counters.get(ck) ?? 0) + 1;
+      this.counters.set(ck, count);
+      saved.passNumber = formatPassNumber(saved.passDate, count);
+    }
+    this.passes.set(key(collegeId, id), copy(saved));
+    if (!holdsDayLock(saved.status)) this.locks.delete(this.lockKey(collegeId, saved));
+    return copy(saved);
+  }
+}
+
+export interface FakeDirectoryData {
+  students?: StudentView[];
+  /** student department -> the section owner (department + in-charge login uid) */
+  sections?: Record<string, { department: string; inchargeUid?: string }>;
+  hods?: Record<string, string[]>; // department -> HOD login uids
+  classDay?: boolean;
+}
+
+/** A directory over plain data; `heads` / `editableDepartments` follow `hods`. */
+export class MemoryDirectory implements ApproverDirectory {
+  constructor(public data: FakeDirectoryData = {}) {}
+  async studentByUid(_c: string, uid: string) { return this.data.students?.find((s) => s.uid === uid) ?? null; }
+  async ownerOfSection(_c: string, s: StudentView) { return this.data.sections?.[s.department] ?? { department: s.department }; }
+  async hodUidsOf(_c: string, department: string) { return this.data.hods?.[department] ?? []; }
+  async heads(_c: string, uid: string, department: string) { return (this.data.hods?.[department] ?? []).includes(uid); }
+  async editableDepartments(_c: string, uid: string) { return Object.entries(this.data.hods ?? {}).filter(([, uids]) => uids.includes(uid)).map(([d]) => d); }
+  async isClassDay() { return this.data.classDay ?? true; }
+}
+
+export class RecordingNotifier implements Notifier {
+  raised: { pass: GatePass; recipients: Recipient[] }[] = [];
+  decided: { pass: GatePass; action: GatePassAction }[] = [];
+  fail = false;
+  async passRaised(pass: GatePass, recipients: Recipient[]) { if (this.fail) throw new Error("notifier down"); this.raised.push({ pass, recipients }); }
+  async passDecided(pass: GatePass, action: GatePassAction) { if (this.fail) throw new Error("notifier down"); this.decided.push({ pass, action }); }
+}
+
+export class RecordingAudit implements AuditSink {
+  entries: AuditEntry[] = [];
+  async record(_collegeId: string, entry: AuditEntry) { this.entries.push(entry); }
+}
+
+export class FixedClock implements Clock {
+  constructor(public at: Date) {}
+  now() { return this.at; }
+}

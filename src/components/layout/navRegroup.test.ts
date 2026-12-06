@@ -169,6 +169,7 @@ const EXPECTED: Record<string, string[]> = {
     "/student/library",
     "/student/documents",
     "/student/permissions",
+    "/student/gate-pass",
     "/student/profile"
   ]
 };

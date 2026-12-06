@@ -1,0 +1,91 @@
+import type { Firestore } from "firebase-admin/firestore";
+import { GatePassError } from "./errors";
+import type { GatePassStore, UpdateOutcome } from "./ports";
+import { compactDate, formatPassNumber, holdsDayLock } from "./rules";
+import type { GatePass } from "./types";
+
+// Firestore version of the store.
+//   colleges/{c}/gatePasses/{id}                   the pass
+//   colleges/{c}/gatePassLocks/{studentId}__{date} exists while the student has a PENDING / APPROVED pass that day
+//   colleges/{c}/gatePassCounters/{YYYYMMDD}       { count } - last pass number given that day
+// Every list query uses equality / `in` / `array-contains` only (no orderBy), so no composite index is needed;
+// the caller sorts. ponytail: each list returns at most LIMIT documents, unordered - a student with over 200
+// passes (or a department with over 200 pending) would see an arbitrary 200. Add an indexed orderBy then.
+
+const LIMIT = 200;
+const IN_LIMIT = 30; // Firestore's cap on `in` values
+
+// Firestore here runs without ignoreUndefinedProperties, so an `undefined` anywhere would throw.
+const clean = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+const chunks = <T>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+
+export function createFirestoreStore(db: Firestore): GatePassStore {
+  const col = (c: string, name: string) => db.collection("colleges").doc(c).collection(name);
+  const passes = (c: string) => col(c, "gatePasses");
+  const lockRef = (c: string, p: Pick<GatePass, "studentId" | "passDate">) => col(c, "gatePassLocks").doc(`${p.studentId}__${p.passDate}`);
+  const fromSnap = (snaps: FirebaseFirestore.QueryDocumentSnapshot[]) => snaps.map((s) => s.data() as GatePass);
+
+  return {
+    async get(collegeId, id) {
+      const snap = await passes(collegeId).doc(id).get();
+      return snap.exists ? (snap.data() as GatePass) : null;
+    },
+
+    async listByStudent(collegeId, studentUid) {
+      return fromSnap((await passes(collegeId).where("studentUid", "==", studentUid).limit(LIMIT).get()).docs);
+    },
+
+    async listByDepartments(collegeId, departments, dates) {
+      const out: GatePass[] = [];
+      for (const department of departments) {
+        for (const group of chunks(dates, IN_LIMIT)) {
+          out.push(...fromSnap((await passes(collegeId).where("department", "==", department).where("passDate", "in", group).limit(LIMIT).get()).docs));
+        }
+      }
+      return out;
+    },
+
+    async pendingByDepartments(collegeId, departments) {
+      const out: GatePass[] = [];
+      for (const group of chunks(departments, IN_LIMIT)) {
+        out.push(...fromSnap((await passes(collegeId).where("status", "==", "PENDING").where("department", "in", group).limit(LIMIT).get()).docs));
+      }
+      return out;
+    },
+
+    async pendingByApprover(collegeId, uid) {
+      return fromSnap((await passes(collegeId).where("status", "==", "PENDING").where("approverUids", "array-contains", uid).limit(LIMIT).get()).docs);
+    },
+
+    async create(collegeId, pass) {
+      const lock = lockRef(collegeId, pass);
+      await db.runTransaction(async (tx) => {
+        if ((await tx.get(lock)).exists) throw new GatePassError("CONFLICT", "You already have a gate pass request for today.");
+        tx.set(lock, { passId: pass.id, studentId: pass.studentId, passDate: pass.passDate });
+        tx.set(passes(collegeId).doc(pass.id), clean(pass));
+      });
+    },
+
+    async update(collegeId, id, mutate: (current: GatePass) => UpdateOutcome) {
+      const ref = passes(collegeId).doc(id);
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) throw new GatePassError("NOT_FOUND", "Gate pass not found. It may have been deleted.");
+        const current = snap.data() as GatePass;
+        const { next, assignPassNumber } = mutate(current);
+        const saved: GatePass = { ...next, version: current.version + 1 };
+        // Reads come before writes: the counter is read now, written below.
+        if (assignPassNumber) {
+          const counter = col(collegeId, "gatePassCounters").doc(compactDate(saved.passDate));
+          const count = ((await tx.get(counter)).data() as { count?: number } | undefined)?.count ?? 0;
+          saved.passNumber = formatPassNumber(saved.passDate, count + 1);
+          tx.set(counter, { count: count + 1 });
+        }
+        tx.set(ref, clean(saved));
+        if (!holdsDayLock(saved.status)) tx.delete(lockRef(collegeId, saved));
+        return saved;
+      });
+    },
+  };
+}
