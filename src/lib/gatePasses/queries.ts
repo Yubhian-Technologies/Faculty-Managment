@@ -2,8 +2,8 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { withLiveApprovers } from "./approvers";
 import { GatePassError } from "./errors";
 import type { ApproverDirectory, GatePassReader } from "./ports";
-import { capacityOf, checkEligibility, isExpired, isValidNow } from "./rules";
-import type { ActingUser, GatePass, GatePassView } from "./types";
+import { capacityOf, checkEligibility, holdsDayLock, isExpired, isValidNow, minutesOf, nowMinutes } from "./rules";
+import type { ActingUser, GatePass, GatePassBlocker, GatePassView } from "./types";
 
 // Read use-cases. They depend on the read half of the store only.
 
@@ -63,4 +63,32 @@ export async function getPass(deps: { store: GatePassReader; directory: Approver
   const live = await withLiveApprovers(deps.directory, user.collegeId, pass);
   if (pass.studentUid !== user.uid && !capacityOf(live, { uid: user.uid, headsDepartment: heads })) throw notFound();
   return pass;
+}
+
+/**
+ * Why this student can't raise a pass RIGHT NOW (null = they can). The same checks createPass makes, worked out first so the
+ * page can say why instead of showing a form that will be refused. The server still re-checks on every request.
+ */
+export async function requestBlocker(deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, now: Date): Promise<GatePassBlocker | null> {
+  const student = await deps.directory.studentByUid(user.collegeId, user.uid);
+  if (!student) return { code: "NOT_LINKED", title: "Your Login Isn't Linked Yet", message: "Your login isn't linked to a student record yet. Contact your College Office." };
+  const today = istDateKey(now);
+  if (!(await deps.directory.isClassDay(user.collegeId, today, student))) {
+    return { code: "NO_CLASS_DAY", title: "No Classes Today", message: "Today is a holiday or a non-class day for your class, so there is nothing to leave. Gate passes can be raised on class days only." };
+  }
+  const endTime = await deps.directory.endTime(user.collegeId);
+  if (endTime && nowMinutes(now) >= minutesOf(endTime)) {
+    return { code: "AFTER_HOURS", title: "College Hours Are Over", message: `College closed at ${endTime}. A gate pass is for leaving during college hours, so it can't be raised now.` };
+  }
+  const open = (await deps.store.listByStudent(user.collegeId, user.uid)).find((p) => p.passDate === today && holdsDayLock(p.status));
+  if (open) {
+    return { code: "ALREADY_REQUESTED", title: "You Already Have a Pass Today", message: open.status === "PENDING" ? "Your request is waiting for approval. Cancel it first if you want to raise a new one." : "Your gate pass for today is approved. Cancel it first if you want to raise a new one.", passId: open.id };
+  }
+  const owner = await deps.directory.ownerOfSection(user.collegeId, student);
+  const others = (uid?: string) => !!uid && uid !== user.uid;
+  const hods = (await deps.directory.hodUidsOf(user.collegeId, owner.department)).filter((u) => u !== user.uid);
+  if (!others(owner.inchargeUid) && !others(student.mentorUid) && hods.length === 0) {
+    return { code: "NO_APPROVER", title: "No Approver Available", message: "No HOD, class in-charge or mentor is available to approve a pass for your class. Contact your College Office." };
+  }
+  return null;
 }

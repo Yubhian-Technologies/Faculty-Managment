@@ -1,4 +1,4 @@
-import type { GatePassAction, GatePassView } from "@/lib/gatePasses/types";
+import type { GatePassAction, GatePassBlocker, GatePassView } from "@/lib/gatePasses/types";
 
 // Typed client for /api/college/gate-passes. Every call throws an Error carrying the server's message.
 
@@ -15,6 +15,7 @@ export type GatePassListView = "mine" | "inbox" | "department";
 
 export const fetchPasses = async (view: GatePassListView) => (await call<{ passes: GatePassView[] }>(`${BASE}?view=${view}`)).passes;
 export const fetchEligible = async () => (await call<{ eligible: boolean }>(`${BASE}?view=eligibility`)).eligible;
+export const fetchBlocker = async () => (await call<{ blocker: GatePassBlocker | null }>(`${BASE}?view=status`)).blocker;
 export const fetchPass = async (id: string) => (await call<{ pass: GatePassView }>(`${BASE}/${id}`)).pass;
 export const raisePass = async (body: { reason: string; fromTime: string; toTime: string }) =>
   (await call<{ pass: GatePassView }>(BASE, { method: "POST", body: JSON.stringify(body) })).pass;

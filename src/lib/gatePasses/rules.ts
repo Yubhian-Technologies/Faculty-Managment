@@ -35,7 +35,7 @@ export const minutesOf = (hhmmValue: string): number => {
   const [h, m] = hhmmValue.split(":").map(Number);
   return h * 60 + m;
 };
-const nowMinutes = (now: Date) => { const p = getISTParts(now); return p.hour * 60 + p.minute; };
+export const nowMinutes = (now: Date) => { const p = getISTParts(now); return p.hour * 60 + p.minute; };
 
 /** Gate Pass is for Day Scholars: a Regular student who is not a hosteller. */
 export function checkEligibility(student: Pick<StudentView, "status" | "hosteller">): void {

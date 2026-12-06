@@ -81,3 +81,7 @@ export type GatePassView = Omit<GatePass, "approverUids" | "inchargeUid" | "ment
   isExpired: boolean;
   serverTime: string; // ISO
 };
+
+/** Why a student can't raise a gate pass right now - shown on the page in place of the form. */
+export type GatePassBlockerCode = "NOT_LINKED" | "NO_CLASS_DAY" | "AFTER_HOURS" | "ALREADY_REQUESTED" | "NO_APPROVER";
+export interface GatePassBlocker { code: GatePassBlockerCode; title: string; message: string; passId?: string }

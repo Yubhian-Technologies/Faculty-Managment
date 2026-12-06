@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GatePassError } from "./errors";
 import { FixedClock, MemoryDirectory, MemoryGatePassStore, RecordingAudit, RecordingNotifier } from "./memoryStore";
 import type { GatePassDeps } from "./ports";
-import { canRaisePass, getPass, listForDepartment, listInbox, listMine, toView } from "./queries";
+import { canRaisePass, getPass, listForDepartment, listInbox, listMine, requestBlocker, toView } from "./queries";
 import { createPass, decide } from "./service";
 import type { ActingUser, StudentView } from "./types";
 
@@ -228,3 +228,38 @@ describe("review fixes", () => {
     expect(await canRaisePass(directory, user("hod1", ["HOD"]))).toBe(false);
   });
 });
+
+describe("requestBlocker (why the form isn't shown)", () => {
+  const blocker = (u = "stu1") => requestBlocker({ store, directory }, user(u, ["STUDENT"]), clock.now());
+
+  it("is null on a class day, inside college hours, with nothing open and an approver", async () => {
+    directory.data.endTime = "16:30";
+    expect(await blocker()).toBeNull();
+  });
+
+  it("says why, with a code, for each case - and the same case createPass refuses", async () => {
+    directory.data.classDay = false;
+    expect((await blocker())?.code).toBe("NO_CLASS_DAY");
+    directory.data.classDay = true;
+
+    directory.data.endTime = "10:30"; // closing time reached
+    expect((await blocker())?.code).toBe("AFTER_HOURS");
+    directory.data.endTime = "16:30";
+
+    expect((await blocker("nobody"))?.code).toBe("NOT_LINKED");
+
+    const p = await raise();
+    expect(await blocker()).toMatchObject({ code: "ALREADY_REQUESTED", passId: p.id });
+    expect(await code(raise)).toBe("CONFLICT");
+    await decide(deps, user("stu1", ["STUDENT"]), p.id, { action: "CANCEL" });
+    expect(await blocker()).toBeNull(); // a cancelled pass frees the day
+  });
+
+  it("reports no approver when nobody can decide", async () => {
+    directory.data.students = [student({ mentorUid: undefined })];
+    directory.data.sections = {};
+    directory.data.hods = {};
+    expect((await blocker())?.code).toBe("NO_APPROVER");
+  });
+});
+

@@ -37,6 +37,7 @@ export function RequestForm({ onRaised }: { onRaised?: (id: string) => void }) {
       onRaised?.(pass.id);
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to raise the gate pass." });
+      await queryClient.invalidateQueries({ queryKey: ["gate-passes", "status"] }); // the reason may now be on screen instead of the form
     } finally {
       setBusy(false);
     }
