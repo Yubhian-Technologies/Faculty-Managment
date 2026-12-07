@@ -4,7 +4,8 @@ import { MentorFilterSelect, type MentorOptions } from "@/components/students/Me
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Search, Upload, Users } from "lucide-react";
+import { Download, Search, Upload, Users } from "lucide-react";
+import { ExportStudentsDialog } from "@/components/students/ExportStudentsDialog";
 import Link from "next/link";
 import { useAuthStore } from "@/store/authStore";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -61,8 +62,8 @@ function ordinalYear(year: number) {
 // (already includes "Core Department", i.e. secondaryDepartment, so a
 // freshman-year student held under a feeder department shows up correctly
 // here too - see StudentRecord.secondaryDepartment's own doc-comment).
-// Deliberately no Add/Edit/Delete/Import/Export - Principal browses here,
-// the department (HOD) and Office own the roster itself.
+// No Add/Edit/Delete here - Principal browses; the department (HOD) and Office
+// own the roster itself. Export (ExportStudentsDialog, read only) is offered.
 function PrincipalStudentsContent() {
   const router = useRouter();
   // What the list was showing (tab, filters, search, page) when a student was
@@ -125,6 +126,7 @@ function PrincipalStudentsContent() {
   const [overviewRows, setOverviewRows] = useState<Record<string, OverviewStudent> | null>(null);
   const [overviewFocus, setOverviewFocus] = useState(false);
   const [panelId, setPanelId] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
   const [page, setPage] = useState(restored.page);
   const [pageSize, setPageSize] = useState(restored.pageSize);
 
@@ -354,6 +356,7 @@ function PrincipalStudentsContent() {
             <StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={setActiveTab} />
             <Button variant="outline" asChild><Link href="/principal/semester-promotion">Semester Promotion</Link></Button>
           <Button variant="outline" asChild><Link href="/principal/detained-students">Detained &amp; Discontinued</Link></Button>
+            {activeTab === "roster" && <Button variant="outline" onClick={() => setExportOpen(true)}><Download className="h-4 w-4 mr-2" />Export</Button>}
             {/* The College Admin also runs the College Office's student import (add, map Regd. Nos, update, sync with the final list). */}
             {isCollegeAdmin && activeTab === "roster" && (
               <Button variant="outline" asChild>
@@ -520,6 +523,7 @@ function PrincipalStudentsContent() {
           )}
         </>
       )}
+      <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="college" departments={departments} courses={courses} years={years} />
     </div>
   );
 }

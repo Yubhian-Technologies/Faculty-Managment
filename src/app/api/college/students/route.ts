@@ -142,7 +142,9 @@ export async function GET(request: Request) {
           const rolled = await Promise.all(pickedDepartments.map((d) => resolveRollupDepartmentNames(collegeRef, allDepts, d)));
           departments = Array.from(new Set(rolled.flat()));
         }
-        const { students, total, truncated } = await fetchStudentsForExport(studentsColl, { search, departments, courses, years });
+        // Optional (Export Students dialog): only these statuses (a student with none is REGULAR).
+        const statuses = parseList("statuses");
+        const { students, total, truncated } = await fetchStudentsForExport(studentsColl, { search, departments, courses, years, statuses });
         return NextResponse.json({ students: projectStudentsForRole(session.role, students), total, truncated });
       }
 
