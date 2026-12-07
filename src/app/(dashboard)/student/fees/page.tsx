@@ -86,8 +86,18 @@ export default function StudentFeesPage() {
                   <p className="flex justify-between border-t pt-1 font-medium"><span>Fee</span><span className="tabular-nums">{rupee(a.gross)}</span></p>
                 </>}
                 {a.concessions.map((c, i) => <p key={i} className="flex justify-between text-muted-foreground"><span>Concession{c.headName ? ` (${c.headName})` : ""}</span><span className="tabular-nums">− {rupee(c.amount)}</span></p>)}
-                <p className="flex justify-between border-t pt-1 font-semibold"><span>You Pay</span><span className="tabular-nums">{rupee(a.studentShare)}</span></p>
-                <p className="flex justify-between text-emerald-700 dark:text-emerald-300"><span>Paid</span><span className="tabular-nums">{rupee(a.paid)}</span></p>
+                {/* The student's own instalments (none when the government covers the whole fee), then what is due now. */}
+                {a.studentShare > 0 && (
+                  <div className="space-y-1 border-t pt-1">
+                    {a.instalments.map((x) => (
+                      <div key={x.no} className="flex items-baseline justify-between gap-3">
+                        <span>{x.label}<span className={cn("block text-xs text-muted-foreground", x.overdue && "font-medium text-destructive")}>{x.dueDate ? `Due by ${dmy(x.dueDate)}` : "Due date not set yet"}{x.overdue ? " · Overdue" : ""}</span></span>
+                        <span className="text-right tabular-nums">{rupee(x.amount)}<span className={cn("block text-xs", x.due ? "text-muted-foreground" : "text-emerald-700 dark:text-emerald-300")}>{x.due ? (x.paid ? `${rupee(x.due)} due` : "Not paid") : "Paid"}</span></span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <p className="flex justify-between border-t pt-1 font-semibold"><span>{a.balance < 0 ? "Paid Extra" : "Total Due"}</span><span className={cn("tabular-nums", a.balance > 0 && "text-amber-700 dark:text-amber-300")}>{rupee(Math.abs(a.balance))}</span></p>
               </div>
               <div className="space-y-2">
                 {a.category === "A" && a.funding === "FR" && a.govtShare > 0 && <FeeReimbursementNote account={a} />}
@@ -97,17 +107,6 @@ export default function StudentFeesPage() {
                     <p className="text-muted-foreground">You pay the full fee. The Scholarship Cell updates this if you come under fee reimbursement.</p>
                   </div>
                 )}
-                {/* Instalments only when the student has something of their own to pay (an FR student whose whole fee the government covers has none). */}
-                {a.studentShare > 0 && <table className="w-full text-sm">
-                  <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Instalment</th><th className="py-1">Due By</th><th className="py-1 text-right">Due</th></tr></thead>
-                  <tbody className="divide-y">{a.instalments.map((x) => (
-                    <tr key={x.no}>
-                      <td className="py-1.5">{x.label} <span className="text-xs text-muted-foreground">{rupee(x.amount)}</span></td>
-                      <td className={cn("py-1.5", x.overdue && "font-medium text-destructive")}>{x.dueDate ? dmy(x.dueDate) : "Not set yet"}{x.overdue && <span className="block text-[11px]">Overdue</span>}</td>
-                      <td className="py-1.5 text-right tabular-nums">{x.due ? rupee(x.due) : x.amount > 0 ? <span className="text-emerald-700 dark:text-emerald-300">Paid</span> : <span className="text-muted-foreground">-</span>}</td>
-                    </tr>
-                  ))}</tbody>
-                </table>}
               </div>
             </div>
           </CardContent></Card>
