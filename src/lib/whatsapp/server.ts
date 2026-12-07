@@ -9,7 +9,7 @@ import { indexDashSessions, studentFigures, addDays, type DashSession } from "@/
 import { toDate } from "@/lib/utils";
 import { getBatch, sendBatch, TreeexError, type BatchRecipient } from "./treeex";
 import {
-  absenceStreak, absentPeriodLine, inAudience, type Audience, absentToday, buildVariables, classLabelOf, cleanTemplates, dmyOf, dueNow, KIND_LABEL, MESSAGE_KINDS, pctNumber, previousMonth, readCollegeSettings, recipientNumbers,
+  absenceStreak, absentPeriodLine, inAudience, type Audience, absentToday, buildVariables, classLabelOf, classSectionOf, classShortOf, cleanTemplates, degreeShort, dmyOf, dueNow, KIND_LABEL, MESSAGE_KINDS, pctNumber, previousMonth, readCollegeSettings, recipientNumbers,
   type AbsentSession, type CollegeWhatsappSettings, type ContactFields, type MessageKind, type TemplateSetting, type TemplateSettings,
 } from "./rules";
 import type { StudentAttendanceSession, StudentRecord } from "@/types";
@@ -98,8 +98,8 @@ const SKIP_STATUS = new Set(["DISCONTINUED", "DETAINED", "GRADUATED"]);
  * (counted within the year). Courses and timings are read once per run.
  */
 function classLabels(db: Db, collegeId: string) {
-  const courseNames = db.collection("colleges").doc(collegeId).collection("courses").select("name").get()
-    .then((snap) => new Map(snap.docs.map((d) => [d.id, String(d.get("name") ?? "")])));
+  const courses = db.collection("colleges").doc(collegeId).collection("courses").select("name", "code").get()
+    .then((snap) => new Map(snap.docs.map((d) => [d.id, { name: String(d.get("name") ?? ""), code: String(d.get("code") ?? "") }])));
   const semCache = new Map<string, Promise<number | null>>();
   const semesterInYear = (courseId: string, year: number) => {
     const k = `${courseId}|${year}`;
@@ -112,10 +112,15 @@ function classLabels(db: Db, collegeId: string) {
     }).catch(() => null));
     return semCache.get(k)!;
   };
-  return async (st: Pick<StudentRecord, "courseId" | "year" | "course">) => {
+  /** The class values for a student: classLabel ("I Year Bachelor of Technology, Semester I"), classShort
+   *  ("I B.Tech-I Sem.") and classSection ("I B.Tech-I Sem.- CSE-A"). */
+  return async (st: Pick<StudentRecord, "courseId" | "year" | "course">, section: string) => {
     const year = Number(st.year) || 0;
-    const name = (st.courseId ? (await courseNames).get(st.courseId) : "") || String(st.course ?? "");
-    return classLabelOf(year, name, st.courseId && year ? await semesterInYear(st.courseId, year) : null);
+    const course = st.courseId ? (await courses).get(st.courseId) : undefined;
+    const name = course?.name || String(st.course ?? "");
+    const sem = st.courseId && year ? await semesterInYear(st.courseId, year) : null;
+    const classShort = classShortOf(year, degreeShort(course?.code ?? "", name), sem);
+    return { classLabel: classLabelOf(year, name, sem), classShort, classSection: classSectionOf(classShort, section) };
   };
 }
 const sectionOf = (s: Pick<StudentRecord, "department" | "section">) => s.section || s.department || "";
@@ -151,7 +156,7 @@ async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: Coll
       const to = recipientNumbers(stu, s.recipients);
       if (!to.length) { noNumber += 1; continue; }
       const variables = buildVariables(t.variables, {
-        studentName: stu.name, regdNo: stu.rollNumber, classLabel: await labelOf(stu), section: sectionOf(stu),
+        studentName: stu.name, regdNo: stu.rollNumber, ...(await labelOf(stu, sectionOf(stu))), section: sectionOf(stu),
         absentCount: a.absent, date: dmyOf(date), absentPeriodList: absentPeriodLine(a.periods),
         absentPeriods: `${a.absent} of ${a.held}`, absentSubjects: a.subjects.join(", "), collegeName: name,
       });
@@ -222,9 +227,9 @@ async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: College
       students += 1;
       const to = recipientNumbers(stu as ContactFields, s.recipients);
       if (!to.length) { noNumber += 1; continue; }
-      work.push(labelOf(stu).then((label) => {
+      work.push(labelOf(stu, sectionOf(stu) || sec.label).then((label) => {
         const variables = buildVariables(t.variables, {
-          studentName: stu.name, regdNo: stu.rollNumber, classLabel: label, section: sectionOf(stu) || sec.label,
+          studentName: stu.name, regdNo: stu.rollNumber, ...label, section: sectionOf(stu) || sec.label,
           percentNumber: pctNumber(f.pct), asOf: dmyOf(today), thresholdNumber: threshold,
           percentage: `${f.pct}%`, classesHeld: f.held, classesAttended: f.attended, threshold: `${threshold}%`, collegeName: name,
         });
@@ -272,7 +277,7 @@ async function planConsecutive(db: Db, collegeId: string, t: TemplateSetting, s:
     const to = recipientNumbers(f.stu as ContactFields, s.recipients);
     if (!to.length) { noNumber += 1; continue; }
     const variables = buildVariables(t.variables, {
-      studentName: f.stu.name, regdNo: f.stu.rollNumber, classLabel: await labelOf(f.stu), section: sectionOf(f.stu) || f.sec.label,
+      studentName: f.stu.name, regdNo: f.stu.rollNumber, ...(await labelOf(f.stu, sectionOf(f.stu) || f.sec.label)), section: sectionOf(f.stu) || f.sec.label,
       consecutiveDays: f.count, fromDate: dmyOf(f.from), toDate: dmyOf(f.to), collegeName: name,
     });
     for (const n of to) planned.push({ studentId: f.stu.id, name: f.stu.name, rollNumber: f.stu.rollNumber, to: n, variables, group: groupOf(f.stu) });
@@ -304,9 +309,9 @@ async function planMonthly(db: Db, collegeId: string, t: TemplateSetting, s: Col
       students += 1;
       const to = recipientNumbers(stu as ContactFields, s.recipients);
       if (!to.length) { noNumber += 1; continue; }
-      work.push(labelOf(stu).then((label) => {
+      work.push(labelOf(stu, sectionOf(stu) || sec.label).then((label) => {
         const variables = buildVariables(t.variables, {
-          studentName: stu.name, regdNo: stu.rollNumber, classLabel: label, section: sectionOf(stu) || sec.label,
+          studentName: stu.name, regdNo: stu.rollNumber, ...label, section: sectionOf(stu) || sec.label,
           monthAttended: m.attended, monthHeld: m.held, monthLabel: month.label, monthPct: pctNumber(m.pct), semesterPct: pctNumber(sem.pct), collegeName: name,
         });
         for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables, group: groupOf(stu) });
