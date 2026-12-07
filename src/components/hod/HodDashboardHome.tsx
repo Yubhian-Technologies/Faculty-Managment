@@ -317,7 +317,7 @@ export function HodDashboardHome() {
         <div className="grid gap-3.5 lg:grid-cols-[2fr_1fr]">
           <Panel id="classes" title="Today's Class Schedule" sub="Section-wise and Period-wise Schedule" href="/hod/attendance-reports" linkLabel="View Attendance Reports"
             loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
-            {cls && <ClassGrid data={cls} onMore={() => setDetail("classes")} />}
+            {cls && <ClassGrid data={cls} hodDetail onMore={() => setDetail("classes")} />}
           </Panel>
           <Panel id="by-section" title="Section-wise Student Attendance" sub="Today's Attendance – Ascending Order" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {day.data && (day.data.noClassReason ? (
