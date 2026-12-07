@@ -258,6 +258,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Deciding a leave request is Principal/VP authority, not College Admin's -
   // see the matching guard in api/leave/applications/[id]/route.ts.
   { label: "Leave Approvals", href: "/principal/leave-approvals", iconName: "CalendarClock", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
+  { label: "Event Requests", href: "/principal/event-requests", iconName: "CalendarCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
   { label: "Leave Register", href: "/principal/leave-history", iconName: "History", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Academics", legacyModule: "Academic Management" },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
@@ -325,6 +326,7 @@ export const NAV_ITEMS: NavItem[] = [
   // via its own internal link).
   { label: "Faculty Attendance", href: "/hod/faculty-attendance", iconName: "ClipboardCheck", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Leave Approvals", href: "/hod/leave-approvals", iconName: "CalendarClock", roles: ["HOD"], module: "leave-approvals", movedFrom: ["Approvals"] },
+  { label: "Event Requests", href: "/hod/event-requests", iconName: "CalendarCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
   { label: "Leave Register", href: "/hod/leave-history", iconName: "History", roles: ["HOD"], module: "leave-approvals", movedFrom: ["Approvals"] },
   { label: "Leave Balances", href: "/hod/leave/profiles", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Subjects", href: "/hod/subjects", iconName: "Library", roles: ["HOD"], section: "Academics", legacyModule: "Department" },
@@ -561,6 +563,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Subject Allocation Requests", href: "/panel/assignment-requests", iconName: "Send", roles: ["PANEL_MEMBER"], module: "assignment-requests", legacyModule: ["My Work", "Incharge Duties"] },
   { label: "Apply Leave", href: "/panel/leave", iconName: "CalendarClock", roles: ["PANEL_MEMBER"], section: "My Leave & Attendance", legacyModule: "Leave & Attendance" },
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
+  { label: "Event Requests", href: "/panel/event-requests", iconName: "CalendarCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "My Attendance", href: "/panel/attendance", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], module: "attendance", legacyModule: "Leave & Attendance" },
   { label: "Holidays", href: "/panel/holidays", iconName: "CalendarDays", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "My Profile", href: "/panel/profile", iconName: "UserCircle", roles: ["PANEL_MEMBER"], section: "Personal" },
@@ -574,6 +577,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Salary Structures", href: "/accounts/salary-structures", iconName: "Landmark", roles: ["ACCOUNTS"], section: "Payroll" },
   { label: "Fees", href: "/accounts/fees", iconName: "IndianRupee", roles: ["ACCOUNTS"], section: "Student Fees" },
   { label: "Payments", href: "/accounts/payments", iconName: "Wallet", roles: ["ACCOUNTS"] },
+  { label: "Event Requests", href: "/accounts/event-requests", iconName: "CalendarCheck", roles: ["ACCOUNTS"] },
   { label: "My Profile", href: "/accounts/profile", iconName: "UserCircle", roles: ["ACCOUNTS"], section: "Personal" },
   { label: "My Leave", href: "/accounts/leave", iconName: "CalendarClock", roles: ["ACCOUNTS"] },
   { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["ACCOUNTS"] },
