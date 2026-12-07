@@ -96,7 +96,8 @@ export default function StudentFeesPage() {
                     <p className="text-muted-foreground">You pay the full fee. The Scholarship Cell updates this if you come under fee reimbursement.</p>
                   </div>
                 )}
-                <table className="w-full text-sm">
+                {/* Instalments only when the student has something of their own to pay (an FR student whose whole fee the government covers has none). */}
+                {a.studentShare > 0 && <table className="w-full text-sm">
                   <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Instalment</th><th className="py-1">Due By</th><th className="py-1 text-right">Due</th></tr></thead>
                   <tbody className="divide-y">{a.instalments.map((x) => (
                     <tr key={x.no}>
@@ -105,7 +106,7 @@ export default function StudentFeesPage() {
                       <td className="py-1.5 text-right tabular-nums">{x.due ? rupee(x.due) : x.amount > 0 ? <span className="text-emerald-700 dark:text-emerald-300">Paid</span> : <span className="text-muted-foreground">-</span>}</td>
                     </tr>
                   ))}</tbody>
-                </table>
+                </table>}
               </div>
             </div>
           </CardContent></Card>
