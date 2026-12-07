@@ -34,7 +34,7 @@ export async function GET(_req: Request, { params }: Ctx) {
     return NextResponse.json({
       show: {
         id, movieName: show.movieName, posterUrl: show.posterUrl, startsAtMs: show.startsAtMs, endsAtMs: show.endsAtMs,
-        rows: show.rows, seatsPerRow: show.seatsPerRow, blockedSeats: show.blockedSeats ?? [],
+        rows: show.rows, seatsPerRow: show.seatsPerRow, rowSeats: show.rowSeats ?? null, blockedSeats: show.blockedSeats ?? [],
         maxSeatsPerStudent: show.maxSeatsPerStudent, status: show.status,
       },
       taken, mine,

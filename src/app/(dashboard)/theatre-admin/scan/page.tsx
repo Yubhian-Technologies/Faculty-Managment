@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
+import { toast } from "@/hooks/useToast";
 import { api, audienceLabel, fmtWhen } from "@/lib/theatre/client";
 import type { TheatreShow } from "@/types/theatre";
 
@@ -20,7 +21,6 @@ export default function ScanPage() {
   const shows = (q.data?.shows ?? []).filter((s) => s.status !== "CANCELLED" && s.status !== "DRAFT" && s.endsAtMs > loadedAt - 6 * 3600_000);
   const [showId, setShowId] = useState("");
   const [code, setCode] = useState("");
-  const [result, setResult] = useState<ScanResult | null>(null);
   const [camera, setCamera] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -37,9 +37,14 @@ export default function ScanPage() {
     if (busyRef.current || !showRef.current) return;
     busyRef.current = true;
     try {
-      setResult(await api<ScanResult>("/api/college/theatre/scan", "POST", { showId: showRef.current, code: raw }));
+      const r = await api<ScanResult>("/api/college/theatre/scan", "POST", { showId: showRef.current, code: raw });
+      if (r.ok) {
+        toast({ title: r.ticket ? `Entry allowed: seat ${r.ticket.seatId}, ${r.ticket.studentName} (${r.ticket.rollNumber}).` : r.message });
+      } else {
+        toast({ variant: "destructive", title: r.message });
+      }
     } catch (e) {
-      setResult({ ok: false, message: (e as Error).message });
+      toast({ variant: "destructive", title: (e as Error).message });
     } finally {
       // Hold the result on screen a moment so the same QR is not read twice.
       setTimeout(() => { busyRef.current = false; }, 2500);
@@ -78,7 +83,7 @@ export default function ScanPage() {
       <Card><CardContent className="space-y-4 p-4">
         <div className="space-y-1.5">
           <Label htmlFor="show">Show</Label>
-          <select id="show" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={showId} onChange={(e) => { setShowId(e.target.value); setResult(null); }}>
+          <select id="show" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={showId} onChange={(e) => { setShowId(e.target.value); }}>
             <option value="">Select a show</option>
             {shows.map((s) => <option key={s.id} value={s.id}>{s.movieName} - {audienceLabel(s.audience)} - {fmtWhen(s.startsAtMs)}</option>)}
           </select>
@@ -93,13 +98,6 @@ export default function ScanPage() {
           <Button type="submit" variant="outline" disabled={!showId || !code.trim()}>Check</Button>
         </form>
       </CardContent></Card>
-      {result && (
-        <div role="status" className={`rounded-xl p-6 text-center text-white ${result.ok ? "bg-green-600" : "bg-red-600"}`}>
-          <p className="text-2xl font-bold">{result.ok ? "Allowed" : "Not Allowed"}</p>
-          <p className="mt-1">{result.message}</p>
-          {result.ticket && <p className="mt-3 text-lg">Seat {result.ticket.seatId} - {result.ticket.studentName} ({result.ticket.rollNumber})</p>}
-        </div>
-      )}
     </div>
   );
 }
