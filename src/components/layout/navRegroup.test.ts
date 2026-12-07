@@ -172,6 +172,12 @@ const EXPECTED: Record<string, string[]> = {
     "/student/cea",
     "/student/mid-marks",
     "/student/fees",
+    "/student/payments",
+    "/student/assignments",
+    "/student/learning-resources",
+    "/student/fee-notifications",
+    "/student/mentor-meetings",
+    "/student/peer-learning",
     "/student/mentoring",
     "/student/library",
     "/student/shows",
@@ -233,6 +239,16 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
       expect(groupNavItems(getNavItemsForRole(role)).map((g) => g.title))
         .toEqual([null, "Students", "Faculty & Staff", "Academics", "Recruitment", "Finance", "Administration", "My Work"]);
     }
+  });
+
+  it("Student: its own groups, and a hidden old group keeps exactly its pages hidden", async () => {
+    const { groupNavItems } = await import("./navGroups");
+    const { hiddenItemsFromMovedModules } = await import("./navConfig");
+    expect(groupNavItems(getNavItemsForRole("STUDENT")).map((g) => g.title))
+      .toEqual([null, "Academic", "Examinations", "Fees Payment", "Permission Management", "Mentorship", "Campus Life", "Personal"]);
+    expect(hiddenItemsFromMovedModules("STUDENT", ["Resources"]).sort())
+      .toEqual(["/student/certificates", "/student/documents", "/student/library", "/student/profile", "/student/shows"]);
+    expect(migrateHiddenModules("STUDENT", ["Academics"])).toEqual(["Academics"]);
   });
 
   it("a page a college hid by its old group stays hidden - only that page, never its new neighbours", async () => {
