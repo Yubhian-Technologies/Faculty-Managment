@@ -62,7 +62,7 @@ export default function StudentFeesPage() {
               <p className="text-sm">{a.balance > 0
                 ? <>Balance <span className="text-lg font-semibold tabular-nums">{rupee(a.balance)}</span></>
                 : a.release
-                  ? <span className="font-semibold text-emerald-700 dark:text-emerald-300">{a.studentShare > 0 ? "Your part: Paid" : "Nothing for you to pay"}</span>
+                  ? (a.studentShare > 0 ? <span className="font-semibold text-emerald-700 dark:text-emerald-300">Your part: Paid</span> : null)
                   : <span className="font-semibold text-emerald-700 dark:text-emerald-300">Fully paid</span>}</p>
               {a.release && <p className="flex items-center gap-1.5 text-sm">Government: <ReleaseBadge status={a.release.status} /></p>}
               </div>
