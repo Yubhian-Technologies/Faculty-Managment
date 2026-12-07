@@ -38,6 +38,12 @@ export async function GET(request: Request) {
     const departmentIdFilter = searchParams.get("departmentId");
     const semesterParam = searchParams.get("semester");
     const requestedSemester = semesterParam != null ? Number(semesterParam) : null;
+    // "Only the sections I am class incharge of", whatever other roles the caller
+    // holds. Without it, a faculty member who also holds a more senior role this
+    // route accepts (Exam Cell, Academics ...) is resolved to THAT role and gets
+    // every section - which made "My class (incharge)" offer sections the report
+    // route (which sees them as a plain faculty member) then refuses.
+    const inchargeOnly = searchParams.get("inchargeOnly") === "1";
 
     const db = getAdminDb();
     const sectionsColl = db.collection("colleges").doc(session.collegeId).collection("sections");
@@ -108,7 +114,11 @@ export async function GET(request: Request) {
     // owner-checked scope for free - narrowing it further here would need
     // resolveBranchYearOwner redone against an arbitrary requested department
     // rather than the caller's own, so it's simplest and safest not to offer it.
-    if (
+    if (inchargeOnly) {
+      // The same candidate ids (login uid, faculty record id) the report route checks.
+      const candidateIds = await getFacultyIdCandidates(db, session.collegeId, session.uid);
+      primaryQuery = primaryQuery.where("facultyInchargeUid", "in", candidateIds);
+    } else if (
       departmentIdFilter &&
       (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL" || session.role === "SUPER_ADMIN" || session.role === "COLLEGE_OFFICE" || session.role === "EXAM_CELL" || session.role === "ACADEMICS")
     ) {

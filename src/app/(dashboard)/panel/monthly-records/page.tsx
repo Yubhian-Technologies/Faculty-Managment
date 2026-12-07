@@ -43,7 +43,7 @@ export default function FacultyAttendanceReportPage() {
     })();
     void (async () => {
       try {
-        const res = await fetch("/api/college/sections");
+        const res = await fetch("/api/college/sections?inchargeOnly=1");
         const json = (await res.json()) as { sections?: { id?: string }[] };
         setInchargeCount(res.ok ? (json.sections ?? []).filter((s) => !!s.id).length : 0);
       } catch {
@@ -84,7 +84,7 @@ export default function FacultyAttendanceReportPage() {
         />
       )}
       {showClass
-        ? <StudentAttendanceReportView title="My Class Attendance" scoped onlyOwnYears />
+        ? <StudentAttendanceReportView title="My Class Attendance" scoped onlyOwnYears inchargeOnly />
         : <FacultyAttendanceReportView sections={sections} />}
     </div>
   );

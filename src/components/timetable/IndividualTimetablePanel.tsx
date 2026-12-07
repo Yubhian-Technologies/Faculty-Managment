@@ -2,9 +2,10 @@
 
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useMemo, useState } from "react";
-import { FileDown, History, Loader2, Search } from "lucide-react";
+import { Download, FileDown, FileSpreadsheet, History, Loader2, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PastSemesterTimetables } from "@/components/semester/PastSemesterTimetables";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/useToast";
@@ -14,24 +15,51 @@ import { displayNameFor, readDisplayNameSettings } from "@/lib/faculty/displayNa
 import { currentWeekDates, formatDMY } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
-import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
+import { renderHtmlToPdf, renderHtmlToPdfBlob, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { buildFacultyTimetablePdfHtml } from "@/lib/timetable/facultyTimetablePdf";
 import type { Course, CourseYearTiming, DayOfWeek, Department, FacultyMember, PeriodTiming, TeachingAssignment, TimetableSlot } from "@/types";
 
 const DAYS: DayOfWeek[] = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
+// How many faculty members' timetables are fetched at once when downloading many.
+const FETCH_AT_ONCE = 4;
+
 type FacultyRow = Record<string, unknown> & FacultyMember;
 
-// "Individual timetable" (HOD): the department's faculty as a list; clicking a name builds that
-// person's own timetable sheet - the same PDF the faculty member downloads from their Teaching
-// Load page - for the current week and downloads it at once.
-export function IndividualTimetablePanel({ scopeLabel = "in your department" }: { scopeLabel?: string } = {}) {
+/** What every faculty member's sheet needs and that does not depend on the person - read once per download. */
+interface SharedData { courses: Course[]; departments: Department[]; allTimings: CourseYearTiming[] }
+
+const safeFileName = (f: FacultyRow) => facultyDisplayName(f).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "Faculty";
+
+/** Runs `fn` over `items`, at most `size` at a time; results keep the order of `items`. */
+async function mapPool<T, R>(items: T[], size: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i], i);
+    }
+  }));
+  return out;
+}
+
+// "Individual timetable": a list of faculty; clicking a name builds that person's own timetable
+// sheet - the same PDF the faculty member downloads from their Teaching Load page - for the current
+// week and downloads it at once. "Download all" does the same for everyone currently listed (after
+// the search / filters), as one combined PDF or a ZIP of separate PDFs.
+// `filters` (Principal / Vice Principal, whose list is the whole college) adds Department and
+// Designation pickers; the HOD's list is already one department, so it keeps just the search box.
+export function IndividualTimetablePanel({ scopeLabel = "in your department", filters = false }: { scopeLabel?: string; filters?: boolean } = {}) {
   const { collegeInfo } = useCollegeInfo();
   const [faculty, setFaculty] = useState<FacultyRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [query, setQuery] = useState("");
+  const [department, setDepartment] = useState("");
+  const [designation, setDesignation] = useState("");
   const [pastOf, setPastOf] = useState<FacultyRow | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [bulk, setBulk] = useState<{ kind: "pdf" | "zip"; step: string; done: number; total: number } | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -48,93 +76,108 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department" }: 
     })();
   }, []);
 
+  const active = useMemo(() => faculty.filter((f) => f.status !== "RESIGNED" && f.status !== "RETIRED"), [faculty]);
+  const departmentOptions = useMemo(() => [...new Set(active.map((f) => String(f.department ?? "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [active]);
+  const designationOptions = useMemo(() => [...new Set(active.map((f) => String(f.designation ?? "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [active]);
+
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return faculty
-      .filter((f) => f.status !== "RESIGNED" && f.status !== "RETIRED")
+    return active
+      .filter((f) => !filters || !department || String(f.department ?? "").trim() === department)
+      .filter((f) => !filters || !designation || String(f.designation ?? "").trim() === designation)
       .filter((f) => !q || `${facultyDisplayName(f)} ${f.employeeId ?? ""}`.toLowerCase().includes(q))
       .sort((a, b) => facultyDisplayName(a).localeCompare(facultyDisplayName(b)));
-  }, [faculty, query]);
+  }, [active, query, filters, department, designation]);
+
+  async function loadShared(): Promise<SharedData> {
+    const [coursesRes, deptsRes, allTimingsRes] = await Promise.all([
+      fetch("/api/college/courses"),
+      fetchDepartments(),
+      fetch("/api/college/course-year-timings"),
+    ]);
+    return {
+      courses: coursesRes.ok ? ((await coursesRes.json()) as { courses?: Course[] }).courses ?? [] : [],
+      departments: deptsRes.ok ? ((await deptsRes.json()) as { departments?: Department[] }).departments ?? [] : [],
+      allTimings: allTimingsRes.ok ? ((await allTimingsRes.json()) as { timings?: CourseYearTiming[] }).timings ?? [] : [],
+    };
+  }
+
+  /** One faculty member's timetable sheet for `weekStart`'s week as print-ready HTML, or null when they have no classes that week. */
+  async function buildSheetHtml(f: FacultyRow, shared: SharedData, weekStart: Date): Promise<string | null> {
+    const id = f.id as string;
+    const weekDates = currentWeekDates(weekStart);
+    const { courses, departments, allTimings } = shared;
+    const assignRes = await fetch(`/api/college/teaching-assignments?facultyId=${encodeURIComponent(id)}&week=${isoDateKey(weekStart)}`);
+    if (!assignRes.ok) throw new Error("Unable to load this faculty's timetable");
+    const json = await assignRes.json() as { assignments?: TeachingAssignment[]; timetableSlots?: TimetableSlot[] };
+    const assignments = json.assignments ?? [];
+    const slots = json.timetableSlots ?? [];
+
+    // Timings are asked for by course id so a shared first year's timing reaches managed-branch sections.
+    const courseIds = Array.from(new Set([...assignments.map((a) => a.courseId), ...slots.map((s) => s.courseId)].filter(Boolean))).slice(0, 30);
+    const timingsById = new Map(allTimings.map((t) => [`${t.courseId}_${t.year}`, t]));
+    if (courseIds.length) {
+      const tr = await fetch(`/api/college/course-year-timings?courseId=${courseIds.join(",")}`);
+      if (tr.ok) for (const t of ((await tr.json()) as { timings?: CourseYearTiming[] }).timings ?? []) timingsById.set(`${t.courseId}_${t.year}`, t);
+    }
+    const timings = Array.from(timingsById.values());
+
+    const nonTeaching = new Set(
+      assignments
+        .filter((a) => a.isNonTeachingLoad || a.excludeFromResume || (a as { subjectType?: string }).subjectType === "NON_TEACHING")
+        .map((a) => a.id),
+    );
+    const shown = slots
+      .filter((s) => !s.id.startsWith("substitute_"))
+      .filter((s) => !nonTeaching.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad);
+    if (shown.length === 0) return null;
+
+    const collegePeriods = allTimings.reduce((m, t) => Math.max(m, t.periods?.length || t.numberOfPeriods || 0), 0);
+    const timingPeriods = timings.reduce((m, t) => Math.max(m, t.periods?.length || t.numberOfPeriods || 0), 0);
+    const maxPeriod = shown.reduce((m, s) => Math.max(m, s.periodNumber), Math.max(timingPeriods, collegePeriods));
+    const periods = Array.from({ length: maxPeriod }, (_, i) => i + 1);
+
+    const periodsByCourseYear = new Map<string, PeriodTiming[]>(
+      timings.map((t) => [`${t.courseId}_${t.year}`, t.periods && t.periods.length > 0 ? t.periods : defaultPeriodTimings(t)]),
+    );
+    const breakAfter = (slot: TimetableSlot) => {
+      const t = timings.find((x) => x.courseId === slot.courseId && x.year === slot.year);
+      const set = new Set<number>();
+      if (t?.lunchBreak?.afterPeriod != null) set.add(t.lunchBreak.afterPeriod);
+      for (const b of t?.shortBreaks ?? []) set.add(b.afterPeriod);
+      return set;
+    };
+    const semesterNums = Array.from(new Set(shown.map((s) => s.semester).filter((n): n is number => n != null))).sort((a, b) => a - b);
+
+    return buildFacultyTimetablePdfHtml({
+      // Settings > Website Display Name: shows the Display Name when the college ticked "Individual faculty timetable".
+      facultyName: displayNameFor(f, readDisplayNameSettings({ surfaces: collegeInfo?.displayNameSurfaces }), "individualTimetable", facultyDisplayName(f)),
+      departmentName: f.department as string | undefined,
+      semesterLabel: semesterNums.length > 0 ? semesterNums.join(", ") : "—",
+      weekStart,
+      weekEnd: weekDates[weekDates.length - 1],
+      days: DAYS,
+      periods,
+      slots: shown,
+      assignmentById: new Map(assignments.map((a) => [a.id, a])),
+      periodTimeFor: (courseId, year, period) => (courseId && year ? periodsByCourseYear.get(`${courseId}_${year}`)?.find((p) => p.period === period) : undefined),
+      breakAfter,
+      courseCodeById: new Map(courses.map((c) => [c.id, c.code || c.name])),
+      departments,
+      formatDMY,
+      college: collegeInfo ?? undefined,
+    });
+  }
 
   async function download(f: FacultyRow) {
-    const id = f.id as string;
-    setBusyId(id);
+    setBusyId(f.id as string);
     try {
-      const weekStart = currentWeekDates()[0];
-      const weekDates = currentWeekDates(weekStart);
-      const [assignRes, coursesRes, deptsRes, allTimingsRes] = await Promise.all([
-        fetch(`/api/college/teaching-assignments?facultyId=${encodeURIComponent(id)}&week=${isoDateKey(weekStart)}`),
-        fetch("/api/college/courses"),
-        fetchDepartments(),
-        fetch("/api/college/course-year-timings"),
-      ]);
-      if (!assignRes.ok) throw new Error("Unable to load this faculty's timetable");
-      const json = await assignRes.json() as { assignments?: TeachingAssignment[]; timetableSlots?: TimetableSlot[] };
-      const assignments = json.assignments ?? [];
-      const slots = json.timetableSlots ?? [];
-      const courses = coursesRes.ok ? ((await coursesRes.json()) as { courses?: Course[] }).courses ?? [] : [];
-      const departments = deptsRes.ok ? ((await deptsRes.json()) as { departments?: Department[] }).departments ?? [] : [];
-      const allTimings = allTimingsRes.ok ? ((await allTimingsRes.json()) as { timings?: CourseYearTiming[] }).timings ?? [] : [];
-
-      // Timings are asked for by course id so a shared first year's timing reaches managed-branch sections.
-      const courseIds = Array.from(new Set([...assignments.map((a) => a.courseId), ...slots.map((s) => s.courseId)].filter(Boolean))).slice(0, 30);
-      const timingsById = new Map(allTimings.map((t) => [`${t.courseId}_${t.year}`, t]));
-      if (courseIds.length) {
-        const tr = await fetch(`/api/college/course-year-timings?courseId=${courseIds.join(",")}`);
-        if (tr.ok) for (const t of ((await tr.json()) as { timings?: CourseYearTiming[] }).timings ?? []) timingsById.set(`${t.courseId}_${t.year}`, t);
-      }
-      const timings = Array.from(timingsById.values());
-
-      const nonTeaching = new Set(
-        assignments
-          .filter((a) => a.isNonTeachingLoad || a.excludeFromResume || (a as { subjectType?: string }).subjectType === "NON_TEACHING")
-          .map((a) => a.id),
-      );
-      const shown = slots
-        .filter((s) => !s.id.startsWith("substitute_"))
-        .filter((s) => !nonTeaching.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad);
-      if (shown.length === 0) {
+      const html = await buildSheetHtml(f, await loadShared(), currentWeekDates()[0]);
+      if (!html) {
         toast({ title: "No classes this week", description: `${facultyDisplayName(f)} has no classes this week - no periods are placed, or class work has ended for their semesters.` });
         return;
       }
-
-      const collegePeriods = allTimings.reduce((m, t) => Math.max(m, t.periods?.length || t.numberOfPeriods || 0), 0);
-      const timingPeriods = timings.reduce((m, t) => Math.max(m, t.periods?.length || t.numberOfPeriods || 0), 0);
-      const maxPeriod = shown.reduce((m, s) => Math.max(m, s.periodNumber), Math.max(timingPeriods, collegePeriods));
-      const periods = Array.from({ length: maxPeriod }, (_, i) => i + 1);
-
-      const periodsByCourseYear = new Map<string, PeriodTiming[]>(
-        timings.map((t) => [`${t.courseId}_${t.year}`, t.periods && t.periods.length > 0 ? t.periods : defaultPeriodTimings(t)]),
-      );
-      const breakAfter = (slot: TimetableSlot) => {
-        const t = timings.find((x) => x.courseId === slot.courseId && x.year === slot.year);
-        const set = new Set<number>();
-        if (t?.lunchBreak?.afterPeriod != null) set.add(t.lunchBreak.afterPeriod);
-        for (const b of t?.shortBreaks ?? []) set.add(b.afterPeriod);
-        return set;
-      };
-      const semesterNums = Array.from(new Set(shown.map((s) => s.semester).filter((n): n is number => n != null))).sort((a, b) => a - b);
-
-      const html = buildFacultyTimetablePdfHtml({
-        // Settings > Website Display Name: shows the Display Name when the college ticked "Individual faculty timetable".
-        facultyName: displayNameFor(f, readDisplayNameSettings({ surfaces: collegeInfo?.displayNameSurfaces }), "individualTimetable", facultyDisplayName(f)),
-        departmentName: f.department as string | undefined,
-        semesterLabel: semesterNums.length > 0 ? semesterNums.join(", ") : "—",
-        weekStart,
-        weekEnd: weekDates[weekDates.length - 1],
-        days: DAYS,
-        periods,
-        slots: shown,
-        assignmentById: new Map(assignments.map((a) => [a.id, a])),
-        periodTimeFor: (courseId, year, period) => (courseId && year ? periodsByCourseYear.get(`${courseId}_${year}`)?.find((p) => p.period === period) : undefined),
-        breakAfter,
-        courseCodeById: new Map(courses.map((c) => [c.id, c.code || c.name])),
-        departments,
-        formatDMY,
-        college: collegeInfo ?? undefined,
-      });
-      const safeName = facultyDisplayName(f).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "Faculty";
-      await renderHtmlToPdf(html, `Timetable-${safeName}.pdf`, { fitOnePage: true });
+      await renderHtmlToPdf(html, `Timetable-${safeFileName(f)}.pdf`, { fitOnePage: true });
       toast({ title: "Timetable downloaded", description: `${facultyDisplayName(f)} - saved as PDF` });
     } catch (err) {
       console.error(err);
@@ -144,6 +187,82 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department" }: 
     }
   }
 
+  // Everyone currently listed, one sheet each: a single combined PDF (one page per person) or a ZIP of separate PDFs.
+  // A person with no classes this week gets no sheet (named in the summary); one whose data can't be read is named
+  // too and never stops the others.
+  async function downloadAll(kind: "pdf" | "zip") {
+    const list = rows;
+    if (list.length === 0) return;
+    setBulk({ kind, step: "Reading timetables", done: 0, total: list.length });
+    try {
+      const shared = await loadShared();
+      const weekStart = currentWeekDates()[0];
+      let read = 0;
+      const sheets = await mapPool(list, FETCH_AT_ONCE, async (f): Promise<{ f: FacultyRow; html: string | null; failed: boolean }> => {
+        let html: string | null = null;
+        let failed = false;
+        try { html = await buildSheetHtml(f, shared, weekStart); } catch (err) { console.error(err); failed = true; }
+        read += 1;
+        setBulk((b) => (b ? { ...b, done: read } : b));
+        return { f, html, failed };
+      });
+      const ready = sheets.filter((s): s is { f: FacultyRow; html: string; failed: boolean } => !!s.html);
+      const noClasses = sheets.filter((s) => !s.failed && !s.html).map((s) => facultyDisplayName(s.f));
+      const failed = sheets.filter((s) => s.failed).map((s) => facultyDisplayName(s.f));
+      if (ready.length === 0) {
+        toast({
+          variant: failed.length ? "destructive" : "default",
+          title: failed.length ? "Download failed" : "No classes this week",
+          description: failed.length ? `Unable to read the timetable of ${failed.length} faculty.` : "None of the listed faculty has classes this week.",
+        });
+        return;
+      }
+
+      const stamp = isoDateKey(new Date());
+      const scope = (filters && department ? department : "College").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "College";
+      if (kind === "pdf") {
+        setBulk({ kind, step: "Building the PDF", done: 0, total: ready.length });
+        await renderMultiHtmlToPdf(ready.map((s) => s.html), `Faculty-Timetables-${scope}-${stamp}.pdf`, { fitOnePage: true });
+      } else {
+        const JSZip = (await import("jszip")).default;
+        const zip = new JSZip();
+        const used = new Set<string>();
+        for (let i = 0; i < ready.length; i++) {
+          setBulk({ kind, step: "Building the PDFs", done: i, total: ready.length });
+          const { f, html } = ready[i];
+          let name = `Timetable-${safeFileName(f)}`;
+          if (used.has(name)) name = `${name}-${String(f.employeeId ?? f.id).replace(/[^A-Za-z0-9]+/g, "")}`;
+          used.add(name);
+          zip.file(`${name}.pdf`, await renderHtmlToPdfBlob(html, { fitOnePage: true }));
+        }
+        const blob = await zip.generateAsync({ type: "blob" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `Faculty-Timetables-${scope}-${stamp}.zip`;
+        link.click();
+        URL.revokeObjectURL(url);
+      }
+
+      const notes = [
+        noClasses.length ? `${noClasses.length} with no classes this week left out` : "",
+        failed.length ? `${failed.length} could not be read` : "",
+      ].filter(Boolean);
+      toast({
+        title: kind === "pdf" ? "Timetables downloaded" : "Timetables zipped",
+        description: `${ready.length} faculty timetable${ready.length === 1 ? "" : "s"}${notes.length ? ` - ${notes.join("; ")}` : ""}.`,
+      });
+    } catch (err) {
+      console.error(err);
+      toast({ variant: "destructive", title: "Download failed", description: err instanceof Error ? err.message : "Unable to generate the timetables" });
+    } finally {
+      setBulk(null);
+    }
+  }
+
+  const working = busyId !== null || bulk !== null;
+  const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus:border-primary focus:outline-none";
+
   return (
     <Card>
       <CardContent className="space-y-4 p-6">
@@ -151,10 +270,47 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department" }: 
           <h2 className="text-base font-semibold">Individual timetable</h2>
           <p className="text-sm text-muted-foreground">Faculty {scopeLabel}. Click a name to download that faculty member&apos;s timetable as a PDF; Past Semesters shows their earlier timetables.</p>
         </div>
-        <div className="relative max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input className="pl-9" placeholder="Search by name or employee ID" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="relative w-full max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input className="pl-9" placeholder="Search by name or employee ID" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </div>
+          {filters && (
+            <>
+              <div className="w-full space-y-1 sm:w-56">
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="it-department">Department</label>
+                <select id="it-department" className={selectClass} value={department} onChange={(e) => setDepartment(e.target.value)}>
+                  <option value="">All departments</option>
+                  {departmentOptions.map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+              </div>
+              <div className="w-full space-y-1 sm:w-56">
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="it-designation">Designation</label>
+                <select id="it-designation" className={selectClass} value={designation} onChange={(e) => setDesignation(e.target.value)}>
+                  <option value="">All designations</option>
+                  {designationOptions.map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+              </div>
+            </>
+          )}
         </div>
+        {!isLoading && rows.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button disabled={working} onClick={() => void downloadAll("pdf")}>
+              {bulk?.kind === "pdf" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+              Download all ({rows.length}) - one PDF
+            </Button>
+            <Button variant="outline" disabled={working} onClick={() => void downloadAll("zip")}>
+              {bulk?.kind === "zip" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileSpreadsheet className="mr-2 h-4 w-4" />}
+              Download all ({rows.length}) - ZIP of PDFs
+            </Button>
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {bulk
+                ? `${bulk.step}… ${bulk.done} of ${bulk.total}`
+                : `${rows.length} of ${active.length} faculty listed${filters ? " - the download follows the search and filters" : ""}.`}
+            </p>
+          </div>
+        )}
         {isLoading ? (
           <p className="text-sm text-muted-foreground">Loading faculty…</p>
         ) : rows.length === 0 ? (
@@ -167,13 +323,13 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department" }: 
                 <li key={f.id as string} className="flex items-center">
                   <button
                     type="button"
-                    disabled={busyId !== null}
+                    disabled={working}
                     onClick={() => void download(f)}
                     className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50 disabled:opacity-60"
                   >
                     <span className="min-w-0">
                       <span className="font-medium">{facultyDisplayName(f)}</span>
-                      <span className="ml-2 text-xs text-muted-foreground">{[f.employeeId, f.designation].filter(Boolean).join(" · ")}</span>
+                      <span className="ml-2 text-xs text-muted-foreground">{[f.employeeId, f.designation, filters ? f.department : ""].filter(Boolean).join(" · ")}</span>
                     </span>
                     {busy ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <FileDown className="h-4 w-4 shrink-0 text-muted-foreground" />}
                   </button>
