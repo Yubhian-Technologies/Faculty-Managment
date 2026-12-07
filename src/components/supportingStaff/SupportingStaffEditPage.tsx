@@ -102,6 +102,8 @@ export function SupportingStaffEditPage({
   const [record, setRecord] = useState<SupportingStaffEditRecord>({});
   const [extraPhones, setExtraPhones] = useState<{ label?: string; number: string }[]>([]);
   const [photoUrl, setPhotoUrl] = useState<string | undefined>(undefined);
+  // The College Email is the login username: fixed once the record has a login (the API refuses a change).
+  const [emailLocked, setEmailLocked] = useState(false);
   const [activeTab, setActiveTab] = useState<EditTabKey>("core");
 
   const tabs: (ChromeStep & { key: EditTabKey })[] = useMemo(() => [
@@ -119,6 +121,7 @@ export function SupportingStaffEditPage({
           return;
         }
         const m = data.staff;
+        setEmailLocked(!!m.userUid && !!m.collegeEmail);
         setEmployeeId((m.employeeId as string) ?? "");
         setEmail((m.email as string) ?? "");
         setForm({
@@ -184,7 +187,11 @@ export function SupportingStaffEditPage({
         setSaving(false);
         return;
       }
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({})) as { error?: string };
+        toast({ variant: "destructive", title: "Unable to update", description: json.error });
+        return;
+      }
 
       toast({ variant: "success", title: "Staff record updated" });
       router.push(afterSavePath);
@@ -212,7 +219,11 @@ export function SupportingStaffEditPage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(supportingStaffModulePatchBody(moduleKey, record)),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({})) as { error?: string };
+        toast({ variant: "destructive", title: "Unable to save", description: json.error });
+        return;
+      }
       toast({ variant: "success", title: "Saved" });
     } catch {
       toast({ variant: "destructive", title: "Unable to save" });
@@ -284,8 +295,8 @@ export function SupportingStaffEditPage({
 
               <div className="space-y-2">
                 <Label htmlFor="collegeEmail">College Email *</Label>
-                <Input id="collegeEmail" type="email" value={form.collegeEmail} onChange={(e) => set({ collegeEmail: e.target.value })} placeholder="name@example.com" />
-                <p className="text-xs text-muted-foreground">This is their login username.</p>
+                <Input id="collegeEmail" type="email" value={form.collegeEmail} readOnly={emailLocked} className={emailLocked ? "bg-muted" : undefined} onChange={(e) => set({ collegeEmail: e.target.value })} placeholder="name@example.com" />
+                <p className="text-xs text-muted-foreground">{emailLocked ? "This is their login username and cannot be changed here." : "This is their login username."}</p>
               </div>
 
               <div className="pt-2 pb-1 border-t">
