@@ -135,8 +135,10 @@ export function sameSemesterDates(a: SemesterDates[], b: SemesterDates[]): boole
 // class-work dates: read as the semester's own.
 
 const dayOf = (v: unknown): string => {
-  const t = v as { toDate?: () => Date } | undefined;
-  const d = t?.toDate ? t.toDate() : v instanceof Date ? v : null;
+  // Also the JSON a browser gets from the API ({ _seconds } / { seconds }), so pages can use the phase rules.
+  const t = v as { toDate?: () => Date; _seconds?: number; seconds?: number } | undefined;
+  const secs = t?._seconds ?? t?.seconds;
+  const d = t?.toDate ? t.toDate() : v instanceof Date ? v : secs != null ? new Date(secs * 1000) : null;
   return d && !Number.isNaN(d.getTime()) ? istDay(d) : "";
 };
 

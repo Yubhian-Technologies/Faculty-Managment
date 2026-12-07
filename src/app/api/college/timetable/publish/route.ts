@@ -7,7 +7,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
-import { draftDocId, resolveCurrentSemester, resolveRequestedSemester, writableSemester } from "@/lib/college/semester";
+import { draftDocId, prepareSemester, resolveRequestedSemester, writableSemester } from "@/lib/college/semester";
 import type { CourseYearTiming } from "@/types";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { timingLookupFrom } from "@/lib/timetable/facultyOverlap";
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     // just edited. Omitted body.semester falls back to today's date exactly
     // as before this override existed.
     let currentSemester: number | null =
-      writableSemester(resolveCurrentSemester(allTimings.find((t) => `${t.courseId}_${t.year}` === ownKey) ?? null));
+      writableSemester(prepareSemester(allTimings.find((t) => `${t.courseId}_${t.year}` === ownKey) ?? null));
     if (body.semester != null) {
       const semesterResult = await resolveRequestedSemester(db, session.collegeId, section.courseId, section.year, body.semester, undefined, { forWrite: true });
       if (!semesterResult.ok) {
