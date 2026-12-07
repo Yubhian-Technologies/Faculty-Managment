@@ -1,6 +1,7 @@
 "use client";
 
 import { MonthSections } from "@/components/holidays/MonthSections";
+import { HolidaySheet } from "@/components/holidays/HolidaySheet";
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -82,6 +83,10 @@ export default function AcademicsHolidaysPage() {
   // The College Office reads the Principal's Academic Calendar (lib/auth/officeView.ts): nothing to add, edit or delete.
   const viewOnly = useCollegeViewOnly() && holidaysBase.startsWith("/principal");
   const inPrincipal = holidaysBase.startsWith("/principal");
+  // "View" = the printed list everyone else sees; a view-only caller starts there.
+  const [pickedTab, setPickedTab] = useState<"MANAGE" | "VIEW" | null>(null);
+  const tab = pickedTab ?? (viewOnly ? "VIEW" : "MANAGE");
+  const [sheetYear, setSheetYear] = useState(() => istDateKey().slice(0, 4));
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [open, setOpen] = useState(false);
@@ -408,6 +413,16 @@ export default function AcademicsHolidaysPage() {
         }
       />
 
+      <SegmentedTabs
+        value={tab}
+        onChange={(v) => setPickedTab(v as "MANAGE" | "VIEW")}
+        options={[{ key: "MANAGE", label: viewOnly ? "Details" : "Manage" }, { key: "VIEW", label: "View" }]}
+      />
+
+      {tab === "VIEW" ? (
+        <HolidaySheet holidays={holidays} year={sheetYear} onYearChange={setSheetYear} forStaff />
+      ) : (
+      <>
       <Card>
         <CardContent className="p-4 space-y-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -655,6 +670,9 @@ export default function AcademicsHolidaysPage() {
           )}
         </CardContent>
       </Card>
+
+      </>
+      )}
 
       <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) { setForm(emptyForm()); setEditing(null); } }}>
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">

@@ -3,6 +3,21 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 
 export interface HolidayDateRow<T> { ymd: string; weekday: string; items: T[] }
 
+/**
+ * One year's holidays as the printed list shows them: special ones apart; of the rest, those on a Sunday get their
+ * own table. No kind stored = general.
+ */
+export function splitHolidays<T extends { ymd: string; holidayKind?: "GENERAL" | "SPECIAL" }>(items: T[], year: string) {
+  const inYear = items.filter((h) => h.ymd.startsWith(`${year}-`)).sort((a, b) => a.ymd.localeCompare(b.ymd));
+  const isSunday = (h: T) => new Date(`${h.ymd}T00:00:00Z`).getUTCDay() === 0;
+  const general = inYear.filter((h) => h.holidayKind !== "SPECIAL");
+  return {
+    regular: general.filter((h) => !isSunday(h)),
+    sunday: general.filter(isSunday),
+    special: inYear.filter((h) => h.holidayKind === "SPECIAL"),
+  };
+}
+
 /** `items` carry their date as "YYYY-MM-DD" in `ymd`. Several holidays on one date share a row. */
 export function holidayYearTable<T extends { ymd: string }>(items: T[], year: string): { month: string; rows: HolidayDateRow<T>[] }[] {
   return MONTHS.map((month, i) => {
