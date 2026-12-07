@@ -2,7 +2,7 @@
   "name": "functions",
   "description": "Scheduled jobs for Faculty-Managment - deployed independently of the Next.js app (separate `npm install`/deploy target, see README.md in this folder)",
   "private": true,
-  "engines": { "node": "20" },
+  "engines": { "node": "22" },
   "main": "lib/index.js",
   "scripts": {
     "build": "tsc",
