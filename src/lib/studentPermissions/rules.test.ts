@@ -226,3 +226,18 @@ describe("stage hours and periods", () => {
     expect(hasEarlierPendingOverlap({ ...own, periods: [1] }, [other])).toBe(true);
   });
 });
+
+describe("per-day periods", () => {
+  it("normalizePeriodsByDate keeps class days and unions the periods", async () => {
+    const { normalizePeriodsByDate } = await import("./rules");
+    const r = normalizePeriodsByDate({ "2026-10-05": [1, 2, 3], "2026-10-06": [5, 6], "2026-10-11": [1] }, ["2026-10-05", "2026-10-06"], "ALL");
+    expect(r.periods).toEqual([1, 2, 3, 5, 6]);
+    expect(Object.keys(r.periodsByDate!)).toEqual(["2026-10-05", "2026-10-06"]);
+  });
+  it("two requests with different periods on each day do not clash", async () => {
+    const { hasEarlierPendingOverlap } = await import("./rules");
+    const other = { id: "a", status: "PENDING", createdAt: "2026-10-01T00:00:00Z", payload: { coverageDates: ["2026-10-05", "2026-10-06"], students: [{ id: "s1" }], periods: [1, 2, 3, 5] as number[], periodsByDate: { "2026-10-05": [1, 2, 3], "2026-10-06": [5] } as Record<string, number[]> } };
+    const own = { id: "b", createdAt: "2026-10-02T00:00:00Z", coverageDates: ["2026-10-05", "2026-10-06"], studentIds: ["s1"], periods: [1, 2, 3, 5] as number[], periodsByDate: { "2026-10-05": [5], "2026-10-06": [1, 2, 3] } as Record<string, number[]> };
+    expect(hasEarlierPendingOverlap(own, [other])).toBe(false);
+  });
+});

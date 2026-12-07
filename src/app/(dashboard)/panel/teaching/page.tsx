@@ -18,6 +18,7 @@ import { buildFacultyTimetablePdfHtml } from "@/lib/timetable/facultyTimetablePd
 import { downloadFacultyTimetableXlsx } from "@/lib/timetable/timetableExport";
 import { WeekNavigator } from "@/components/timetable/WeekNavigator";
 import { TimetableSheetPreview } from "@/components/timetable/TimetableSheetPreview";
+import { UpcomingSemesterTimetables } from "@/components/semester/UpcomingSemesterTimetables";
 import { PastSemesterTimetables } from "@/components/semester/PastSemesterTimetables";
 import type { TeachingAssignment, TimetableSlot, DayOfWeek, CourseYearTiming, PeriodTiming, Course, Department } from "@/types";
 
@@ -311,6 +312,8 @@ export default function TeachingLoadPage() {
         <TimetableSheetPreview html={buildSheetHtml()} title="My Time Table" />
         </>
       )}
+
+      <UpcomingSemesterTimetables />
 
       <PastSemesterTimetables displayName={nameFor("individualTimetable", { uid: user?.uid }, user?.name ?? "")} />
     </div>
