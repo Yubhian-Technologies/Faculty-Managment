@@ -11,11 +11,14 @@ import { SeatMap } from "@/components/theatre/SeatMap";
 import { ShowForm } from "@/components/theatre/ShowForm";
 import { toast } from "@/hooks/useToast";
 import { api, audienceLabel, fmtWhen } from "@/lib/theatre/client";
+import { entryOpensAt, releaseProblems, totalSeats } from "@/lib/theatre/rules";
+import { useDialogs } from "@/components/theatre/useDialogs";
 import type { ShowStatus, TheatreShow, TheatreTicket } from "@/types/theatre";
 
 export default function ShowDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const qc = useQueryClient();
+  const { confirm, dialogs } = useDialogs();
   const [editing, setEditing] = useState(false);
   const q = useQuery({ queryKey: ["theatre-show", id], queryFn: () => api<{ show: TheatreShow; tickets: TheatreTicket[] }>(`/api/college/theatre/shows/${id}`) });
   const show = q.data?.show;
@@ -23,34 +26,58 @@ export default function ShowDetailPage({ params }: { params: Promise<{ id: strin
   const refresh = () => { qc.invalidateQueries({ queryKey: ["theatre-show", id] }); qc.invalidateQueries({ queryKey: ["theatre-shows"] }); };
 
   async function setStatus(status: ShowStatus) {
-    if (status === "CANCELLED" && !window.confirm("Cancel this show? Every ticket is cancelled and the students are told.")) return;
+    if (status === "CANCELLED" && !(await confirm({ title: "Cancel this show?", description: "Every ticket is cancelled and the students are told.", confirmLabel: "Cancel Show", destructive: true }))) return;
     try { await api(`/api/college/theatre/shows/${id}`, "PATCH", { action: "STATUS", status }); toast({ title: `Show ${status.toLowerCase()}.` }); refresh(); }
     catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
   }
+  async function release() {
+    if (!show) return;
+    const held = show.blockedSeats?.length ?? 0;
+    const open = totalSeats({ ...show, blockedSeats: [] }) - held;
+    if (!(await confirm({ title: "Release this show for booking?", description: `${open} seat${open === 1 ? "" : "s"} will open to students${held ? ` and ${held} stay held back` : ""}.`, confirmLabel: "Release" }))) return;
+    await setStatus("OPEN");
+  }
+  async function allowEntry() {
+    if (!(await confirm({ title: "Allow entry now?", description: "Tickets for this show can be scanned straight away, whatever entry time was set.", confirmLabel: "Allow Entry" }))) return;
+    try { await api(`/api/college/theatre/shows/${id}`, "PATCH", { action: "ALLOW_ENTRY" }); toast({ title: "Entry is open." }); refresh(); }
+    catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
+  }
   async function cancelTicket(t: TheatreTicket) {
-    if (!window.confirm(`Cancel seat ${t.seatId} of ${t.studentName}?`)) return;
+    if (!(await confirm({ title: `Cancel seat ${t.seatId}?`, description: `The ticket of ${t.studentName} (${t.rollNumber}) is cancelled and the seat is freed.`, confirmLabel: "Cancel Ticket", destructive: true }))) return;
     try { await api(`/api/college/theatre/tickets/${t.id}`, "DELETE"); toast({ title: "Ticket cancelled." }); refresh(); }
     catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
   }
 
   if (q.isError) return <p className="text-sm text-destructive">{(q.error as Error).message}</p>;
   if (!show) return <p className="text-sm text-muted-foreground">Loading show...</p>;
+  const missing = releaseProblems(show);
+  const nowMs = q.dataUpdatedAt;
+  const entryOpen = nowMs >= entryOpensAt(show);
   const names = Object.fromEntries(live.map((t) => [t.seatId, `${t.studentName} (${t.rollNumber})`]));
 
   return (
     <div className="space-y-6">
+      {dialogs}
       <PageHeader
         title={show.movieName}
         description={`${fmtWhen(show.startsAtMs)} to ${fmtWhen(show.endsAtMs)}`}
         actions={<div className="flex flex-wrap gap-2">
-          {(show.status === "DRAFT" || show.status === "CLOSED") && <Button onClick={() => setStatus("OPEN")}>Open for Booking</Button>}
+          {show.status === "DRAFT" && <Button onClick={release} disabled={missing.length > 0}>Release for Booking</Button>}
+          {show.status !== "CANCELLED" && show.endsAtMs > nowMs && !entryOpen && <Button variant="outline" onClick={allowEntry}>Allow Entry</Button>}
+          {show.status === "CLOSED" && <Button onClick={() => setStatus("OPEN")}>Reopen Booking</Button>}
           {show.status === "OPEN" && <Button variant="outline" onClick={() => setStatus("CLOSED")}>Close Booking</Button>}
           {show.status !== "CANCELLED" && <Button variant="outline" asChild><Link href={`/theatre-admin/scan?showId=${id}`}>Scan Tickets</Link></Button>}
           {show.status !== "CANCELLED" && <Button variant="destructive" onClick={() => setStatus("CANCELLED")}>Cancel Show</Button>}
         </div>}
       />
+      {show.status === "DRAFT" && missing.length > 0 && (
+        <p role="alert" className="text-sm text-destructive">Fill in before releasing: {missing.join(", ")}. Use Edit Show.</p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Badge variant="outline">{audienceLabel(show.audience)}</Badge><Badge>{show.status}</Badge>
+        {show.autoClosed && <Badge variant="secondary">Closed automatically - every seat is booked</Badge>}
+        <Badge variant="secondary">Entry {entryOpen ? "open" : `opens ${fmtWhen(entryOpensAt(show))}`}</Badge>
+        {show.cancelUntilMs ? <Badge variant="secondary">Cancel until {fmtWhen(show.cancelUntilMs)}</Badge> : null}
         <Badge variant="secondary">{live.length} seats booked</Badge>
         <Badge variant="secondary">{live.filter((t) => t.status === "USED").length} entered</Badge>
       </div>
@@ -59,8 +86,13 @@ export default function ShowDetailPage({ params }: { params: Promise<{ id: strin
         <div className="mb-3 flex items-center justify-between"><h2 className="font-semibold">Seats</h2>
           {show.status !== "CANCELLED" && <Button variant="outline" size="sm" onClick={() => setEditing((v) => !v)}>{editing ? "Close Editor" : "Edit Show"}</Button>}
         </div>
-        {editing ? <ShowForm show={show} onSaved={() => { setEditing(false); refresh(); }} /> : (
-          <SeatMap rows={show.rows} seatsPerRow={show.seatsPerRow} blocked={show.blockedSeats ?? []} taken={live.map((t) => t.seatId)} names={names} />
+        {editing ? (
+          <ShowForm show={show} onSaved={() => { setEditing(false); refresh(); }} />
+        ) : (
+          <>
+            <SeatMap rows={show.rows} seatsPerRow={show.seatsPerRow} rowSeats={show.rowSeats} blocked={show.blockedSeats ?? []} taken={live.map((t) => t.seatId)} names={names} />
+            {show.status === "DRAFT" && <p className="mt-4 text-center text-xs text-muted-foreground">To hold seats back, list them under Blocked Seats in Edit Show. Click Release for Booking when you are ready.</p>}
+          </>
         )}
       </CardContent></Card>
 

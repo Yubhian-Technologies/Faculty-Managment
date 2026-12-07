@@ -9,7 +9,7 @@ import { fmtWhen } from "@/lib/theatre/client";
 
 export interface StudentTicket {
   id: string; code: string; seatId: string; status: "ACTIVE" | "USED" | "CANCELLED"; showId: string;
-  movieName: string; posterUrl: string; startsAtMs: number; endsAtMs: number; showCancelled: boolean;
+  movieName: string; posterUrl: string; startsAtMs: number; endsAtMs: number; cancelUntilMs?: number; showCancelled: boolean;
   canCancel: boolean; canOrderFood: boolean; studentName: string; rollNumber: string;
 }
 
@@ -46,6 +46,7 @@ export function TicketCard({ t, onCancel, onFood }: { t: StudentTicket; onCancel
       <div className="min-w-0 flex-1 space-y-1">
         <p className="truncate font-semibold">{t.movieName}</p>
         <p className="text-sm text-muted-foreground">{fmtWhen(t.startsAtMs)}</p>
+        {t.canCancel && t.cancelUntilMs ? <p className="text-xs text-muted-foreground">Cancel until {fmtWhen(t.cancelUntilMs)}</p> : null}
         <p className="text-2xl font-bold">Seat {t.seatId}</p>
         <div className="flex flex-wrap gap-1">
           <Badge variant={t.status === "ACTIVE" && !dead ? "default" : "secondary"}>{t.showCancelled ? "Show Cancelled" : t.status === "USED" ? "Entered" : t.status === "CANCELLED" ? "Cancelled" : "Valid"}</Badge>

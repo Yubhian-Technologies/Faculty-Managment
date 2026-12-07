@@ -10,7 +10,7 @@ import { SeatMap } from "@/components/theatre/SeatMap";
 import { toast } from "@/hooks/useToast";
 import { api, fmtWhen } from "@/lib/theatre/client";
 
-interface Map { show: { id: string; movieName: string; posterUrl: string; startsAtMs: number; endsAtMs: number; rows: number; seatsPerRow: number; blockedSeats: string[]; maxSeatsPerStudent: number }; taken: string[]; mine: string[] }
+interface Map { show: { id: string; movieName: string; posterUrl: string; startsAtMs: number; endsAtMs: number; rows: number; seatsPerRow: number; rowSeats: number[] | null; blockedSeats: string[]; maxSeatsPerStudent: number }; taken: string[]; mine: string[] }
 
 export default function SelectSeatsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -50,7 +50,7 @@ export default function SelectSeatsPage({ params }: { params: Promise<{ id: stri
     <div className="space-y-6">
       <PageHeader title={d.show.movieName} description={`${fmtWhen(d.show.startsAtMs)} - choose up to ${d.show.maxSeatsPerStudent} seat${d.show.maxSeatsPerStudent === 1 ? "" : "s"}${d.mine.length ? ` (you already hold ${d.mine.length})` : ""}`} />
       <Card><CardContent className="p-4 sm:p-6">
-        <SeatMap rows={d.show.rows} seatsPerRow={d.show.seatsPerRow} blocked={d.show.blockedSeats} taken={d.taken} mine={d.mine} selected={picked} onToggle={room > 0 ? toggle : undefined} />
+        <SeatMap rows={d.show.rows} seatsPerRow={d.show.seatsPerRow} rowSeats={d.show.rowSeats} blocked={d.show.blockedSeats} taken={d.taken} mine={d.mine} selected={picked} onToggle={room > 0 ? toggle : undefined} />
       </CardContent></Card>
       <div className="sticky bottom-3 flex items-center gap-3 rounded-xl border bg-background p-3 shadow">
         <span className="flex-1 text-sm">{picked.length ? `Seats: ${picked.join(", ")}` : room > 0 ? "Tap a seat to select it." : "You hold the most seats allowed for this show."}</span>

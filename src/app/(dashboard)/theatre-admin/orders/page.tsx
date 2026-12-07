@@ -7,10 +7,12 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "@/hooks/useToast";
 import { api, fmtWhen, rupees } from "@/lib/theatre/client";
+import { useDialogs } from "@/components/theatre/useDialogs";
 import type { FoodOrderStatus, TheatreFoodOrder } from "@/types/theatre";
 
 export default function FoodOrdersPage() {
   const qc = useQueryClient();
+  const { confirm, dialogs } = useDialogs();
   const q = useQuery({ queryKey: ["theatre-orders"], queryFn: () => api<{ orders: TheatreFoodOrder[] }>("/api/college/theatre/food-orders"), refetchInterval: 15_000 });
   const set = async (id: string, status: FoodOrderStatus) => {
     try { await api(`/api/college/theatre/food-orders/${id}`, "PATCH", { status }); qc.invalidateQueries({ queryKey: ["theatre-orders"] }); }
@@ -20,6 +22,7 @@ export default function FoodOrdersPage() {
   const open = orders.filter((o) => o.status === "PLACED" || o.status === "PREPARING");
   return (
     <div className="space-y-6">
+      {dialogs}
       <PageHeader title="Food Orders" description="Orders by seat. Refreshes every 15 seconds." />
       {q.isError && <p className="text-sm text-destructive">{(q.error as Error).message}</p>}
       <h2 className="font-semibold">To Deliver ({open.length})</h2>
@@ -34,7 +37,7 @@ export default function FoodOrdersPage() {
             <div className="flex gap-2">
               {o.status === "PLACED" && <Button size="sm" variant="outline" onClick={() => set(o.id, "PREPARING")}>Preparing</Button>}
               <Button size="sm" onClick={() => set(o.id, "DELIVERED")}>Delivered</Button>
-              <Button size="sm" variant="ghost" onClick={() => window.confirm("Cancel this order?") && set(o.id, "CANCELLED")}>Cancel</Button>
+              <Button size="sm" variant="ghost" onClick={async () => { if (await confirm({ title: "Cancel this order?", description: `${o.lines.map((l) => `${l.quantity} x ${l.name}`).join(", ")} for seat ${o.seatId}.`, confirmLabel: "Cancel Order", destructive: true })) set(o.id, "CANCELLED"); }}>Cancel</Button>
             </div>
           </CardContent></Card>
         ))}

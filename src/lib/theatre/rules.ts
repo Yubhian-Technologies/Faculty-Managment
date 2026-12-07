@@ -8,8 +8,9 @@ export const FOOD_OPENS_BEFORE_MIN = 30;
 /** A student may cancel a ticket until this long before the show. */
 export const CANCEL_CLOSES_BEFORE_MIN = 30;
 export const MAX_ROWS = 26;
+/** The college theatre: rows A-L, odd rows (A, C ...) 12 seats and even rows (B, D ...) 14 = 156 seats. */
+export const DEFAULT_THEATRE = { rows: 12, seatsPerRow: 12, altSeatsPerRow: 14 } as const;
 export const MAX_SEATS_PER_ROW = 40;
-export const MAX_SEATS_PER_STUDENT = 6;
 
 export class TheatreRefused extends Error {
   constructor(public code: string, message: string, public status = 409) {
@@ -51,11 +52,34 @@ export function seatLabel(rowIndex: number, colIndex: number): string {
   return `${rowLabel(rowIndex)}${colIndex + 1}`;
 }
 
-export function allSeatIds(rows: number, seatsPerRow: number, blocked: string[] = []): string[] {
+type Grid = { rows: number; seatsPerRow: number; rowSeats?: number[] };
+
+/**
+ * Seats in each row, A first. A show saved with its own `rowSeats` uses them; a show saved before
+ * that existed (a plain rows x seats grid) is the college theatre: rows A-L, 12 / 14 alternating.
+ * The old grid fits inside it, so seats already booked and blocked stay where they were.
+ */
+export function rowSeatCounts(g: Grid): number[] {
+  if (g.rowSeats && g.rowSeats.length > 0) return Array.from({ length: g.rows }, (_, r) => g.rowSeats?.[r] ?? g.seatsPerRow);
+  return alternatingRowSeats(DEFAULT_THEATRE.rows, DEFAULT_THEATRE.seatsPerRow, DEFAULT_THEATRE.altSeatsPerRow);
+}
+
+/** Every seat the room has, minus the blocked ones. */
+export function totalSeats(g: Grid & { blockedSeats?: string[] }): number {
+  return rowSeatCounts(g).reduce((a, n) => a + n, 0) - (g.blockedSeats?.length ?? 0);
+}
+
+/** First row gets `first` seats, the next `second`, then they alternate (12, 14, 12, 14 ...). */
+export function alternatingRowSeats(rows: number, first: number, second: number): number[] {
+  return Array.from({ length: rows }, (_, r) => (r % 2 === 0 ? first : second));
+}
+
+export function allSeatIds(g: Grid, blocked: string[] = []): string[] {
   const skip = new Set(blocked);
+  const counts = rowSeatCounts(g);
   const out: string[] = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < seatsPerRow; c++) {
+  for (let r = 0; r < counts.length; r++) {
+    for (let c = 0; c < counts[r]; c++) {
       const id = seatLabel(r, c);
       if (!skip.has(id)) out.push(id);
     }
@@ -63,12 +87,27 @@ export function allSeatIds(rows: number, seatsPerRow: number, blocked: string[] 
   return out;
 }
 
-export function isValidSeat(show: Pick<TheatreShow, "rows" | "seatsPerRow" | "blockedSeats">, seatId: string): boolean {
+/** "a1, h7  Z9" -> ["A1", "H7", "Z9"] (upper case, no repeats). */
+export function parseSeatList(text: string): string[] {
+  return [...new Set(text.split(/[\s,;]+/).map((s) => s.trim().toUpperCase()).filter(Boolean))];
+}
+
+/** The listed seats that are not in the layout (a wrong row or seat number). */
+export function unknownSeats(g: Grid, seats: string[]): string[] {
+  return seats.filter((s) => !isValidSeat({ ...g, blockedSeats: [] }, s));
+}
+
+export function noSuchSeatMessage(seats: string[]): string {
+  return `There is no seat with the number ${seats.join(", ")}.`;
+}
+
+export function isValidSeat(show: Pick<TheatreShow, "rows" | "seatsPerRow" | "blockedSeats" | "rowSeats">, seatId: string): boolean {
   const m = /^([A-Z])(\d{1,2})$/.exec(seatId);
   if (!m) return false;
   const r = m[1].charCodeAt(0) - 65;
   const c = Number(m[2]) - 1;
-  if (r < 0 || r >= show.rows || c < 0 || c >= show.seatsPerRow) return false;
+  const counts = rowSeatCounts(show);
+  if (r < 0 || r >= counts.length || c < 0 || c >= counts[r]) return false;
   return !(show.blockedSeats ?? []).includes(seatId);
 }
 
@@ -89,8 +128,15 @@ export interface ShowInput {
   endsAtMs: number;
   rows: number;
   seatsPerRow: number;
+  rowSeats: number[];
   blockedSeats: string[];
   maxSeatsPerStudent: number;
+  /** When scanning starts; 0 = not set (the old rule applies). */
+  entryOpensAtMs: number;
+  /** Students may cancel until this time; 0 = not set (the old rule applies). */
+  cancelUntilMs: number;
+  /** When food ordering opens; 0 = not set (the old rule applies). */
+  foodOpensAtMs: number;
 }
 
 /** Validates the admin's show form. Returns the cleaned input or the first problem. */
@@ -111,16 +157,55 @@ export function cleanShowInput(body: Record<string, unknown>): { ok: true; value
   if (!Number.isInteger(seatsPerRow) || seatsPerRow < 1 || seatsPerRow > MAX_SEATS_PER_ROW) {
     return { ok: false, error: `Seats per row must be between 1 and ${MAX_SEATS_PER_ROW}.` };
   }
+  // Odd rows (A, C ...) have `seatsPerRow`, even rows (B, D ...) have `altSeatsPerRow` (same as the first when not given).
+  const alt = body.altSeatsPerRow == null || body.altSeatsPerRow === "" ? seatsPerRow : Number(body.altSeatsPerRow);
+  if (!Number.isInteger(alt) || alt < 1 || alt > MAX_SEATS_PER_ROW) {
+    return { ok: false, error: `Seats in the second row must be between 1 and ${MAX_SEATS_PER_ROW}.` };
+  }
+  const rowSeats = alternatingRowSeats(rows, seatsPerRow, alt);
   const max = Number(body.maxSeatsPerStudent ?? 1);
-  if (!Number.isInteger(max) || max < 1 || max > MAX_SEATS_PER_STUDENT) {
-    return { ok: false, error: `Seats per student must be between 1 and ${MAX_SEATS_PER_STUDENT}.` };
+  if (!Number.isInteger(max) || max < 1 || max > rowSeats.reduce((a, b) => a + b, 0)) {
+    return { ok: false, error: `Seats per student must be between 1 and ${rowSeats.reduce((a, b) => a + b, 0)}, the number of seats in the theatre.` };
   }
   const blockedRaw = Array.isArray(body.blockedSeats) ? body.blockedSeats.map((s) => String(s).trim().toUpperCase()).filter(Boolean) : [];
-  const probe = { rows, seatsPerRow, blockedSeats: [] as string[] };
-  for (const s of blockedRaw) if (!isValidSeat(probe, s)) return { ok: false, error: `Seat ${s} is not in the seat grid.` };
+  const probe = { rows, seatsPerRow, rowSeats, blockedSeats: [] as string[] };
+  const wrong = unknownSeats(probe, blockedRaw);
+  if (wrong.length > 0) return { ok: false, error: noSuchSeatMessage(wrong) };
   const posterUrl = String(body.posterUrl ?? "").trim();
   if (posterUrl && !/^https:\/\//.test(posterUrl)) return { ok: false, error: "Poster must be an uploaded image." };
-  return { ok: true, value: { movieName, posterUrl, audience, startsAtMs, endsAtMs, rows, seatsPerRow, blockedSeats: [...new Set(blockedRaw)], maxSeatsPerStudent: max } };
+  const entryOpensAtMs = typeof body.entryOpensAtMs === "number" ? body.entryOpensAtMs : body.entryOpensAt ? parseIstLocal(body.entryOpensAt) : 0;
+  const cancelUntilMs = typeof body.cancelUntilMs === "number" ? body.cancelUntilMs : body.cancelUntil ? parseIstLocal(body.cancelUntil) : 0;
+  const foodOpensAtMs = typeof body.foodOpensAtMs === "number" ? body.foodOpensAtMs : 0;
+  if (foodOpensAtMs > endsAtMs) return { ok: false, error: "Food ordering must open before the show ends." };
+  if (entryOpensAtMs == null) return { ok: false, error: "Enter a valid time for entry to open." };
+  if (cancelUntilMs == null) return { ok: false, error: "Enter a valid time for cancellation to close." };
+  if (entryOpensAtMs && entryOpensAtMs > startsAtMs) return { ok: false, error: "Entry must open before the show starts." };
+  if (cancelUntilMs && cancelUntilMs > startsAtMs) return { ok: false, error: "Cancellation must close at or before the show starts." };
+  return { ok: true, value: { movieName, posterUrl, audience, startsAtMs, endsAtMs, rows, seatsPerRow, rowSeats, blockedSeats: [...new Set(blockedRaw)], maxSeatsPerStudent: max, entryOpensAtMs, cancelUntilMs, foodOpensAtMs } };
+}
+
+/** What is still missing before a show can be released for booking (blocked seats are optional). */
+export function releaseProblems(show: Pick<TheatreShow, "movieName" | "posterUrl" | "audience" | "startsAtMs" | "endsAtMs" | "maxSeatsPerStudent"> & { entryOpensAtMs?: number; cancelUntilMs?: number; foodOpensAtMs?: number }): string[] {
+  const out: string[] = [];
+  if (!show.movieName?.trim()) out.push("movie name");
+  if (!show.posterUrl) out.push("poster");
+  if (show.audience !== "BOYS" && show.audience !== "GIRLS") out.push("audience");
+  if (!show.startsAtMs || !show.endsAtMs) out.push("show date and times");
+  if (!show.maxSeatsPerStudent) out.push("seats per student");
+  if (!show.entryOpensAtMs) out.push("entry opens time");
+  if (!show.cancelUntilMs) out.push("cancel until time");
+  if (!show.foodOpensAtMs) out.push("food ordering opens time");
+  return out;
+}
+
+/** When scanning starts: the admin's time, else the old 60 minutes before the show. */
+export function entryOpensAt(show: Pick<TheatreShow, "startsAtMs"> & { entryOpensAtMs?: number }): number {
+  return show.entryOpensAtMs || show.startsAtMs - ENTRY_OPENS_BEFORE_MIN * MIN;
+}
+
+/** The last moment a student may cancel: the admin's time, else the old 30 minutes before the show. */
+export function cancelDeadline(show: Pick<TheatreShow, "startsAtMs"> & { cancelUntilMs?: number }): number {
+  return show.cancelUntilMs || show.startsAtMs - CANCEL_CLOSES_BEFORE_MIN * MIN;
 }
 
 /** Why booking is closed right now, or null when open. */
@@ -131,13 +216,18 @@ export function bookingClosedReason(show: Pick<TheatreShow, "status" | "startsAt
   return null;
 }
 
-export function canCancelTicket(show: Pick<TheatreShow, "startsAtMs">, now: number): boolean {
-  return now < show.startsAtMs - CANCEL_CLOSES_BEFORE_MIN * MIN;
+export function canCancelTicket(show: Pick<TheatreShow, "startsAtMs"> & { cancelUntilMs?: number }, now: number): boolean {
+  return now < cancelDeadline(show);
 }
 
-export function foodWindowOpen(show: Pick<TheatreShow, "startsAtMs" | "endsAtMs" | "status">, now: number): boolean {
+/** When food ordering opens: the admin's time, else the old 30 minutes before the show. */
+export function foodOpensAt(show: Pick<TheatreShow, "startsAtMs"> & { foodOpensAtMs?: number }): number {
+  return show.foodOpensAtMs || show.startsAtMs - FOOD_OPENS_BEFORE_MIN * MIN;
+}
+
+export function foodWindowOpen(show: Pick<TheatreShow, "startsAtMs" | "endsAtMs" | "status"> & { foodOpensAtMs?: number }, now: number): boolean {
   if (show.status === "CANCELLED") return false;
-  return now >= show.startsAtMs - FOOD_OPENS_BEFORE_MIN * MIN && now <= show.endsAtMs;
+  return now >= foodOpensAt(show) && now <= show.endsAtMs;
 }
 
 export type ScanVerdict =
@@ -147,7 +237,7 @@ export type ScanVerdict =
 /** The one rule for letting a QR in: this ticket, for THIS show, inside its entry window, once. */
 export function scanVerdict(
   ticket: Pick<TheatreTicket, "status" | "showId">,
-  show: Pick<TheatreShow, "status" | "startsAtMs" | "endsAtMs">,
+  show: Pick<TheatreShow, "status" | "startsAtMs" | "endsAtMs"> & { entryOpensAtMs?: number },
   scannerShowId: string,
   now: number
 ): ScanVerdict {
@@ -155,7 +245,7 @@ export function scanVerdict(
   if (show.status === "CANCELLED") return { ok: false, code: "SHOW_CANCELLED", message: "This show was cancelled." };
   if (ticket.status === "CANCELLED") return { ok: false, code: "CANCELLED", message: "This ticket was cancelled." };
   if (ticket.status === "USED") return { ok: false, code: "USED", message: "This ticket was already used." };
-  if (now < show.startsAtMs - ENTRY_OPENS_BEFORE_MIN * MIN) return { ok: false, code: "TOO_EARLY", message: "Entry has not opened for this show." };
+  if (now < entryOpensAt(show)) return { ok: false, code: "TOO_EARLY", message: "Entry has not opened. Try again on the day of the show." };
   if (now > show.endsAtMs) return { ok: false, code: "SHOW_OVER", message: "This show is over." };
   return { ok: true };
 }

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/notify", () => ({ batchNotify: vi.fn(), notify: vi.fn() }));
 
-const { bookSeats, cancelTicket, createShow, placeFoodOrder, scanTicket, setShowStatus, updateShow } = await import("./server");
+const { allowEntry, bookSeats, cancelTicket, createShow, placeFoodOrder, scanTicket, setSeatsBlocked, setShowStatus, updateShow } = await import("./server");
 type TheatreRefused = InstanceType<(typeof import("./rules"))["TheatreRefused"]>;
 
 // Minimal in-memory Firestore: doc paths, get/set/update/delete, query by == / !=, transactions.
@@ -65,7 +65,7 @@ const dayScholar = { id: "st4", name: "Day", rollNumber: "26A004", hosteller: fa
 async function openShow(over: Record<string, unknown> = {}) {
   const id = await createShow(db, C, {
     movieName: "Film", posterUrl: "", audience: "BOYS", startsAtMs: START, endsAtMs: END,
-    rows: 3, seatsPerRow: 4, blockedSeats: [], maxSeatsPerStudent: 2, ...over,
+    rows: 3, seatsPerRow: 4, rowSeats: [4, 4, 4], blockedSeats: [], maxSeatsPerStudent: 2, ...over,
   } as never, actor, NOW);
   await setShowStatus(db, C, id, "OPEN", NOW);
   return id;
@@ -154,7 +154,7 @@ describe("editing", () => {
   it("locks audience / time / grid once seats are booked", async () => {
     const id = await openShow();
     await bookSeats(db, C, id, boy, ["A1"], NOW);
-    const base = { movieName: "Renamed", posterUrl: "", audience: "BOYS", startsAtMs: START, endsAtMs: END, rows: 3, seatsPerRow: 4, blockedSeats: [], maxSeatsPerStudent: 2 } as never;
+    const base = { movieName: "Renamed", posterUrl: "", audience: "BOYS", startsAtMs: START, endsAtMs: END, rows: 3, seatsPerRow: 4, rowSeats: [4, 4, 4], blockedSeats: [], maxSeatsPerStudent: 2 } as never;
     await updateShow(db, C, id, base);
     expect(store.get(`colleges/${C}/theatreShows/${id}`)?.movieName).toBe("Renamed");
     expect((await refused(updateShow(db, C, id, { ...(base as object), audience: "GIRLS" } as never))).code).toBe("LOCKED");
@@ -183,5 +183,119 @@ describe("food", () => {
     expect((await refused(placeFoodOrder(db, C, boy, t.id, [], START))).code).toBe("NO_ITEMS");
     await cancelTicket(db, C, t.id, { admin: true }, NOW);
     expect((await refused(placeFoodOrder(db, C, boy, t.id, [{ itemId: "f1", quantity: 1 }], START))).code).toBe("CANCELLED");
+  });
+});
+
+describe("holding seats back", () => {
+  it("holds and opens seats, and a held seat cannot be booked", async () => {
+    const id = await openShow();
+    expect(await setSeatsBlocked(db, C, id, ["B2", "A1"], true)).toEqual(["A1", "B2"]);
+    expect((await refused(bookSeats(db, C, id, boy, ["B2"], NOW))).code).toBe("BAD_SEAT");
+    expect(await setSeatsBlocked(db, C, id, ["B2"], false)).toEqual(["A1"]);
+    await bookSeats(db, C, id, boy, ["B2"], NOW);
+  });
+  it("refuses a booked seat and a seat outside the layout", async () => {
+    const id = await openShow();
+    await bookSeats(db, C, id, boy, ["A1"], NOW);
+    expect((await refused(setSeatsBlocked(db, C, id, ["A1"], true))).code).toBe("BOOKED");
+    expect((await refused(setSeatsBlocked(db, C, id, ["Z9"], true))).code).toBe("BAD_SEAT");
+    expect((await refused(setSeatsBlocked(db, C, id, [], true))).code).toBe("NO_SEATS");
+  });
+  it("saves the typed held seats from the show form, opens the ones removed, and refuses a booked seat", async () => {
+    const id = await openShow();
+    const form = (blockedSeats: string[], movieName = "Renamed") => ({ movieName, posterUrl: "", audience: "BOYS", startsAtMs: START, endsAtMs: END, rows: 3, seatsPerRow: 4, rowSeats: [4, 4, 4], blockedSeats, maxSeatsPerStudent: 2 } as never);
+    await updateShow(db, C, id, form(["A2", "B1"]), NOW);
+    expect(store.get(`colleges/${C}/theatreShows/${id}`)).toMatchObject({ movieName: "Renamed", blockedSeats: ["A2", "B1"] });
+    await updateShow(db, C, id, form(["B1"]), NOW);
+    expect(store.get(`colleges/${C}/theatreShows/${id}`)?.blockedSeats).toEqual(["B1"]);
+    await bookSeats(db, C, id, boy, ["C1"], NOW);
+    expect((await refused(updateShow(db, C, id, form(["B1", "C1"]), NOW))).code).toBe("BOOKED");
+    await updateShow(db, C, id, form(["B1", "C2"], "Still works with bookings"), NOW);
+    expect(store.get(`colleges/${C}/theatreShows/${id}`)).toMatchObject({ movieName: "Still works with bookings", blockedSeats: ["B1", "C2"] });
+  });
+  it("refuses holding seats on a cancelled show", async () => {
+    const id = await openShow();
+    await setShowStatus(db, C, id, "CANCELLED", NOW);
+    expect((await refused(setSeatsBlocked(db, C, id, ["A3"], true))).code).toBe("CANCELLED");
+  });
+});
+
+describe("no past dates", () => {
+  const input = (over: Record<string, unknown> = {}) => ({
+    movieName: "Film", posterUrl: "", audience: "BOYS", startsAtMs: START, endsAtMs: END,
+    rows: 3, seatsPerRow: 4, rowSeats: [4, 4, 4], blockedSeats: [], maxSeatsPerStudent: 2, ...over,
+  } as never);
+  it("refuses to create a show that starts in the past", async () => {
+    expect((await refused(createShow(db, C, input({ startsAtMs: NOW - 60_000, endsAtMs: END }), actor, NOW))).code).toBe("PAST");
+  });
+  it("refuses moving a show into the past but lets an old show keep its own times", async () => {
+    const id = await openShow();
+    expect((await refused(updateShow(db, C, id, input({ startsAtMs: NOW - 3_600_000, endsAtMs: NOW + 60_000 }), NOW))).code).toBe("PAST");
+    // later, once the show has already started, saving a rename with the same times still works
+    await updateShow(db, C, id, input({ movieName: "Renamed" }), START + 3_600_000);
+    expect(store.get(`colleges/${C}/theatreShows/${id}`)?.movieName).toBe("Renamed");
+  });
+});
+
+describe("closing itself when full", () => {
+  const stu = (n: number) => ({ id: `s${n}`, name: `S${n}`, rollNumber: `R${n}`, hosteller: true, gender: "Male", uid: `u${n}` });
+  const showOf = (id: string) => store.get(`colleges/${C}/theatreShows/${id}`);
+  async function tinyShow() {
+    return openShow({ rows: 1, seatsPerRow: 2, rowSeats: [2], maxSeatsPerStudent: 2 });
+  }
+  it("closes when the last seat is booked and refuses further booking", async () => {
+    const id = await tinyShow();
+    await bookSeats(db, C, id, stu(1), ["A1"], NOW);
+    expect(showOf(id)?.status).toBe("OPEN");
+    await bookSeats(db, C, id, stu(2), ["A2"], NOW);
+    expect(showOf(id)).toMatchObject({ status: "CLOSED", autoClosed: true });
+    expect((await refused(bookSeats(db, C, id, stu(3), ["A1"], NOW))).code).toBe("CLOSED");
+  });
+  it("reopens when a seat comes free, but never a show the admin closed", async () => {
+    const id = await tinyShow();
+    const [t1] = await bookSeats(db, C, id, stu(1), ["A1"], NOW);
+    await bookSeats(db, C, id, stu(2), ["A2"], NOW);
+    await cancelTicket(db, C, t1.id, { studentId: "s1" }, NOW);
+    expect(showOf(id)).toMatchObject({ status: "OPEN", autoClosed: false, bookedCount: 1 });
+    await setShowStatus(db, C, id, "CLOSED", NOW);
+    const [t2] = (await db.collection(`colleges/${C}/theatreTickets`).where("studentId", "==", "s2").get()).docs.map((d: any) => d.data());
+    await cancelTicket(db, C, t2.id, { studentId: "s2" }, NOW);
+    expect(showOf(id)?.status).toBe("CLOSED");
+  });
+  it("follows held seats: all remaining seats held closes it, freeing one reopens it", async () => {
+    const id = await tinyShow();
+    await bookSeats(db, C, id, stu(1), ["A1"], NOW);
+    await setSeatsBlocked(db, C, id, ["A2"], true, NOW);
+    expect(showOf(id)).toMatchObject({ status: "CLOSED", autoClosed: true });
+    await setSeatsBlocked(db, C, id, ["A2"], false, NOW);
+    expect(showOf(id)).toMatchObject({ status: "OPEN", autoClosed: false });
+  });
+});
+
+describe("entry time, cancel time and release readiness", () => {
+  it("refuses to release a show that is missing required fields, and releases a complete one", async () => {
+    const id = await createShow(db, C, {
+      movieName: "Film", posterUrl: "", audience: "BOYS", startsAtMs: START, endsAtMs: END,
+      rows: 3, seatsPerRow: 4, rowSeats: [4, 4, 4], blockedSeats: [], maxSeatsPerStudent: 2, entryOpensAtMs: 0, cancelUntilMs: 0,
+    } as never, actor, NOW);
+    const e = await refused(setShowStatus(db, C, id, "OPEN", NOW, { checkReady: true }));
+    expect(e.message).toContain("poster");
+    expect(e.message).toContain("entry opens time");
+    expect(e.message).toContain("cancel until time");
+    expect(e.message).toContain("food ordering opens time");
+    await updateShow(db, C, id, {
+      movieName: "Film", posterUrl: "https://x/p.png", audience: "BOYS", startsAtMs: START, endsAtMs: END,
+      rows: 3, seatsPerRow: 4, rowSeats: [4, 4, 4], blockedSeats: [], maxSeatsPerStudent: 2, entryOpensAtMs: START - 3600_000, cancelUntilMs: START - 1800_000, foodOpensAtMs: START - 1800_000,
+    } as never, NOW);
+    await setShowStatus(db, C, id, "OPEN", NOW, { checkReady: true });
+  });
+
+  it("Allow Entry lets scanning start before the set time", async () => {
+    const id = await openShow({ entryOpensAtMs: START - 60_000 });
+    const [t] = await bookSeats(db, C, id, boy as never, ["A1"], NOW);
+    const early = await scanTicket(db, C, t.code, id, actor, NOW);
+    expect(early).toMatchObject({ ok: false, code: "TOO_EARLY", message: "Entry has not opened. Try again on the day of the show." });
+    await allowEntry(db, C, id, NOW);
+    expect((await scanTicket(db, C, t.code, id, actor, NOW)).ok).toBe(true);
   });
 });
