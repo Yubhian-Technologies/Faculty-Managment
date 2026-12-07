@@ -228,3 +228,18 @@ export function paymentError(amount: number, balance: number): string | null {
 export function fundingError(category: FeeCategory, funding: FeeFunding): string | null {
   return funding === "FR" && !canBeFr(category) ? `${CATEGORY_LABEL[category]} students pay their own fee - they can't be FR.` : null;
 }
+
+/** FR fee reimbursement: how much of the government's share has been released (Scholarship Cell > Government
+ *  Receipts). Worked out from govtShare / govtReceived every time - never stored. null = not an FR account with a
+ *  government share (NFR, Spot, Category B). The government's part never becomes the student's to pay. */
+export type ReleaseStatus = "NOT_RELEASED" | "PARTIALLY_RELEASED" | "FULLY_RELEASED";
+export const RELEASE_LABEL: Record<ReleaseStatus, string> = { NOT_RELEASED: "Not Released", PARTIALLY_RELEASED: "Partially Released", FULLY_RELEASED: "Fully Released" };
+export interface ReleaseState { status: ReleaseStatus; share: number; released: number; pending: number; excess: number }
+
+export function releaseState(a: Pick<StudentFeeAccount, "funding" | "govtShare" | "govtReceived">): ReleaseState | null {
+  const share = Math.max(0, a.govtShare ?? 0);
+  if (a.funding !== "FR" || share <= 0) return null;
+  const released = Math.max(0, a.govtReceived ?? 0);
+  const status: ReleaseStatus = released <= 0 ? "NOT_RELEASED" : released < share ? "PARTIALLY_RELEASED" : "FULLY_RELEASED";
+  return { status, share, released, pending: Math.max(0, share - released), excess: Math.max(0, released - share) };
+}

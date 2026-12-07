@@ -8,7 +8,7 @@ import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/st
 import { activeCcavenue, receiptCollege } from "@/lib/payments/server";
 import { minimumOnline } from "@/lib/fees/online";
 import { feeRefs } from "@/lib/fees/server";
-import { instalmentStates } from "@/lib/fees/rules";
+import { instalmentStates, releaseState } from "@/lib/fees/rules";
 import { minimumOnlineWith, permissionState, reasonLabel } from "@/lib/fees/permission";
 import { currentPermissionOf } from "@/lib/fees/permissionServer";
 import type { FeeReceipt, StudentFeeAccount } from "@/types/fees";
@@ -38,6 +38,8 @@ export async function GET() {
       heads: a.heads.map((h) => ({ headId: h.headId, name: h.name, amount: h.amount, govt: h.govt, concession: h.concession, student: h.student })), gross: a.gross,
       concessions: a.concessions.map((c) => ({ amount: c.amount, reason: c.reason, headName: c.headName ?? null })), concessionTotal: a.concessionTotal,
       govtShare: a.govtShare, studentShare: a.studentShare, paid: a.paid, balance: a.balance, status: a.status,
+      // FR: how much of the government's part has been released to the college (never the student's to pay).
+      release: a.category === "A" ? releaseState(a) : null,
       instalments: instalmentStates(a, today),
       minOnline: minimumOnlineWith(a, perms.get(a.id) ?? null, today, minimumOnline(a)),
       permission: (() => {

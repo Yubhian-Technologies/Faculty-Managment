@@ -5,7 +5,7 @@
 
 import type { FeeCategory, FeeFunding, FeePaymentMode, FeeReceipt, StudentFeeAccount } from "@/types/fees";
 import type { PaymentStatus } from "@/types/payments";
-import { instalmentStates } from "./rules";
+import { instalmentStates, releaseState, type ReleaseStatus } from "./rules";
 import { overdueWithPermission, permissionState } from "./permission";
 import type { FeePermission } from "@/types/fees";
 
@@ -24,9 +24,16 @@ export interface CategoryRow extends FeeGroupRow {
   /** Paid more than their share (to refund or carry forward). */
   paidExtra: number; paidExtraStudents: number;
   ageing: { key: string; amount: number; students: number }[];
+  /** FR students by reimbursement status (A-FR only; empty for the others). */
+  release: ReleaseCounts;
 }
-export interface BranchCell { students: number; payable: number; collected: number; balance: number; govt: number }
-export interface BranchRow { key: string; label: string; cats: Partial<Record<CategoryKey, BranchCell>>; total: BranchCell }
+export interface BranchCell { students: number; payable: number; collected: number; balance: number; govt: number; govtReceived: number }
+/** FR reimbursement by release status (rules.ts releaseState): students, government share, released. */
+export type ReleaseCounts = Record<ReleaseStatus, { students: number; share: number; released: number }>;
+export const emptyRelease = (): ReleaseCounts => ({
+  NOT_RELEASED: { students: 0, share: 0, released: 0 }, PARTIALLY_RELEASED: { students: 0, share: 0, released: 0 }, FULLY_RELEASED: { students: 0, share: 0, released: 0 },
+});
+export interface BranchRow { key: string; label: string; cats: Partial<Record<CategoryKey, BranchCell>>; total: BranchCell; release: ReleaseCounts }
 export interface BalanceRow { accountId: string; rollNumber: string; name: string; department: string; section: string; category: CategoryKey; fee: number; payable: number; paid: number; balance: number; lastPaid: string | null }
 
 export interface FeeDashboard {
@@ -38,6 +45,8 @@ export interface FeeDashboard {
     cleared: number; paidExtra: number; paidExtraStudents: number; notStarted: number;
     /** Students who still owe something (FR students who owe nothing are not counted). */
     yetToClear: number;
+    /** FR students by reimbursement status. */
+    release: ReleaseCounts;
   };
   collections: {
     today: { amount: number; count: number }; month: { amount: number; count: number }; year: { amount: number; count: number };
@@ -61,7 +70,7 @@ export interface FeeDashboard {
 
 export const CATEGORY_GROUP: Record<CategoryKey, string> = { "A-FR": "CAT-A (FR)", "A-NFR": "CAT-A (NFR)", SPOT: "CAT-A (SPOT)", B: "CAT-B (MGT)" };
 export const categoryKeyOf = (a: Pick<StudentFeeAccount, "category" | "funding">): CategoryKey => (a.category === "A" ? (a.funding === "FR" ? "A-FR" : "A-NFR") : a.category);
-const emptyCell = (): BranchCell => ({ students: 0, payable: 0, collected: 0, balance: 0, govt: 0 });
+const emptyCell = (): BranchCell => ({ students: 0, payable: 0, collected: 0, balance: 0, govt: 0, govtReceived: 0 });
 
 const AGEING = [
   { key: "0-30", label: "Up to 30 days", max: 30 },
@@ -84,7 +93,7 @@ export function buildFeeDashboard(input: {
 }): FeeDashboard {
   const { accounts, receipts, payments, today } = input;
   const days = input.days ?? 30;
-  const t = { students: 0, raised: 0, payable: 0, collected: 0, balance: 0, concession: 0, govtShare: 0, govtReceived: 0, overdue: 0, overdueStudents: 0, permitted: 0, permittedStudents: 0, cleared: 0, paidExtra: 0, paidExtraStudents: 0, notStarted: 0, yetToClear: 0 };
+  const t = { students: 0, raised: 0, payable: 0, collected: 0, balance: 0, concession: 0, govtShare: 0, govtReceived: 0, overdue: 0, overdueStudents: 0, permitted: 0, permittedStudents: 0, cleared: 0, paidExtra: 0, paidExtraStudents: 0, notStarted: 0, yetToClear: 0 , release: emptyRelease() };
   const bank = new Map<string, { key: string; label: string; payable: number; collected: number }>();
   const head = new Map<string, { key: string; label: string; payable: number; collected: number }>();
   const cats = new Map<CategoryKey, CategoryRow>();
@@ -137,7 +146,7 @@ export function buildFeeDashboard(input: {
       return g;
     };
     const ck = categoryKeyOf(a);
-    const cg: CategoryRow = cats.get(ck) ?? { ...emptyGroup(ck, CATEGORY_GROUP[ck]), key: ck, govtShare: 0, govtReceived: 0, full: 0, part: 0, none: 0, paidExtra: 0, paidExtraStudents: 0, ageing: AGEING.map((g) => ({ key: g.key, amount: 0, students: 0 })) };
+    const cg: CategoryRow = cats.get(ck) ?? { ...emptyGroup(ck, CATEGORY_GROUP[ck]), key: ck, govtShare: 0, govtReceived: 0, full: 0, part: 0, none: 0, paidExtra: 0, paidExtraStudents: 0, ageing: AGEING.map((g) => ({ key: g.key, amount: 0, students: 0 })), release: emptyRelease() };
     cats.set(ck, cg);
     cg.students++; cg.raised += a.gross; cg.payable += a.studentShare; cg.collected += a.paid; cg.balance += balance; cg.overdue += overdue;
     if (overdue > 0) cg.overdueStudents++;
@@ -146,9 +155,13 @@ export function buildFeeDashboard(input: {
     if (a.balance < 0) { cg.paidExtra += -a.balance; cg.paidExtraStudents++; }
     // Branch x category.
     const bk = a.department || "-";
-    const brow = branches.get(bk) ?? { key: bk, label: a.department || "Not on record", cats: {}, total: emptyCell() };
+    const brow = branches.get(bk) ?? { key: bk, label: a.department || "Not on record", cats: {}, total: emptyCell(), release: emptyRelease() };
     for (const cell of [(brow.cats[ck] ??= emptyCell()), brow.total]) {
-      cell.students++; cell.payable += a.studentShare; cell.collected += a.paid; cell.balance += balance; cell.govt += a.govtShare;
+      cell.students++; cell.payable += a.studentShare; cell.collected += a.paid; cell.balance += balance; cell.govt += a.govtShare; cell.govtReceived += a.govtReceived ?? 0;
+    }
+    const rel = a.category === "A" ? releaseState(a) : null;
+    if (rel) {
+      for (const r of [t.release[rel.status], cg.release[rel.status], brow.release[rel.status]]) { r.students++; r.share += rel.share; r.released += rel.released; }
     }
     branches.set(bk, brow);
     if (balance > 0) balances.push({ accountId: a.id, rollNumber: a.rollNumber, name: a.name, department: a.department, section: a.section, category: ck, fee: a.gross, payable: a.studentShare, paid: a.paid, balance, lastPaid: lastPaid.get(a.id) ?? null });
