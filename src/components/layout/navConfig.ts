@@ -92,6 +92,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Attendance", href: "/management/attendance", iconName: "ClipboardCheck", roles: ["MANAGEMENT"] },
   { label: "Leave Approvals", href: "/management/leave-approvals", iconName: "CalendarClock", roles: ["MANAGEMENT"], section: "HR" },
   { label: "Fee Concessions", href: "/management/fee-concessions", iconName: "HandCoins", roles: ["MANAGEMENT"], section: "Student Fees" },
+  { label: "Meetings", href: "/management/meetings", iconName: "Users", roles: ["MANAGEMENT"] },
   { label: "My Profile", href: "/management/profile", iconName: "UserCircle", roles: ["MANAGEMENT"], section: "Personal" },
 
   // Super Admin
@@ -242,6 +243,10 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Student Attendance", href: "/principal/attendance-reports", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
   // The HOD Day Report for the whole college (Department picker) - principal/day-report/page.tsx.
   { label: "Day Report", href: "/principal/day-report", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
+  // Departments' Monthly Reports, department-wise / consolidated - components/monthlyReport.
+  { label: "Monthly Report", href: "/principal/monthly-report", iconName: "FileText", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
+  // HOD meeting requests (accept / decline / propose a time) and the college meeting history - components/meetings.
+  { label: "Meetings", href: "/principal/meetings", iconName: "Users", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Mentoring", href: "/principal/mentoring", iconName: "UserCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Academics", "Academic Management"] },
   { label: "Student Permissions", href: "/principal/student-permissions", iconName: "ShieldCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Academic Management"] },
   // The shared certificate workspace (approve / issue / register / setup of the configurable certificates).
@@ -302,6 +307,8 @@ export const NAV_ITEMS: NavItem[] = [
   // see hod/attendance-reports/page.tsx. The old report routes still work standalone for existing links.
   { label: "Student Attendance", href: "/hod/attendance-reports", iconName: "CalendarRange", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Day Report", href: "/hod/day-report", iconName: "CalendarDays", roles: ["HOD"], module: "attendance" },
+  { label: "Monthly Report", href: "/hod/monthly-report", iconName: "FileText", roles: ["HOD"] },
+  { label: "Meetings", href: "/hod/meetings", iconName: "Users", roles: ["HOD"] },
   { label: "Import Student Attendance", href: "/hod/student-attendance-import", iconName: "Upload", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Mentoring", href: "/hod/mentoring", iconName: "UserCheck", roles: ["HOD"], module: "students", movedFrom: ["Department"] },
   // Parents' WhatsApp report (attendance + Mid marks), sent by the HOD on demand - only where switched on
@@ -397,6 +404,7 @@ export const NAV_ITEMS: NavItem[] = [
   // its own menu already has these pages with full rights.
   { label: "College Dashboard", href: "/principal", iconName: "LayoutDashboard", roles: ["COLLEGE_OFFICE"], section: "College", hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Day Report", href: "/principal/day-report", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Monthly Report", href: "/principal/monthly-report", iconName: "FileText", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Attendance Dashboard", href: "/principal/attendance-reports", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Faculty", href: "/principal/faculty", iconName: "UsersRound", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Faculty Attendance", href: "/principal/attendance-report", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
@@ -516,6 +524,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Faculty Timetable", href: "/panel/faculty-timetable", iconName: "CalendarSearch", roles: ["PANEL_MEMBER"], module: "assignment-requests", legacyModule: "My Work" },
   { label: "Internal Marks", href: "/panel/internal-exam", iconName: "ClipboardList", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   { label: "CIE Marks", href: "/panel/cea", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
+  { label: "Meetings", href: "/panel/meetings", iconName: "Users", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   // Shown only where the Exam Cell turned on the Faculty Mid Marks Page (useNavVisibility).
   { label: "Mid Marks", href: "/panel/mid-marks", iconName: "ClipboardList", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   { label: "Mid Question Bank", href: "/panel/mid-bank", iconName: "BookOpen", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
@@ -605,6 +614,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Fees", href: "/student/fees", iconName: "Receipt", roles: ["STUDENT"] },
   { label: "Mentoring", href: "/student/mentoring", iconName: "UserCheck", roles: ["STUDENT"] },
   { label: "Permissions", href: "/student/permissions", iconName: "ShieldCheck", roles: ["STUDENT"] },
+  { label: "Gate Pass", href: "/student/gate-pass", iconName: "DoorOpen", roles: ["STUDENT"] },
   { label: "Library", href: "/student/library", iconName: "BookOpen", roles: ["STUDENT"], section: "Resources" },
   { label: "Documents", href: "/student/documents", iconName: "FileText", roles: ["STUDENT"] },
   { label: "Certificates", href: "/student/certificates", iconName: "FileCheck", roles: ["STUDENT"] },

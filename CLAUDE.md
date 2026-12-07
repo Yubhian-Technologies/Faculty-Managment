@@ -588,6 +588,15 @@ There is **no env switch** (the old `READ_ONLY_FACULTY_COLLEGES` is gone and ign
 - **Shown** by `PendingChangesPanel` (record page `/r-and-d/record/[module]/[id]`, coordinator review dialog) and `ChangedFieldsButton` (every R&D pending-tab row); the reviewer notification lists the changed field names. A coordinator's correction recomputes `pendingChanges.changes`.
 - Bookkeeping keys are excluded from the diff by `BOOKKEEPING` in that file; every other key a record holds is tracked, so a new form field needs no change there.
 
+### Day Scholar Gate Pass (out permission during college hours)
+
+- **What:** a Day Scholar (Regular student whose `hosteller` is not true) asks to leave today; the HOD of the student's department, the class in-charge (`inchargeUid`) or the mentor (`mentorUid`) approves or rejects - the first decision settles it. The student shows the approved pass on screen at the gate. **No attendance effect** (missed periods stay Absent, no On Duty); `lib/gatePasses/noAttendance.test.ts` fails if the module imports attendance code. There is no gate login and no exit record: the gate check is manual, outside the app.
+- **Data:** standalone `gatePasses/{id}` (status PENDING | APPROVED | REJECTED | CANCELLED | REVOKED, `approverUids`, `history`, `version`), `gatePassLocks/{studentId}__{passDate}` (one open pass per student per day, claimed in the create transaction, freed when the pass is no longer PENDING / APPROVED), `gatePassCounters/{YYYYMMDD}` (pass number `GP-YYYYMMDD-NNN`, assigned inside the approval transaction). Reject / revoke need a remark (3-300 characters). Expiry (after `toTime`) is derived, never stored.
+- **Code:** `src/lib/gatePasses/` is ports and adapters - pure `rules.ts` / `service.ts` over the `GatePassStore`, `ApproverDirectory`, `Notifier`, `AuditSink`, `Clock` ports; Firestore adapters (`firestoreStore.ts`, `directory.ts`, `notifications.ts`, `wiring.ts`) and in-memory fakes (`memoryStore.ts`) share one store contract test (`storeContract.ts`; the Firestore run is `*.emulator.test.ts`). Queries use equality / `in` / `array-contains` only (no composite index).
+- **API:** `GET /api/college/gate-passes?view=mine|inbox|department`, `POST` (student creates), `GET/POST /api/college/gate-passes/[id]` `{action: APPROVE|REJECT|CANCEL|REVOKE, remark?}`; guard = `authenticate` in `lib/gatePasses/http.ts` (STUDENT, HOD, PANEL_MEMBER). The HOD capacity is checked live against `getHodDepartmentScope`. The server returns `isValidNow` / `isExpired` / `serverTime`; the pass screen shows a live IST clock and a "Not Valid" banner. A revoked pass still looks the same in a screenshot (accepted limit).
+- **Pages:** `/student/gate-pass` (+ `[id]`), `/hod/gate-passes`, `/panel/gate-passes` (`components/gatePasses/*`). Reached by URL until menu entries are added to `navConfig.ts` (protected file, needs permission).
+- Design: `docs/designs/day-scholar-gate-pass.md`.
+
 ## Architecture & Directory Map
 
 ```

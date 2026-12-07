@@ -7,16 +7,21 @@ import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timeta
 import { draftFacultyIds } from "@/lib/timetable/draftAccess";
 import { allocationFields, requestAllocations } from "@/lib/teaching/requestAllocations";
 import { isFacultyAvailable } from "@/types";
-import type { ClassAdjustment, DraftSlot, FacultyAssignmentRequest, PeriodSubstitution, TeachingAssignment } from "@/types";
+import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
+import type { ClassAdjustment, DraftSlot, FacultyAssignmentRequest, PeriodSubstitution, RequestAllocation, StudentAttendanceSession, TeachingAssignment } from "@/types";
 
 // "Replace Faculty": the same teaching assignment (same id) is taught by someone else from now on.
 //
-// Nothing is deleted or re-created, so everything that hangs off the assignment id stays where it is:
+// Nothing is deleted or re-created, and EVERYTHING of the assignment is shown under the new faculty from then on:
 //   - the timetable (published slots and the section's draft) - the slots move to the new faculty;
-//   - attendance - every session already marked keeps the faculty name it was marked under (that is who took the
-//     class); new classes are marked by the new faculty under the same assignment, so reports, the student's view and
-//     the semester's history run on without a break;
-//   - marks sheets - submitted ones are untouched, unsaved (DRAFT) ones go to the new faculty to carry on.
+//   - attendance - every session already marked moves to the new faculty (moveAssignmentHistory, after the
+//     transaction; the first marker is kept on the session as `replacedFaculty`), so Class Work Records, Attendance
+//     Completion and reports show the new faculty for the whole assignment. A leave substitute's session stays theirs
+//     (only "whose class it was" follows);
+//   - marks sheets (internal, CIE, Mid) - every one, submitted or not, goes to the new faculty;
+//   - lend requests - a request that lent the OLD faculty no longer holds this assignment (it is not theirs any more;
+//     status REPLACED once it holds nothing). Only `via` - the request this replacement happens through (a lender
+//     changing their own faculty, or an accepted Replace Faculty request) - keeps / gets it.
 // The old faculty is kept in `facultyHistory` on the assignment.
 //
 // Refused (nothing written) while something in flight still names the old faculty: a class open today, an Adjust / Swap
@@ -31,10 +36,19 @@ export interface ReplaceFacultyInput {
   writer: { uid: string; name: string };
   reason?: string;
   now?: Date;
+  /** The request this replacement happens through: `apply` returns the fields to write on it (its allocation for this
+   *  assignment already given to the new faculty) or an error message to refuse with (409). Read and written in the
+   *  same transaction, so a request can never be accepted twice. */
+  via?: { requestId: string; apply: (r: FacultyAssignmentRequest, allocations: RequestAllocation[]) => Record<string, unknown> | string };
 }
 
 export type ReplaceFacultyOutcome =
-  | { ok: true; fromFacultyId: string; fromFacultyName: string; toFacultyName: string; slotCount: number; overlaps: string[]; oldUid: string | null; newUid: string | null }
+  | {
+    ok: true; fromFacultyId: string; fromFacultyName: string; toFacultyName: string; slotCount: number; overlaps: string[];
+    oldUid: string | null; newUid: string | null;
+    /** Attendance sessions moved to the new faculty; null when that step failed (re-run by the next replacement). */
+    movedSessions: number | null;
+  }
   | { ok: false; status: number; error: string };
 
 const fail = (status: number, error: string): ReplaceFacultyOutcome => ({ ok: false, status, error });
@@ -43,7 +57,7 @@ export const REPLACE_BLOCKED = {
   openClass: "Attendance is open for this class today and has not been submitted. Ask the faculty to submit it (or have the Dept Office post it) before replacing the faculty.",
   adjustment: "An Adjust / Swap a Class for this subject is still pending or coming up. Cancel it on Work Adjustments, then replace the faculty.",
   substitute: "A leave substitute is set on one of this subject's periods. Change the cover on the leave request, then replace the faculty.",
-  needLogin: "This faculty member has no login yet, so the marks sheet already started for this subject cannot be handed over. Create the login first, then replace the faculty.",
+  needLogin: "This faculty member has no login yet, so the marks already entered for this subject cannot be handed over. Create the login first, then replace the faculty.",
 } as const;
 
 /** `map` with the entry under `from` moved to `to` (never over an entry `to` already has). Same object when nothing moves. */
@@ -130,11 +144,12 @@ export async function replaceAssignmentFaculty(input: ReplaceFacultyInput): Prom
   const guards = [sectionGuard(db, collegeId, sectionId), facultyGuard(db, collegeId, before.facultyId), facultyGuard(db, collegeId, newFacultyId)];
   const labId = `${sectionId}_${before.subjectId}`;
 
-  return db.runTransaction(async (tx): Promise<ReplaceFacultyOutcome> => {
+  const via = input.via;
+  const outcome = await db.runTransaction(async (tx): Promise<ReplaceFacultyOutcome> => {
     await lockGuards(tx, guards);
 
     // ── reads ──
-    const [assignmentSnap, newFacultySnap, oldFacultySnap, sameSubject, slots, drafts, marksSnap, ceaSnap, midSnap, allocSnap, batchSnap, windowSnap, reqByList, reqByFirst] = await Promise.all([
+    const [assignmentSnap, newFacultySnap, oldFacultySnap, sameSubject, slots, drafts, marksSnap, ceaSnap, midSnap, allocSnap, batchSnap, windowSnap, reqByList, reqByFirst, viaSnap] = await Promise.all([
       tx.get(assignmentRef),
       tx.get(newFacultyRef),
       tx.get(college.collection("facultyMembers").doc(before.facultyId)),
@@ -149,6 +164,7 @@ export async function replaceAssignmentFaculty(input: ReplaceFacultyInput): Prom
       tx.get(college.collection("sectionLabFacultyWindows").doc(labId)),
       tx.get(college.collection("facultyAssignmentRequests").where("teachingAssignmentIds", "array-contains", assignmentId)),
       tx.get(college.collection("facultyAssignmentRequests").where("teachingAssignmentId", "==", assignmentId)),
+      via ? tx.get(college.collection("facultyAssignmentRequests").doc(via.requestId)) : Promise.resolve(null),
     ]);
 
     if (!assignmentSnap.exists) return fail(404, "Teaching assignment not found. It may have been deleted.");
@@ -168,8 +184,23 @@ export async function replaceAssignmentFaculty(input: ReplaceFacultyInput): Prom
 
     const oldUid = (oldFacultySnap.data() as { userUid?: string } | undefined)?.userUid ?? null;
     const newUid = newFaculty.userUid ?? null;
-    const draftMarks = marksSnap.exists && (marksSnap.data() as { status?: string }).status === "DRAFT";
-    if (draftMarks && !newUid) return fail(409, REPLACE_BLOCKED.needLogin);
+    // internalExamMarks is keyed by the login uid, so marks can only follow a faculty member who has one.
+    if (marksSnap.exists && !newUid) return fail(409, REPLACE_BLOCKED.needLogin);
+
+    // The request this happens through: its allocation for this assignment goes to the new faculty (added when it
+    // has none yet - an accepted Replace Faculty request), and `apply` decides what else it records, or refuses.
+    let viaFields: Record<string, unknown> | null = null;
+    if (via) {
+      if (!viaSnap?.exists) return fail(404, "Request not found. It may have been withdrawn or deleted.");
+      const r = viaSnap.data() as FacultyAssignmentRequest;
+      const existing = requestAllocations(r);
+      const next = existing.some((a) => a.teachingAssignmentId === assignmentId)
+        ? reassignAllocation(r, assignmentId, { facultyId: newFacultyId, facultyName: toName })
+        : [...existing, { facultyId: newFacultyId, facultyName: toName, teachingAssignmentId: assignmentId, busyPeriods: [], allocatedBy: writer.uid }];
+      const applied = via.apply(r, next);
+      if (typeof applied === "string") return fail(409, applied);
+      viaFields = applied;
+    }
 
     // Where the new faculty already has a period on the same day and period number (shown as a heads-up, not a refusal:
     // years have their own period timings, so the same number in two sections can be fine).
@@ -196,10 +227,10 @@ export async function replaceAssignmentFaculty(input: ReplaceFacultyInput): Prom
       if (next) tx.update(d.ref, { slots: next, facultyIds: draftFacultyIds(next) });
     }
 
-    // Marks not yet submitted carry on with the new faculty; submitted ones stay as they were.
-    if (draftMarks && newUid) tx.update(marksSnap.ref, { facultyId: newUid, facultyName: toName, ...stamp });
-    for (const d of ceaSnap.docs) if ((d.data() as { status?: string }).status === "DRAFT") tx.update(d.ref, { ...to, ...stamp });
-    for (const d of midSnap.docs) if ((d.data() as { status?: string }).status === "DRAFT") tx.update(d.ref, { ...to, ...stamp });
+    // Every marks sheet of the assignment (submitted or not) is the new faculty's from now on.
+    if (marksSnap.exists && newUid) tx.update(marksSnap.ref, { facultyId: newUid, facultyName: toName, ...stamp });
+    for (const d of ceaSnap.docs) tx.update(d.ref, { ...to, ...stamp });
+    for (const d of midSnap.docs) tx.update(d.ref, { ...to, ...stamp });
 
     // A lab: the HOD's / Incharge's attendance allocation, the faculty's batch and teaching dates follow the assignment.
     if (allocSnap.exists) tx.update(allocSnap.ref, { ...to, ...stamp });
@@ -214,13 +245,63 @@ export async function replaceAssignmentFaculty(input: ReplaceFacultyInput): Prom
       if (moved !== w) tx.update(windowSnap.ref, { windowByFaculty: moved, ...stamp });
     }
 
-    // The faculty-assignment request this assignment was lent through keeps pointing at it, now with the new faculty.
+    // A request that lent the old faculty lets go of this assignment (the new faculty isn't theirs); one left with
+    // nothing is REPLACED. Only the request this happens through keeps / gets it.
     const requests = new Map([...reqByList.docs, ...reqByFirst.docs].map((d) => [d.id, d]));
     for (const d of requests.values()) {
-      tx.update(d.ref, { ...allocationFields(reassignAllocation(d.data() as FacultyAssignmentRequest, assignmentId, to)), ...stamp });
+      if (via && d.id === via.requestId) continue;
+      const left = requestAllocations(d.data() as FacultyAssignmentRequest).filter((a) => a.teachingAssignmentId !== assignmentId);
+      tx.update(d.ref, { ...allocationFields(left), ...(left.length === 0 ? { status: "REPLACED", replacedAt: now } : {}), ...stamp });
     }
+    if (viaSnap && viaFields) tx.update(viaSnap.ref, { ...viaFields, ...stamp });
 
     bumpGuards(tx, guards, writer.uid);
-    return { ok: true, fromFacultyId: current.facultyId, fromFacultyName: current.facultyName ?? "", toFacultyName: toName, slotCount: slots.size, overlaps, oldUid, newUid };
+    return { ok: true, fromFacultyId: current.facultyId, fromFacultyName: current.facultyName ?? "", toFacultyName: toName, slotCount: slots.size, overlaps, oldUid, newUid, movedSessions: 0 };
   });
+  if (!outcome.ok) return outcome;
+
+  // Attendance already marked moves after the commit: a semester's sessions can pass one transaction's write limit.
+  // Idempotent - anything a failed run left behind is moved by the next replacement of this assignment.
+  let movedSessions: number | null = null;
+  try {
+    movedSessions = await moveAssignmentHistory(db, collegeId, assignmentId);
+  } catch (err) {
+    console.error("[replaceFaculty] moving attendance", assignmentId, err);
+  }
+  return { ...outcome, movedSessions };
+}
+
+/**
+ * Every attendance session of the assignment is shown under its CURRENT faculty: a session marked by an earlier
+ * faculty moves to them (the first marker kept as `replacedFaculty`); a leave substitute's session stays the
+ * substitute's, only "whose class it was" follows. Returns how many sessions changed.
+ */
+export async function moveAssignmentHistory(db: Firestore, collegeId: string, assignmentId: string): Promise<number> {
+  const college = db.collection("colleges").doc(collegeId);
+  const a = (await college.collection("teachingAssignments").doc(assignmentId).get()).data() as TeachingAssignment | undefined;
+  if (!a?.facultyId) return 0;
+  const faculty = (await college.collection("facultyMembers").doc(a.facultyId).get()).data() as { userUid?: string } | undefined;
+  // Sessions store the LOGIN uid (student-attendance POST); a faculty member without a login is stored by record id.
+  const uid = faculty?.userUid ?? a.facultyId;
+  const name = a.facultyName ?? "";
+
+  const sessions = await college.collection("studentAttendance").where("assignmentId", "==", assignmentId).get();
+  const batch = new ChunkedBatch(db);
+  let moved = 0;
+  for (const d of sessions.docs) {
+    const s = d.data() as StudentAttendanceSession;
+    if (s.substituteForFacultyId) {
+      if (s.substituteForFacultyId === a.facultyId) continue;
+      batch.update(d.ref, { substituteForFacultyId: a.facultyId, substituteForFacultyName: name });
+    } else {
+      if (s.facultyId === uid) continue;
+      batch.update(d.ref, {
+        facultyId: uid, facultyName: name,
+        ...(s.replacedFaculty ? {} : { replacedFaculty: { facultyId: s.facultyId ?? "", facultyName: s.facultyName ?? "" } }),
+      });
+    }
+    moved++;
+  }
+  await batch.commit();
+  return moved;
 }

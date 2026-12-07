@@ -119,6 +119,8 @@ export interface StudentAttendanceSession {
   attendanceOnly?: boolean;
   /** Taken over through "Adjust / Swap a Class": whose period it was and what they would have taught. */
   classAdjustment?: { adjustmentId: string; fromFacultyId: string; fromFacultyName: string; fromSubjectName: string };
+  /** Marked by an earlier faculty of this assignment, moved to the current one by Replace Faculty (the first marker is kept). */
+  replacedFaculty?: { facultyId: string; facultyName: string };
 
   submittedAt?: Timestamp | null;
   createdAt: Timestamp;

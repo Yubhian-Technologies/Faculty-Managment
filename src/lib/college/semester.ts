@@ -3,6 +3,7 @@ import type { Course, CourseYearTiming, Department } from "@/types";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
 import { fromStored, istDay as istDateKey } from "@/lib/college/semesterDates";
 import { displayDate } from "@/lib/college/academicSession";
+import { semesterState } from "@/lib/college/semesterPhase";
 
 function toJsDate(v: unknown): Date | null {
   const ts = v as { toDate?: () => Date } | undefined;
@@ -63,6 +64,33 @@ export function resolveCurrentSemester(
     if (startKey > today && (!upcoming || startKey < upcoming.start)) upcoming = { semester: s.semester, start: startKey };
   }
   return upcoming ? upcoming.semester : SEMESTERS_ENDED;
+}
+
+// The semester a NEW teaching assignment / timetable should be prepared for: the current one, except once its
+// class work has ended (posting only) and the next one has dates - then the next, so the HOD / timetable in-charge
+// can set it up in the gap before Semester End. No next semester set = the running one, as before.
+export function prepareSemester(
+  timing: Pick<CourseYearTiming, "semesters"> | null | undefined,
+  date: Date = new Date()
+): number | null {
+  const state = semesterState(timing as never, date);
+  if (state.phase === "POSTING_ONLY" && state.upcoming) return state.upcoming.semester;
+  return resolveCurrentSemester(timing, date);
+}
+
+// A page's default semester pick: the most common prepareSemester of its course-year timings that is one of the
+// offered options, else null (the caller keeps its own fallback).
+export function defaultPrepareSemester(
+  timings: (Pick<CourseYearTiming, "semesters"> | null | undefined)[],
+  options: number[],
+  date: Date = new Date()
+): number | null {
+  const count = new Map<number, number>();
+  for (const t of timings) {
+    const s = prepareSemester(t, date);
+    if (s != null && options.includes(s)) count.set(s, (count.get(s) ?? 0) + 1);
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? null;
 }
 
 // Same answer; kept under its older name for the Teaching Load callers.
@@ -241,7 +269,8 @@ export async function resolveRequestedSemester(
   const timing = await loadEffectiveTiming(db, collegeId, courseId, year);
 
   if (requested == null) {
-    return { ok: true, semester: writableSemester(resolveCurrentSemester(timing, now)) };
+    // A write with no semester named = the one being prepared (the next, once class work has ended); reads stay on the working semester.
+    return { ok: true, semester: writableSemester(opts.forWrite ? prepareSemester(timing, now) : resolveCurrentSemester(timing, now)) };
   }
   const configured = (timing?.semesters ?? []).map((s) => s.semester);
   if (!configured.includes(requested)) {

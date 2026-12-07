@@ -3254,6 +3254,28 @@ export interface StudentDepartmentHistoryEntry {
 
 export type NotificationType =
   | "COLLEGE_EMAIL_CHANGED"
+  // Day Scholar Gate Pass (lib/gatePasses)
+  | "GATE_PASS_PENDING"
+  | "GATE_PASS_APPROVED"
+  | "GATE_PASS_REJECTED"
+  | "GATE_PASS_CANCELLED"
+  | "GATE_PASS_REVOKED"
+  // Monthly Department Report (types/monthlyReport.ts)
+  | "MONTHLY_REPORT_SUBMITTED"
+  | "MONTHLY_REPORT_REOPENED"
+  // HOD meetings (lib/meetings)
+  | "MEETING_REQUESTED"
+  | "MEETING_DECIDED"
+  | "MEETING_CANCELLED"
+  | "MEETING_PLANNED"
+  | "MEETING_REMOVED"
+  | "MEETING_COORDINATOR_CHANGED"
+  | "MEETING_RECORD_SUBMITTED"
+  | "MEETING_ACTION_ASSIGNED"
+  | "MEETING_ACTION_SUBMITTED"
+  | "MEETING_ACTION_RETURNED"
+  | "MEETING_ACTION_ACCEPTED"
+  | "MEETING_CLOSED"
   // Detained / discontinued students (lib/students/lifecycleServer.ts)
   | "STUDENT_DETAINED"
   | "STUDENT_DETAINED_PLACED"
@@ -3407,10 +3429,30 @@ export interface AppNotification {
 // ─── Audit Log ────────────────────────────────────────────────────────────────
 
 export type AuditAction =
+  // Day Scholar Gate Pass (lib/gatePasses); targetId is the pass id
+  | "GATE_PASS_REQUESTED"
+  | "GATE_PASS_APPROVED"
+  | "GATE_PASS_REJECTED"
+  | "GATE_PASS_CANCELLED"
+  | "GATE_PASS_REVOKED"
   // Recruitment module. CANDIDATE_SHORTLISTED/CANDIDATE_ARRIVED/CANDIDATE_STAGE_ADVANCED/
   // HIRING_DECISION_MADE/DOCUMENTS_VERIFIED/JOINING_LETTER_UPLOADED all log targetId as
   // the CandidateApplication id (not the Candidate id) since that's where this state lives.
   | "VACANCY_REQUEST_CREATED"
+  // Monthly Department Report (types/monthlyReport.ts)
+  | "MONTHLY_REPORT_SUBMITTED"
+  | "MONTHLY_REPORT_SECTIONS_CHANGED"
+  | "MONTHLY_REPORT_REOPENED"
+  // HOD meetings (lib/meetings)
+  | "MEETING_REQUESTED"
+  | "MEETING_DECIDED"
+  | "MEETING_CANCELLED"
+  | "MEETING_PLANNED"
+  | "MEETING_COORDINATOR_CHANGED"
+  | "MEETING_RECORD_SUBMITTED"
+  | "MEETING_ACTION_REMOVED"
+  | "MEETING_CLOSED"
+  | "MEETING_CONFIG_CHANGED"
   | "VACANCY_REQUEST_APPROVED"
   | "VACANCY_REQUEST_REJECTED"
   | "VACANCY_REQUEST_DELETED"
