@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   academicYearOf, allocationOf, byBankAccount, categoryOfType, cleanStructure, defaultCategory, fundingError, headShares, instalmentStates,
-  inFeeBatch, paymentError, recompute, releaseState, splitInstalments, spread, structureCategory, studentFeeBatch, yearOfBatch,
+  govtInstalmentError, govtInstalments, inFeeBatch, paymentError, recompute, releaseState, splitInstalments, spread, structureCategory, studentFeeBatch, yearOfBatch,
 } from "./rules";
 import type { FeeStructureInstalment, StudentFeeAccount } from "@/types/fees";
 
@@ -144,5 +144,27 @@ describe("FR reimbursement release status", () => {
     expect(releaseState({ funding: "FR", govtShare: 70000, govtReceived: 75000 })).toMatchObject({ status: "FULLY_RELEASED", pending: 0, excess: 5000 });
     // An older account without the field reads as nothing released.
     expect(releaseState({ funding: "FR", govtShare: 70000 } as never)).toMatchObject({ status: "NOT_RELEASED" });
+  });
+});
+
+describe("government instalments", () => {
+  it("adds up releases per instalment, leaves reversed ones out, untagged last", () => {
+    const rows = govtInstalments([
+      { instalment: 2, receivedOn: "2026-12-01", amount: 20000, reference: "G2", reversed: null },
+      { instalment: 1, receivedOn: "2026-09-10", amount: 25000, reference: "G1", reversed: null },
+      { instalment: 1, receivedOn: "2026-09-20", amount: 5000, reference: "G1b", reversed: null },
+      { instalment: 2, receivedOn: "2026-12-02", amount: 9999, reference: "X", reversed: { reason: "wrong" } },
+      { instalment: null, receivedOn: "2026-08-01", amount: 1000, reference: "OLD", reversed: null },
+    ]);
+    expect(rows).toEqual([
+      { instalment: 1, released: 30000, receivedOn: ["2026-09-10", "2026-09-20"], references: ["G1", "G1b"] },
+      { instalment: 2, released: 20000, receivedOn: ["2026-12-01"], references: ["G2"] },
+      { instalment: null, released: 1000, receivedOn: ["2026-08-01"], references: ["OLD"] },
+    ]);
+  });
+  it("needs an instalment between 1 and 12", () => {
+    expect(govtInstalmentError(1)).toBeNull();
+    expect(govtInstalmentError(12)).toBeNull();
+    for (const bad of [0, 13, 1.5, null, undefined, "1"]) expect(govtInstalmentError(bad)).not.toBeNull();
   });
 });

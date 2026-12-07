@@ -243,3 +243,28 @@ export function releaseState(a: Pick<StudentFeeAccount, "funding" | "govtShare" 
   const status: ReleaseStatus = released <= 0 ? "NOT_RELEASED" : released < share ? "PARTIALLY_RELEASED" : "FULLY_RELEASED";
   return { status, share, released, pending: Math.max(0, share - released), excess: Math.max(0, released - share) };
 }
+
+/** Government instalments: the instalment numbers a release can be recorded against (no expected amounts - the
+ *  Scholarship Cell picks which instalment the money is for). */
+export const MAX_GOVT_INSTALMENT = 12;
+export const govtInstalmentError = (n: unknown): string | null =>
+  Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_GOVT_INSTALMENT ? null : `Select the government instalment (1 to ${MAX_GOVT_INSTALMENT}).`;
+
+export interface GovtRelease { instalment: number | null; receivedOn: string; amount: number; reference: string; reversed: unknown }
+export interface GovtInstalmentRow { instalment: number | null; released: number; receivedOn: string[]; references: string[] }
+/** Releases added up per government instalment (reversed ones left out), instalment order; releases recorded before
+ *  instalments existed come last as `instalment: null`. */
+export function govtInstalments(releases: GovtRelease[]): GovtInstalmentRow[] {
+  const by = new Map<number | null, GovtInstalmentRow>();
+  for (const r of releases) {
+    if (r.reversed) continue;
+    const k = r.instalment ?? null;
+    const row = by.get(k) ?? { instalment: k, released: 0, receivedOn: [], references: [] };
+    row.released += r.amount;
+    if (!row.receivedOn.includes(r.receivedOn)) row.receivedOn.push(r.receivedOn);
+    if (r.reference && !row.references.includes(r.reference)) row.references.push(r.reference);
+    by.set(k, row);
+  }
+  for (const row of by.values()) row.receivedOn.sort();
+  return [...by.values()].sort((a, b) => (a.instalment ?? 99) - (b.instalment ?? 99));
+}

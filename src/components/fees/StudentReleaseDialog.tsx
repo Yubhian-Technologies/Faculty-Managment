@@ -8,14 +8,14 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
 import { cn, dmy, formatDateTime } from "@/lib/utils";
-import type { ReleaseState } from "@/lib/fees/rules";
+import { MAX_GOVT_INSTALMENT, type ReleaseState } from "@/lib/fees/rules";
 import { ReleaseSummary } from "./ReleaseStatus";
 
 // Scholarship Cell > a FR student's fee reimbursement: the status, every release recorded (reversed ones kept, with
 // the reason), Record Release (one student - the same check as the Government Receipts upload) and Reverse.
 // APIs: GET/POST /api/college/fees/scholarship/releases, POST /api/college/fees/scholarship/received.
 
-interface Release { creditId: string; receivedOn: string; reference: string; scheme: string; amount: number; createdAt: string; byName: string; reversed: { at: string; byName: string; reason: string } | null }
+interface Release { creditId: string; receivedOn: string; reference: string; scheme: string; amount: number; instalment: number | null; createdAt: string; byName: string; reversed: { at: string; byName: string; reason: string } | null }
 interface Data { account: { id: string; rollNumber: string; name: string; academicYear: string; govtShare: number; govtReceived: number }; release: ReleaseState | null; releases: Release[] }
 
 const rupee = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
@@ -24,7 +24,7 @@ const todayIst = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkat
 export function StudentReleaseDialog({ collegeId, accountId, onClose, onChanged }: { collegeId: string; accountId: string; onClose: () => void; onChanged: () => void }) {
   const qc = `collegeId=${encodeURIComponent(collegeId)}`;
   const [d, setD] = useState<Data | null>(null);
-  const [f, setF] = useState({ amount: "", receivedOn: todayIst(), reference: "", scheme: "", allowExcess: false, excessReason: "" });
+  const [f, setF] = useState({ amount: "", receivedOn: todayIst(), reference: "", scheme: "", instalment: "", allowExcess: false, excessReason: "" });
   const [reverse, setReverse] = useState<Release | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,18 +46,19 @@ export function StudentReleaseDialog({ collegeId, accountId, onClose, onChanged 
   async function record() {
     if (!d) return;
     if (!Number.isInteger(amount) || amount <= 0) { toast({ variant: "destructive", title: "Enter the amount in whole rupees." }); return; }
+    if (!f.instalment) { toast({ variant: "destructive", title: "Select the government instalment." }); return; }
     if (!f.reference.trim()) { toast({ variant: "destructive", title: "Enter the reference (government order / UTR)." }); return; }
     if (excess && (!f.allowExcess || !f.excessReason.trim())) { toast({ variant: "destructive", title: "This is more than the government's share. Tick Allow Excess and give a reason." }); return; }
     setBusy(true);
     try {
       const res = await fetch(`/api/college/fees/scholarship/received?${qc}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ academicYear: d.account.academicYear, receivedOn: f.receivedOn, reference: f.reference, scheme: f.scheme, apply: true, rows: [{ rollNumber: d.account.rollNumber, amount }], allowExcess: f.allowExcess, excessReason: f.excessReason }),
+        body: JSON.stringify({ academicYear: d.account.academicYear, receivedOn: f.receivedOn, reference: f.reference, scheme: f.scheme, apply: true, rows: [{ rollNumber: d.account.rollNumber, amount, instalment: Number(f.instalment) }], allowExcess: f.allowExcess, excessReason: f.excessReason }),
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error ?? "Unable to record the release.");
       toast({ variant: "success", title: `Release of ${rupee(amount)} recorded.` });
-      setF({ ...f, amount: "", reference: "", allowExcess: false, excessReason: "" });
+      setF({ ...f, amount: "", reference: "", instalment: "", allowExcess: false, excessReason: "" });
       load(); onChanged();
     } catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
     finally { setBusy(false); }
@@ -93,9 +94,10 @@ export function StudentReleaseDialog({ collegeId, accountId, onClose, onChanged 
             {d.releases.length === 0 ? <p className="text-sm text-muted-foreground">Nothing released yet.</p> : (
               <div className="overflow-auto rounded-md border">
                 <table className="w-full text-sm">
-                  <thead className="bg-muted/60 text-left text-xs text-muted-foreground"><tr>{["Received On", "Amount", "Reference", "Entered By", ""].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
+                  <thead className="bg-muted/60 text-left text-xs text-muted-foreground"><tr>{["Instalment", "Received On", "Amount", "Reference", "Entered By", ""].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
                   <tbody className="divide-y">{d.releases.map((r) => (
                     <tr key={`${r.creditId}`} className={cn(r.reversed && "text-muted-foreground")}>
+                      <td className="px-3 py-1.5">{r.instalment ? `Instalment ${r.instalment}` : "-"}</td>
                       <td className="px-3 py-1.5">{dmy(r.receivedOn)}</td>
                       <td className={cn("px-3 py-1.5 tabular-nums", r.reversed && "line-through")}>{rupee(r.amount)}</td>
                       <td className="px-3 py-1.5 text-xs">{r.reference}{r.scheme && <span className="block text-[11px] text-muted-foreground">{r.scheme}</span>}</td>
@@ -125,6 +127,7 @@ export function StudentReleaseDialog({ collegeId, accountId, onClose, onChanged 
             <div className="space-y-3 rounded-md border p-3">
               <p className="text-sm font-semibold">Record Release</p>
               <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1"><Label className="text-xs">Government Instalment</Label><select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={f.instalment} onChange={(e) => setF({ ...f, instalment: e.target.value })}><option value="">Select</option>{Array.from({ length: MAX_GOVT_INSTALMENT }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Instalment {n}</option>)}</select></div>
                 <div className="space-y-1"><Label className="text-xs">Amount Released</Label><Input inputMode="numeric" value={f.amount} placeholder={d.release.pending ? String(d.release.pending) : "0"} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d]/g, "") })} /></div>
                 <div className="space-y-1"><Label className="text-xs">Received On</Label><Input type="date" value={f.receivedOn} max={todayIst()} onChange={(e) => setF({ ...f, receivedOn: e.target.value })} /></div>
                 <div className="space-y-1"><Label className="text-xs">Reference (GO / UTR)</Label><Input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></div>
