@@ -136,8 +136,9 @@ function giveable(p: FacultyPeriodOnDate, facultyId: string): boolean {
   return !p.adjustedFrom && !p.unavailableReason && p.slot.facultyId === facultyId && !!p.slot.sectionId && !p.slot.labBatch;
 }
 
-export async function buildOptions(db: Firestore, c: string, requesterId: string, date: string): Promise<{ requester: Faculty; periods: PeriodOption[]; noClassReason?: string }> {
-  const problem = dateProblem(date, todayIST());
+/** `noLimit`: an HOD arranging for their faculty may pick any later date (a faculty member's own request stays within MAX_DAYS_AHEAD). */
+export async function buildOptions(db: Firestore, c: string, requesterId: string, date: string, opts: { noLimit?: boolean } = {}): Promise<{ requester: Faculty; periods: PeriodOption[]; noClassReason?: string }> {
+  const problem = dateProblem(date, todayIST(), opts.noLimit ? null : undefined);
   if (problem) throw new AdjustmentError(problem);
   const requester = (await loadFaculty(db, c, [requesterId])).get(requesterId);
   if (!requester) throw new AdjustmentError("Faculty record not found. It may have been deleted.", 404);
@@ -240,10 +241,12 @@ export interface CreateInput {
   swapSlotId?: string;
   swapAssignmentId?: string;
   reason?: string;
+  /** Groups the adjustments of one bulk arrangement (HOD only). */
+  batchId?: string;
 }
 
-/** asHod: arranged by an HOD - in force at once; every period must be in `hodDepartments`. */
-export interface Actor { uid: string; name: string; asHod: boolean; hodDepartments?: string[] }
+/** asHod: arranged by an HOD - in force at once; every period must be in `hodDepartments`. quiet: no per-adjustment notices (a bulk run sends one summary). */
+export interface Actor { uid: string; name: string; asHod: boolean; hodDepartments?: string[]; quiet?: boolean }
 
 function legOf(p: PeriodOption, from: Faculty, to: Faculty, toAssignment: { id: string; subjectName: string }, toSubjectId: string,
   slot: FacultyPeriodOnDate): ClassAdjustmentLeg {
@@ -268,7 +271,7 @@ export async function createAdjustment(db: Firestore, c: string, actor: Actor, i
   const reason = (input.reason ?? "").trim().slice(0, MAX_REASON);
   if (input.kind !== "ADJUST" && input.kind !== "SWAP") throw new AdjustmentError("Select Adjust or Swap.");
   if (input.toFacultyId === input.requesterFacultyId) throw new AdjustmentError("Select a colleague.");
-  const { requester, periods } = await buildOptions(db, c, input.requesterFacultyId, input.date);
+  const { requester, periods } = await buildOptions(db, c, input.requesterFacultyId, input.date, { noLimit: actor.asHod });
   const p = periods.find((x) => x.slotId === input.slotId);
   if (!p) throw new AdjustmentError("This period is not on the timetable for that date.");
   if (p.blocked) throw new AdjustmentError(p.blocked, 409);
@@ -313,7 +316,7 @@ export async function createAdjustment(db: Firestore, c: string, actor: Actor, i
     counterpartFacultyId: to.id, counterpartName: to.name,
     facultyIds: [requester.id, to.id],
     departmentNames: [...new Set(legs.map((l) => l.department).filter(Boolean))],
-    legs, ...(reason ? { reason } : {}),
+    legs, ...(reason ? { reason } : {}), ...(actor.asHod && input.batchId ? { batchId: input.batchId } : {}),
     createdByUid: actor.uid, createdByName: actor.name, createdBy: actor.asHod ? "HOD" : "FACULTY",
     ...(actor.asHod ? { respondedAt: now, respondedByName: actor.name } : {}),
     createdAt: now, updatedAt: now,
@@ -332,6 +335,7 @@ export async function createAdjustment(db: Firestore, c: string, actor: Actor, i
     details: { kind: input.kind, date: input.date, status, legs: legs.map(summaryOf) },
   });
   const what = describe(doc);
+  if (actor.quiet) return { id: ref.id, status };
   if (actor.asHod) {
     for (const f of [requester, to]) await notifyFaculty(db, c, f.id, "CLASS_ADJUSTMENT_ARRANGED", "Class adjusted by HOD", `${actor.name} arranged: ${what}.`);
   } else {
@@ -350,7 +354,7 @@ export function describe(a: Pick<ClassAdjustment, "date" | "legs">): string {
   return `${dmy(a.date)} - ${a.legs.map((l) => `${l.sectionName} ${periodLabel(l)} to ${l.toFacultyName} (${l.toSubjectName})`).join("; ")}`;
 }
 
-async function notifyFaculty(db: Firestore, c: string, facultyId: string, type: string, title: string, message: string) {
+export async function notifyFaculty(db: Firestore, c: string, facultyId: string, type: string, title: string, message: string) {
   const uid = await resolveLoginUidForFacultyMember(db, c, facultyId);
   if (uid && uid !== facultyId) await notify(db, c, uid, type, title, message, PAGE_LINK);
 }
@@ -368,6 +372,8 @@ export async function actOn(
   db: Firestore, c: string, id: string, action: Action,
   who: { uid: string; name: string; facultyId: string; hodDepartments: string[] },
   reasonIn?: string,
+  /** A bulk cancel sends one summary instead of a notice per adjustment. */
+  quiet = false,
 ): Promise<ClassAdjustment["status"]> {
   const ref = col(db, c).collection("classAdjustments").doc(id);
   const snap = await ref.get();
@@ -426,6 +432,7 @@ export async function actOn(
     action: `CLASS_ADJUSTMENT_${next}`, performedBy: who.uid, performedByName: who.name, targetId: id,
     details: { kind: a.kind, date: a.date, legs: a.legs.map(summaryOf), ...(reason ? { reason } : {}) },
   });
+  if (quiet) return next;
   const what = describe(a);
   if (action === "ACCEPT") {
     await notifyFaculty(db, c, a.requesterFacultyId, "CLASS_ADJUSTMENT_ACCEPTED", "Class adjustment accepted", `${a.counterpartName} accepted: ${what}.`);

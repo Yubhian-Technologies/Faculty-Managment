@@ -19,6 +19,9 @@ const dateKey = z.string().refine(isRealDate, "Use a valid date (YYYY-MM-DD)");
 const short = (max: number) => z.string().trim().min(1).max(max);
 const httpsUrl = z.string().trim().max(2000).refine((u) => { try { return new URL(u).protocol === "https:"; } catch { return false; } }, "Proof must be an https link");
 
+const periodChoice = z.union([z.literal("ALL"), z.array(z.number().int().min(1).max(12)).min(1).max(12)])
+  .transform((p) => (p === "ALL" ? p : Array.from(new Set(p)).sort((a, b) => a - b)));
+
 export const permissionInputSchema = z.object({
   categoryId: short(80),
   otherCategory: z.string().trim().max(120).optional().transform((v) => v || undefined),
@@ -29,6 +32,7 @@ export const permissionInputSchema = z.object({
   toDate: dateKey,
   periods: z.union([z.literal("ALL"), z.array(z.number().int().min(1).max(12)).min(1).max(12)])
     .transform((p) => (p === "ALL" ? p : Array.from(new Set(p)).sort((a, b) => a - b))),
+  periodsByDate: z.record(dateKey, periodChoice).optional(),
   proof: z.array(z.object({ url: httpsUrl, name: short(200) })).max(5).default([]),
 }).refine((v) => v.toDate >= v.fromDate, { message: "The end date can't be before the start date", path: ["toDate"] });
 
@@ -59,16 +63,17 @@ export const shiftDate = (key: string, days: number) => new Date(utcMs(key) + da
  * because "first" is a strict order (createdAt, then id) exactly one of them backs off.
  */
 export function hasEarlierPendingOverlap(
-  own: { id: string; createdAt: string; coverageDates: readonly string[]; studentIds: readonly string[]; periods?: "ALL" | readonly number[] },
-  others: readonly { id: string; status: string; createdAt: string; payload: { coverageDates: readonly string[]; students: readonly { id: string }[]; periods?: "ALL" | readonly number[] } }[]
+  own: { id: string; createdAt: string; coverageDates: readonly string[]; studentIds: readonly string[]; periods?: "ALL" | readonly number[]; periodsByDate?: Record<string, "ALL" | readonly number[]> },
+  others: readonly { id: string; status: string; createdAt: string; payload: { coverageDates: readonly string[]; students: readonly { id: string }[]; periods?: "ALL" | readonly number[]; periodsByDate?: Record<string, "ALL" | readonly number[]> } }[]
 ): boolean {
-  const days = new Set(own.coverageDates);
   const students = new Set(own.studentIds);
+  const mine = { periods: own.periods ?? "ALL", periodsByDate: own.periodsByDate };
   return others.some((r) =>
     r.id !== own.id && r.status === "PENDING"
     && (r.createdAt < own.createdAt || (r.createdAt === own.createdAt && r.id < own.id))
-    && periodsOverlap(own.periods ?? "ALL", r.payload.periods ?? "ALL")
-    && r.payload.coverageDates.some((d) => days.has(d)) && r.payload.students.some((s) => students.has(s.id)));
+    && r.payload.students.some((s) => students.has(s.id))
+    && r.payload.coverageDates.some((d) => own.coverageDates.includes(d)
+      && periodsOverlap(periodsOn(mine, d), periodsOn({ periods: r.payload.periods ?? "ALL", periodsByDate: r.payload.periodsByDate }, d))));
 }
 
 /** Where an uploaded proof lives (see api/upload/student-permission-proof): only links to our own upload are accepted. */
@@ -121,7 +126,21 @@ export function periodsOverlap(a: "ALL" | readonly number[], b: "ALL" | readonly
   return b.some((p) => set.has(p));
 }
 
-export const mayRequest = (allowed: readonly string[] | null, actorRoles: readonly string[]) => !allowed || allowed.some((r) => actorRoles.includes(r));
+/** The periods a request covers on `date`: that day's own choice when the request sets one per day, else the whole-request choice. */
+export const periodsOn = <P extends "ALL" | readonly number[]>(p: { periods: P; periodsByDate?: Record<string, P> }, date: string): P =>
+  p.periodsByDate?.[date] ?? p.periods;
+
+/** Keeps the per-day choices that fall on a class day; returns them with the union of what is left (the request's overall `periods`). */
+export function normalizePeriodsByDate(byDate: Record<string, "ALL" | number[]> | undefined, classDays: readonly string[], fallback: "ALL" | number[]) {
+  if (!byDate) return { periods: fallback, periodsByDate: undefined };
+  const kept: Record<string, "ALL" | number[]> = {};
+  for (const d of classDays) kept[d] = byDate[d] ?? fallback;
+  const all = Object.values(kept);
+  const periods = all.includes("ALL") ? "ALL" as const : Array.from(new Set(all.flat() as number[])).sort((a, b) => a - b);
+  return { periods, periodsByDate: kept };
+}
+
+export const mayRequest =(allowed: readonly string[] | null, actorRoles: readonly string[]) => !allowed || allowed.some((r) => actorRoles.includes(r));
 
 /** Problems with a request against the effective limits and category switches - empty means acceptable. */
 export function checkLimits(
