@@ -102,7 +102,7 @@ export default function StudentFeesPage() {
                     <tr key={x.no}>
                       <td className="py-1.5">{x.label} <span className="text-xs text-muted-foreground">{rupee(x.amount)}</span></td>
                       <td className={cn("py-1.5", x.overdue && "font-medium text-destructive")}>{x.dueDate ? dmy(x.dueDate) : "Not set yet"}{x.overdue && <span className="block text-[11px]">Overdue</span>}</td>
-                      <td className="py-1.5 text-right tabular-nums">{x.due ? rupee(x.due) : x.amount > 0 ? <span className="text-emerald-700 dark:text-emerald-300">Paid</span> : <span className="text-muted-foreground">Nothing to pay</span>}</td>
+                      <td className="py-1.5 text-right tabular-nums">{x.due ? rupee(x.due) : x.amount > 0 ? <span className="text-emerald-700 dark:text-emerald-300">Paid</span> : <span className="text-muted-foreground">-</span>}</td>
                     </tr>
                   ))}</tbody>
                 </table>
