@@ -1,5 +1,6 @@
 "use client";
 
+import { MonthSections } from "@/components/holidays/MonthSections";
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -521,6 +522,7 @@ export default function AcademicsHolidaysPage() {
               />
             </div>
           ) : (
+            <MonthSections items={filteredHolidays} render={(monthHolidays) => (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -536,7 +538,7 @@ export default function AcademicsHolidaysPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filteredHolidays.map((h) => (
+                  {monthHolidays.map((h) => (
                     <tr key={h.id}>
                       <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(h.date)}</td>
                       <td className="px-4 py-2.5 font-medium text-foreground">{h.name}</td>
@@ -581,6 +583,7 @@ export default function AcademicsHolidaysPage() {
                 </tbody>
               </table>
             </div>
+            )} />
           )}
         </CardContent>
       </Card>

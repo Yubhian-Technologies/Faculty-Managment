@@ -5,7 +5,7 @@ import { CalendarDays } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { TableSkeleton } from "@/components/shared/SkeletonLoader";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { Pagination } from "@/components/shared/Pagination";
+import { MonthSections } from "@/components/holidays/MonthSections";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -25,8 +25,6 @@ export function HolidaysView({ forStaff = false }: { forStaff?: boolean }) {
   const [summer, setSummer] = useState<SummerHoliday[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [year, setYear] = useState(() => academicSessionLabel(currentAcademicStartYear()));
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
 
   useEffect(() => {
     Promise.all([
@@ -50,16 +48,13 @@ export function HolidaysView({ forStaff = false }: { forStaff?: boolean }) {
   const shown = useMemo(() => holidays.filter((h) => h.academicYear === year), [holidays, year]);
   const shownBreaks = useMemo(() => semBreaks.filter((b) => b.academicYear === year), [semBreaks, year]);
   const shownSummer = useMemo(() => summer.filter((s) => s.academicYear === year), [summer, year]);
-  const totalPages = Math.max(1, Math.ceil(shown.length / pageSize));
-  const currentPage = Math.min(page, totalPages);
-  const paged = shown.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
     <div className="space-y-6">
       <PageHeader title="Holidays" description="View the official holiday schedule of the academic year." />
 
       <div className="w-48">
-        <Select value={year} onValueChange={(v) => { setYear(v); setPage(1); }}>
+        <Select value={year} onValueChange={setYear}>
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
             {years.map((y) => <SelectItem key={y} value={y}>{y}</SelectItem>)}
@@ -77,6 +72,7 @@ export function HolidaysView({ forStaff = false }: { forStaff?: boolean }) {
               {shown.length === 0 ? (
                 <div className="p-6"><EmptyState title="No holidays listed" description="Nothing has been added for this academic year yet." /></div>
               ) : (
+                <MonthSections items={shown} render={(paged) => (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -111,15 +107,8 @@ export function HolidaysView({ forStaff = false }: { forStaff?: boolean }) {
                       ))}
                     </tbody>
                   </table>
-                  <Pagination
-                    className="border-t p-3"
-                    page={currentPage}
-                    pageSize={pageSize}
-                    total={shown.length}
-                    onPageChange={setPage}
-                    onPageSizeChange={(n) => { setPageSize(n); setPage(1); }}
-                  />
                 </div>
+                )} />
               )}
             </CardContent>
           </Card>
