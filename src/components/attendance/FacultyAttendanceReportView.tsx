@@ -13,7 +13,7 @@ import {
   SubjectRangeSummaryTables, type SubjectColumn, type SubjectRangeStudentRow,
 } from "@/components/attendance/SubjectRangeSummaryTables";
 import type { StudentAttendanceMark } from "@/types";
-import { yearSemesterLabel } from "@/lib/academic/format";
+import { toRoman, yearSemesterLabel } from "@/lib/academic/format";
 
 type View = "day" | "month" | "period" | "semester" | "tillnow";
 
@@ -21,6 +21,7 @@ interface FacultySection {
   sectionId: string;
   label: string;
   studentCount: number;
+  year?: number; // already returned by /api/college/class-work-records/sections
 }
 interface ClassWorkEntry { periodNumber: number; subjectName: string; classNotes: string }
 interface DayStudentRow {
@@ -207,7 +208,9 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
                 <SelectTrigger><SelectValue placeholder="Select a section" /></SelectTrigger>
                 <SelectContent>
                   {sections.map((s) => (
-                    <SelectItem key={s.sectionId} value={s.sectionId}>{s.label} · {s.studentCount} students</SelectItem>
+                    <SelectItem key={s.sectionId} value={s.sectionId}>
+                      {s.label}{s.year ? ` · ${toRoman(s.year)} Year` : ""} · {s.studentCount} students
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
