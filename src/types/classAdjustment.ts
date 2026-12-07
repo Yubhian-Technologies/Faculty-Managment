@@ -57,6 +57,8 @@ export interface ClassAdjustment {
   /** legs[0] = requester's period -> counterpart; legs[1] (SWAP) = counterpart's period -> requester. */
   legs: ClassAdjustmentLeg[];
   reason?: string;
+  /** Adjustments an HOD arranged together (a day / week for one faculty member) share one id - for listing and Cancel All. */
+  batchId?: string;
   createdByUid: string;
   createdByName: string;
   /** HOD = arranged by the HOD (in force at once); FACULTY = asked by the requester (needs the colleague's accept). */
