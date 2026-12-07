@@ -13,6 +13,7 @@ import { buildEditTrail, clearEditTrail, summarizeFieldChanges } from "@/lib/res
 import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { finalizePublicationDetails, deriveFlatFields, summarizeChanges } from "@/lib/publications/deriveFlatFields";
 import { checkIsbnForSave } from "@/lib/publications/isbnGuard";
+import { duplicateWarningsForSave } from "@/lib/publications/duplicateWarningServer";
 import type { PublicationDetails, PublicationStatus } from "@/types";
 
 export async function GET(
@@ -204,7 +205,12 @@ export async function PATCH(
           : `${editorName} submitted/corrected "${body.title ?? pub.title}" for verification`,
         rndLink: "/r-and-d/publications",
       });
-      return NextResponse.json({ ok: true });
+      // Told, not refused. Checked against the RECORD OWNER's profile, not the
+      // editor's - a co-author editing it is correcting that person's record.
+      // finalizePublicationDetails leaves the three identifiers untouched, so
+      // the body's own values are what was saved.
+      const warnings = await duplicateWarningsForSave(db, session.collegeId, pub.uid, body.details, { excludeId: id });
+      return NextResponse.json({ ok: true, ...(warnings.length ? { warnings } : {}) });
     }
 
     // R&D editing SOMEONE ELSE's record - any field, any status. An owner's own
@@ -239,7 +245,8 @@ export async function PATCH(
       actorName = (actorSnap.data() as { name?: string } | undefined)?.name ?? "Unknown";
     } catch { /* best-effort */ }
     await writeAuditLogSafe(db, session.collegeId, { action: "RD_PUBLICATION_UPDATED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { title: body.title ?? pub.title } });
-    return NextResponse.json({ ok: true });
+    const warnings = await duplicateWarningsForSave(db, session.collegeId, pub.uid, body.details, { excludeId: id });
+    return NextResponse.json({ ok: true, ...(warnings.length ? { warnings } : {}) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

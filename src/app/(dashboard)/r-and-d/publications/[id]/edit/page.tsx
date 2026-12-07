@@ -53,6 +53,13 @@ export default function EditPublicationPage() {
       });
       if (!res.ok) throw new Error();
       toast({ variant: "success", title: "Publication updated" });
+      // Reported, never refused - the save above already went through (see
+      // lib/publications/duplicateWarning.ts for why none of the three
+      // identifiers can be made unique).
+      const json = await res.json().catch(() => ({})) as { warnings?: string[] };
+      for (const warning of json.warnings ?? []) {
+        toast({ title: "Possible duplicate", description: warning });
+      }
       router.push("/r-and-d/publications");
     } catch {
       toast({ variant: "destructive", title: "Unable to update publication" });

@@ -1687,6 +1687,12 @@ export interface ResearchPublication {
   // of a blank resubmission. Edits made while still PENDING/REJECTED aren't
   // logged here - only ones that reopen an already-accepted record.
   changeLog?: { changedAt: Timestamp; changedBy: string; changedByName: string; changes: string[] }[];
+  /**
+   * Not stored: added by the publications GET when this record's DOI / ISBN /
+   * ISSN repeats on its own profile, or the same paper is on another profile
+   * in the college (lib/publications/duplicateWarning.ts). Display only.
+   */
+  repeatWarnings?: string[];
   title: string;
   coAuthors: string;
   journalOrConference: string;

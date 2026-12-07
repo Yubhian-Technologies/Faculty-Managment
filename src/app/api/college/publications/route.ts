@@ -12,6 +12,7 @@ import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { resolveOwnerDesignation } from "@/lib/publications/resolveOwnerDesignation";
 import { finalizePublicationDetails, deriveFlatFields } from "@/lib/publications/deriveFlatFields";
 import { checkIsbnForSave } from "@/lib/publications/isbnGuard";
+import { duplicateWarningsForSave, withRepeatWarnings } from "@/lib/publications/duplicateWarningServer";
 import type { PublicationDetails, PublicationStatus, UserRole } from "@/types";
 
 // Every college-scoped staff role - any of them can read their own
@@ -101,7 +102,8 @@ export async function GET(request: Request) {
       })
       .sort((a, b) => ((b as { publicationYear?: number }).publicationYear ?? 0) - ((a as { publicationYear?: number }).publicationYear ?? 0));
 
-    return NextResponse.json({ publications });
+    // Repeats are pointed out on every listed record, old ones included.
+    return NextResponse.json({ publications: await withRepeatWarnings(db, collegeId, publications) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
@@ -213,7 +215,12 @@ export async function POST(request: Request) {
       rndLink: "/r-and-d/publications",
     });
 
-    return NextResponse.json({ id: docRef.id }, { status: 201 });
+    // Told, not refused: a repeated DOI / ISBN / ISSN on this person's own
+    // profile is reported with the saved record, never a reason to reject it
+    // (see duplicateWarning.ts for why none of the three can be unique).
+    const warnings = await duplicateWarningsForSave(db, session.collegeId, uid, details, { excludeId: docRef.id });
+
+    return NextResponse.json({ id: docRef.id, ...(warnings.length ? { warnings } : {}) }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
