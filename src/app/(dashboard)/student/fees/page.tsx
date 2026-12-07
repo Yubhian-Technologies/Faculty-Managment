@@ -70,11 +70,19 @@ export default function StudentFeesPage() {
             {a.permission && <PermissionCard p={a.permission} />}
             <div className="grid gap-2 text-sm sm:grid-cols-2">
               <div className="space-y-1 rounded-lg border p-3">
-                {a.heads.map((l) => <p key={l.headId} className="flex justify-between"><span>{l.name}</span><span className="tabular-nums">{rupee(l.amount)}</span></p>)}
-                <p className="flex justify-between border-t pt-1 font-medium"><span>Fee</span><span className="tabular-nums">{rupee(a.gross)}</span></p>
-                {a.govtShare > 0 && <>
-                  <p className="flex justify-between text-muted-foreground"><span>Fee reimbursement (government)</span><span className="tabular-nums">− {rupee(a.govtShare)}</span></p>
-                  {a.release && <p className="flex flex-wrap items-center justify-end gap-1.5 text-xs text-muted-foreground"><ReleaseBadge status={a.release.status} />{releaseLine(a.release)}</p>}
+                {a.funding === "FR" && a.govtShare > 0 ? <>
+                  {/* Worded like the admission letter: per FR-covered head, the fee fixed and what the student pays at admission (**). */}
+                  {a.heads.map((l) => l.govt > 0 ? (
+                    <div key={l.headId} className="space-y-1">
+                      <p className="flex justify-between gap-3"><span>{l.name} fixed for the college / course</span><span className="tabular-nums">{rupee(l.amount)}</span></p>
+                      <p className="flex justify-between gap-3"><span>{l.name} to be paid by you at the time of admission</span><span className="font-medium tabular-nums">{rupee(l.student)} **</span></p>
+                    </div>
+                  ) : <p key={l.headId} className="flex justify-between gap-3"><span>{l.name}</span><span className="tabular-nums">{rupee(l.amount)}</span></p>)}
+                  <p className="pt-1 text-xs font-medium">** {a.heads.filter((l) => l.govt > 0).map((l) => l.name).join(", ")} exempted under the fee reimbursement category.</p>
+                  {a.release && <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"><ReleaseBadge status={a.release.status} />{releaseLine(a.release)}</p>}
+                </> : <>
+                  {a.heads.map((l) => <p key={l.headId} className="flex justify-between"><span>{l.name}</span><span className="tabular-nums">{rupee(l.amount)}</span></p>)}
+                  <p className="flex justify-between border-t pt-1 font-medium"><span>Fee</span><span className="tabular-nums">{rupee(a.gross)}</span></p>
                 </>}
                 {a.concessions.map((c, i) => <p key={i} className="flex justify-between text-muted-foreground"><span>Concession{c.headName ? ` (${c.headName})` : ""}</span><span className="tabular-nums">− {rupee(c.amount)}</span></p>)}
                 <p className="flex justify-between border-t pt-1 font-semibold"><span>You Pay</span><span className="tabular-nums">{rupee(a.studentShare)}</span></p>
@@ -181,27 +189,16 @@ function PermissionCard({ p }: { p: NonNullable<Account["permission"]> }) {
 }
 
 /**
- * The fee reimbursement block, worded like the admission (allotment) letter: per FR-covered head, the fee fixed for
- * the college / course and what the student pays at admission (**), the exemption note, the government's release
- * status (lib/fees/rules.ts releaseState) and the condition that an ineligible student pays the whole fee.
+ * The fee reimbursement box beside the fee (the fee itself is worded like the admission letter on the left): the
+ * government's release status (lib/fees/rules.ts releaseState) and the condition that an ineligible student pays the
+ * whole fee.
  */
 function FeeReimbursementNote({ account: a }: { account: Account }) {
-  const covered = a.heads.filter((h) => h.govt > 0);
-  const names = covered.map((h) => h.name).join(", ");
   return (
     <div className="space-y-2 rounded-lg border p-3 text-xs">
       <p className="text-sm font-medium">Fee Reimbursement (FR)</p>
-      <div className="space-y-1">
-        {covered.map((h) => (
-          <div key={h.headId} className="space-y-0.5">
-            <p className="flex justify-between gap-3"><span>{h.name} fixed for the college / course</span><span className="font-medium tabular-nums">{rupee(h.amount)}</span></p>
-            <p className="flex justify-between gap-3"><span>{h.name} to be paid by you at the time of admission</span><span className="font-medium tabular-nums">{rupee(h.student)} **</span></p>
-          </div>
-        ))}
-      </div>
-      <p className="font-medium">** {names} exempted under the fee reimbursement category.</p>
       {a.release && (
-        <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground">Government reimbursement to the college: <ReleaseBadge status={a.release.status} /><span>{releaseLine(a.release)}</span></p>
+        <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground">Government reimbursement to the college: <ReleaseBadge status={a.release.status} /></p>
       )}
       <p className="text-muted-foreground">
         Students of the SC / ST / BC / EWS / Disabled / Minority categories are considered for reimbursement of the tuition fee under the
