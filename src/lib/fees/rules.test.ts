@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   academicYearOf, allocationOf, byBankAccount, categoryOfType, cleanStructure, defaultCategory, fundingError, headShares, instalmentStates,
-  inFeeBatch, paymentError, recompute, splitInstalments, spread, structureCategory, studentFeeBatch, yearOfBatch,
+  inFeeBatch, paymentError, recompute, releaseState, splitInstalments, spread, structureCategory, studentFeeBatch, yearOfBatch,
 } from "./rules";
 import type { FeeStructureInstalment, StudentFeeAccount } from "@/types/fees";
 
@@ -131,5 +131,18 @@ describe("fee batch of a student", () => {
   it("gives the year of study a batch is in", () => {
     expect(yearOfBatch("2024-2028", 2026)).toBe(3);
     expect(yearOfBatch("2024-28", 2026)).toBeNull();
+  });
+});
+
+describe("FR reimbursement release status", () => {
+  it("is worked out from the government share and what was released; null for NFR / no share", () => {
+    expect(releaseState({ funding: "NFR", govtShare: 0, govtReceived: 0 })).toBeNull();
+    expect(releaseState({ funding: "FR", govtShare: 0, govtReceived: 0 })).toBeNull();
+    expect(releaseState({ funding: "FR", govtShare: 70000, govtReceived: 0 })).toEqual({ status: "NOT_RELEASED", share: 70000, released: 0, pending: 70000, excess: 0 });
+    expect(releaseState({ funding: "FR", govtShare: 70000, govtReceived: 30000 })).toEqual({ status: "PARTIALLY_RELEASED", share: 70000, released: 30000, pending: 40000, excess: 0 });
+    expect(releaseState({ funding: "FR", govtShare: 70000, govtReceived: 70000 })).toEqual({ status: "FULLY_RELEASED", share: 70000, released: 70000, pending: 0, excess: 0 });
+    expect(releaseState({ funding: "FR", govtShare: 70000, govtReceived: 75000 })).toMatchObject({ status: "FULLY_RELEASED", pending: 0, excess: 5000 });
+    // An older account without the field reads as nothing released.
+    expect(releaseState({ funding: "FR", govtShare: 70000 } as never)).toMatchObject({ status: "NOT_RELEASED" });
   });
 });

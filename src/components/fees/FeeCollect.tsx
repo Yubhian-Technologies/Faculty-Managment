@@ -13,7 +13,8 @@ import { toast } from "@/hooks/useToast";
 import { cn, dmy, formatDateTime } from "@/lib/utils";
 import { printStudentFeeReceipt } from "@/lib/pdf/studentFeeReceiptTemplate";
 import { rupeesInWords } from "@/lib/pdf/feeReceiptTemplate";
-import type { InstalmentState } from "@/lib/fees/rules";
+import { releaseState, type InstalmentState } from "@/lib/fees/rules";
+import { ReleaseBadge, releaseLine } from "./ReleaseStatus";
 import type { FeeReceipt, StudentFeeAccount } from "@/types/fees";
 import { feeGet, feeSend, rupee, selectClass, yearChoices, type FeeOptions } from "./feeApi";
 
@@ -85,6 +86,7 @@ export function AccountPanel({ collegeId, accountId, today }: { collegeId: strin
   const print = (r: FeeReceipt) => printStudentFeeReceipt({ receipt: r, college: d.college }).catch((e: Error) => toast({ variant: "destructive", title: e.message }));
   const catLabel = a.category === "A" ? (a.funding === "FR" ? "CAT-A (FR)" : "CAT-A (NFR)") : a.category === "SPOT" ? "CAT-A (SPOT)" : "CAT-B (MGT)";
   const last = a.history?.length ? a.history[a.history.length - 1] : null;
+  const release = a.category === "A" ? releaseState(a) : null;
 
   return (
     <div className="space-y-4">
@@ -98,6 +100,7 @@ export function AccountPanel({ collegeId, accountId, today }: { collegeId: strin
               <p className="flex flex-wrap gap-1.5 text-xs">
                 <Badge variant="outline" className="font-semibold">{catLabel}</Badge>
                 <Badge variant="outline" className={a.funding === "FR" ? "border-emerald-400 text-emerald-800 dark:text-emerald-300" : ""}>{a.funding === "FR" ? "FR - government pays" : "NFR - student pays"}</Badge>
+                {release && <ReleaseBadge status={release.status} />}
               </p>
             </div>
           </div>
@@ -115,7 +118,7 @@ export function AccountPanel({ collegeId, accountId, today }: { collegeId: strin
             <p className="text-[15px] font-semibold">Fee Details</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Tile label="Fee" value={rupee(a.gross)} />
-              <Tile label="Government (FR)" value={a.govtShare ? `− ${rupee(a.govtShare)}` : "-"} sub={a.govtShare ? `received ${rupee(a.govtReceived)}` : undefined} />
+              <Tile label="Government (FR)" value={a.govtShare ? `− ${rupee(a.govtShare)}` : "-"} sub={release ? releaseLine(release) : undefined} />
               <Tile label="Concession" value={a.concessionTotal ? `− ${rupee(a.concessionTotal)}` : "-"} sub={a.concessionUnused ? `${rupee(a.concessionUnused)} not used` : undefined} />
               <Tile label="Student Pays" value={rupee(a.studentShare)} />
             </div>
@@ -163,7 +166,9 @@ export function AccountPanel({ collegeId, accountId, today }: { collegeId: strin
         <div className="min-w-0 flex-[1_1_420px]">
           {a.balance > 0
             ? <TakePayment collegeId={collegeId} account={a} today={today} onlinePay={!!d.onlinePay} onSaved={(r) => { load(); if (r) void print(r); }} />
-            : <Card className="rounded-2xl"><CardContent className="flex items-center gap-3 p-5 text-emerald-800 dark:text-emerald-300"><CheckCircle2 className="h-6 w-6" /><p className="font-medium">{a.balance < 0 ? `Paid ${rupee(-a.balance)} more than the fee.` : "Fully paid - nothing due."}</p></CardContent></Card>}
+            : <Card className="rounded-2xl"><CardContent className="flex items-center gap-3 p-5 text-emerald-800 dark:text-emerald-300"><CheckCircle2 className="h-6 w-6" /><p className="font-medium">{a.balance < 0 ? `Paid ${rupee(-a.balance)} more than the fee.` : release
+                ? <>{a.studentShare > 0 ? "Student's part paid." : "Nothing for the student to pay."}<span className="block text-sm font-normal text-foreground">Government reimbursement: <ReleaseBadge status={release.status} className="align-middle" />{release.pending > 0 && <> ({rupee(release.pending)} pending)</>}</span></>
+                : "Fully paid - nothing due."}</p></CardContent></Card>}
         </div>
       </div>
 

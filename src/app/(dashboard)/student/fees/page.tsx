@@ -12,7 +12,8 @@ import { payStudentFeeOnline } from "@/components/payments/payOnline";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { InstalmentState } from "@/lib/fees/rules";
+import type { InstalmentState, ReleaseState } from "@/lib/fees/rules";
+import { ReleaseBadge, releaseLine } from "@/components/fees/ReleaseStatus";
 
 const MODE_LABEL: Record<string, string> = { CASH: "Cash", DD: "Demand Draft", UPI: "UPI", BANK: "Bank Transfer", CHEQUE: "Cheque", ONLINE: "Paid Online" };
 
@@ -24,6 +25,8 @@ interface Account {
   heads: { headId: string; name: string; amount: number; govt: number; concession: number; student: number }[]; gross: number;
   concessions: { amount: number; reason: string; headName: string | null }[]; concessionTotal: number; govtShare: number;
   studentShare: number; paid: number; balance: number; status: string; instalments: InstalmentState[]; minOnline: number;
+  /** FR: the government's part released to the college so far (null = not FR). */
+  release: ReleaseState | null;
   /** A fee payment permission given by the HOD / College Office / Principal / VP (time to pay, or two payments). */
   permission: {
     kind: "EXTEND" | "SPLIT"; parts: { amount: number; date: string }[]; amount: number; reason: string; grantedBy: string;
@@ -56,7 +59,12 @@ export default function StudentFeesPage() {
               <p className="font-semibold">{a.academicYear} <span className="text-sm font-normal text-muted-foreground">· {a.courseName} · Batch {a.batch}</span></p>
               <div className="flex flex-wrap items-center gap-3">
               {d.onlinePay && a.balance > 0 && <Button size="sm" onClick={() => setPaying(a)}><CreditCard className="mr-1 h-4 w-4" />Pay Online</Button>}
-              <p className="text-sm">{a.balance > 0 ? <>Balance <span className="text-lg font-semibold tabular-nums">{rupee(a.balance)}</span></> : <span className="font-semibold text-emerald-700 dark:text-emerald-300">Fully paid</span>}</p>
+              <p className="text-sm">{a.balance > 0
+                ? <>Balance <span className="text-lg font-semibold tabular-nums">{rupee(a.balance)}</span></>
+                : a.release
+                  ? <span className="font-semibold text-emerald-700 dark:text-emerald-300">{a.studentShare > 0 ? "Your part: Paid" : "Nothing for you to pay"}</span>
+                  : <span className="font-semibold text-emerald-700 dark:text-emerald-300">Fully paid</span>}</p>
+              {a.release && <p className="flex items-center gap-1.5 text-sm">Government: <ReleaseBadge status={a.release.status} /></p>}
               </div>
             </div>
             {a.permission && <PermissionCard p={a.permission} />}
@@ -64,7 +72,10 @@ export default function StudentFeesPage() {
               <div className="space-y-1 rounded-lg border p-3">
                 {a.heads.map((l) => <p key={l.headId} className="flex justify-between"><span>{l.name}</span><span className="tabular-nums">{rupee(l.amount)}</span></p>)}
                 <p className="flex justify-between border-t pt-1 font-medium"><span>Fee</span><span className="tabular-nums">{rupee(a.gross)}</span></p>
-                {a.govtShare > 0 && <p className="flex justify-between text-muted-foreground"><span>Paid by the government (FR)</span><span className="tabular-nums">− {rupee(a.govtShare)}</span></p>}
+                {a.govtShare > 0 && <>
+                  <p className="flex justify-between text-muted-foreground"><span>Fee reimbursement (government)</span><span className="tabular-nums">− {rupee(a.govtShare)}</span></p>
+                  {a.release && <p className="flex flex-wrap items-center justify-end gap-1.5 text-xs text-muted-foreground"><ReleaseBadge status={a.release.status} />{releaseLine(a.release)}</p>}
+                </>}
                 {a.concessions.map((c, i) => <p key={i} className="flex justify-between text-muted-foreground"><span>Concession{c.headName ? ` (${c.headName})` : ""}</span><span className="tabular-nums">− {rupee(c.amount)}</span></p>)}
                 <p className="flex justify-between border-t pt-1 font-semibold"><span>You Pay</span><span className="tabular-nums">{rupee(a.studentShare)}</span></p>
                 <p className="flex justify-between text-emerald-700 dark:text-emerald-300"><span>Paid</span><span className="tabular-nums">{rupee(a.paid)}</span></p>
@@ -73,7 +84,7 @@ export default function StudentFeesPage() {
                 {a.category === "A" && (
                   <div className="rounded-lg border p-3 text-xs">
                     <p className="font-medium">{a.funding === "FR" ? "Fee reimbursement (FR)" : "Not under fee reimbursement (NFR)"}</p>
-                    <p className="text-muted-foreground">{a.funding === "FR" ? "The government pays part of your fee to the college; you pay the rest shown here." : "You pay the full fee. The Scholarship Cell updates this if you come under fee reimbursement."}</p>
+                    <p className="text-muted-foreground">{a.funding === "FR" ? "The government pays part of your fee to the college (released by the government from time to time); you pay the rest shown here. The Scholarship Cell records each release." : "You pay the full fee. The Scholarship Cell updates this if you come under fee reimbursement."}</p>
                   </div>
                 )}
                 <table className="w-full text-sm">
