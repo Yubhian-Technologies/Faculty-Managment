@@ -1,6 +1,6 @@
 "use client";
 
-import { cn } from "@/lib/utils";
+import { cn, dmy } from "@/lib/utils";
 import { RELEASE_LABEL, type ReleaseState, type ReleaseStatus } from "@/lib/fees/rules";
 
 // FR fee reimbursement status (lib/fees/rules.ts releaseState) - the same badge on every login: Student > Fees,
@@ -31,5 +31,27 @@ export function ReleaseSummary({ release, className }: { release: ReleaseState; 
       <ReleaseBadge status={release.status} />
       <span className="text-xs text-muted-foreground">{releaseLine(release)}</span>
     </span>
+  );
+}
+
+/** The government's releases per instalment (lib/fees/rules.ts govtInstalments): Instalment n · received on · amount.
+ *  No expected amounts - the Scholarship Cell records which instalment each release is for. */
+export function GovtInstalmentsTable({ rows, className }: { rows: { instalment: number | null; released: number; receivedOn: string[] }[]; className?: string }) {
+  return (
+    <div className={cn("space-y-1", className)}>
+      <p className="text-xs font-medium">Government Instalments</p>
+      {rows.length === 0 ? <p className="text-xs text-muted-foreground">No instalment released yet.</p> : (
+        <table className="w-full text-xs">
+          <thead className="text-left text-muted-foreground"><tr><th className="py-1 font-medium">Instalment</th><th className="py-1 font-medium">Received On</th><th className="py-1 text-right font-medium">Released</th></tr></thead>
+          <tbody className="divide-y">{rows.map((r) => (
+            <tr key={r.instalment ?? "none"}>
+              <td className="py-1">{r.instalment ? `Instalment ${r.instalment}` : "Not tagged"}</td>
+              <td className="py-1">{r.receivedOn.map(dmy).join(", ")}</td>
+              <td className="py-1 text-right font-medium tabular-nums">{rupee(r.released)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+    </div>
   );
 }

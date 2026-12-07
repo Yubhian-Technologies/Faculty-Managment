@@ -14,7 +14,7 @@ import { cn, dmy, formatDateTime } from "@/lib/utils";
 import { printStudentFeeReceipt } from "@/lib/pdf/studentFeeReceiptTemplate";
 import { rupeesInWords } from "@/lib/pdf/feeReceiptTemplate";
 import { releaseState, type InstalmentState } from "@/lib/fees/rules";
-import { ReleaseBadge, releaseLine } from "./ReleaseStatus";
+import { GovtInstalmentsTable, ReleaseBadge, releaseLine } from "./ReleaseStatus";
 import type { FeeReceipt, StudentFeeAccount } from "@/types/fees";
 import { feeGet, feeSend, rupee, selectClass, yearChoices, type FeeOptions } from "./feeApi";
 
@@ -26,7 +26,7 @@ import { feeGet, feeSend, rupee, selectClass, yearChoices, type FeeOptions } fro
 
 interface Hit { id: string; rollNumber: string; name: string; department: string; section: string; balance: number; status: string }
 interface College { name: string; place?: string; logoUrl?: string }
-interface Detail { account: StudentFeeAccount; instalments: InstalmentState[]; receipts: FeeReceipt[]; college: College; today: string; canCancel?: boolean; onlinePay?: boolean }
+interface Detail { account: StudentFeeAccount; instalments: InstalmentState[]; govtInstalments?: { instalment: number | null; released: number; receivedOn: string[] }[]; receipts: FeeReceipt[]; college: College; today: string; canCancel?: boolean; onlinePay?: boolean }
 const MODE_LABEL: Record<string, string> = { CASH: "Cash", UPI: "UPI", BANK: "Bank Transfer", DD: "Demand Draft", CHEQUE: "Cheque", ONLINE: "Online (CCAvenue)" };
 
 export function FeeCollect({ collegeId, options, academicYear, setAcademicYear }: { collegeId: string; options: FeeOptions; academicYear: string; setAcademicYear: (y: string) => void }) {
@@ -122,6 +122,7 @@ export function AccountPanel({ collegeId, accountId, today }: { collegeId: strin
               <Tile label="Concession" value={a.concessionTotal ? `− ${rupee(a.concessionTotal)}` : "-"} sub={a.concessionUnused ? `${rupee(a.concessionUnused)} not used` : undefined} />
               <Tile label="Student Pays" value={rupee(a.studentShare)} />
             </div>
+            {release && <GovtInstalmentsTable rows={d.govtInstalments ?? []} className="rounded-md border p-2" />}
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Instalment</th><th className="py-1">Due By</th><th className="py-1 text-right">Amount</th><th className="py-1 text-right">Paid</th><th className="py-1 text-right">Due</th></tr></thead>
               <tbody className="divide-y">{d.instalments.map((x) => (

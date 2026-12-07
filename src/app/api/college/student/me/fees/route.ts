@@ -7,8 +7,8 @@ import { findOwnStudent } from "@/lib/students/ownContext";
 import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/students/passwordGate";
 import { activeCcavenue, receiptCollege } from "@/lib/payments/server";
 import { minimumOnline } from "@/lib/fees/online";
-import { feeRefs } from "@/lib/fees/server";
-import { instalmentStates, releaseState } from "@/lib/fees/rules";
+import { feeRefs, govtReleasesFor } from "@/lib/fees/server";
+import { govtInstalments, instalmentStates, releaseState } from "@/lib/fees/rules";
 import { minimumOnlineWith, permissionState, reasonLabel } from "@/lib/fees/permission";
 import { currentPermissionOf } from "@/lib/fees/permissionServer";
 import type { FeeReceipt, StudentFeeAccount } from "@/types/fees";
@@ -33,6 +33,12 @@ export async function GET() {
     // Each account's current fee payment permission (own accounts only).
     const perms = new Map(await Promise.all(acc.docs.map(async (d) => [d.id, await currentPermissionOf(db, session.collegeId, d.id).catch(() => null)] as const)));
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    // FR: what the government released, per government instalment (own accounts only).
+    const govtBy = new Map(await Promise.all(acc.docs.map(async (d) => {
+      const a = d.data() as StudentFeeAccount;
+      const list = a.funding === "FR" && a.govtShare > 0 ? await govtReleasesFor(db, session.collegeId, a).catch(() => []) : [];
+      return [d.id, govtInstalments(list)] as const;
+    })));
     const accounts = acc.docs.map((d) => d.data() as StudentFeeAccount).sort((a, b) => b.academicYear.localeCompare(a.academicYear)).map((a) => ({
       id: a.id, academicYear: a.academicYear, courseName: a.courseName, batch: a.batch, category: a.category, funding: a.funding,
       heads: a.heads.map((h) => ({ headId: h.headId, name: h.name, amount: h.amount, govt: h.govt, concession: h.concession, student: h.student })), gross: a.gross,
@@ -40,6 +46,7 @@ export async function GET() {
       govtShare: a.govtShare, studentShare: a.studentShare, paid: a.paid, balance: a.balance, status: a.status,
       // FR: how much of the government's part has been released to the college (never the student's to pay).
       release: a.category === "A" ? releaseState(a) : null,
+      govtInstalments: (govtBy.get(a.id) ?? []).map((g) => ({ instalment: g.instalment, released: g.released, receivedOn: g.receivedOn })),
       instalments: instalmentStates(a, today),
       minOnline: minimumOnlineWith(a, perms.get(a.id) ?? null, today, minimumOnline(a)),
       permission: (() => {

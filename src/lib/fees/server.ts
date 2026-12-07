@@ -262,7 +262,7 @@ export async function addGovtReceived(db: Db, c: string, rows: { accountId: stri
 }
 
 /** One student's row on a government receipt (feeGovtCredits.rows). A wrong entry is reversed, never deleted. */
-export interface GovtCreditRow { accountId: string; rollNumber: string; amount: number; reversed?: { at: string; byName: string; reason: string } }
+export interface GovtCreditRow { accountId: string; rollNumber: string; amount: number; /** Government instalment the money is for (1..12); absent on releases recorded before instalments. */ instalment?: number; reversed?: { at: string; byName: string; reason: string } }
 export interface GovtCredit { academicYear: string; receivedOn: string; reference: string; scheme: string; total: number; reversedTotal?: number; rows: GovtCreditRow[]; accountIds?: string[]; createdAt: string; byName: string; excessReason?: string }
 
 /** Every government release recorded for one fee account, newest first (Scholarship Cell > a student's history). */
@@ -272,7 +272,7 @@ export async function govtReleasesFor(db: Db, c: string, account: Pick<StudentFe
   return snap.docs.flatMap((d) => {
     const v = d.data() as GovtCredit;
     return v.rows.filter((r) => r.accountId === account.id).map((r) => ({
-      creditId: d.id, receivedOn: v.receivedOn, reference: v.reference, scheme: v.scheme, amount: r.amount,
+      creditId: d.id, receivedOn: v.receivedOn, reference: v.reference, scheme: v.scheme, amount: r.amount, instalment: r.instalment ?? null,
       createdAt: v.createdAt, byName: v.byName, reversed: r.reversed ?? null,
     }));
   }).sort((a, b) => b.receivedOn.localeCompare(a.receivedOn) || b.createdAt.localeCompare(a.createdAt));
