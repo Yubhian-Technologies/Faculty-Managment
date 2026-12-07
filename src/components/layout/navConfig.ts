@@ -618,6 +618,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Library", href: "/student/library", iconName: "BookOpen", roles: ["STUDENT"], section: "Resources" },
   { label: "Documents", href: "/student/documents", iconName: "FileText", roles: ["STUDENT"] },
   { label: "Certificates", href: "/student/certificates", iconName: "FileCheck", roles: ["STUDENT"] },
+  { label: "Movie Shows", href: "/student/shows", iconName: "CalendarCheck", roles: ["STUDENT"] },
   // Reached from the avatar in the top bar (see getProfileHref), not the sidebar.
   { label: "My Profile", href: "/student/profile", iconName: "UserCircle", roles: ["STUDENT"] },
 
@@ -633,6 +634,16 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Leave", href: "/hr/leave", iconName: "CalendarClock", roles: ["HR"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["HR"] },
   { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["HR"] },
+  // Theatre Admin - hostel movie shows, seat booking, QR tickets and food orders.
+  { label: "Dashboard", href: "/theatre-admin", iconName: "LayoutDashboard", roles: ["THEATRE_ADMIN"] },
+  { label: "Shows", href: "/theatre-admin/shows", iconName: "CalendarCheck", roles: ["THEATRE_ADMIN"], section: "Theatre" },
+  { label: "Scan Tickets", href: "/theatre-admin/scan", iconName: "QrCode", roles: ["THEATRE_ADMIN"] },
+  { label: "Food Menu", href: "/theatre-admin/food", iconName: "ClipboardList", roles: ["THEATRE_ADMIN"] },
+  { label: "Food Orders", href: "/theatre-admin/orders", iconName: "Receipt", roles: ["THEATRE_ADMIN"] },
+  { label: "My Profile", href: "/theatre-admin/profile", iconName: "UserCircle", roles: ["THEATRE_ADMIN"], section: "Personal" },
+  { label: "My Leave", href: "/theatre-admin/leave", iconName: "CalendarClock", roles: ["THEATRE_ADMIN"] },
+  { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["THEATRE_ADMIN"] },
+  { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["THEATRE_ADMIN"] },
   // Scholarship Cell (location, lib/fees): Category A students' FR / NFR and the government's fee reimbursement money.
   { label: "FR / NFR Students", href: "/scholarship", iconName: "GraduationCap", roles: ["SCHOLARSHIP_CELL"], section: "Scholarship" },
   { label: "Government Receipts", href: "/scholarship/receipts", iconName: "IndianRupee", roles: ["SCHOLARSHIP_CELL"] },
@@ -1289,6 +1300,12 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: "Candidates", href: "/hr/candidates", iconName: "Users", roles: ["HR"] },
     { label: "Requests", href: "/hr/vacancies", iconName: "ClipboardList", roles: ["HR"] },
     { label: "Profile", href: "/hr/profile", iconName: "UserCircle", roles: ["HR"] },
+  ],
+  THEATRE_ADMIN: [
+    { label: "Home", href: "/theatre-admin", iconName: "LayoutDashboard", roles: ["THEATRE_ADMIN"] },
+    { label: "Shows", href: "/theatre-admin/shows", iconName: "CalendarCheck", roles: ["THEATRE_ADMIN"] },
+    { label: "Scan", href: "/theatre-admin/scan", iconName: "QrCode", roles: ["THEATRE_ADMIN"] },
+    { label: "Orders", href: "/theatre-admin/orders", iconName: "Receipt", roles: ["THEATRE_ADMIN"] },
   ],
   SCHOLARSHIP_CELL: [
     { label: "Home", href: "/scholarship", iconName: "GraduationCap", roles: ["SCHOLARSHIP_CELL"] },

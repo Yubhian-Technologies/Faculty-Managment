@@ -11,7 +11,7 @@ import type { CollegeType, UserRole } from "@/types/core";
 // administration; Polytechnic (Diploma-level) colleges are simpler still
 // (Placement + Library only); School has none of these at all.
 const ALL_OFFICE_ROLES: UserRole[] = [
-  "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "PLACEMENT_DEPT", "LIBRARY", "EXAM_CELL", "WEBMASTER", "HR",
+  "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "PLACEMENT_DEPT", "LIBRARY", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN",
 ];
 
 const OFFICE_ROLES_BY_COLLEGE_TYPE: Record<CollegeType, UserRole[]> = {

@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       "ACCOUNTS",
       "FINANCE",
       "PURCHASE_DEPT",
-      "WEBMASTER", "HR",
+      "WEBMASTER", "HR", "THEATRE_ADMIN",
       "ADMINISTRATION",
       "SUPER_ADMIN",
       "STUDENT"

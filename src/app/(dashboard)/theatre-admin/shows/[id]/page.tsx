@@ -1,0 +1,84 @@
+"use client";
+
+import { use, useState } from "react";
+import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { SeatMap } from "@/components/theatre/SeatMap";
+import { ShowForm } from "@/components/theatre/ShowForm";
+import { toast } from "@/hooks/useToast";
+import { api, audienceLabel, fmtWhen } from "@/lib/theatre/client";
+import type { ShowStatus, TheatreShow, TheatreTicket } from "@/types/theatre";
+
+export default function ShowDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const qc = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const q = useQuery({ queryKey: ["theatre-show", id], queryFn: () => api<{ show: TheatreShow; tickets: TheatreTicket[] }>(`/api/college/theatre/shows/${id}`) });
+  const show = q.data?.show;
+  const live = (q.data?.tickets ?? []).filter((t) => t.status !== "CANCELLED");
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["theatre-show", id] }); qc.invalidateQueries({ queryKey: ["theatre-shows"] }); };
+
+  async function setStatus(status: ShowStatus) {
+    if (status === "CANCELLED" && !window.confirm("Cancel this show? Every ticket is cancelled and the students are told.")) return;
+    try { await api(`/api/college/theatre/shows/${id}`, "PATCH", { action: "STATUS", status }); toast({ title: `Show ${status.toLowerCase()}.` }); refresh(); }
+    catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
+  }
+  async function cancelTicket(t: TheatreTicket) {
+    if (!window.confirm(`Cancel seat ${t.seatId} of ${t.studentName}?`)) return;
+    try { await api(`/api/college/theatre/tickets/${t.id}`, "DELETE"); toast({ title: "Ticket cancelled." }); refresh(); }
+    catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
+  }
+
+  if (q.isError) return <p className="text-sm text-destructive">{(q.error as Error).message}</p>;
+  if (!show) return <p className="text-sm text-muted-foreground">Loading show...</p>;
+  const names = Object.fromEntries(live.map((t) => [t.seatId, `${t.studentName} (${t.rollNumber})`]));
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={show.movieName}
+        description={`${fmtWhen(show.startsAtMs)} to ${fmtWhen(show.endsAtMs)}`}
+        actions={<div className="flex flex-wrap gap-2">
+          {(show.status === "DRAFT" || show.status === "CLOSED") && <Button onClick={() => setStatus("OPEN")}>Open for Booking</Button>}
+          {show.status === "OPEN" && <Button variant="outline" onClick={() => setStatus("CLOSED")}>Close Booking</Button>}
+          {show.status !== "CANCELLED" && <Button variant="outline" asChild><Link href={`/theatre-admin/scan?showId=${id}`}>Scan Tickets</Link></Button>}
+          {show.status !== "CANCELLED" && <Button variant="destructive" onClick={() => setStatus("CANCELLED")}>Cancel Show</Button>}
+        </div>}
+      />
+      <div className="flex flex-wrap gap-2">
+        <Badge variant="outline">{audienceLabel(show.audience)}</Badge><Badge>{show.status}</Badge>
+        <Badge variant="secondary">{live.length} seats booked</Badge>
+        <Badge variant="secondary">{live.filter((t) => t.status === "USED").length} entered</Badge>
+      </div>
+
+      <Card><CardContent className="p-6">
+        <div className="mb-3 flex items-center justify-between"><h2 className="font-semibold">Seats</h2>
+          {show.status !== "CANCELLED" && <Button variant="outline" size="sm" onClick={() => setEditing((v) => !v)}>{editing ? "Close Editor" : "Edit Show"}</Button>}
+        </div>
+        {editing ? <ShowForm show={show} onSaved={() => { setEditing(false); refresh(); }} /> : (
+          <SeatMap rows={show.rows} seatsPerRow={show.seatsPerRow} blocked={show.blockedSeats ?? []} taken={live.map((t) => t.seatId)} names={names} />
+        )}
+      </CardContent></Card>
+
+      <Card><CardContent className="p-6">
+        <h2 className="mb-3 font-semibold">Students</h2>
+        {live.length === 0 ? <p className="text-sm text-muted-foreground">No bookings yet.</p> : (
+          <div className="overflow-x-auto"><table className="w-full min-w-[520px] text-sm">
+            <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-2">Seat</th><th>Name</th><th>Regd. No</th><th>Entry</th><th /></tr></thead>
+            <tbody className="divide-y">
+              {live.sort((a, b) => a.seatId.localeCompare(b.seatId, undefined, { numeric: true })).map((t) => (
+                <tr key={t.id}><td className="py-2 font-medium">{t.seatId}</td><td>{t.studentName}</td><td>{t.rollNumber}</td>
+                  <td>{t.status === "USED" ? <Badge>Entered</Badge> : <Badge variant="secondary">Not yet</Badge>}</td>
+                  <td className="text-right">{t.status === "ACTIVE" && <Button size="sm" variant="ghost" onClick={() => cancelTicket(t)}>Cancel</Button>}</td></tr>
+              ))}
+            </tbody>
+          </table></div>
+        )}
+      </CardContent></Card>
+    </div>
+  );
+}
