@@ -32,6 +32,8 @@ const PUBLIC_PATHS = [
   "/vishnulogo.png",
   // Institution logos (public/institutions/) shown in the landing page hero marquee.
   "/institutions",
+  // "Under Development" artwork (public/illustrations/).
+  "/illustrations",
   // face-api.js model weights (public/models/) - fetched client-side by
   // MarkAttendanceDialog regardless of which authenticated role is checking
   // in, so this must stay reachable rather than fall under role path gating.
