@@ -6,7 +6,7 @@ import { NAV_MUTED } from "./navTheme";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuthStore } from "@/store/authStore";
 import { useWorkContextStore } from "@/store/workContextStore";
-import { syncActiveHodCookie, useWorkContext } from "@/hooks/useWorkContext";
+import { CR_BASE, CR_CONTEXT, syncActiveHodCookie, useWorkContext } from "@/hooks/useWorkContext";
 import { ROLE_DASHBOARD_PATHS, type UserRole } from "@/types/core";
 import { departmentOfContext } from "@/lib/roles/activeHodDepartment";
 import { dashboardPathFor } from "@/lib/auth/collegeAdminPaths";
@@ -24,6 +24,7 @@ export function WorkContextSwitcher({ compact = false }: { compact?: boolean }) 
 
   function onChange(key: string) {
     if (!user) return;
+    if (key === CR_CONTEXT) { choose(user.uid, key); router.push(CR_BASE); return; }
     choose(user.uid, key);
     syncActiveHodCookie(user.uid, key);
     const role = key === "ME" ? user.role : departmentOfContext(key) !== null ? "HOD" : (key as UserRole);
