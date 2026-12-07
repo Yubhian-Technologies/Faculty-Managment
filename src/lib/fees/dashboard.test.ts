@@ -39,6 +39,16 @@ describe("fee dashboard", () => {
     pendingConcessions: 2, today: "2026-11-27",
   });
 
+  it("counts FR students by reimbursement status (totals, category, branch)", () => {
+    expect(d.totals.release.PARTIALLY_RELEASED).toEqual({ students: 1, share: 70000, released: 30000 });
+    expect(d.totals.release.NOT_RELEASED.students).toBe(0);
+    expect(d.byCategory.find((r) => r.key === "A-FR")?.release.PARTIALLY_RELEASED.students).toBe(1);
+    expect(d.byCategory.find((r) => r.key === "A-NFR")?.release.NOT_RELEASED.students).toBe(0);
+    const cse = d.byBranch.find((b) => b.key === "CSE")!;
+    expect(cse.release.PARTIALLY_RELEASED.students).toBe(1);
+    expect(cse.cats["A-FR"]).toMatchObject({ govt: 70000, govtReceived: 30000 });
+  });
+
   it("adds up raised, payable, collected and balance", () => {
     expect(d.totals.students).toBe(4);
     expect(d.totals.raised).toBe(4 * 95000);

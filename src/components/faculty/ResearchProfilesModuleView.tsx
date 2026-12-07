@@ -154,25 +154,34 @@ export function ResearchProfilesSection({
 
   const isPending = request?.status === "PENDING";
   const isRejected = request?.status === "REJECTED";
-  const initialForm = request && (isPending || isRejected) ? formFromRequest(request) : formFromProfile(p);
+  // Step 1 of the two-step check: still with the owner's department R&D
+  // Coordinator, who forwards it to R&D. SENT_BACK means they asked for changes.
+  const withCoordinator = request?.status === "COORDINATOR_REVIEW";
+  const isSentBack = request?.status === "SENT_BACK";
+  const initialForm = request && (isPending || isRejected || withCoordinator || isSentBack) ? formFromRequest(request) : formFromProfile(p);
 
   return (
     <Section number={3} title="Research Profiles">
       {isOwnProfile && (
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
+            {withCoordinator && <Badge variant="pending" className="text-xs">With R&amp;D Coordinator</Badge>}
             {isPending && <Badge variant="pending" className="text-xs">Pending Verification</Badge>}
+            {isSentBack && <Badge variant="rejected" className="text-xs">Sent back for changes</Badge>}
             {isRejected && <Badge variant="rejected" className="text-xs">Rejected</Badge>}
           </div>
           {loaded && (
             <Button variant="outline" size="sm" onClick={() => setFormOpen(true)}>
-              <Pencil className="h-3.5 w-3.5 mr-1" />{isRejected ? "Edit & Resubmit" : isPending ? "Edit" : "Add / Edit"}
+              <Pencil className="h-3.5 w-3.5 mr-1" />{isRejected || isSentBack ? "Edit & Resubmit" : isPending || withCoordinator ? "Edit" : "Add / Edit"}
             </Button>
           )}
         </div>
       )}
       {isRejected && request?.rejectionReason && (
         <p className="text-xs text-destructive">Reason: {request.rejectionReason}</p>
+      )}
+      {isSentBack && request?.sentBackReason && (
+        <p className="text-xs text-destructive">Sent back: {request.sentBackReason}</p>
       )}
       <div className="@container">
         <div className={`grid gap-3 ${FACT_GRID_COLS_3}`}>

@@ -12,10 +12,11 @@ import type { StudentFeeAccount } from "@/types/fees";
 
 // Scholarship Cell > Government Receipts: fee reimbursement money the government paid into the college's account.
 // GET ?academicYear=   the credits recorded (newest first)
-// POST { academicYear, receivedOn, reference, scheme?, apply, rows: [{ rollNumber, amount }] }
+// POST { academicYear, receivedOn, reference, scheme?, apply, rows: [{ rollNumber, amount }], allowExcess?, excessReason? }
 //   apply false: each row checked (FR student of that year, whole rupees; more than the government's share is
-//   flagged) - nothing written. apply true: refused while any row has a problem; the credit is kept and each
-//   student's "government received" goes up.
+//   flagged `excess`) - nothing written. apply true: refused while any row has a problem, or has an excess without
+//   allowExcess + a reason; the credit is kept (with `accountIds` for a student's history) and each student's
+//   "government received" goes up. Used for one student too (Scholarship Cell > Record Release).
 const MAX_ROWS = 3000;
 
 export async function GET(request: Request) {
@@ -24,10 +25,10 @@ export async function GET(request: Request) {
     const year = new URL(request.url).searchParams.get("academicYear") ?? "";
     if (!ACADEMIC_YEAR_RE.test(year)) throw new FeeError("Select the academic year.");
     const snap = await feeRefs(getAdminDb(), session.collegeId).govtCredits.where("academicYear", "==", year).get();
-    type Credit = { academicYear: string; receivedOn: string; reference: string; scheme: string; total: number; rows: unknown[]; createdAt: string; byName: string };
+    type Credit = { academicYear: string; receivedOn: string; reference: string; scheme: string; total: number; reversedTotal?: number; rows: unknown[]; createdAt: string; byName: string };
     const credits = snap.docs.map((d) => {
       const v = d.data() as Credit;
-      return { id: d.id, receivedOn: v.receivedOn, reference: v.reference, scheme: v.scheme, total: v.total, students: v.rows?.length ?? 0, createdAt: v.createdAt, byName: v.byName };
+      return { id: d.id, receivedOn: v.receivedOn, reference: v.reference, scheme: v.scheme, total: v.total, reversedTotal: v.reversedTotal ?? 0, students: v.rows?.length ?? 0, createdAt: v.createdAt, byName: v.byName };
     }).sort((a, b) => b.receivedOn.localeCompare(a.receivedOn));
     return NextResponse.json({ credits });
   } catch (err) {
@@ -40,7 +41,8 @@ export async function POST(request: Request) {
     const db = getAdminDb();
     const session = await requireScholarshipManager(db, request);
     const c = session.collegeId;
-    const body = (await readJsonBody(request)) as { academicYear?: unknown; receivedOn?: unknown; reference?: unknown; scheme?: unknown; apply?: unknown; rows?: unknown };
+    const body = (await readJsonBody(request)) as { academicYear?: unknown; receivedOn?: unknown; reference?: unknown; scheme?: unknown; apply?: unknown; rows?: unknown; allowExcess?: unknown; excessReason?: unknown };
+    const excessReason = String(body.excessReason ?? "").trim().slice(0, 300);
     const year = String(body.academicYear ?? "");
     const receivedOn = String(body.receivedOn ?? "");
     const reference = String(body.reference ?? "").trim().slice(0, 80);
@@ -65,19 +67,24 @@ export async function POST(request: Request) {
       seen.add(roll);
       if (!Number.isInteger(amount) || amount <= 0) return { ...base, error: "Enter the amount in whole rupees." };
       if (!a) return { ...base, error: `No ${year} fee account for this Regd. No.` };
-      if (a.funding !== "FR") return { ...base, error: "This student is not FR. Mark them FR first." };
+      if (a.funding !== "FR" || a.category !== "A") return { ...base, error: "This student is not FR. Mark them FR first." };
+      if (!(a.govtShare > 0)) return { ...base, error: "This student has no government share on their fee." };
       const after = (a.govtReceived ?? 0) + amount;
-      return { ...base, accountId: a.id, govtShare: a.govtShare, receivedAfter: after, ...(after > a.govtShare ? { note: `More than the government's share (Rs. ${a.govtShare}) by Rs. ${after - a.govtShare}` } : {}) };
+      return { ...base, accountId: a.id, govtShare: a.govtShare, receivedAfter: after, ...(after > a.govtShare ? { excess: true, note: `More than the government's share (Rs. ${a.govtShare}) by Rs. ${after - a.govtShare}` } : {}) };
     });
     const total = checks.reduce((n, x) => n + (Number.isInteger(x.amount) ? x.amount : 0), 0);
     if (body.apply !== true) return NextResponse.json({ checks, total });
     if (checks.some((x) => "error" in x && x.error)) throw new FeeError("Fix the rows with problems first - nothing was saved.");
+    if (checks.some((x) => "excess" in x && x.excess) && (body.allowExcess !== true || !excessReason)) {
+      throw new FeeError("Some amounts are more than the government's share. Tick Allow Excess and give a reason, or correct the amounts.");
+    }
     const byName = session.byName;
     const ref = feeRefs(db, c).govtCredits.doc();
     const rows = checks.map((x) => ({ accountId: (x as { accountId: string }).accountId, rollNumber: x.rollNumber, amount: x.amount }));
-    await ref.set({ academicYear: year, receivedOn, reference, scheme, total, rows, createdAt: new Date().toISOString(), byName });
+    const excess = checks.some((x) => "excess" in x && x.excess);
+    await ref.set({ academicYear: year, receivedOn, reference, scheme, total, rows, accountIds: rows.map((r) => r.accountId), createdAt: new Date().toISOString(), byName, ...(excess ? { excessReason } : {}) });
     await addGovtReceived(db, c, rows, ref.id, byName);
-    await writeAuditLogSafe(db, c, { action: "FEE_GOVT_RECEIVED", performedBy: session.uid, performedByName: byName, targetId: ref.id, details: { academicYear: year, receivedOn, reference, total, students: rows.length } });
+    await writeAuditLogSafe(db, c, { action: "FEE_GOVT_RECEIVED", performedBy: session.uid, performedByName: byName, targetId: ref.id, details: { academicYear: year, receivedOn, reference, total, students: rows.length, ...(excess ? { excessReason } : {}) } });
     return NextResponse.json({ checks, total, creditId: ref.id });
   } catch (err) {
     return paymentErrorResponse(err, "[college/fees/scholarship/received POST]");

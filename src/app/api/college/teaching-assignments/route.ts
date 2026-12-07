@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { createAssignmentWithSlots } from "@/lib/teaching/createAssignment";
@@ -450,6 +451,12 @@ export async function POST(request: Request) {
 
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
+
+    // Office-Only Faculty take no classes (lib/faculty/officeOnly.ts). A past (history) row is only a record - allowed.
+    if (!body.isPast) {
+      const officeOnly = await officeOnlyBlock(db, session.collegeId, { facultyId });
+      if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
+    }
 
     if (courseId && sectionId) {
       const [courseSnap, sectionSnap, subjectSnap] = await Promise.all([

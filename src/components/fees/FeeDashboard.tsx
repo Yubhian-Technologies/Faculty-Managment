@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { cn, dmy, exportToCSV } from "@/lib/utils";
 import { Bar, Card, Kpi, Legend, Panel, SectionTitle, Tag, jumpTo, shortDay } from "@/components/dashboard/DashboardParts";
-import { CATEGORY_GROUP, CATEGORY_KEYS, type BranchCell, type CategoryKey, type CategoryRow, type FeeDashboard as Dash, type FeeGroupRow } from "@/lib/fees/dashboard";
+import { CATEGORY_GROUP, CATEGORY_KEYS, type BranchCell, type CategoryKey, type CategoryRow, type FeeDashboard as Dash, type FeeGroupRow, type ReleaseCounts } from "@/lib/fees/dashboard";
 import { feeGet, rupee, selectClass, yearChoices, type FeeOptions } from "./feeApi";
 
 // Accounts > Fees > Dashboard: the academic year's fee position for the college picked - raised / collected / balance,
@@ -213,6 +213,7 @@ function CategoryCards({ rows }: { rows: CategoryRow[] }) {
                     <>
                       {line("Reimbursement Received", lakh(r.govtReceived))}
                       {line("Reimbursement to be Received", lakh(Math.max(0, r.govtShare - r.govtReceived)))}
+                      {r.release && line("Not · Partially · Fully Released", `${r.release.NOT_RELEASED.students} · ${r.release.PARTIALLY_RELEASED.students} · ${r.release.FULLY_RELEASED.students}`)}
                       {line("Paid by Students", lakh(r.collected))}
                       {line("Refundable to Students", r.paidExtra ? `${lakh(r.paidExtra)} · ${r.paidExtraStudents}` : "-", r.paidExtra ? "text-amber-700" : undefined)}
                     </>
@@ -293,16 +294,16 @@ function BranchMatrix({ d, code, onPick }: { d: DashData; code: (dept: string) =
     const fr = k === "A-FR";
     if (!c) return view === "money" ? [<td key="a" className={cell}>-</td>, <td key="b" className={cell}>-</td>] : [<td key="a" className={cell}>-</td>];
     if (view === "students") return [<td key="a" className={cell}>{c.students.toLocaleString("en-IN")}</td>];
-    if (view === "pct") return [<td key="a" className={cell}>{fr ? "-" : c.payable ? `${pct(c.collected, c.payable)}%` : "-"}</td>];
+    if (view === "pct") return [<td key="a" className={cell}>{fr ? (c.govt ? `${pct(c.govtReceived ?? 0, c.govt)}% released` : "-") : c.payable ? `${pct(c.collected, c.payable)}%` : "-"}</td>];
     const pickCat = k === "total" ? "" : k;
     return fr
-      ? [<td key="a" className={cell}>{c.students.toLocaleString("en-IN")}</td>, <td key="b" className={cell}>{lakh(c.govt)}</td>]
+      ? [<td key="a" className={cell}>{c.students.toLocaleString("en-IN")}</td>, <td key="b" className={cell}>{lakh(c.govt)}{c.govt > 0 && <span className="block text-[11px] text-muted-foreground">released {lakh(c.govtReceived ?? 0)}</span>}</td>]
       : [<td key="a" className={cell}>{lakh(c.collected)}</td>,
          <td key="b" className={cell}>{c.balance ? <button type="button" className={click} title="Show these students" onClick={() => onPick(branch, pickCat)}>{lakh(c.balance)}</button> : lakh(0)}</td>];
   };
   const sub = (k: CategoryKey | "total") => view !== "money" ? [""] : k === "A-FR" ? ["Students", "Govt Due"] : ["Collected", "Balance"];
-  const totals = { cats: Object.fromEntries(cats.map((k) => [k, d.byBranch.reduce<BranchCell>((n, b) => { const c = b.cats[k]; if (c) { n.students += c.students; n.payable += c.payable; n.collected += c.collected; n.balance += c.balance; n.govt += c.govt; } return n; }, { students: 0, payable: 0, collected: 0, balance: 0, govt: 0 })])) as Record<CategoryKey, BranchCell>,
-    total: d.byBranch.reduce<BranchCell>((n, b) => ({ students: n.students + b.total.students, payable: n.payable + b.total.payable, collected: n.collected + b.total.collected, balance: n.balance + b.total.balance, govt: n.govt + b.total.govt }), { students: 0, payable: 0, collected: 0, balance: 0, govt: 0 }) };
+  const totals = { cats: Object.fromEntries(cats.map((k) => [k, d.byBranch.reduce<BranchCell>((n, b) => { const c = b.cats[k]; if (c) { n.students += c.students; n.payable += c.payable; n.collected += c.collected; n.balance += c.balance; n.govt += c.govt; n.govtReceived += c.govtReceived ?? 0; } return n; }, { students: 0, payable: 0, collected: 0, balance: 0, govt: 0, govtReceived: 0 })])) as Record<CategoryKey, BranchCell>,
+    total: d.byBranch.reduce<BranchCell>((n, b) => ({ students: n.students + b.total.students, payable: n.payable + b.total.payable, collected: n.collected + b.total.collected, balance: n.balance + b.total.balance, govt: n.govt + b.total.govt, govtReceived: n.govtReceived + (b.total.govtReceived ?? 0) }), { students: 0, payable: 0, collected: 0, balance: 0, govt: 0, govtReceived: 0 }) };
   return (
     <Panel title="Branch × Category" sub="Branch-wise fee collected and balance fee details of each category. Click BALANCE to get the list.">
       <div className="mb-3 flex flex-wrap gap-1">
@@ -462,6 +463,17 @@ async function downloadExcel(d: DashData, academicYear: string, code: (dept: str
   s2.columns = ["Branch", ...cats.flatMap((k) => (k === "A-FR" ? [`${CATEGORY_GROUP[k]} Students`, `${CATEGORY_GROUP[k]} Govt Due`] : [`${CATEGORY_GROUP[k]} Collected`, `${CATEGORY_GROUP[k]} Balance`])), "Total Collected", "Total Balance"].map((h) => ({ header: h }));
   for (const b of d.byBranch) s2.addRow([code(b.label), ...cats.flatMap((k) => { const c = b.cats[k]; return k === "A-FR" ? [c?.students ?? 0, c?.govt ?? 0] : [c?.collected ?? 0, c?.balance ?? 0]; }), b.total.collected, b.total.balance]);
   bold(s2);
+  const s4 = wb.addWorksheet("FR Reimbursement");
+  s4.columns = ["Branch", "Not Released - Students", "Not Released - Amount", "Partially Released - Students", "Partially Released - Released", "Partially Released - Pending", "Fully Released - Students", "Fully Released - Amount", "Government Share", "Released", "Pending"].map((h) => ({ header: h }));
+  const relRow = (label: string, r: ReleaseCounts) => {
+    const share = r.NOT_RELEASED.share + r.PARTIALLY_RELEASED.share + r.FULLY_RELEASED.share;
+    const released = r.PARTIALLY_RELEASED.released + r.FULLY_RELEASED.released;
+    return [label, r.NOT_RELEASED.students, r.NOT_RELEASED.share, r.PARTIALLY_RELEASED.students, r.PARTIALLY_RELEASED.released, r.PARTIALLY_RELEASED.share - r.PARTIALLY_RELEASED.released,
+      r.FULLY_RELEASED.students, r.FULLY_RELEASED.released, share, released, r.NOT_RELEASED.share + r.PARTIALLY_RELEASED.share - r.PARTIALLY_RELEASED.released];
+  };
+  for (const b of d.byBranch) if (b.release) { const n = b.release.NOT_RELEASED.students + b.release.PARTIALLY_RELEASED.students + b.release.FULLY_RELEASED.students; if (n) s4.addRow(relRow(code(b.label), b.release)); }
+  if (d.totals.release) s4.addRow(relRow("Total", d.totals.release)).font = { bold: true };
+  bold(s4);
   const s3 = wb.addWorksheet("Outstanding Balances");
   s3.columns = ["Regd. No", "Name", "Branch", "Section", "Category", "Fee", "Student Pays", "Paid", "Balance", "Last Paid"].map((h) => ({ header: h }));
   for (const r of d.balances) s3.addRow([r.rollNumber, r.name, code(r.department), r.section, CATEGORY_GROUP[r.category], r.fee, r.payable, r.paid, r.balance, r.lastPaid ? dmy(r.lastPaid) : ""]);

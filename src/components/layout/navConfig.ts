@@ -500,6 +500,20 @@ export const NAV_ITEMS: NavItem[] = [
   // R&D Coordinator (seat, one per department) - the only position module; everything
   // personal stays under the holder's own primary role.
   { label: "Dashboard", href: "/rnd-coordinator", iconName: "LayoutDashboard", roles: ["RND_COORDINATOR"] },
+  // One page per module, mirroring R&D's own Research menu above - a
+  // coordinator reviews the same eleven kinds of record, scoped to their
+  // department(s) by the server.
+  { label: "Publications", href: "/rnd-coordinator/publications", iconName: "FlaskConical", roles: ["RND_COORDINATOR"], section: "Research" },
+  { label: "Research Profiles", href: "/rnd-coordinator/research-profiles", iconName: "IdCard", roles: ["RND_COORDINATOR"] },
+  { label: "Citation Metrics", href: "/rnd-coordinator/citation-metrics", iconName: "TrendingUp", roles: ["RND_COORDINATOR"] },
+  { label: "Consultancy Projects", href: "/rnd-coordinator/consultancy-projects", iconName: "HandCoins", roles: ["RND_COORDINATOR"] },
+  { label: "Seed Funding", href: "/rnd-coordinator/seed-funding", iconName: "PiggyBank", roles: ["RND_COORDINATOR"] },
+  { label: "Sponsored Projects", href: "/rnd-coordinator/sponsored-projects", iconName: "Landmark", roles: ["RND_COORDINATOR"] },
+  { label: "Discovery & Innovation", href: "/rnd-coordinator/discovery-innovation", iconName: "Lightbulb", roles: ["RND_COORDINATOR"] },
+  { label: "Ph.D. Supervision", href: "/rnd-coordinator/phd-supervision", iconName: "GraduationCap", roles: ["RND_COORDINATOR"] },
+  { label: "Research Services", href: "/rnd-coordinator/research-services", iconName: "Presentation", roles: ["RND_COORDINATOR"] },
+  { label: "Hackathons", href: "/rnd-coordinator/hackathons", iconName: "Trophy", roles: ["RND_COORDINATOR"] },
+  { label: "Innovations", href: "/rnd-coordinator/innovations", iconName: "Sparkles", roles: ["RND_COORDINATOR"] },
   { label: "My Profile", href: "/rnd-coordinator/profile", iconName: "UserCircle", roles: ["RND_COORDINATOR"], section: "Personal" },
 
 // Faculty (PANEL_MEMBER) — My Interviews is injected dynamically in Sidebar when assigned
@@ -611,6 +625,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Mentoring", href: "/student/mentoring", iconName: "UserCheck", roles: ["STUDENT"], section: "Mentorship", movedFrom: ["Academics"] },
   { label: "Mentor Meeting Requests", href: "/student/mentor-meetings", iconName: "CalendarDays", roles: ["STUDENT"] },
   { label: "Peer Learning Request", href: "/student/peer-learning", iconName: "UserCheck", roles: ["STUDENT"] },
+  { label: "Movie Shows", href: "/student/shows", iconName: "CalendarCheck", roles: ["STUDENT"], section: "Campus Life", movedFrom: ["Resources"] },
   // Reached from the avatar in the top bar (see getProfileHref), not the sidebar.
   { label: "My Profile", href: "/student/profile", iconName: "UserCircle", roles: ["STUDENT"], section: "Personal", movedFrom: ["Resources"] },
 
@@ -626,6 +641,16 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Leave", href: "/hr/leave", iconName: "CalendarClock", roles: ["HR"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["HR"] },
   { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["HR"] },
+  // Theatre Admin - hostel movie shows, seat booking, QR tickets and food orders.
+  { label: "Dashboard", href: "/theatre-admin", iconName: "LayoutDashboard", roles: ["THEATRE_ADMIN"] },
+  { label: "Shows", href: "/theatre-admin/shows", iconName: "CalendarCheck", roles: ["THEATRE_ADMIN"], section: "Theatre" },
+  { label: "Scan Tickets", href: "/theatre-admin/scan", iconName: "QrCode", roles: ["THEATRE_ADMIN"] },
+  { label: "Food Menu", href: "/theatre-admin/food", iconName: "ClipboardList", roles: ["THEATRE_ADMIN"] },
+  { label: "Food Orders", href: "/theatre-admin/orders", iconName: "Receipt", roles: ["THEATRE_ADMIN"] },
+  { label: "My Profile", href: "/theatre-admin/profile", iconName: "UserCircle", roles: ["THEATRE_ADMIN"], section: "Personal" },
+  { label: "My Leave", href: "/theatre-admin/leave", iconName: "CalendarClock", roles: ["THEATRE_ADMIN"] },
+  { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["THEATRE_ADMIN"] },
+  { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["THEATRE_ADMIN"] },
   // Scholarship Cell (location, lib/fees): Category A students' FR / NFR and the government's fee reimbursement money.
   { label: "FR / NFR Students", href: "/scholarship", iconName: "GraduationCap", roles: ["SCHOLARSHIP_CELL"], section: "Scholarship" },
   { label: "Government Receipts", href: "/scholarship/receipts", iconName: "IndianRupee", roles: ["SCHOLARSHIP_CELL"] },
@@ -1282,6 +1307,12 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: "Candidates", href: "/hr/candidates", iconName: "Users", roles: ["HR"] },
     { label: "Requests", href: "/hr/vacancies", iconName: "ClipboardList", roles: ["HR"] },
     { label: "Profile", href: "/hr/profile", iconName: "UserCircle", roles: ["HR"] },
+  ],
+  THEATRE_ADMIN: [
+    { label: "Home", href: "/theatre-admin", iconName: "LayoutDashboard", roles: ["THEATRE_ADMIN"] },
+    { label: "Shows", href: "/theatre-admin/shows", iconName: "CalendarCheck", roles: ["THEATRE_ADMIN"] },
+    { label: "Scan", href: "/theatre-admin/scan", iconName: "QrCode", roles: ["THEATRE_ADMIN"] },
+    { label: "Orders", href: "/theatre-admin/orders", iconName: "Receipt", roles: ["THEATRE_ADMIN"] },
   ],
   SCHOLARSHIP_CELL: [
     { label: "Home", href: "/scholarship", iconName: "GraduationCap", roles: ["SCHOLARSHIP_CELL"] },

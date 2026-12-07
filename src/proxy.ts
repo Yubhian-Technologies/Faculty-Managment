@@ -70,6 +70,7 @@ const ROLE_PATH_MAP: Record<string, string[]> = {
   MANAGEMENT: ["/management"],
   WEBMASTER: ["/webmaster", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH],
   HR: ["/hr", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH],
+  THEATRE_ADMIN: ["/theatre-admin", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH],
   SCHOLARSHIP_CELL: ["/scholarship"],
   ADMINISTRATION: ["/administration", "/location-staff-admin", "/location-dept-head"],
   HR_ADMIN: ["/hr-admin"],

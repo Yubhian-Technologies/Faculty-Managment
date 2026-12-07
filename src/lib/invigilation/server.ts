@@ -124,8 +124,9 @@ export async function facultyPool(db: Firestore, c: string): Promise<PoolFaculty
     if (s.holderUid && s.label) seatsByUid.set(s.holderUid, [...(seatsByUid.get(s.holderUid) ?? []), s.label]);
   }
   return fac.docs
-    .map((d) => ({ id: d.id, ...(d.data() as { status?: string; employeeId?: string; department?: string; designation?: string; userUid?: string; legalName?: string }) }))
-    .filter((f) => isFacultyAvailable(f.status) || f.status === "ON_LEAVE")
+    .map((d) => ({ id: d.id, ...(d.data() as { status?: string; employeeId?: string; department?: string; designation?: string; userUid?: string; legalName?: string; officeOnly?: { reason?: string } }) }))
+    // Office-Only Faculty take no invigilation (lib/faculty/officeOnly.ts).
+    .filter((f) => (isFacultyAvailable(f.status) || f.status === "ON_LEAVE") && !f.officeOnly?.reason)
     .map((f) => ({
       id: f.id, employeeId: f.employeeId ?? "", name: facultyDisplayName(f), department: f.department ?? "", designation: f.designation ?? "",
       ...(f.userUid ? { userUid: f.userUid } : {}), roles: f.userUid ? seatsByUid.get(f.userUid) ?? [] : [],

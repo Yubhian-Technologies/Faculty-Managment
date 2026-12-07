@@ -55,6 +55,10 @@ interface RosterEntry {
   // this together (see lib/attendance/lateStatus.ts's isLateCheckIn).
   permittedCheckInTime: string | null;
   lateAfter?: string | null;
+  /** Check In By of a standing Attendance Permission that covered the day. */
+  permissionBy?: string | null;
+  /** Office-Only Faculty (lib/faculty/officeOnly.ts) - badged on the college-wide report. */
+  officeOnly?: boolean;
   registered: boolean;
   // The reason an HOD/Principal/VP wrote when manually marking/correcting
   // this record (see /api/college/attendance/manual), or the auto-generated
@@ -75,7 +79,7 @@ type EarlyOut = { reason: string; closingTime: string | null; withPermission: bo
 function earlyOutOf(rec: AttendanceRecord): EarlyOut | null {
   const e = rec.earlyCheckOut;
   if (!e) return null;
-  return { reason: e.reason ?? "", closingTime: e.closingTime ?? null, withPermission: !!e.permissionIds?.length, adjusted: !!e.adjustmentIds?.length };
+  return { reason: e.reason ?? "", closingTime: e.closingTime ?? null, withPermission: !!e.permissionIds?.length || !!(e as { attendancePermissionId?: string }).attendancePermissionId, adjusted: !!e.adjustmentIds?.length };
 }
 
 // Daily oversight roster: every PANEL_MEMBER in scope (HOD: own department +
@@ -146,6 +150,7 @@ export async function GET(request: Request) {
         checkInHow: CheckInHow | null;
         permittedCheckInTime: string | null;
         lateAfter?: string | null;
+        permissionBy?: string | null;
         lateReason: string | null;
         earlyOut?: EarlyOut | null;
         entry: RosterEntry;
@@ -163,6 +168,7 @@ export async function GET(request: Request) {
           checkInHow: checkInHowOf(rec),
           permittedCheckInTime: rec.permittedCheckInTime ?? null,
           lateAfter: (rec as { lateAfter?: string }).lateAfter ?? null,
+        permissionBy: (rec as { attendancePermission?: { checkInBy?: string | null } }).attendancePermission?.checkInBy ?? null,
           lateReason: rec.lateReason ?? null,
           earlyOut: earlyOutOf(rec),
           entry: rosterByUid.get(rec.facultyId)!,
@@ -180,6 +186,7 @@ export async function GET(request: Request) {
         p.entry.checkOutVerified = p.checkOutVerified;
         p.entry.permittedCheckInTime = p.permittedCheckInTime;
         p.entry.lateAfter = p.lateAfter;
+      p.entry.permissionBy = p.permissionBy ?? null;
         p.entry.remarks = p.remarks;
         p.entry.lateReason = p.lateReason;
         p.entry.earlyOut = p.earlyOut ?? null;
@@ -236,18 +243,22 @@ export async function GET(request: Request) {
     const uidToFacultyMemberId = new Map<string, string>();
     const uidToRegistered = new Map<string, boolean>();
     const uidToRegisteredAt = new Map<string, Date | null>();
+    const officeOnlyUids = new Set<string>();
     for (const doc of facultyMembersSnap.docs) {
-      const fm = doc.data() as { userUid?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
+      const fm = doc.data() as { userUid?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp; officeOnly?: { reason?: string } };
       if (!fm.userUid) continue;
+      if (fm.officeOnly?.reason) officeOnlyUids.add(fm.userUid);
       uidToFacultyMemberId.set(fm.userUid, doc.id);
       uidToRegistered.set(fm.userUid, Array.isArray(fm.faceEmbedding) && fm.faceEmbedding.length > 0);
       uidToRegisteredAt.set(fm.userUid, fm.faceRegisteredAt ? fm.faceRegisteredAt.toDate() : null);
     }
 
     const usersSnap = await usersQuery.get();
-    const roster: RosterEntry[] = usersSnap.docs.map((d) => {
+    // Office-Only Faculty (lib/faculty/officeOnly.ts) are the College Office's: not on the HOD's roster, badged elsewhere.
+    const roster: RosterEntry[] = usersSnap.docs.filter((d) => session.role !== "HOD" || !officeOnlyUids.has(d.id)).map((d) => {
       const u = d.data() as { name?: string; department?: string };
       return {
+        ...(officeOnlyUids.has(d.id) ? { officeOnly: true } : {}),
         uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "PANEL_MEMBER" as const,
         status: "NOT_MARKED", checkIn: null, checkOut: null, checkInVerified: false, checkOutVerified: false,
         permittedCheckInTime: null,
@@ -312,6 +323,7 @@ export async function GET(request: Request) {
       checkInHow: CheckInHow | null;
       permittedCheckInTime: string | null;
       lateAfter?: string | null;
+      permissionBy?: string | null;
       lateReason: string | null;
       earlyOut?: EarlyOut | null;
       entry: RosterEntry;
@@ -334,6 +346,7 @@ export async function GET(request: Request) {
         checkInHow: checkInHowOf(rec),
         permittedCheckInTime: rec.permittedCheckInTime ?? null,
         lateAfter: (rec as { lateAfter?: string }).lateAfter ?? null,
+        permissionBy: (rec as { attendancePermission?: { checkInBy?: string | null } }).attendancePermission?.checkInBy ?? null,
         lateReason: rec.lateReason ?? null,
           earlyOut: earlyOutOf(rec),
         entry: rosterByUid.get(rec.facultyId)!,
@@ -351,6 +364,7 @@ export async function GET(request: Request) {
       p.entry.checkOutVerified = p.checkOutVerified;
       p.entry.permittedCheckInTime = p.permittedCheckInTime;
       p.entry.lateAfter = p.lateAfter;
+      p.entry.permissionBy = p.permissionBy ?? null;
       p.entry.remarks = p.remarks;
       p.entry.lateReason = p.lateReason;
         p.entry.earlyOut = p.earlyOut ?? null;

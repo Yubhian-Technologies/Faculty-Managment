@@ -24,6 +24,10 @@ export interface ReviewableModule {
 
 export const REVIEWABLE_MODULES: Record<string, ReviewableModule> = {
   "publications": { collection: "publications", label: "Publication", slug: "publications" },
+  // One record per person, keyed by the owner's uid rather than a random id -
+  // the coordinator queue addresses records by id either way.
+  "research-profiles": { collection: "researchProfileRequests", label: "Research Profile", slug: "research-profiles" },
+  "citation-metrics": { collection: "citationMetricsRequests", label: "Citation Metrics", slug: "citation-metrics" },
   "consultancy-projects": { collection: "consultancyProjects", label: "Consultancy Project", slug: "consultancy-projects" },
   "seed-funding": { collection: "seedFundingProjects", label: "Seed Funding", slug: "seed-funding" },
   "sponsored-projects": { collection: "sponsoredProjects", label: "Sponsored Project", slug: "sponsored-projects" },
@@ -33,6 +37,35 @@ export const REVIEWABLE_MODULES: Record<string, ReviewableModule> = {
   "hackathons": { collection: "hackathons", label: "Hackathon / Competition", slug: "hackathons" },
   "innovations": { collection: "innovations", label: "Innovation", slug: "innovations" },
 };
+
+/**
+ * What to call a record in the review queue.
+ *
+ * The nine list-style modules each carry their own `title`. The two per-person
+ * singletons (Research Profile, Citation Metrics) have none - they are a set of
+ * identifiers or numbers - so they describe themselves from their content
+ * rather than reading "(untitled)". Kept here beside the module registry, so
+ * the queue page needs to know nothing about any module's shape.
+ */
+export function recordTitle(module: string, rec: Record<string, unknown>): string {
+  const str = (k: string) => (typeof rec[k] === "string" ? (rec[k] as string).trim() : "");
+  const title = str("title");
+  if (title) return title;
+
+  if (module === "research-profiles") {
+    const id = ["orcidId", "scopusAuthorId", "researcherId", "googleScholarId", "irinsProfile"]
+      .map(str).find(Boolean);
+    return id ? `Researcher IDs - ${id}` : "Researcher IDs";
+  }
+  if (module === "citation-metrics") {
+    const num = (k: string) => (typeof rec[k] === "number" ? (rec[k] as number) : undefined);
+    const citations = num("totalCitations");
+    const hIndex = num("hIndex");
+    if (citations === undefined && hIndex === undefined) return "Citation metrics";
+    return `Citations ${citations ?? "-"}, h-index ${hIndex ?? "-"}`;
+  }
+  return REVIEWABLE_MODULES[module]?.label ?? "(untitled)";
+}
 
 // Records still with the coordinator, or returned to the submitter, are not
 // R&D's to see yet - they only enter R&D's queue once forwarded.
@@ -64,12 +97,56 @@ export async function getCoordinatorDepartments(db: Firestore, collegeId: string
     .map((s) => s.departmentName as string);
 }
 
+/**
+ * A department and the parents it hangs off, nearest first.
+ *
+ * A sub-department (`parentDepartmentId` set) usually owns no coordinator seat
+ * of its own - the seat sits on the parent branch, exactly as a sub-department
+ * owns no `courses` doc. Walking up means a sub-department's faculty reach the
+ * branch's coordinator instead of skipping the step. Resolved from the
+ * college's own `departments` collection, so no department name or nesting
+ * depth is assumed anywhere.
+ */
+async function departmentChain(
+  db: Firestore, collegeId: string, department: string
+): Promise<{ id?: string; name: string }[]> {
+  type Dept = { id: string; name?: string; parentDepartmentId?: string };
+  const snap = await db.collection("colleges").doc(collegeId).collection("departments").get();
+  const docs: Dept[] = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Dept, "id">) }));
+  let cur = docs.find((d) => sameDept(d.name, department));
+  // Not a department on record (a legacy free-text value): match by name alone.
+  if (!cur) return [{ name: department }];
+  const chain: { id?: string; name: string }[] = [];
+  const seen = new Set<string>();
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id); // a mis-set parent can't spin this forever
+    chain.push({ id: cur.id, name: cur.name ?? department });
+    cur = cur.parentDepartmentId ? docs.find((d) => d.id === cur!.parentDepartmentId) : undefined;
+  }
+  return chain;
+}
+
+/**
+ * The coordinator who reviews a submission from `department`, and the
+ * department their seat is filed under - which is what the record stores, so
+ * the queue that scopes them to their seat finds it again.
+ *
+ * Seats are matched on `departmentId` first (a rename moves the name, never the
+ * id) and on name only for a legacy seat saved without one.
+ */
 export async function findDepartmentCoordinator(
   db: Firestore, collegeId: string, department: string
-): Promise<{ uid: string; name: string } | null> {
+): Promise<{ uid: string; name: string; department: string } | null> {
   const seats = await coordinatorSeats(db, collegeId);
-  const seat = seats.find((s) => s.holderUid && sameDept(s.departmentName, department));
-  return seat?.holderUid ? { uid: seat.holderUid, name: seat.holderName ?? "" } : null;
+  if (seats.length === 0) return null;
+  for (const level of await departmentChain(db, collegeId, department)) {
+    const seat = seats.find((s) => s.holderUid
+      && (level.id && s.departmentId ? s.departmentId === level.id : sameDept(s.departmentName, level.name)));
+    if (seat?.holderUid) {
+      return { uid: seat.holderUid, name: seat.holderName ?? "", department: seat.departmentName ?? level.name };
+    }
+  }
+  return null;
 }
 
 async function resolveSubmitterDepartment(db: Firestore, collegeId: string, uid: string): Promise<string | undefined> {
@@ -108,7 +185,10 @@ export async function resolveSubmissionRoute(
   if (!department) return { status: "PENDING" };
   const coordinator = await findDepartmentCoordinator(db, collegeId, department);
   if (!coordinator || coordinator.uid === submitterUid) return { status: "PENDING", reviewDepartment: department };
-  return { status: "COORDINATOR_REVIEW", reviewDepartment: department, coordinatorUid: coordinator.uid };
+  // The seat's own department, not the submitter's: a sub-department's record
+  // is reviewed by the branch coordinator, so it must be filed where that
+  // coordinator's queue looks (see getCoordinatorDepartments).
+  return { status: "COORDINATOR_REVIEW", reviewDepartment: coordinator.department, coordinatorUid: coordinator.uid };
 }
 
 /** Fields to spread into a document write so it carries its routing. */

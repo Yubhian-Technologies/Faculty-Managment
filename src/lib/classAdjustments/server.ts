@@ -474,6 +474,14 @@ export async function listForDepartments(db: Firestore, c: string, departments: 
   return sortRows(snap.docs.map((d) => plain(d.data() as ClassAdjustment, d.id)).filter((a) => a.departmentNames.some((d) => set.has(d)))).slice(0, 300);
 }
 
+/** Adjustments with a period in this section, from 30 days back (a Class Representative's read-only view). */
+export async function listForSection(db: Firestore, c: string, sectionId: string): Promise<AdjustmentRow[]> {
+  const from = new Date(`${todayIST()}T00:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - 30);
+  const snap = await col(db, c).collection("classAdjustments").where("date", ">=", from.toISOString().slice(0, 10)).get();
+  return sortRows(snap.docs.map((d) => plain(d.data() as ClassAdjustment, d.id)).filter((a) => a.legs.some((l) => l.sectionId === sectionId))).slice(0, 200);
+}
+
 function sortRows(rows: AdjustmentRow[]): AdjustmentRow[] {
   return rows.sort((x, y) => y.date.localeCompare(x.date) || String(y.createdAt).localeCompare(String(x.createdAt)));
 }

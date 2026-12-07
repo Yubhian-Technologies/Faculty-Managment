@@ -7,7 +7,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { notify, notifyRole } from "@/lib/notify";
-import { REVIEWABLE_MODULES, getCoordinatorDepartments } from "@/lib/research/coordinatorReview";
+import { REVIEWABLE_MODULES, getCoordinatorDepartments, recordTitle } from "@/lib/research/coordinatorReview";
 import { contentOf, diffFields } from "@/lib/research/changeTracking";
 
 // The R&D Coordinator's review queue, for every Research & Innovation module at
@@ -74,7 +74,10 @@ export async function GET() {
       Object.entries(REVIEWABLE_MODULES).map(async ([module, cfg]) => {
         // Firestore `in` takes at most 30 values - a coordinator holds a handful of seats at most.
         const snap = await college.collection(cfg.collection).where("reviewDepartment", "in", departments.slice(0, 30)).get();
-        return snap.docs.map((d) => ({ module, moduleLabel: cfg.label, id: d.id, record: { id: d.id, ...d.data() } as Record<string, unknown> }));
+        return snap.docs.map((d) => {
+          const record = { id: d.id, ...d.data() } as Record<string, unknown>;
+          return { module, moduleLabel: cfg.label, id: d.id, title: recordTitle(module, record), record };
+        });
       })
     );
     const ms = (v: unknown) => (v as { toMillis?(): number })?.toMillis?.() ?? (v instanceof Date ? v.getTime() : 0);
@@ -156,7 +159,8 @@ export async function PATCH(request: Request) {
       });
     }
 
-    const title = rec.title ?? cfg.label;
+    // Not rec.title: the per-person modules carry none. See recordTitle.
+    const title = recordTitle(body.module!, rec);
     if (body.action === "FORWARD") {
       Object.assign(updates, {
         status: "PENDING",

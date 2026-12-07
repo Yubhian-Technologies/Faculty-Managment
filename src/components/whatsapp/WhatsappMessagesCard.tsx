@@ -9,13 +9,44 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/hooks/useToast";
 import { dmy } from "@/lib/utils";
-import { KIND_LABEL, type CollegeWhatsappSettings, type MessageKind } from "@/lib/whatsapp/rules";
+import { audienceLabel, EMPTY_AUDIENCE, KIND_LABEL, type Audience, type CollegeWhatsappSettings, type MessageKind } from "@/lib/whatsapp/rules";
 
 // Settings > WhatsApp Messages to Parents (lib/whatsapp): the College Admin turns each automatic message on and
 // sets when it goes; the Principal / VP see it read-only. Lists the last runs (sent, delivered, failed) with Retry Failed.
 
 interface Run { id: string; kind: MessageKind; date: string; status: string; recipients: number; students: number; noNumber: number; batchStatus: string | null; counts: Record<string, number>; error: string | null; retriedAt: string | null }
-interface Data { settings: CollegeWhatsappSettings; canEdit: boolean; configured: boolean; templates: Record<MessageKind, string | null>; runs: Run[] }
+interface AudienceOptions { courses: string[]; years: number[]; departments: string[]; combos: { course: string; year: number; branch: string }[] }
+interface Data { settings: CollegeWhatsappSettings; canEdit: boolean; configured: boolean; templates: Record<MessageKind, string | null>; runs: Run[]; audienceOptions?: AudienceOptions }
+
+const YEAR_LABEL = ["", "I Year", "II Year", "III Year", "IV Year", "V Year", "VI Year"];
+
+/** "Send To" for one message: Course, Year, Department chips (none ticked = all). Departments follow the picked
+ *  courses / years (only those with a class there). */
+function AudiencePicker({ value, options, disabled, onChange }: { value: Audience | undefined; options: AudienceOptions; disabled: boolean; onChange: (a: Audience) => void }) {
+  const a = value ?? EMPTY_AUDIENCE;
+  const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  const depts = [...new Set(options.combos
+    .filter((c) => (!a.courses.length || a.courses.includes(c.course)) && (!a.years.length || a.years.includes(c.year)))
+    .map((c) => c.branch))].sort();
+  const chip = (on: boolean, label: string, onClick: () => void) => (
+    <button key={label} type="button" disabled={disabled} onClick={onClick}
+      className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors disabled:opacity-60 ${on ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}>
+      {label}
+    </button>
+  );
+  const row = (title: string, items: React.ReactNode[]) => (
+    <div className="flex flex-wrap items-center gap-1.5"><span className="w-24 shrink-0 text-xs text-muted-foreground">{title}</span>{items}</div>
+  );
+  return (
+    <div className="space-y-1.5 rounded-md bg-muted/30 p-2.5">
+      <p className="text-xs font-medium">Send To: <span className="font-normal text-muted-foreground">{audienceLabel(a)}</span></p>
+      {row("Course", options.courses.map((c) => chip(a.courses.includes(c), c, () => onChange({ ...a, courses: toggle(a.courses, c) }))))}
+      {row("Year", options.years.map((y) => chip(a.years.includes(y), YEAR_LABEL[y] ?? `Year ${y}`, () => onChange({ ...a, years: toggle(a.years, y) }))))}
+      {row("Department", depts.map((d) => chip(a.departments.includes(d), d, () => onChange({ ...a, departments: toggle(a.departments, d) }))))}
+      <p className="text-[11px] text-muted-foreground">None ticked in a row = all of them. A student must match every row that has a tick.</p>
+    </div>
+  );
+}
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const selectClass = "h-9 rounded-md border bg-background px-2 text-sm disabled:opacity-60";
 const STATUS: Record<string, string> = { SENT: "Sent", SENDING: "Sending", FAILED: "Not sent", NOTHING_TO_SEND: "Nobody to message" };
@@ -84,6 +115,7 @@ export function WhatsappMessagesCard() {
             <div className="space-y-1"><Label htmlFor="wa-abs-time" className="text-xs">Send At</Label><Input id="wa-abs-time" type="time" className="w-32" value={form.ABSENT_TODAY.time} disabled={!edit} onChange={(e) => set("ABSENT_TODAY", { time: e.target.value })} /></div>
             <div className="space-y-1"><Label htmlFor="wa-abs-min" className="text-xs">Absent For At Least (Periods)</Label><Input id="wa-abs-min" type="number" min={1} max={12} className="w-32" value={form.ABSENT_TODAY.minAbsentPeriods ?? 1} disabled={!edit} onChange={(e) => set("ABSENT_TODAY", { minAbsentPeriods: Number(e.target.value) })} /></div>
           </div>
+          {data.audienceOptions && <AudiencePicker value={form.ABSENT_TODAY.audience} options={data.audienceOptions} disabled={!edit} onChange={(v) => set("ABSENT_TODAY", { audience: v })} />}
         </div>
 
         <div className="space-y-3 rounded-lg border p-4">
@@ -96,6 +128,7 @@ export function WhatsappMessagesCard() {
             <div className="space-y-1"><Label htmlFor="wa-con-time" className="text-xs">Send At</Label><Input id="wa-con-time" type="time" className="w-32" value={form.CONSECUTIVE_ABSENCE.time} disabled={!edit} onChange={(e) => set("CONSECUTIVE_ABSENCE", { time: e.target.value })} /></div>
             <div className="space-y-1"><Label htmlFor="wa-con-days" className="text-xs">Absent For (Days In A Row)</Label><Input id="wa-con-days" type="number" min={2} max={15} className="w-32" value={form.CONSECUTIVE_ABSENCE.days ?? 3} disabled={!edit} onChange={(e) => set("CONSECUTIVE_ABSENCE", { days: Number(e.target.value) })} /></div>
           </div>
+          {data.audienceOptions && <AudiencePicker value={form.CONSECUTIVE_ABSENCE.audience} options={data.audienceOptions} disabled={!edit} onChange={(v) => set("CONSECUTIVE_ABSENCE", { audience: v })} />}
         </div>
 
         <div className="space-y-3 rounded-lg border p-4">
@@ -109,6 +142,7 @@ export function WhatsappMessagesCard() {
             <div className="space-y-1"><Label htmlFor="wa-low-time" className="text-xs">Send At</Label><Input id="wa-low-time" type="time" className="w-32" value={form.LOW_ATTENDANCE.time} disabled={!edit} onChange={(e) => set("LOW_ATTENDANCE", { time: e.target.value })} /></div>
             <div className="space-y-1"><Label htmlFor="wa-low-th" className="text-xs">Below (%)</Label><Input id="wa-low-th" type="number" min={40} max={95} className="w-28" value={form.LOW_ATTENDANCE.threshold ?? 75} disabled={!edit} onChange={(e) => set("LOW_ATTENDANCE", { threshold: Number(e.target.value) })} /></div>
           </div>
+          {data.audienceOptions && <AudiencePicker value={form.LOW_ATTENDANCE.audience} options={data.audienceOptions} disabled={!edit} onChange={(v) => set("LOW_ATTENDANCE", { audience: v })} />}
         </div>
 
         <div className="space-y-3 rounded-lg border p-4">
@@ -121,6 +155,7 @@ export function WhatsappMessagesCard() {
             <div className="space-y-1"><Label htmlFor="wa-mon-day" className="text-xs">Day Of The Month</Label><Input id="wa-mon-day" type="number" min={1} max={28} className="w-32" value={form.MONTHLY_STATEMENT.dayOfMonth ?? 1} disabled={!edit} onChange={(e) => set("MONTHLY_STATEMENT", { dayOfMonth: Number(e.target.value) })} /></div>
             <div className="space-y-1"><Label htmlFor="wa-mon-time" className="text-xs">Send At</Label><Input id="wa-mon-time" type="time" className="w-32" value={form.MONTHLY_STATEMENT.time} disabled={!edit} onChange={(e) => set("MONTHLY_STATEMENT", { time: e.target.value })} /></div>
           </div>
+          {data.audienceOptions && <AudiencePicker value={form.MONTHLY_STATEMENT.audience} options={data.audienceOptions} disabled={!edit} onChange={(v) => set("MONTHLY_STATEMENT", { audience: v })} />}
         </div>
 
         <div className="flex flex-wrap items-end justify-between gap-3">
