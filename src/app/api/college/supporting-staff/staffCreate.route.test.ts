@@ -28,6 +28,7 @@ vi.mock("@/lib/designations/validate", () => ({
 }));
 
 import { POST } from "./route";
+import { PATCH } from "./[id]/route";
 
 const C = "colleges/c1";
 const body = (over: Record<string, unknown> = {}) => ({
@@ -98,5 +99,73 @@ describe("POST /supporting-staff", () => {
     h.session = { collegeId: "c1", uid: "x", role: "PANEL_MEMBER" };
     expect((await post(body())).status).toBe(401);
     expect(h.auth.users.size).toBe(0);
+  });
+
+  it.each([
+    ["syntax: PAN", { panNo: "ABC123" }],
+    ["syntax: mobile", { mobileNo: "12345" }],
+    ["syntax: college email", { collegeEmail: "clerk" }],
+    ["short password", { password: "short" }],
+    ["type: name as a number", { legalName: 42 }],
+    ["type: phones not a list", { additionalPhoneNumbers: "9999999999" }],
+    ["meaning: impossible date", { dateOfBirth: "1990-02-30" }],
+    ["meaning: born in the future", { dateOfBirth: "2999-01-01" }],
+    ["cross-field: under 18 on joining", { dateOfBirth: "2010-01-01" }],
+    ["unknown staff category", { staffCategory: "OTHER" }],
+  ])("refuses bad input before any login is created (%s)", async (_name, over) => {
+    expect((await post(body(over))).status).toBe(400);
+    expect(h.auth.users.size).toBe(0);
+    expect(staffDocs()).toHaveLength(0);
+  });
+
+  it("normalizes input before saving", async () => {
+    const res = await post(body({ collegeEmail: " Clerk@VIT.edu ", mobileNo: "+91 99999-99999", panNo: "abcde1234f", aadharNo: "1234 1234 1234", numberOfChildren: "2" }));
+    expect(res.status).toBe(201);
+    const { id } = await res.json();
+    expect(h.db.get(`${C}/supportingStaff/${id}`)).toMatchObject({
+      collegeEmail: "clerk@vit.edu", mobileNo: "9999999999", panNo: "ABCDE1234F", aadharNo: "123412341234", numberOfChildren: 2,
+    });
+  });
+});
+
+describe("PATCH /supporting-staff/[id]", () => {
+  // An older record: its PAN and mobile would not pass today's rules.
+  const old = { staffCategory: "NON_TECHNICAL", legalName: "A CLERK", panNo: "OLD", mobileNo: "123", gender: "Male", dateOfBirth: new Date("1990-01-01"), joiningDate: new Date("2020-06-01") };
+  const patch = (b: unknown) =>
+    PATCH(new Request("http://localhost/x", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }), { params: Promise.resolve({ id: "s1" }) });
+  beforeEach(() => { h.db.docs.set(`${C}/supportingStaff/s1`, { ...old }); });
+
+  it("refuses a changed College Email once a login exists, and ignores the same one sent back", async () => {
+    const linked = { ...old, userUid: "u1", collegeEmail: "clerk@vit.edu" };
+    h.db.docs.set(`${C}/supportingStaff/s1`, { ...linked });
+    expect((await patch({ collegeEmail: "other@vit.edu", highestQualification: "B.Com" })).status).toBe(409);
+    expect(h.db.get(`${C}/supportingStaff/s1`)).toEqual(linked);
+    expect((await patch({ collegeEmail: " Clerk@VIT.edu ", highestQualification: "B.Com" })).status).toBe(200);
+    expect(h.db.get(`${C}/supportingStaff/s1`)).toMatchObject({ collegeEmail: "clerk@vit.edu", highestQualification: "B.Com" });
+  });
+
+  it("saves when the imperfect values are sent back unchanged", async () => {
+    const res = await patch({ panNo: "OLD", mobileNo: "123", dateOfBirth: "1990-01-01", joiningDate: "2020-06-01", highestQualification: "B.Com" });
+    expect(res.status).toBe(200);
+    expect(h.db.get(`${C}/supportingStaff/s1`)).toMatchObject({ highestQualification: "B.Com", mobileNo: "123" });
+  });
+
+  it("cleans a changed value before saving", async () => {
+    expect((await patch({ mobileNo: "+91 99999-99999", panNo: "abcde1234f" })).status).toBe(200);
+    expect(h.db.get(`${C}/supportingStaff/s1`)).toMatchObject({ mobileNo: "9999999999", panNo: "ABCDE1234F" });
+  });
+
+  it.each([
+    ["syntax", { mobileNo: "456" }],
+    ["type", { legalName: 42 }],
+    ["type of a free-text field", { bankName: 7 }],
+    ["status", { status: "GONE" }],
+    ["blanked required field", { legalName: "" }],
+    ["born in the future", { dateOfBirth: "2999-01-01" }],
+    ["under 18 against the stored joining date", { dateOfBirth: "2010-01-01" }],
+    ["joining before 18 against the stored birth date", { joiningDate: "2000-01-01" }],
+  ])("refuses a bad change and writes nothing (%s)", async (_name, over) => {
+    expect((await patch(over)).status).toBe(400);
+    expect(h.db.get(`${C}/supportingStaff/s1`)).toEqual(old);
   });
 });

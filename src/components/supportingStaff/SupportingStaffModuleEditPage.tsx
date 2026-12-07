@@ -77,7 +77,11 @@ export function SupportingStaffModuleEditPage({ basePath }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({})) as { error?: string };
+        toast({ variant: "destructive", title: "Unable to save", description: json.error });
+        return;
+      }
 
       toast({ variant: "success", title: "Saved" });
       router.push(`${basePath}/${staffId}/${moduleKey}`);

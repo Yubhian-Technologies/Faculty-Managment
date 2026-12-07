@@ -39,7 +39,14 @@ function Occasion({ holiday, forStaff }: { holiday: Holiday; forStaff: boolean }
   );
 }
 
-function MonthTable({ items, year, forStaff }: { items: (Holiday & { ymd: string })[]; year: string; forStaff: boolean }) {
+function MonthTable({ items, year, forStaff, onlyMonthsWithHolidays = false }: {
+  items: (Holiday & { ymd: string })[];
+  year: string;
+  forStaff: boolean;
+  onlyMonthsWithHolidays?: boolean;
+}) {
+  const months = holidayYearTable(items, year).filter((m) => !onlyMonthsWithHolidays || m.rows.length > 0);
+  if (months.length === 0) return <p className="text-sm text-muted-foreground">No special holidays in {year}.</p>;
   return (
     <div className="overflow-x-auto">
       <table className={TABLE}>
@@ -51,7 +58,7 @@ function MonthTable({ items, year, forStaff }: { items: (Holiday & { ymd: string
             <th scope="col">Festival / Public Holiday</th>
           </tr>
         </thead>
-        {holidayYearTable(items, year).map(({ month, rows }) => (
+        {months.map(({ month, rows }) => (
           <tbody key={month}>
             {rows.length === 0 ? (
               <tr>
@@ -157,7 +164,7 @@ export function HolidaySheet({ holidays, year, onYearChange, forStaff = false }:
 
         <Card className="min-w-0">
           <CardHeader><CardTitle className="text-base">Special Holidays</CardTitle></CardHeader>
-          <CardContent><MonthTable items={special} year={year} forStaff={forStaff} /></CardContent>
+          <CardContent><MonthTable items={special} year={year} forStaff={forStaff} onlyMonthsWithHolidays /></CardContent>
         </Card>
       </div>
     </div>

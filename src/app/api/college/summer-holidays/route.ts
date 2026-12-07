@@ -4,7 +4,8 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { recentAcademicSessions } from "@/lib/college/academicSession";
+import { istDateKey } from "@/lib/attendance/istTime";
+import { recentCalendarYears } from "@/lib/college/holidayYearTable";
 import type { SummerHoliday } from "@/types";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -14,8 +15,8 @@ function parseDate(dateStr: string): Date {
   return new Date(y, m - 1, d);
 }
 
-// One continuous break period per academic year (doc id = academicYear, so
-// setting it again for the same year overwrites rather than duplicates) -
+// One continuous break period per year (doc id = `academicYear`, which holds the calendar year, e.g. "2026"; older
+// records "2025-26"), so setting it again for the same year replaces rather than duplicates -
 // see SummerHoliday's own doc-comment. Read is open to every role that can
 // apply for leave (SummerHolidayBanner.tsx fetches this once for the whole
 // dashboard shell), same role list as holidays/route.ts GET.
@@ -46,7 +47,7 @@ export async function GET() {
 }
 
 // College Office only (not Principal/VP, unlike the single-date Holidays
-// list) - sets/updates the one range for a given academic year.
+// list) - sets/updates the one range for a given year.
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("ACADEMICS", "COLLEGE_OFFICE");
@@ -57,10 +58,13 @@ export async function POST(request: Request) {
     const toDateStr = body.toDate?.trim();
 
     if (!academicYear || !fromDateStr || !toDateStr || !DATE_RE.test(fromDateStr) || !DATE_RE.test(toDateStr)) {
-      return NextResponse.json({ error: "academicYear, fromDate and toDate (YYYY-MM-DD) are required" }, { status: 400 });
+      return NextResponse.json({ error: "Enter the year, From date and To date." }, { status: 400 });
     }
-    if (!recentAcademicSessions().includes(academicYear)) {
-      return NextResponse.json({ error: "Invalid academic year" }, { status: 400 });
+    if (!recentCalendarYears(istDateKey()).includes(academicYear)) {
+      return NextResponse.json({ error: "Select a valid year." }, { status: 400 });
+    }
+    if (!fromDateStr.startsWith(`${academicYear}-`)) {
+      return NextResponse.json({ error: "From date must be in the selected year." }, { status: 400 });
     }
     if (toDateStr < fromDateStr) {
       return NextResponse.json({ error: "To date cannot be before From date" }, { status: 400 });
@@ -84,6 +88,12 @@ export async function POST(request: Request) {
       updatedAt: now,
       ...(existing.exists ? {} : { createdAt: now }),
     }, { merge: true });
+
+    // One vacation per year: drop one saved for the same year under another id (older "2025-26" records).
+    const all = await docRef.parent.get();
+    await Promise.all(all.docs
+      .filter((d) => d.id !== docRef.id && d.data().fromDate?.toDate().getFullYear() === Number(academicYear))
+      .map((d) => d.ref.delete()));
 
     return NextResponse.json({ id: academicYear });
   } catch (err) {
