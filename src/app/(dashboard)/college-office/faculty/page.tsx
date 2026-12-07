@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Wallet, Share2, Mail, Upload } from "lucide-react";
+import { Wallet, Share2, Mail, Upload, Briefcase } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { DESIGNATION_LABELS } from "@/types";
 import type { FacultyMember, Designation } from "@/types";
 
-import { ResearchMatchChips, SeatBadges } from "@/components/faculty/facultyListCells";
+import { OfficeOnlyBadge, ResearchMatchChips, SeatBadges } from "@/components/faculty/facultyListCells";
 import { ResearchAreaFilter } from "@/components/faculty/ResearchAreaFilter";
 import { filterByResearchArea } from "@/lib/faculty/researchAreas";
 
@@ -75,6 +75,7 @@ export default function CollegeOfficeFacultyPage() {
         <div className="space-y-0.5">
           <p className="text-sm">{DESIGNATION_LABELS[row.designation as Designation] ?? (row.designation as string)}</p>
           <SeatBadges row={row} />
+          <OfficeOnlyBadge row={row} />
           <ResearchMatchChips row={row} />
         </div>
       ),
@@ -115,6 +116,9 @@ export default function CollegeOfficeFacultyPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <LoadButton dirty={false} loading={isLoading} onClick={() => { setIsLoading(true); setRefreshKey((k) => k + 1); }} />
+            <Button variant="outline" asChild>
+              <Link href="/college-office/faculty/office-only"><Briefcase className="mr-2 h-4 w-4" />Office-Only Faculty</Link>
+            </Button>
             <Button variant="outline" asChild>
               <Link href="/college-office/faculty/college-email-import"><Upload className="mr-2 h-4 w-4" />Bulk Update College Emails</Link>
             </Button>

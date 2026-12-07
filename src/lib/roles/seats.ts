@@ -1,3 +1,4 @@
+import { ACADEMIC_SEAT_ROLES, officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { getAdminAuth } from "@/lib/firebase/admin";
 import { notify } from "@/lib/notify";
@@ -224,6 +225,11 @@ export async function assignSeat(
     // guards a NEW appointment - vacating, or leaving an existing holder in place, never reaches here).
     const block = await seatBlockReason(db, collegeId, input.uid, u.name);
     if (block) throw new SeatError(block.message, block.status);
+    // Office-Only Faculty hold no academic post (HOD, Dean Academics) - office posts are fine (lib/faculty/officeOnly.ts).
+    if (ACADEMIC_SEAT_ROLES.includes(seat.role)) {
+      const officeOnly = await officeOnlyBlock(db, collegeId, { uid: input.uid, name: u.name });
+      if (officeOnly) throw new SeatError(officeOnly, 409);
+    }
     newHolder = { uid: input.uid, name: u.name ?? "Unknown" };
   }
 

@@ -260,3 +260,45 @@ export async function addGovtReceived(db: Db, c: string, rows: { accountId: stri
   }
   return done;
 }
+
+/** One student's row on a government receipt (feeGovtCredits.rows). A wrong entry is reversed, never deleted. */
+export interface GovtCreditRow { accountId: string; rollNumber: string; amount: number; /** Government instalment the money is for (1..12); absent on releases recorded before instalments. */ instalment?: number; reversed?: { at: string; byName: string; reason: string } }
+export interface GovtCredit { academicYear: string; receivedOn: string; reference: string; scheme: string; total: number; reversedTotal?: number; rows: GovtCreditRow[]; accountIds?: string[]; createdAt: string; byName: string; excessReason?: string }
+
+/** Every government release recorded for one fee account, newest first (Scholarship Cell > a student's history). */
+export async function govtReleasesFor(db: Db, c: string, account: Pick<StudentFeeAccount, "id" | "academicYear">) {
+  const refs = feeRefs(db, c);
+  const snap = await refs.govtCredits.where("accountIds", "array-contains", account.id).get();
+  return snap.docs.flatMap((d) => {
+    const v = d.data() as GovtCredit;
+    return v.rows.filter((r) => r.accountId === account.id).map((r) => ({
+      creditId: d.id, receivedOn: v.receivedOn, reference: v.reference, scheme: v.scheme, amount: r.amount, instalment: r.instalment ?? null,
+      createdAt: v.createdAt, byName: v.byName, reversed: r.reversed ?? null,
+    }));
+  }).sort((a, b) => b.receivedOn.localeCompare(a.receivedOn) || b.createdAt.localeCompare(a.createdAt));
+}
+
+/** Reverses one student's row of a government receipt (entered by mistake): the row is kept and marked reversed,
+ *  the account's govtReceived goes down by it - both in one transaction. */
+export async function reverseGovtRelease(db: Db, c: string, input: { creditId: string; accountId: string; reason: string; byName: string }) {
+  const refs = feeRefs(db, c);
+  const creditRef = refs.govtCredits.doc(input.creditId);
+  const accountRef = refs.accounts.doc(input.accountId);
+  return db.runTransaction(async (tx) => {
+    const [cs, as] = await Promise.all([tx.get(creditRef), tx.get(accountRef)]);
+    if (!cs.exists) throw new FeeError("Government receipt not found. It may have been deleted.", 404);
+    if (!as.exists) throw new FeeError("Fee account not found. It may have been deleted.", 404);
+    const credit = cs.data() as GovtCredit;
+    const a = as.data() as StudentFeeAccount;
+    const i = credit.rows.findIndex((r) => r.accountId === input.accountId);
+    if (i < 0) throw new FeeError("This student is not on that government receipt.", 404);
+    const row = credit.rows[i];
+    if (row.reversed) throw new FeeError("This release was already reversed.", 409);
+    const at = new Date().toISOString();
+    const rows = credit.rows.map((r, k) => (k === i ? { ...r, reversed: { at, byName: input.byName, reason: input.reason } } : r));
+    tx.update(creditRef, { rows, reversedTotal: (credit.reversedTotal ?? 0) + row.amount });
+    const govtReceived = Math.max(0, (a.govtReceived ?? 0) - row.amount);
+    tx.set(accountRef, { ...a, govtReceived, rev: a.rev + 1, updatedAt: at, updatedByName: input.byName, history: step(a, at, input.byName, "GOVT_RELEASE_REVERSED", `Rs. ${row.amount} (${input.creditId}): ${input.reason}`) });
+    return { amount: row.amount, govtReceived, govtShare: a.govtShare, rollNumber: a.rollNumber, name: a.name };
+  });
+}

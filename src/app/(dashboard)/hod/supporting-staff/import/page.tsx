@@ -41,9 +41,10 @@ export default function HodSupportingStaffImportPage() {
   // Rows import into the HOD's own department, so offer only the designations open to it.
   const ownDepartment = useMyDepartments()[0] ?? "";
   useEffect(() => {
+    if (!ownDepartment) return;
     void (async () => {
       try {
-        const res = await fetch(`/api/college/designations?category=TECHNICAL${ownDepartment ? `&department=${encodeURIComponent(ownDepartment)}` : ""}`);
+        const res = await fetch(`/api/college/designations?category=TECHNICAL&department=${encodeURIComponent(ownDepartment)}`);
         const data = await res.json() as { items?: DesignationCatalogItem[] };
         setDesignationOptions((data.items ?? []).filter((d) => d.isActive).map((d) => d.name));
       } catch {

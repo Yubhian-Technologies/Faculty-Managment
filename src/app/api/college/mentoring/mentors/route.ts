@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
+import { officeOnlySetOrNone } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { editableDepartmentNames, facultyManageableDepartmentNames } from "@/lib/departments/scope";
@@ -101,7 +102,10 @@ export async function GET(request: Request) {
 
     // With ?sectionId=, the faculty who teach that class are flagged: they are the natural mentors.
 
+    // Office-Only Faculty don't mentor (lib/faculty/officeOnly.ts) - left out of the picker.
+    const officeOnly = await officeOnlySetOrNone(db, session.collegeId);
     const mentors: MentorOption[] = [...byUid.values()]
+      .filter((m) => m.uid === session.uid || !officeOnly.uids.has(m.uid))
       .map((m) => ({
         ...m,
         menteeCount: countByUid.get(m.uid) ?? 0,

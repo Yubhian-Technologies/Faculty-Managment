@@ -77,6 +77,7 @@ export default function NewHodSupportingStaffPage() {
 
   const designation = watch("designation");
   const [designationOptions, setDesignationOptions] = useState<string[]>([]);
+  const [designationsLoaded, setDesignationsLoaded] = useState(false);
 
   // The department the staff member is filed under: the HOD's own department or one of its sub-departments.
   // Sent explicitly - the server can't guess it for an HOD of several departments.
@@ -97,12 +98,20 @@ export default function NewHodSupportingStaffPage() {
 
   // Only the designations open to the chosen department (a designation can be limited to departments in Settings).
   useEffect(() => {
+    // No department yet = nothing to offer (never the whole catalog).
+    if (!department) {
+      setDesignationOptions([]);
+      setDesignationsLoaded(false);
+      if (designation) setValue("designation", "");
+      return;
+    }
     void (async () => {
       try {
-        const res = await fetch(`/api/college/designations?category=TECHNICAL${department ? `&department=${encodeURIComponent(department)}` : ""}`);
+        const res = await fetch(`/api/college/designations?category=TECHNICAL&department=${encodeURIComponent(department)}`);
         const data = await res.json() as { items?: DesignationCatalogItem[] };
         const names = (data.items ?? []).filter((d) => d.isActive).map((d) => d.name);
         setDesignationOptions(names);
+        setDesignationsLoaded(true);
         if (designation && !names.includes(designation)) setValue("designation", "");
       } catch {
         // Non-fatal - the picker just stays empty until the admin's catalog loads.
@@ -223,7 +232,7 @@ export default function NewHodSupportingStaffPage() {
     );
   }
 
-  if (!collegeTypeLoading && designationOptions.length === 0) {
+  if (!collegeTypeLoading && designationsLoaded && designationOptions.length === 0 && departmentOptions.length <= 1) {
     return (
       <div className="max-w-2xl">
         <PageHeader title="Add Supporting Staff" description="No designations have been added yet." />
@@ -324,14 +333,14 @@ export default function NewHodSupportingStaffPage() {
                   </div>
                   <div className="space-y-2">
                     <Label>Designation *</Label>
-                    <Select value={designation} onValueChange={(v) => setValue("designation", v)}>
-                      <SelectTrigger><SelectValue placeholder="Select designation" /></SelectTrigger>
+                    <Select value={designation} onValueChange={(v) => setValue("designation", v)} disabled={!department}>
+                      <SelectTrigger><SelectValue placeholder={department ? "Select designation" : "Select a department first"} /></SelectTrigger>
                       <SelectContent>
                         {designationOptions.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}
                       </SelectContent>
                     </Select>
-                    {designationOptions.length === 0 && (
-                      <p className="text-xs text-muted-foreground">No Technical designations yet - the Principal adds them under Settings &gt; Designations.</p>
+                    {department && designationsLoaded && designationOptions.length === 0 && (
+                      <p className="text-xs text-muted-foreground">No designations are assigned to this department yet - the Principal assigns them under Settings &gt; Designations.</p>
                     )}
                     {errors.designation && <p className="text-sm text-destructive">{errors.designation.message}</p>}
                   </div>

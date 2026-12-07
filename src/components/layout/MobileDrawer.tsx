@@ -23,6 +23,7 @@ import { NavFinder } from "./NavFinder";
 import { NAV_MUTED, NAV_SURFACE } from "./navTheme";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { useCustomNav } from "@/hooks/useCustomNav";
+import { useDayScholar } from "@/hooks/useDayScholar";
 import { WorkContextSwitcher } from "./WorkContextSwitcher";
 import { readOnlyNavItems } from "./readOnlyNav";
 import { LocationDeptSwitcher } from "./LocationDeptSwitcher";
@@ -59,6 +60,7 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
   const { items: contextItems, active: activeContext, contexts } = useWorkContext();
   const { collegeInfo } = useCollegeInfo();
   const { apply: applyCustomNav } = useCustomNav();
+  const { eligible: isDayScholar } = useDayScholar();
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -83,7 +85,8 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
   const shownName = nameFor("dashboardName", { uid: user.uid }, user.name);
 
   const baseNavItems = filterVisibleNavItems(contextItems, hiddenModules, hiddenItems, user.realRole, true)
-    .filter((item) => !hideSubDepartmentsLink || item.href !== "/hod/settings/sub-departments");
+    .filter((item) => !hideSubDepartmentsLink || item.href !== "/hod/settings/sub-departments")
+    .filter((item) => isDayScholar || item.href !== "/student/gate-pass"); // hostellers never see Gate Pass
   let navItems = baseNavItems;
   {
     // "My Interviews" and "Demo Session" belong to the person, not to a seat: they are offered only

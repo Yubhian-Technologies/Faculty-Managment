@@ -103,10 +103,12 @@ export async function retryMessage(messageId: string, opt: CallOptions = {}): Pr
 }
 
 /** POST /v1/messages/batch - one template to up to 50,000 numbers, each with its own variables. */
-export async function sendBatch(p: { name: string; template: string; languageCode?: string; recipients: BatchRecipient[]; idempotencyKey: string }, opt: CallOptions = {}): Promise<{ batchId: string; status: string; idempotentReplay: boolean }> {
+/** The template by its UUID (`templateId` -> `template_id`, no name lookup) when given, else by name. A JSON batch has no
+ *  channel_id - it goes out from the workspace's active WhatsApp number. */
+export async function sendBatch(p: { name: string; template: string; templateId?: string; languageCode?: string; recipients: BatchRecipient[]; idempotencyKey: string }, opt: CallOptions = {}): Promise<{ batchId: string; status: string; idempotentReplay: boolean }> {
   if (p.recipients.length < 1 || p.recipients.length > 50_000) throw new Error("A batch takes 1 to 50,000 recipients");
   const j = await treeexFetch<Record<string, unknown>>("POST", "/v1/messages/batch", {
-    name: p.name, template: p.template, ...(p.languageCode ? { language_code: p.languageCode } : {}), save_contacts: false,
+    name: p.name, ...(p.templateId ? { template_id: p.templateId } : { template: p.template }), ...(p.languageCode ? { language_code: p.languageCode } : {}), save_contacts: false,
     recipients: p.recipients.map((r) => ({ to: r.to, ...(r.name ? { name: r.name } : {}), variables: r.variables })),
   }, { ...opt, idempotencyKey: p.idempotencyKey });
   return { batchId: str(j.batch_id), status: str(j.status), idempotentReplay: j.idempotent_replay === true };

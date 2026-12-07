@@ -16,6 +16,7 @@ import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { buildFacultyTimetablePdfHtml } from "@/lib/timetable/facultyTimetablePdf";
 import { downloadFacultyTimetableXlsx } from "@/lib/timetable/timetableExport";
+import { UpcomingSemesterTimetables } from "@/components/semester/UpcomingSemesterTimetables";
 import { WeekNavigator } from "@/components/timetable/WeekNavigator";
 import { TimetableSheetPreview } from "@/components/timetable/TimetableSheetPreview";
 import type { TeachingAssignment, TimetableSlot, DayOfWeek, CourseYearTiming, PeriodTiming, Course, Department } from "@/types";
@@ -314,6 +315,8 @@ export default function HODTeachingPage() {
         <TimetableSheetPreview html={buildSheetHtml()} title="My Time Table" />
         </>
       )}
+
+      <UpcomingSemesterTimetables />
     </div>
   );
 }

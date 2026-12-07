@@ -358,6 +358,8 @@ export interface StudentExportQuery {
   courses: string[];
   /** [] means every year. */
   years: number[];
+  /** Exact statuses (REGULAR, DETAINED, ...). Absent / [] = every status. */
+  statuses?: string[];
 }
 
 // A row cap protects against an unbounded read/response for a college with an
@@ -367,9 +369,10 @@ const EXPORT_ROW_CAP = 5000;
 
 function matchesExportFilters(
   data: FirebaseFirestore.DocumentData,
-  opts: Pick<StudentExportQuery, "search" | "courses" | "years">
+  opts: Pick<StudentExportQuery, "search" | "courses" | "years" | "statuses">
 ): boolean {
   if (opts.years.length > 0 && !opts.years.includes(Number(data.year))) return false;
+  if (opts.statuses?.length && !opts.statuses.includes(String(data.status || "REGULAR"))) return false;
   if (opts.courses.length > 0 && !opts.courses.includes(String(data.course ?? ""))) return false;
   if (opts.search) {
     const name = String(data.name ?? "").toLowerCase();

@@ -9,7 +9,7 @@ export type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
 const PHONE_DIGITS = 10;
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, onChange, onFocus, onWheel, ...props }, ref) => {
+  ({ className, type, onChange, onFocus, onWheel, onKeyDown, ...props }, ref) => {
     // Numeric fields across the app initialise to 0, so the box reads "0"
     // before anything is typed and the first keystroke appends to it ("0" +
     // "5" = "05"). Two guards, because neither covers the problem alone:
@@ -90,6 +90,13 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
               }
             : onWheel
         }
+        // Arrow Up / Down step a number box by its step (marks 7 -> 8) - a
+        // slip while moving between cells corrupts entered data. Only typing
+        // sets a value; Tab / Enter / the other arrows are untouched.
+        onKeyDown={(e) => {
+          if (type === "number" && (e.key === "ArrowUp" || e.key === "ArrowDown")) e.preventDefault();
+          onKeyDown?.(e);
+        }}
         {...props}
       />
     );

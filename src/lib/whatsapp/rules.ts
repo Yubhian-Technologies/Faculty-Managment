@@ -21,6 +21,8 @@ const STUDENT: VarKey[] = [
   { key: "studentName", label: "Student name", sample: "K. Anjali" },
   { key: "regdNo", label: "Regd. No", sample: "26BV1A01001" },
   { key: "classLabel", label: "Year, Degree and Semester", sample: "I Year B.Tech, Semester I" },
+  { key: "classShort", label: "Class, short (I B.Tech-I Sem.)", sample: "I B.Tech-I Sem." },
+  { key: "classSection", label: "Class and section, short (I B.Tech-I Sem.- CSE-A)", sample: "I B.Tech-I Sem.- CSE-A" },
   { key: "section", label: "Section", sample: "CSE-A" },
 ];
 const COLLEGE: VarKey = { key: "collegeName", label: "Institution name", sample: "Vishnu Women's University" };
@@ -76,10 +78,33 @@ export const DEFAULT_TEMPLATES: Record<MessageKind, { template: string; language
   MONTHLY_STATEMENT: { template: "monthly_attendance_statement", languageCode: "en", variables: ["studentName", "regdNo", "classLabel", "section", "monthAttended", "monthHeld", "monthLabel", "monthPct", "semesterPct", "collegeName"] },
 };
 
-export interface TemplateSetting { template: string; languageCode: string; variables: string[] }
+/** One message's approved template. Per college (colleges/{c}/settings/whatsappTemplates), else the group default
+ *  (systemSettings/whatsapp). `templateId` (Treeex UUID) is what is sent when set - no name lookup in the workspace;
+ *  `channelId` is used by the test send (a bulk send goes out from the workspace's active number); header / body /
+ *  footer are the approved text, for the preview only (WhatsApp sends its approved copy). */
+export interface TemplateSetting {
+  template: string; languageCode: string; variables: string[];
+  templateId?: string; channelId?: string; header?: string; body?: string; footer?: string;
+}
 export type TemplateSettings = Partial<Record<MessageKind, TemplateSetting>>;
 
 const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The approved text with values filled in (the preview). */
+export function renderTemplateBody(body: string, vars: string[]): string {
+  return body.replace(/\{\{(\d{1,2})\}\}/g, (_, n: string) => vars[Number(n) - 1] ?? `{{${n}}}`);
+}
+
+/** The approved Period-wise Absence Alert text as registered (VWU) - "Use Approved VWU Template" fills it. */
+export const VWU_TEMPLATE_TEXT: Partial<Record<MessageKind, { template: string; header: string; body: string; footer: string }>> = {
+  ABSENT_TODAY: {
+    template: "period_wise_absence_alert_v1",
+    header: "Daily Attendance Alert",
+    footer: "This is an automated message.",
+    body: "Dear Parent,\n\nThis is to inform you that your ward {{1}} (Regd. No: {{2}}), {{3}}, Section {{4}}, was absent for {{5}} class(es) on {{6}}.\n\nAbsent periods: {{7}}\n\nKindly ensure your ward attends classes regularly. For any queries, please contact the class in-charge.\n\nRegards,\n{{8}}\n\nThank you.",
+  },
+};
 const LANGUAGE = /^[a-z]{2,3}(_[A-Z]{2})?$/;
 
 /** The Super Admin's template list, checked. Returns the problem, or the cleaned value. */
@@ -98,7 +123,26 @@ export function cleanTemplates(raw: unknown): { ok: true; value: TemplateSetting
     const bad = variables.find((v) => !allowed.has(v));
     if (bad) return { ok: false, error: `${KIND_LABEL[kind]}: "${bad}" is not a value this message can fill.` };
     if (variables.length > 10) return { ok: false, error: `${KIND_LABEL[kind]}: at most 10 variables.` };
-    value[kind] = { template, languageCode, variables };
+    const opt = (k: string, max: number) => String((t as Record<string, unknown>)[k] ?? "").trim().slice(0, max);
+    const templateId = opt("templateId", 64).toLowerCase();
+    const channelId = opt("channelId", 64).toLowerCase();
+    if (templateId && !UUID.test(templateId)) return { ok: false, error: `${KIND_LABEL[kind]}: the Template ID must be the template's UUID from Treeex (Templates).` };
+    if (channelId && !UUID.test(channelId)) return { ok: false, error: `${KIND_LABEL[kind]}: the Channel ID must be the channel's UUID from Treeex (Channels).` };
+    const header = opt("header", 60);
+    const footer = opt("footer", 60);
+    const body = String((t as Record<string, unknown>).body ?? "").replace(/\r\n/g, "\n").trim().slice(0, 1024);
+    if (body) {
+      const n = variables.length;
+      const used = Math.max(0, ...[...body.matchAll(/\{\{(\d{1,2})\}\}/g)].map((m) => Number(m[1])));
+      if (used > n) return { ok: false, error: `${KIND_LABEL[kind]}: the message text uses up to {{${used}}}, but only ${n} value${n === 1 ? " is" : "s are"} chosen.` };
+      const missing = Array.from({ length: n }, (_, i) => i + 1).filter((i) => !body.includes(`{{${i}}}`));
+      if (missing.length) return { ok: false, error: `${KIND_LABEL[kind]}: the message text must contain {{1}} to {{${n}}} as approved - missing ${missing.map((i) => `{{${i}}}`).join(", ")}.` };
+    }
+    value[kind] = {
+      template, languageCode, variables,
+      ...(templateId ? { templateId } : {}), ...(channelId ? { channelId } : {}),
+      ...(header ? { header } : {}), ...(body ? { body } : {}), ...(footer ? { footer } : {}),
+    };
   }
   return { ok: true, value };
 }
@@ -116,7 +160,39 @@ export interface KindSetting {
   days?: number;
   /** MONTHLY_STATEMENT: day of the month it goes (for the previous month). */
   dayOfMonth?: number;
+  /** Who it goes to: course names, years, departments (each empty = all). A student must match every list set. */
+  audience?: Audience;
   lastRunDate?: string;
+}
+
+/** The College Admin's "Send To" for one message: Course (name), Year, Department - each empty = every one. */
+export interface Audience { courses: string[]; years: number[]; departments: string[] }
+export const EMPTY_AUDIENCE: Audience = { courses: [], years: [], departments: [] };
+
+export function cleanAudience(raw: unknown): Audience {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const strs = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map((x) => String(x ?? "").trim()).filter((x) => x && x.length <= 120))].slice(0, 60);
+  const years = [...new Set((Array.isArray(r.years) ? r.years : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 6))].sort();
+  return { courses: strs(r.courses), years, departments: strs(r.departments) };
+}
+
+/** Is this student / section one the message goes to? `departments` = the student's department (and secondary one). */
+export function inAudience(a: Audience | undefined, who: { course?: string | null; year?: number | null; departments: (string | null | undefined)[] }): boolean {
+  if (!a) return true;
+  const norm = (x: string | null | undefined) => (x ?? "").trim().toUpperCase().replace(/\s+/g, " ");
+  if (a.courses.length && !a.courses.map(norm).includes(norm(who.course))) return false;
+  if (a.years.length && !a.years.includes(Number(who.year))) return false;
+  if (a.departments.length) {
+    const want = new Set(a.departments.map(norm));
+    if (!who.departments.some((d) => d && want.has(norm(d)))) return false;
+  }
+  return true;
+}
+
+/** "B.Tech · Years 1, 2 · CSE, ECE" - or "All students". */
+export function audienceLabel(a: Audience | undefined): string {
+  if (!a || (!a.courses.length && !a.years.length && !a.departments.length)) return "All students";
+  return [a.courses.join(", "), a.years.length ? `Year ${a.years.join(", ")}` : "", a.departments.join(", ")].filter(Boolean).join(" · ");
 }
 export type CollegeWhatsappSettings = { recipients: Recipients } & Record<MessageKind, KindSetting>;
 
@@ -148,6 +224,7 @@ export function readCollegeSettings(raw: unknown): CollegeWhatsappSettings {
       } : {}),
       ...(k === "CONSECUTIVE_ABSENCE" ? { days: inRange(s.days, 2, 15) ? int(s.days) : d.days } : {}),
       ...(k === "MONTHLY_STATEMENT" ? { dayOfMonth: inRange(s.dayOfMonth, 1, 28) ? int(s.dayOfMonth) : d.dayOfMonth } : {}),
+      audience: cleanAudience(s.audience),
       ...(typeof s.lastRunDate === "string" ? { lastRunDate: s.lastRunDate } : {}),
     };
   };
@@ -177,10 +254,10 @@ export function cleanCollegeSettings(raw: unknown): { ok: true; value: { recipie
     ok: true,
     value: {
       recipients: (raw as { recipients?: unknown }).recipients === "PARENT_AND_STUDENT" ? "PARENT_AND_STUDENT" : "PARENT",
-      ABSENT_TODAY: { enabled: a.enabled === true, time: String(a.time), minAbsentPeriods: int(a.minAbsentPeriods) },
-      CONSECUTIVE_ABSENCE: { enabled: c.enabled === true, time: String(c.time), days: int(c.days) },
-      LOW_ATTENDANCE: { enabled: l.enabled === true, time: String(l.time), day: int(l.day), threshold: int(l.threshold) },
-      MONTHLY_STATEMENT: { enabled: m.enabled === true, time: String(m.time), dayOfMonth: int(m.dayOfMonth) },
+      ABSENT_TODAY: { enabled: a.enabled === true, time: String(a.time), minAbsentPeriods: int(a.minAbsentPeriods), audience: cleanAudience(a.audience) },
+      CONSECUTIVE_ABSENCE: { enabled: c.enabled === true, time: String(c.time), days: int(c.days), audience: cleanAudience(c.audience) },
+      LOW_ATTENDANCE: { enabled: l.enabled === true, time: String(l.time), day: int(l.day), threshold: int(l.threshold), audience: cleanAudience(l.audience) },
+      MONTHLY_STATEMENT: { enabled: m.enabled === true, time: String(m.time), dayOfMonth: int(m.dayOfMonth), audience: cleanAudience(m.audience) },
     },
   };
 }
@@ -253,6 +330,32 @@ export function classLabelOf(year: number, courseName: string, semesterInYear?: 
   const y = `${ROMAN[year] ?? year} Year`;
   return [`${y}${courseName ? ` ${courseName}` : ""}`, semesterInYear ? `Semester ${ROMAN[semesterInYear] ?? semesterInYear}` : ""].filter(Boolean).join(", ");
 }
+
+/** Short degree names by course code (Course Catalog code) or full name: BTECH / "Bachelor of Technology" -> "B.Tech". */
+const DEGREE_SHORT: Record<string, string> = {
+  BTECH: "B.Tech", MTECH: "M.Tech", BE: "B.E", ME: "M.E", MBA: "MBA", MCA: "MCA", BBA: "BBA", BCA: "BCA", BSC: "B.Sc", MSC: "M.Sc",
+  BCOM: "B.Com", MCOM: "M.Com", BA: "B.A", MA: "M.A", BPHARM: "B.Pharm", MPHARM: "M.Pharm", PHARMD: "Pharm.D", BARCH: "B.Arch", PHD: "Ph.D", DIPLOMA: "Diploma",
+};
+const DEGREE_BY_NAME: Record<string, string> = {
+  "BACHELOR OF TECHNOLOGY": "B.Tech", "MASTER OF TECHNOLOGY": "M.Tech", "BACHELOR OF ENGINEERING": "B.E", "MASTER OF ENGINEERING": "M.E",
+  "MASTER OF BUSINESS ADMINISTRATION": "MBA", "MASTER OF COMPUTER APPLICATIONS": "MCA", "BACHELOR OF BUSINESS ADMINISTRATION": "BBA",
+  "BACHELOR OF COMPUTER APPLICATIONS": "BCA", "BACHELOR OF SCIENCE": "B.Sc", "MASTER OF SCIENCE": "M.Sc", "BACHELOR OF COMMERCE": "B.Com",
+  "MASTER OF COMMERCE": "M.Com", "BACHELOR OF PHARMACY": "B.Pharm", "MASTER OF PHARMACY": "M.Pharm", "DOCTOR OF PHARMACY": "Pharm.D",
+};
+export function degreeShort(code: string, name: string): string {
+  const k = String(code ?? "").toUpperCase().replace(/[^A-Z]/g, "");
+  if (DEGREE_SHORT[k]) return DEGREE_SHORT[k];
+  const byName = DEGREE_BY_NAME[String(name ?? "").trim().toUpperCase().replace(/\s+/g, " ")];
+  return byName ?? (String(code ?? "").trim() || String(name ?? "").trim());
+}
+/** "I B.Tech-I Sem." - year of study, short degree, semester of that year when known. */
+export function classShortOf(year: number, degree: string, semesterInYear?: number | null): string {
+  const y = year ? `${ROMAN[year] ?? year}` : "";
+  const base = [y, degree].filter(Boolean).join(" ");
+  return semesterInYear ? `${base}-${ROMAN[semesterInYear] ?? semesterInYear} Sem.` : base;
+}
+/** "I B.Tech-I Sem.- CSE-A" (the college's own way of writing a class and section). */
+export const classSectionOf = (short: string, section: string) => (section ? (short ? `${short}- ${section}` : section) : short);
 
 /**
  * The student's current run of whole days absent, ending on the latest class day: `days` are the section's class

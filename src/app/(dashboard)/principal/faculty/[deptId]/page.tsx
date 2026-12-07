@@ -17,7 +17,7 @@ import { Avatar } from "@/components/shared/Avatar";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { ExportFacultyDialog } from "@/components/faculty/ExportFacultyDialog";
 import { ResumeSectionsDialog } from "@/components/faculty/ResumeSectionsDialog";
-import { FacultyDesignationCell, FacultyExperienceCell, FacultyStatusCell, JoiningLine, type FacultyListRow } from "@/components/faculty/facultyListCells";
+import { FacultyDesignationCell, FacultyExperienceCell, FacultyStatusCell, JoiningLine, OfficeOnlyBadge, type FacultyListRow } from "@/components/faculty/facultyListCells";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { useFacultyListFilters } from "@/components/faculty/FacultyListFilters";
 import { toast } from "@/hooks/useToast";
@@ -283,6 +283,7 @@ function PrincipalDepartmentFacultyContent() {
           <Avatar name={shownName(row)} photoUrl={row.profilePhotoUrl} size="sm" className="mt-0.5" />
           <div className="space-y-0.5 min-w-0">
             <p className="font-medium leading-tight">{shownName(row)}</p>
+            <OfficeOnlyBadge row={row} />
             <p className="text-xs text-muted-foreground">ID: {row.employeeId}</p>
             <JoiningLine row={row} />
           </div>

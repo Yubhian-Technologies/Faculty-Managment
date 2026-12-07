@@ -20,7 +20,7 @@ import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
 import { sectionDisplayLabel, departmentCode } from "@/lib/sections/sectionLabel";
 import { deriveHodScope, buildCourseGroups, managerEffectiveYears, feederOnlyYears } from "@/lib/departments/hodScope";
-import { matchesCurrentSemester } from "@/lib/college/semester";
+import { matchesCurrentSemester, defaultPrepareSemester } from "@/lib/college/semester";
 import { departmentPickNames } from "@/lib/departments/subjectCoverage";
 import { assignmentsForFilter } from "@/lib/teaching/assignmentView";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
@@ -335,7 +335,7 @@ const effectiveSemester = semesterOptions.length === 0
      ? null
      : selectedSemester != null && semesterOptions.includes(selectedSemester)
        ? selectedSemester
-       : semesterOptions[0];
+       : (defaultPrepareSemester(timings, semesterOptions) ?? semesterOptions[0]);
 
   // Whether `subjects` above can be trusted as this course-year's FINAL
   // list rather than the interim unfiltered one ensureCourseYearData seeds

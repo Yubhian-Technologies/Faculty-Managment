@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { createAssignmentWithSlots } from "@/lib/teaching/createAssignment";
@@ -26,6 +27,7 @@ import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { countStudentsOfDepartment } from "@/lib/students/countStudents";
 import { assignmentSemesterClassifier, loadSemester } from "@/lib/teaching/assignmentSemester";
 import { classRunsOn } from "@/lib/college/semesterPhase";
+import { fromStored, istDay } from "@/lib/college/semesterDates";
 
 export async function GET(request: Request) {
   try {
@@ -61,6 +63,9 @@ export async function GET(request: Request) {
     // works (see currentWeekDateKeys). Omitted keeps the previous "this
     // calendar week" default.
     const weekParam = searchParams.get("week");
+    // Faculty view only: instead of the running semester's week, the slots of a semester whose class work has not
+    // started yet (each carries `upcomingFrom`, its Class-Work Start). Nothing is filtered by week / lab dates.
+    const upcomingOnly = searchParams.get("upcoming") === "1";
 
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
@@ -209,11 +214,21 @@ export async function GET(request: Request) {
       }
       // A semester the caller explicitly picked (the Teaching Load semester
       // filter) wins over today's date, so browsing another semester shows its slots.
-      const ownSlots = rawOwnSlots.filter((s) =>
-        requestedSemester != null && Number.isFinite(requestedSemester)
-          ? matchesCurrentSemester(s.semester, requestedSemester)
-          : matchesCurrentSemester(s.semester, semesterByCourseYear.get(`${s.courseId} ${s.year}`) ?? null)
-      );
+      const today = istDay(new Date());
+      const upcomingStart = (s: TimetableSlot): string | null => {
+        if (s.semester == null) return null;
+        const ay = (s as { academicYear?: string | null }).academicYear;
+        const e = fromStored(timingByCourseYear.get(`${s.courseId} ${s.year}`)?.semesters)
+          .find((x) => x.semester === s.semester && (!ay || !x.academicYear || x.academicYear === ay));
+        return e && e.classWorkStart > today ? e.classWorkStart : null;
+      };
+      const ownSlots = upcomingOnly
+        ? rawOwnSlots.flatMap((s) => { const from = upcomingStart(s); return from ? [{ ...s, upcomingFrom: from }] : []; })
+        : rawOwnSlots.filter((s) =>
+            requestedSemester != null && Number.isFinite(requestedSemester)
+              ? matchesCurrentSemester(s.semester, requestedSemester)
+              : matchesCurrentSemester(s.semester, semesterByCourseYear.get(`${s.courseId} ${s.year}`) ?? null)
+          );
 
       // The displayed week's approved-leave substitutions - both directions:
       // mark this faculty's own slots that are being covered by someone
@@ -225,7 +240,7 @@ export async function GET(request: Request) {
       // Only ever the week actually being viewed (weekParam, defaulting to
       // this week) - a substitution dated for a different week simply isn't
       // in this set, so it never shows up under the wrong day.
-      const substitutions = await getActiveSubstitutionsForDates(db, session.collegeId, currentWeekDateKeys(weekParam ?? undefined));
+      const substitutions = upcomingOnly ? [] : await getActiveSubstitutionsForDates(db, session.collegeId, currentWeekDateKeys(weekParam ?? undefined));
       const substitutionBySlotId = new Map(substitutions.map((s) => [s.timetableSlotId, s]));
       timetableSlots = ownSlots.map((s) => {
         const sub = substitutionBySlotId.get(s.id);
@@ -326,7 +341,7 @@ export async function GET(request: Request) {
     // A lab's faculty teach it on their own dates (set by the section's faculty incharge). In a
     // faculty's Teaching Load, a lab does not show on days outside their dates, and not at all in a
     // week that has none of them.
-    if (isFacultyView) {
+    if (isFacultyView && !upcomingOnly) {
       const weekDates = currentWeekDateKeys(weekParam ?? undefined);
       const dayIndex: Record<string, number> = { MON: 0, TUE: 1, WED: 2, THU: 3, FRI: 4, SAT: 5 };
       const labWindows = await loadLabWindows(
@@ -436,6 +451,12 @@ export async function POST(request: Request) {
 
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
+
+    // Office-Only Faculty take no classes (lib/faculty/officeOnly.ts). A past (history) row is only a record - allowed.
+    if (!body.isPast) {
+      const officeOnly = await officeOnlyBlock(db, session.collegeId, { facultyId });
+      if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
+    }
 
     if (courseId && sectionId) {
       const [courseSnap, sectionSnap, subjectSnap] = await Promise.all([

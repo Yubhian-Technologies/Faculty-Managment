@@ -62,10 +62,10 @@ export function StatusBadge({
 
 export const formatRange = (from: string, to: string) =>
   from === to ? from : `${from} → ${to}`;
-export const formatPeriods = (p: "ALL" | number[]) =>
-  p === "ALL"
+export const formatPeriods = (p: "ALL" | number[], byDate?: Record<string, "ALL" | number[]>) =>
+  (p === "ALL"
     ? "All periods"
-    : `Period${p.length > 1 ? "s" : ""} ${p.join(", ")}`;
+    : `Period${p.length > 1 ? "s" : ""} ${p.join(", ")}`) + (byDate && new Set(Object.values(byDate).map((v) => JSON.stringify(v))).size > 1 ? " (varies by day)" : "");
 
 // Loading placeholder shared by every list so module screens load consistently.
 export function ListSkeleton({ rows = 3 }: { rows?: number }) {

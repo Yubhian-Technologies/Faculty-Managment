@@ -78,7 +78,10 @@ export async function PATCH(
       if (departmentNames.length && existing.category !== "TECHNICAL") {
         return NextResponse.json({ error: "Only Supporting Staff designations can be limited to departments" }, { status: 400 });
       }
-      updates.departmentNames = departmentNames; // [] = every department
+      if (existing.category === "TECHNICAL" && !departmentNames.length) {
+        return NextResponse.json({ error: "Select at least one department for this designation." }, { status: 400 });
+      }
+      updates.departmentNames = departmentNames;
     }
 
     await ref.update(updates);

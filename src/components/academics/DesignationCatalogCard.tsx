@@ -31,7 +31,7 @@ const TITLE_BY_CATEGORY: Record<DesignationCategory, string> = {
 };
 const DESCRIPTION_BY_CATEGORY: Record<DesignationCategory, string> = {
   FACULTY: "The job titles Faculty can be added/hired under - departments only select from these. Tag one as a Professor/Associate/Assistant Professor cadre to keep AICTE cadre-ratio reporting working even with a custom title.",
-  TECHNICAL: "Define the designations available for supporting staff. Departments can select from these predefined options.",
+  TECHNICAL: "Define the designations available for supporting staff and the departments each one is assigned to. A department can select only the designations assigned to it.",
   NON_TECHNICAL: "The job titles Non-Technical Staff can be added under.",
 };
 
@@ -39,7 +39,7 @@ function DepartmentPicker({ all, value, onChange }: { all: string[]; value: stri
   if (all.length === 0) return null;
   return (
     <div className="basis-full space-y-1.5">
-      <Label className="text-xs">Departments (none ticked = all departments)</Label>
+      <Label className="text-xs">Departments *</Label>
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         {all.map((n) => (
           <label key={n} className="flex items-center gap-1.5 text-xs">
@@ -109,6 +109,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
   async function addItem() {
     const name = newDraft.name.trim();
     if (!name) { toast({ variant: "destructive", title: "Enter a designation name" }); return; }
+    if (category === "TECHNICAL" && !newDraft.departments.length) { toast({ variant: "destructive", title: "Select at least one department" }); return; }
     setIsAdding(true);
     try {
       const res = await fetch("/api/college/designations", {
@@ -143,6 +144,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
   async function saveEdit(id: string) {
     const name = editDraft.name.trim();
     if (!name) { toast({ variant: "destructive", title: "Enter a designation name" }); return; }
+    if (category === "TECHNICAL" && !editDraft.departments.length) { toast({ variant: "destructive", title: "Select at least one department" }); return; }
     setBusyId(id);
     try {
       const res = await fetch(`/api/college/designations/${id}`, {
@@ -298,7 +300,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
                         </p>
                         {category === "TECHNICAL" && (
                           <p className="text-xs text-muted-foreground">
-                            {item.departmentNames?.length ? `Only for: ${item.departmentNames.join(", ")}` : "All departments"}
+                            {item.departmentNames?.length ? `Only for: ${item.departmentNames.join(", ")}` : "No department assigned - not offered to any department"}
                           </p>
                         )}
                         {item.cadre && (

@@ -1,3 +1,4 @@
+import { narrowToActiveHodDepartment } from "@/lib/roles/activeHodDepartment";
 import { activeDelegatedRoles } from "@/lib/leave/roleDelegation";
 import type { Firestore } from "firebase-admin/firestore";
 
@@ -40,7 +41,10 @@ export async function resolveHodDepartments(db: Firestore, collegeId: string, ui
     // Plus the departments of any HOD seat handed to this person for the
     // delegator's leave (see lib/leave/roleDelegation.ts).
     const delegated = (await activeDelegatedRoles(db, collegeId, uid)).departments;
-    return Array.from(new Set([...names, ...delegated].map((n) => n.trim()).filter(Boolean)));
+    const all = Array.from(new Set([...names, ...delegated].map((n) => n.trim()).filter(Boolean)));
+    // Heading several departments (a College Admin heads every one; a handover adds one): the "Working as" pick
+    // narrows to that department, as every other HOD page does - never widens (lib/roles/activeHodDepartment.ts).
+    return narrowToActiveHodDepartment(uid, all);
   } catch {
     return [];
   }

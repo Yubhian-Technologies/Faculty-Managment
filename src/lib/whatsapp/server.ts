@@ -9,7 +9,7 @@ import { indexDashSessions, studentFigures, addDays, type DashSession } from "@/
 import { toDate } from "@/lib/utils";
 import { getBatch, sendBatch, TreeexError, type BatchRecipient } from "./treeex";
 import {
-  absenceStreak, absentPeriodLine, absentToday, buildVariables, classLabelOf, cleanTemplates, dmyOf, dueNow, KIND_LABEL, MESSAGE_KINDS, pctNumber, previousMonth, readCollegeSettings, recipientNumbers,
+  absenceStreak, absentPeriodLine, inAudience, type Audience, absentToday, buildVariables, classLabelOf, classSectionOf, classShortOf, cleanTemplates, degreeShort, dmyOf, dueNow, KIND_LABEL, MESSAGE_KINDS, pctNumber, previousMonth, readCollegeSettings, recipientNumbers,
   type AbsentSession, type CollegeWhatsappSettings, type ContactFields, type MessageKind, type TemplateSetting, type TemplateSettings,
 } from "./rules";
 import type { StudentAttendanceSession, StudentRecord } from "@/types";
@@ -24,16 +24,66 @@ type Db = Firestore;
 export const templatesRef = (db: Db) => db.collection("systemSettings").doc("whatsapp");
 export const collegeSettingsRef = (db: Db, c: string) => db.collection("colleges").doc(c).collection("settings").doc("whatsappMessages");
 export const runsCol = (db: Db, c: string) => db.collection("colleges").doc(c).collection("whatsappRuns");
+/** Who each run messaged, one doc per class (department + year + section): the HOD's WhatsApp dashboard reads its own
+ *  classes by `deptMonth` ("{department}|{YYYY-MM}", a single-field "in" query - no composite index). */
+export const runGroupsCol = (db: Db, c: string) => db.collection("colleges").doc(c).collection("whatsappRunGroups");
+export const groupKey = (g: { department: string; year: number; section: string }) => `${g.department}|${g.year}|${g.section}`;
+const maskTo = (to: string) => to.replace(/\d(?=\d{4})/g, "X");
+
+export async function writeRunGroups(db: Db, collegeId: string, runId: string, kind: MessageKind, date: string, planned: Planned[]): Promise<void> {
+  const groups = new Map<string, { department: string; year: number; section: string; students: Map<string, { studentId: string; name: string; rollNumber: string; to: string[] }> }>();
+  for (const p of planned) {
+    if (!p.group) continue;
+    const k = groupKey(p.group);
+    const g = groups.get(k) ?? { ...p.group, students: new Map() };
+    const st = g.students.get(p.studentId) ?? { studentId: p.studentId, name: p.name, rollNumber: p.rollNumber, to: [] };
+    st.to.push(maskTo(p.to));
+    g.students.set(p.studentId, st);
+    groups.set(k, g);
+  }
+  const month = date.slice(0, 7);
+  const entries = [...groups.entries()];
+  for (const part of chunk(entries, 400)) {
+    const b = db.batch();
+    for (const [k, g] of part) {
+      b.set(runGroupsCol(db, collegeId).doc(`${runId}__${k.replace(/[/]/g, "_")}`), {
+        runId, kind, date, department: g.department, year: g.year, section: g.section, deptMonth: `${g.department}|${month}`,
+        count: g.students.size, students: [...g.students.values()],
+      });
+    }
+    await b.commit();
+  }
+}
 
 export async function loadTemplates(db: Db): Promise<TemplateSettings> {
   const r = cleanTemplates((await templatesRef(db).get()).data()?.templates);
   return r.ok ? r.value : {};
 }
+
+/** A college's own templates (Super Admin > WhatsApp Templates > the college): colleges/{c}/settings/whatsappTemplates. */
+export const collegeTemplatesRef = (db: Db, c: string) => db.collection("colleges").doc(c).collection("settings").doc("whatsappTemplates");
+export async function loadCollegeTemplates(db: Db, collegeId: string): Promise<TemplateSettings> {
+  const r = cleanTemplates((await collegeTemplatesRef(db, collegeId).get()).data()?.templates);
+  return r.ok ? r.value : {};
+}
+/** What a college sends: its own template for a message, else the group default (the older all-colleges setting). */
+export function effectiveTemplates(own: TemplateSettings, group: TemplateSettings): TemplateSettings {
+  return Object.fromEntries(MESSAGE_KINDS.filter((k) => own[k] || group[k]).map((k) => [k, own[k] ?? group[k]])) as TemplateSettings;
+}
+export async function loadEffectiveTemplates(db: Db, collegeId: string, group?: TemplateSettings): Promise<TemplateSettings> {
+  const [own, g] = await Promise.all([loadCollegeTemplates(db, collegeId), group ? Promise.resolve(group) : loadTemplates(db)]);
+  return effectiveTemplates(own, g);
+}
 export async function loadCollegeSettings(db: Db, collegeId: string): Promise<CollegeWhatsappSettings> {
   return readCollegeSettings((await collegeSettingsRef(db, collegeId).get()).data());
 }
 
-export interface Planned { studentId: string; name: string; rollNumber: string; to: string; variables: string[] }
+export interface Planned {
+  studentId: string; name: string; rollNumber: string; to: string; variables: string[];
+  /** The student's class (department + year + section) - for the HOD's view of who was messaged. */
+  group?: { department: string; year: number; section: string };
+}
+const groupOf = (s: Pick<StudentRecord, "department" | "year" | "section">) => ({ department: String(s.department ?? ""), year: Number(s.year) || 0, section: String(s.section ?? "") });
 export interface RunRow {
   id: string; kind: MessageKind; date: string; status: "SENDING" | "SENT" | "FAILED" | "NOTHING_TO_SEND";
   recipients: number; students: number; noNumber: number; batchId?: string; batchStatus?: string; counts?: Record<string, number>;
@@ -48,8 +98,8 @@ const SKIP_STATUS = new Set(["DISCONTINUED", "DETAINED", "GRADUATED"]);
  * (counted within the year). Courses and timings are read once per run.
  */
 function classLabels(db: Db, collegeId: string) {
-  const courseNames = db.collection("colleges").doc(collegeId).collection("courses").select("name").get()
-    .then((snap) => new Map(snap.docs.map((d) => [d.id, String(d.get("name") ?? "")])));
+  const courses = db.collection("colleges").doc(collegeId).collection("courses").select("name", "code").get()
+    .then((snap) => new Map(snap.docs.map((d) => [d.id, { name: String(d.get("name") ?? ""), code: String(d.get("code") ?? "") }])));
   const semCache = new Map<string, Promise<number | null>>();
   const semesterInYear = (courseId: string, year: number) => {
     const k = `${courseId}|${year}`;
@@ -62,10 +112,15 @@ function classLabels(db: Db, collegeId: string) {
     }).catch(() => null));
     return semCache.get(k)!;
   };
-  return async (st: Pick<StudentRecord, "courseId" | "year" | "course">) => {
+  /** The class values for a student: classLabel ("I Year Bachelor of Technology, Semester I"), classShort
+   *  ("I B.Tech-I Sem.") and classSection ("I B.Tech-I Sem.- CSE-A"). */
+  return async (st: Pick<StudentRecord, "courseId" | "year" | "course">, section: string) => {
     const year = Number(st.year) || 0;
-    const name = (st.courseId ? (await courseNames).get(st.courseId) : "") || String(st.course ?? "");
-    return classLabelOf(year, name, st.courseId && year ? await semesterInYear(st.courseId, year) : null);
+    const course = st.courseId ? (await courses).get(st.courseId) : undefined;
+    const name = course?.name || String(st.course ?? "");
+    const sem = st.courseId && year ? await semesterInYear(st.courseId, year) : null;
+    const classShort = classShortOf(year, degreeShort(course?.code ?? "", name), sem);
+    return { classLabel: classLabelOf(year, name, sem), classShort, classSection: classSectionOf(classShort, section) };
   };
 }
 const sectionOf = (s: Pick<StudentRecord, "department" | "section">) => s.section || s.department || "";
@@ -94,16 +149,18 @@ async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: Coll
       if (!d.exists) continue;
       const stu = d.data() as StudentRecord & ContactFields;
       if (SKIP_STATUS.has(String(stu.status))) continue;
+      // The College Admin's "Send To" (course / year / department; the student's secondary department counts too).
+      if (!inAudience(s.ABSENT_TODAY.audience, { course: (stu as { course?: string }).course ?? null, year: stu.year, departments: [stu.department, (stu as { secondaryDepartment?: string }).secondaryDepartment] })) continue;
       const a = absent.get(d.id)!;
       students += 1;
       const to = recipientNumbers(stu, s.recipients);
       if (!to.length) { noNumber += 1; continue; }
       const variables = buildVariables(t.variables, {
-        studentName: stu.name, regdNo: stu.rollNumber, classLabel: await labelOf(stu), section: sectionOf(stu),
+        studentName: stu.name, regdNo: stu.rollNumber, ...(await labelOf(stu, sectionOf(stu))), section: sectionOf(stu),
         absentCount: a.absent, date: dmyOf(date), absentPeriodList: absentPeriodLine(a.periods),
         absentPeriods: `${a.absent} of ${a.held}`, absentSubjects: a.subjects.join(", "), collegeName: name,
       });
-      for (const n of to) planned.push({ studentId: d.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables });
+      for (const n of to) planned.push({ studentId: d.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables, group: groupOf(stu) });
     }
   }
   return { planned, students, noNumber };
@@ -120,9 +177,14 @@ type SectionDay = {
  * ended (no next one set) is skipped: there is no current semester to measure. `semesterOnly` keeps only the current
  * semester's classes (the monthly statement's month reads every class of the month).
  */
-async function eachSection(db: Db, collegeId: string, w: { onDate: string; to: string; from?: (semesterFrom: string) => string; semesterOnly?: boolean }, fn: (d: SectionDay) => void) {
+async function eachSection(db: Db, collegeId: string, w: { onDate: string; to: string; from?: (semesterFrom: string) => string; semesterOnly?: boolean; audience?: Audience }, fn: (d: SectionDay) => void) {
   const college = db.collection("colleges").doc(collegeId);
-  const { sections } = await scopedSections(db, collegeId, { kind: "college" });
+  const { sections: all } = await scopedSections(db, collegeId, { kind: "college" });
+  // The College Admin's "Send To" for this message (course / year / department): only those classes.
+  const courseName = w.audience?.courses.length
+    ? new Map((await college.collection("courses").select("name").get()).docs.map((d) => [d.id, String(d.get("name") ?? "")]))
+    : null;
+  const sections = all.filter((sec) => inAudience(w.audience, { course: courseName?.get(sec.courseId) ?? null, year: sec.year, departments: [sec.department] }));
   const cfg = await loadAcademicYearConfig(db, collegeId);
   const window = windowForAcademicYear(cfg.currentLabel, cfg);
   for (const group of chunk(sections, 10)) {
@@ -157,7 +219,7 @@ async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: College
   const planned: Planned[] = [];
   let noNumber = 0, students = 0;
   const work: Promise<void>[] = [];
-  await eachSection(db, collegeId, { onDate: today, to: today, semesterOnly: true }, ({ sec, indexed, roster, semesterFrom }) => {
+  await eachSection(db, collegeId, { onDate: today, to: today, semesterOnly: true, audience: s.LOW_ATTENDANCE.audience }, ({ sec, indexed, roster, semesterFrom }) => {
     for (const stu of roster) {
       if (SKIP_STATUS.has(String(stu.status))) continue;
       const f = studentFigures(indexed, stu.id, semesterFrom, today, effectiveJoiningDate(stu));
@@ -165,13 +227,13 @@ async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: College
       students += 1;
       const to = recipientNumbers(stu as ContactFields, s.recipients);
       if (!to.length) { noNumber += 1; continue; }
-      work.push(labelOf(stu).then((label) => {
+      work.push(labelOf(stu, sectionOf(stu) || sec.label).then((label) => {
         const variables = buildVariables(t.variables, {
-          studentName: stu.name, regdNo: stu.rollNumber, classLabel: label, section: sectionOf(stu) || sec.label,
+          studentName: stu.name, regdNo: stu.rollNumber, ...label, section: sectionOf(stu) || sec.label,
           percentNumber: pctNumber(f.pct), asOf: dmyOf(today), thresholdNumber: threshold,
           percentage: `${f.pct}%`, classesHeld: f.held, classesAttended: f.attended, threshold: `${threshold}%`, collegeName: name,
         });
-        for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables });
+        for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables, group: groupOf(stu) });
       }));
     }
   });
@@ -191,7 +253,7 @@ async function planConsecutive(db: Db, collegeId: string, t: TemplateSetting, s:
   const name = await collegeName(db, collegeId);
   const labelOf = classLabels(db, collegeId);
   const found: { stu: StudentRecord & { id: string }; sec: ScopedSection; from: string; to: string; count: number }[] = [];
-  await eachSection(db, collegeId, { onDate: today, to: today, semesterOnly: true }, ({ sec, list, roster }) => {
+  await eachSection(db, collegeId, { onDate: today, to: today, semesterOnly: true, audience: s.CONSECUTIVE_ABSENCE.audience }, ({ sec, list, roster }) => {
     const dates = [...new Set(list.map((x) => x.date))].sort();
     for (const stu of roster) {
       if (SKIP_STATUS.has(String(stu.status))) continue;
@@ -215,10 +277,10 @@ async function planConsecutive(db: Db, collegeId: string, t: TemplateSetting, s:
     const to = recipientNumbers(f.stu as ContactFields, s.recipients);
     if (!to.length) { noNumber += 1; continue; }
     const variables = buildVariables(t.variables, {
-      studentName: f.stu.name, regdNo: f.stu.rollNumber, classLabel: await labelOf(f.stu), section: sectionOf(f.stu) || f.sec.label,
+      studentName: f.stu.name, regdNo: f.stu.rollNumber, ...(await labelOf(f.stu, sectionOf(f.stu) || f.sec.label)), section: sectionOf(f.stu) || f.sec.label,
       consecutiveDays: f.count, fromDate: dmyOf(f.from), toDate: dmyOf(f.to), collegeName: name,
     });
-    for (const n of to) planned.push({ studentId: f.stu.id, name: f.stu.name, rollNumber: f.stu.rollNumber, to: n, variables });
+    for (const n of to) planned.push({ studentId: f.stu.id, name: f.stu.name, rollNumber: f.stu.rollNumber, to: n, variables, group: groupOf(f.stu) });
     claimIds.push(`${f.stu.id}__${f.from}`);
   }
   return { planned, students, noNumber, claimIds };
@@ -235,7 +297,7 @@ async function planMonthly(db: Db, collegeId: string, t: TemplateSetting, s: Col
   const planned: Planned[] = [];
   let noNumber = 0, students = 0;
   const work: Promise<void>[] = [];
-  await eachSection(db, collegeId, { onDate: month.to, to: month.to, from: (semFrom) => (semFrom < month.from ? semFrom : month.from) }, ({ sec, list, roster, semesterFrom, current }) => {
+  await eachSection(db, collegeId, { onDate: month.to, to: month.to, from: (semFrom) => (semFrom < month.from ? semFrom : month.from), audience: s.MONTHLY_STATEMENT.audience }, ({ sec, list, roster, semesterFrom, current }) => {
     const all = indexDashSessions(list);
     const semOnly = indexDashSessions(list.filter((x) => current == null || matchesCurrentSemester((x as DashSession & { semester?: number | null }).semester ?? null, current)));
     for (const stu of roster) {
@@ -247,12 +309,12 @@ async function planMonthly(db: Db, collegeId: string, t: TemplateSetting, s: Col
       students += 1;
       const to = recipientNumbers(stu as ContactFields, s.recipients);
       if (!to.length) { noNumber += 1; continue; }
-      work.push(labelOf(stu).then((label) => {
+      work.push(labelOf(stu, sectionOf(stu) || sec.label).then((label) => {
         const variables = buildVariables(t.variables, {
-          studentName: stu.name, regdNo: stu.rollNumber, classLabel: label, section: sectionOf(stu) || sec.label,
+          studentName: stu.name, regdNo: stu.rollNumber, ...label, section: sectionOf(stu) || sec.label,
           monthAttended: m.attended, monthHeld: m.held, monthLabel: month.label, monthPct: pctNumber(m.pct), semesterPct: pctNumber(sem.pct), collegeName: name,
         });
-        for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables });
+        for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables, group: groupOf(stu) });
       }));
     }
   });
@@ -295,8 +357,10 @@ export async function runKind(db: Db, collegeId: string, kind: MessageKind, t: T
   let row: RunRow;
   try {
     const recipients: BatchRecipient[] = planned.map((p) => ({ to: p.to, name: p.name, variables: p.variables }));
-    const res = await sendBatch({ name: `${KIND_LABEL[kind]} ${date}`, template: t.template, languageCode: t.languageCode, recipients, idempotencyKey: key });
+    const res = await sendBatch({ name: `${KIND_LABEL[kind]} ${date}`, template: t.template, templateId: t.templateId, languageCode: t.languageCode, recipients, idempotencyKey: key });
     row = { ...base, status: "SENT", batchId: res.batchId, batchStatus: res.status || "running", open: true };
+    // Who was messaged, class by class (the HOD's dashboard). Never fails the send.
+    await writeRunGroups(db, collegeId, runRef.id, kind, date, planned).catch((e) => console.error("[whatsapp/runGroups]", collegeId, runRef.id, e));
     // Consecutive absence: each streak alerted is recorded only now (Treeex accepted it), so a replayed run plans the same students.
     if (claimIds?.length) {
       for (const ids of chunk(claimIds, 400)) {
@@ -335,10 +399,10 @@ export async function pollRuns(db: Db, collegeId: string): Promise<number> {
 }
 
 /** One college's tick: each message that is due now, then the batches still running. */
-export async function sweepWhatsappCollege(db: Db, collegeId: string, templates: TemplateSettings, now = new Date()) {
+export async function sweepWhatsappCollege(db: Db, collegeId: string, group: TemplateSettings, now = new Date()) {
   const date = istDateKey(now);
   const clock = { date, time: istTimeHHMM(now), weekday: istDayOfWeek(now) };
-  const s = await loadCollegeSettings(db, collegeId);
+  const [s, templates] = await Promise.all([loadCollegeSettings(db, collegeId), loadEffectiveTemplates(db, collegeId, group)]);
   const ran: RunRow[] = [];
   for (const kind of MESSAGE_KINDS) {
     const t = templates[kind];

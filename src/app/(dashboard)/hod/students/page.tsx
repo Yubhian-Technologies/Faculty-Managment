@@ -5,7 +5,8 @@ import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { toRoman } from "@/lib/academic/format";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Shuffle, Pencil, ArrowRightLeft, CalendarCheck, Search, Filter, Users } from "lucide-react";
+import { Shuffle, Pencil, ArrowRightLeft, CalendarCheck, Search, Filter, Users, Download } from "lucide-react";
+import { ExportStudentsDialog } from "@/components/students/ExportStudentsDialog";
 import Link from "next/link";
 import { PageHeader } from "@/components/shared/PageHeader";
 import type { Column } from "@/components/shared/DataTable";
@@ -26,6 +27,7 @@ import { toast } from "@/hooks/useToast";
 import { yearOptionsForDepartment, yearOptionsForCourse } from "@/components/students/RosterFieldInputs";
 import { StudentStrengthDashboard } from "@/components/students/StudentStrengthDashboard";
 import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
+import { ApproverInbox } from "@/components/gatePasses/ApproverInbox";
 import { noOwnSectionsChildren, type DepartmentWithId } from "@/lib/college/academicStructure";
 import { yearOrdinalLabel } from "@/lib/college/academicYears";
 import { disambiguateSectionLabels, sectionFeedsTarget } from "@/lib/sections/sectionLabel";
@@ -82,6 +84,7 @@ const HOD_VIEWS = [
   { key: "roster", label: "Students" },
   { key: "allocation", label: "Students Allocation" },
   { key: "strength", label: "Students Strength" },
+  { key: "gatePasses", label: "Gate Passes" },
 ] as const;
 
 function HodStudentsContent() {
@@ -159,6 +162,7 @@ function HodStudentsContent() {
   // Departments currently holding students pre-registered to them - both from
   // the cheap hodMeta request, not from reading the roster.
   const [metaDepartmentNames, setMetaDepartmentNames] = useState<string[]>([]);
+  const [exportOpen, setExportOpen] = useState(false);
   const [freshmanDeptOptions, setFreshmanDeptOptions] = useState<string[]>([]);
   // Unassigned students only (section == "") - the Distribute dialog's cohort,
   // fetched when it opens.
@@ -528,6 +532,16 @@ function HodStudentsContent() {
     }
     return Array.from(names).sort();
   }, [metaDepartmentNames, departments]);
+
+  // Export Students: only the HOD's own departments (the names their students are filed under) and their courses.
+  const exportDepartments = useMemo(() => {
+    const names = new Set(metaDepartmentNames);
+    return departments.filter((d) => names.has(d.name));
+  }, [metaDepartmentNames, departments]);
+  const exportCourses = useMemo(() => {
+    const ids = new Set(exportDepartments.flatMap((d) => [d.id, d.parentDepartmentId].filter(Boolean) as string[]));
+    return courses.filter((c) => ids.has(c.departmentId));
+  }, [exportDepartments, courses]);
 
   // Which departments a section is actually filed under.
   const { names: sectionDepartments, loaded: sectionDepartmentsLoaded } = useSectionDepartmentState();
@@ -1282,10 +1296,21 @@ function HodStudentsContent() {
           <Button variant="outline" asChild><Link href="/hod/students/batches">Lab Batches</Link></Button>
           <Button variant="outline" asChild><Link href="/hod/semester-promotion">Semester Promotion</Link></Button>
           <Button variant="outline" asChild><Link href="/hod/detained-students">Detained &amp; Discontinued</Link></Button>
+          <Button variant="outline" onClick={() => setExportOpen(true)}><Download className="mr-2 h-4 w-4" />Export</Button>
+          <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="hod" departments={exportDepartments} courses={exportCourses} />
         </div>
       }
     />
   );
+
+  if (view === "gatePasses") {
+    return (
+      <div className="space-y-6">
+        {studentsHeader}
+        <ApproverInbox showDepartment />
+      </div>
+    );
+  }
 
   if (view === "strength") {
     return (

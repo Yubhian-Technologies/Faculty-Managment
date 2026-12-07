@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
+import { officeOnlySetOrNone } from "@/lib/faculty/officeOnly";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
 
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
       "PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL",
       "COLLEGE_OFFICE", "ACCOUNTS", "FINANCE", "COLLEGE_STAFF",
       "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D",
-      "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "PLACEMENT_DEPT", "PURCHASE_DEPT"
+      "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "PLACEMENT_DEPT", "PURCHASE_DEPT"
     );
     const url = new URL(request.url);
     const fromISO = url.searchParams.get("fromDate");
@@ -37,7 +38,9 @@ export async function GET(request: Request) {
     // Picker only (the shared pool also validates saved applications, which must not change): a
     // RESIGNED/RETIRED person can no longer cover anyone. No-op, zero reads, unless the switch is on.
     const exited = await exitedFacultyUidsOrNone(db, session.collegeId);
-    return NextResponse.json({ candidates: candidates.filter((c) => !exited.has(c.uid)).map((c) => ({ uid: c.uid, name: c.name, department: c.department })) });
+    // Office-Only Faculty take over no academic duties (lib/faculty/officeOnly.ts).
+    const officeOnly = await officeOnlySetOrNone(db, session.collegeId);
+    return NextResponse.json({ candidates: candidates.filter((c) => !exited.has(c.uid) && !officeOnly.uids.has(c.uid)).map((c) => ({ uid: c.uid, name: c.name, department: c.department })) });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

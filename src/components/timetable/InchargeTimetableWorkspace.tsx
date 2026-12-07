@@ -14,6 +14,7 @@ import { TimetableGridEditor } from "@/components/timetable/TimetableGridEditor"
 import { LabAttendanceAllocation, TimetableViewSwitch, type AllocAssignment, type TimetableView } from "@/components/timetable/LabAttendanceAllocation";
 import { toast } from "@/hooks/useToast";
 import { yearSemesterLabel, semesterInYearLabel } from "@/lib/academic/format";
+import { defaultPrepareSemester } from "@/lib/college/semester";
 import { ordinalYear } from "@/lib/timetable/gridModel";
 import { findBranchManager } from "@/lib/departments/managedBranches";
 import type { CourseYearTiming, Department, Section, TimetableIncharge } from "@/types";
@@ -89,6 +90,10 @@ export function InchargeTimetableWorkspace({ basePath }: { basePath: string }) {
           fetchedTimings.find((x) => x.courseId === id && Number(x.year) === Number(year)) ?? null,
         ] as const);
         setTimings(Object.fromEntries(entries));
+        const loadedTimings = entries.map((e) => e[1]);
+        const opts = Array.from(new Set(loadedTimings.flatMap((t) => (t?.semesters ?? []).map((x) => x.semester))));
+        // Pre-pick the semester being prepared (the next one once class work has ended), changeable.
+        setSemester((cur) => cur ?? defaultPrepareSemester(loadedTimings, opts));
       } else {
         setTimings({});
       }

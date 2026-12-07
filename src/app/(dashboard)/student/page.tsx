@@ -14,6 +14,7 @@ import {
   GraduationCap,
   ChevronRight,
   MapPin,
+  Users,
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -78,7 +79,18 @@ export default function StudentDashboardPage() {
 
   const isHidden = (href: string) => !!user?.role && isPathHidden(href, user.role, hiddenModules, hiddenItems);
 
-  const visibleAcademicModules = ACADEMIC_MODULES.filter((m) => !isHidden(m.href));
+  // A Class Representative (picked by the class in-charge) also gets their class's view; it moves with the place.
+  const [isCr, setIsCr] = useState(false);
+  useEffect(() => {
+    fetch("/api/college/class-representative/overview?part=me")
+      .then((r) => (r.ok ? r.json() : { isClassRepresentative: false }))
+      .then((d: { isClassRepresentative?: boolean }) => setIsCr(d.isClassRepresentative === true))
+      .catch(() => setIsCr(false));
+  }, []);
+  const visibleAcademicModules = [
+    ...ACADEMIC_MODULES,
+    ...(isCr ? [{ label: "Class Representative", description: "Your class: attendance, adjustments, permissions", href: "/student/class-representative", icon: Users, color: "bg-rose-50 text-rose-600" }] : []),
+  ].filter((m) => !isHidden(m.href));
   const visibleResourceModules = RESOURCE_MODULES.filter((m) => !isHidden(m.href));
 
   useEffect(() => {
