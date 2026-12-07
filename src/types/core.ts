@@ -3313,6 +3313,14 @@ export type NotificationType =
   | "PERMISSION_REQUESTED"
   | "PERMISSION_APPROVED"
   | "PERMISSION_REJECTED"
+  // Faculty external event permission (see lib/externalEvents)
+  | "EXTERNAL_EVENT_PENDING"
+  | "EXTERNAL_EVENT_APPROVED"
+  | "EXTERNAL_EVENT_REJECTED"
+  | "EXTERNAL_EVENT_CANCELLED"
+  | "EXTERNAL_EVENT_PLAN_SUBMITTED"
+  | "EXTERNAL_EVENT_COVER"
+  | "EXTERNAL_EVENT_REPORT_SUBMITTED"
   | "LEAVE_OD_PROOF_VERIFIED"
   | "LEAVE_OD_PROOF_REJECTED"
   // Automatic reminder to the requester, sent once 24h after their On Duty
@@ -3539,6 +3547,13 @@ export type AuditAction =
   | "ON_DUTY_APPLIED"
   | "ON_DUTY_APPROVED"
   | "ON_DUTY_REJECTED"
+  // Faculty external event permission
+  | "EXTERNAL_EVENT_REQUESTED"
+  | "EXTERNAL_EVENT_APPROVED"
+  | "EXTERNAL_EVENT_REJECTED"
+  | "EXTERNAL_EVENT_CANCELLED"
+  | "EXTERNAL_EVENT_PLAN_SUBMITTED"
+  | "EXTERNAL_EVENT_REPORT_SUBMITTED"
   // Attendance module
   | "ATTENDANCE_MARKED"
   | "ATTENDANCE_CORRECTED"
