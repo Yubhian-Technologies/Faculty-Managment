@@ -62,6 +62,23 @@ export async function scanStudentRows(studentsColl: FirebaseFirestore.Collection
 export interface LoadStrengthOptions {
   /** Present for an HOD: the roster-visibility scope to apply before counting. */
   hodScope?: HodDepartmentScope;
+  /** Skip the 10-minute copy (the Student Strength page itself asks fresh). */
+  fresh?: boolean;
+}
+
+// Every HOD / Principal / College Office dashboard opens with the Students number card, which used to stream the
+// college's WHOLE student list (~4,500-5,200 documents) on every load - the single largest Firestore read (~150 calls,
+// ~666K reads a day). The scanned rows are kept per college for 10 minutes on this server and shared by every viewer
+// (an HOD's scope is applied to the shared rows afterwards); a fresh scan replaces them.
+const ROWS_TTL_MS = 10 * 60_000;
+const rowsCache = new Map<string, { at: number; rows: Promise<StrengthRow[]> }>();
+function cachedStudentRows(studentsColl: FirebaseFirestore.CollectionReference, collegeId: string, fresh: boolean): Promise<StrengthRow[]> {
+  const hit = rowsCache.get(collegeId);
+  if (!fresh && hit && Date.now() - hit.at < ROWS_TTL_MS) return hit.rows;
+  const rows = scanStudentRows(studentsColl);
+  rowsCache.set(collegeId, { at: Date.now(), rows });
+  rows.catch(() => { if (rowsCache.get(collegeId)?.rows === rows) rowsCache.delete(collegeId); });
+  return rows;
 }
 
 export async function loadStrengthPayload(
@@ -73,7 +90,7 @@ export async function loadStrengthPayload(
   const studentsColl = collegeRef.collection("students");
 
   const [rowsAll, deptsSnap, coursesSnap, sectionsSnap, collegeSnap, session, countSnap] = await Promise.all([
-    scanStudentRows(studentsColl),
+    cachedStudentRows(studentsColl, collegeId, opts.fresh === true),
     collegeRef.collection("departments").get(),
     collegeRef.collection("courses").get(),
     collegeRef.collection("sections").get(),

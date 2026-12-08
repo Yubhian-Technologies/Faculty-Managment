@@ -20,7 +20,7 @@ import { isDeadlineLocked } from "@/lib/midBank/deadline";
 import { bankTotals, unitStatuses } from "@/lib/midBank/rules";
 import { paperSetupIssues, setupIssues, withSyllabus } from "@/lib/midBank/setup";
 import { bankIdFor, checkSectionPick, claimIdFor, sectionsOf, type TeachingRow } from "@/lib/midBank/sections";
-import { actorName, guardError, loadOutcomes, loadSubject, loginUidsOf, MID_BANK_WRITE_ROLES, midBankRefs, rulesForSubject, bankTeachingFor, subjectSplitFor } from "@/lib/midBank/server";
+import { actorName, guardError, loadOutcomes, loadSubject, loginUidsOf, MID_BANK_WRITE_ROLES, midBankRefs, rulesForSubject, bankTeachingFor, subjectSplitFor, bankTeachingForCached } from "@/lib/midBank/server";
 import { assignmentIdFor, isMultiBranch, sectionsForScope, servesBranch } from "@/lib/midBank/assignments";
 import { assignmentsCol, loadAssignments } from "@/lib/midBank/assignmentsServer";
 import type { MidBankAssignment, MidBankDeadline, MidQuestionBank } from "@/types";
@@ -52,7 +52,8 @@ export async function GET() {
 
     const items = [];
     for (const d of deadlines) {
-      const rows = await bankTeachingFor(db, session.collegeId, d);
+      // The shared 10-minute copy (a read-only list; starting / saving a bank reads it fresh).
+      const rows = await bankTeachingForCached(db, session.collegeId, d);
       const mine = rows.filter((r) => r.facultyId === me);
       if (mine.length === 0) continue;
       const banks = (await refs.banks.where("deadlineId", "==", d.id).get()).docs.map((b) => ({ id: b.id, ...(b.data() as Omit<MidQuestionBank, "id">) }));
