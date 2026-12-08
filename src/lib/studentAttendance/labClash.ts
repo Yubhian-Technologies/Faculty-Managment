@@ -39,9 +39,9 @@ export function clashingSlots(
     && (isLab(mine.subjectId) || isLab(o.subjectId)));
 }
 
-/** The same subject's whole-section period already opened by another faculty: marking it again would count it twice. */
+/** The same subject's period (whole section, or the same lab batch) already opened by another faculty: marking it again would count it twice. */
 export function sharedSessionMessage(subjectName: string, sectionName: string, byName: string): string {
-  return `${subjectName || "This class"} for ${sectionName} in this period is already being marked by ${byName || "another faculty member"}. One faculty marks a class the whole section attends together; if each faculty should mark their own students, the class in-charge divides the section on Lab Batches.`;
+  return `${subjectName || "This class"} for ${sectionName} in this period is already being marked by ${byName || "another faculty member"}. One faculty marks a class the students attend together; if each faculty should mark their own students, the class in-charge divides them on Lab Batches.`;
 }
 
 export function labClashMessage(sectionName: string, others: ConcurrentSlot[], inchargeName: string | undefined): string {
