@@ -18,7 +18,8 @@ const TIMETABLE_INCHARGE_HREFS = [
   "/panel/timetable-incharge", "/panel/assignment-requests", "/panel/faculty-timetable",
   "/college-staff/timetable-incharge", "/college-staff/assignment-requests", "/college-staff/faculty-timetable",
 ];
-const SECTION_INCHARGE_HREFS = ["/panel/students", "/panel/students/batches", "/panel/section", "/panel/students/class-representatives"];
+// Class Fees (/panel/fees): the class in-charge's own sections' fees - nothing to show anyone else.
+const SECTION_INCHARGE_HREFS = ["/panel/students", "/panel/students/batches", "/panel/section", "/panel/students/class-representatives", "/panel/fees"];
 const LAB_BATCHES_HREF = "/panel/students/batches";
 const QUESTION_BANK_HREFS = ["/panel/mid-bank"];
 // Faculty > Mid Marks: only where the Exam Cell turned on the Faculty Mid Marks Page (examSettings/mid.midMarksPage).
