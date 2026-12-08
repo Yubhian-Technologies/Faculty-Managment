@@ -279,6 +279,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Only ever shows the Principal/VP's OWN emergency purchase requests - not something College Admin raises.
   { label: "Purchase Clearance", href: "/principal/purchase-clearance", iconName: "Receipt", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Budget & Purchase", "Payroll & Budget"] },
   { label: "Payroll", href: "/principal/payroll", iconName: "Landmark", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Budget & Purchase", "Payroll & Budget"] },
+  { label: "Fee Dashboard", href: "/principal/fees", iconName: "IndianRupee", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Fee Permissions", href: "/principal/fee-permissions", iconName: "CalendarClock", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Circulars", href: "/principal/circulars", iconName: "Megaphone", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Administration", movedFrom: ["Staff & HR", "Staff & HR Management"] },
   // Read-only list of the incidents College Office / College Admin record (red dot = not opened yet). Also what a
@@ -316,6 +317,7 @@ export const NAV_ITEMS: NavItem[] = [
   // (by the Super Admin, per college - lib/whatsapp/midReportConfig.ts; college/settings/nav-visibility hides it elsewhere).
   { label: "WhatsApp Notifications", href: "/hod/whatsapp", iconName: "MessageSquare", roles: ["HOD"], module: "students" },
   { label: "Student Permissions", href: "/hod/student-permissions", iconName: "ShieldCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
+  { label: "Fee Dashboard", href: "/hod/fees", iconName: "IndianRupee", roles: ["HOD"] },
   { label: "Fee Permissions", href: "/hod/fee-permissions", iconName: "CalendarClock", roles: ["HOD"] },
   { label: "Certificate Requests", href: "/hod/certificate-requests", iconName: "FileCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
   // No separate "Supporting Staff" item: it is a tab on the Faculty page
@@ -540,6 +542,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Topics Covered", href: "/panel/topics-covered", iconName: "BookOpenCheck", roles: ["PANEL_MEMBER"], module: "attendance", legacyModule: "Students & Attendance" },
   { label: "Student Permissions", href: "/panel/student-permissions", iconName: "ShieldCheck", roles: ["PANEL_MEMBER"], legacyModule: ["My Work", "Students & Attendance"] },
   { label: "My Section", href: "/panel/section", iconName: "Users", roles: ["PANEL_MEMBER"], module: "students", legacyModule: ["My Work", "Students & Attendance"] },
+  // The class in-charge's own sections' fees (read only); an empty state for faculty who are not one.
+  { label: "Class Fees", href: "/panel/fees", iconName: "IndianRupee", roles: ["PANEL_MEMBER"], module: "students", legacyModule: ["My Work", "Students & Attendance"] },
   { label: "Students", href: "/panel/students", iconName: "GraduationCap", roles: ["PANEL_MEMBER"], module: "students", legacyModule: ["My Work", "Students & Attendance"] },
   // Students the HOD assigned to this login for mentoring (empty state otherwise).
   { label: "Mentoring", href: "/panel/mentoring", iconName: "UserCheck", roles: ["PANEL_MEMBER"], module: "students", legacyModule: ["My Work", "Students & Attendance"] },
