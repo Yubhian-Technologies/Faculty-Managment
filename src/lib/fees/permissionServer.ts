@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/auth/verifySession";
 import { loadHodStudentScope } from "@/lib/mentoring/access";
 import { actorName } from "./http";
 import { FeeError, feeRefs, todayIst } from "./server";
-import { instalmentStates } from "./rules";
+import { instalmentStates, releaseState } from "./rules";
 import { checkPermissionInput, currentPermission, defaultAmount, feeStanding, newPermissionBlocked, overdueWithPermission, permissionState, reasonLabel, type FeeStanding } from "./permission";
 
 // Server side of fee payment permissions (types/fees.ts FeePermission, rules in ./permission.ts).
@@ -73,6 +73,8 @@ export function accountView(a: StudentFeeAccount, p: FeePermission | null, today
     instalments: instalmentStates(a, today).map((x) => ({ no: x.no, label: x.label, dueDate: x.dueDate, amount: x.amount, paid: x.paid, due: x.due, overdue: x.overdue })),
     suggested: defaultAmount(a, today),
     permission: p ? permissionView(p, a, today) : null,
+    // FR: the government's part is not "paid" by the student - its release status (rules.ts releaseState).
+    release: a.category === "A" ? releaseState(a) : null,
   };
 }
 
