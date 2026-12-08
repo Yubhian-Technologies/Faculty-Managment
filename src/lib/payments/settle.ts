@@ -35,10 +35,31 @@ export function decideSettlement(p: Pick<Payment, "id" | "status" | "amount" | "
   return { kind: "SET", status: "SUCCESS" };
 }
 
-/** FR-<college code>/<yy>/<month>/<running no.> - like the college's own fee receipts (IST date). */
+const istMonth = (at: Date) => { const ist = new Date(at.getTime() + 5.5 * 3600_000); return { yy: String(ist.getUTCFullYear()).slice(2), mm: String(ist.getUTCMonth() + 1).padStart(2, "0"), key: `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}` }; };
+
+/** <college code>/FR/<yy>/<mm>/<0001> - e.g. VWU/FR/26/12/0001 (IST month; the number starts again each month). */
 export function receiptNumber(code: string, at: Date, seq: number): string {
-  const ist = new Date(at.getTime() + 5.5 * 3600_000);
-  return `FR-${code}/${String(ist.getUTCFullYear()).slice(2)}/${ist.getUTCMonth() + 1}/${seq}`;
+  const { yy, mm } = istMonth(at);
+  return `${code}/FR/${yy}/${mm}/${String(seq).padStart(4, "0")}`;
+}
+
+const SMALL_WORDS = new Set(["OF", "AND", "FOR", "THE", "&", "AT", "IN"]);
+/** The college's short code for receipt numbers: its own `code` when set, else the initials of its name
+ *  ("VISHNU WOMEN'S UNIVERSITY" -> VWU, "VISHNU INSTITUTE OF TECHNOLOGY" -> VIT). */
+export function collegeReceiptCode(college: { code?: string; name?: string } | undefined): string {
+  const own = String(college?.code ?? "").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "");
+  if (own) return own;
+  const initials = String(college?.name ?? "").toUpperCase().split(/[\s.]+/).filter((w) => w && !SMALL_WORDS.has(w)).map((w) => w.replace(/[^A-Z0-9]/g, "")[0] ?? "").join("");
+  return initials || "FMS";
+}
+
+/** The next receipt number from the college's counter (paymentSettings/receiptCounter {month, next}) - a new month
+ *  starts at 1 - and what to write back. Pure. */
+export function nextReceipt(counter: { month?: string; next?: number } | undefined, college: { code?: string; name?: string } | undefined, at: Date) {
+  const { key } = istMonth(at);
+  // A counter of another month - or of the old FR- series, which kept no month - starts again at 1.
+  const seq = counter?.month === key ? Number(counter.next ?? 1) || 1 : 1;
+  return { receiptNo: receiptNumber(collegeReceiptCode(college), at, seq), counter: { month: key, next: seq + 1 } };
 }
 
 export interface SettleResult { payment: Payment; changed: boolean; newlyPaid: boolean; alreadyPaidByOther: boolean }
@@ -57,7 +78,7 @@ export async function settlePayment(db: Firestore, collegeId: string, r: CcavRes
     const reqSnap = reqRef && decision.status === "SUCCESS" ? await tx.get(reqRef) : null;
     const feeRef = p.purpose.kind === "FEE" ? paymentRefs(db, collegeId).college.collection("studentFees").doc(p.purpose.accountId) : null;
     const feeSnap = feeRef && decision.status === "SUCCESS" ? await tx.get(feeRef) : null;
-    // A successful payment gets the college's next fee receipt number (one running number per college).
+    // A successful payment gets the college's next fee receipt number (one series per college, restarting each month).
     const counterRef = paymentRefs(db, collegeId).college.collection("paymentSettings").doc("receiptCounter");
     const needsNo = decision.status === "SUCCESS" && !p.receiptNo;
     const [counterSnap, collegeSnap] = needsNo ? await Promise.all([tx.get(counterRef), tx.get(paymentRefs(db, collegeId).college)]) : [null, null];
@@ -73,10 +94,9 @@ export async function settlePayment(db: Firestore, collegeId: string, r: CcavRes
       gatewayResponse: r.fields, settledAt: now, updatedAt: now,
     };
     if (needsNo) {
-      const seq = Number((counterSnap?.data() as { next?: number } | undefined)?.next ?? 1);
-      const code = String((collegeSnap?.data() as { code?: string } | undefined)?.code ?? "").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "") || "FMS";
-      next.receiptNo = receiptNumber(code, new Date(), seq);
-      tx.set(counterRef, { next: seq + 1, updatedAt: now }, { merge: true });
+      const n = nextReceipt(counterSnap?.data(), collegeSnap?.data(), new Date());
+      next.receiptNo = n.receiptNo;
+      tx.set(counterRef, { ...n.counter, updatedAt: now }, { merge: true });
     }
     let alreadyPaidByOther = false;
     if (decision.status === "SUCCESS" && reqRef && reqSnap?.exists) {

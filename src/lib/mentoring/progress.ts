@@ -312,8 +312,9 @@ export async function loadMenteeInternalMarks(
       if (seen.has(d.id)) continue;
       seen.add(d.id);
       const b = { id: d.id, ...d.data() } as InternalExamMarksBatch;
-      // Submitted marks only - a draft is still the faculty's own work in progress.
-      if (b.status !== "SUBMITTED") continue;
+      // Submitted marks, plus any component the Exam Cell itself entered and locked (its Mid upload) on a sheet the
+      // faculty has not submitted yet - a draft is otherwise still the faculty's own work in progress.
+      if (b.status !== "SUBMITTED" && Object.keys((b as { examCellLocks?: Record<string, unknown> }).examCellLocks ?? {}).length === 0) continue;
       if (!(b.entries ?? []).some((e) => e.studentId === student.id)) continue;
       batches.push(b);
     }
@@ -335,12 +336,13 @@ export async function loadMenteeInternalMarks(
   const subjects: MenteeInternalSubject[] = batches.map((b) => {
     const entry = (b.entries ?? []).find((e) => e.studentId === student.id)!;
     const config = configByBatch.get(b.id) ?? null;
+    const locks = (b as { examCellLocks?: Record<string, unknown> }).examCellLocks ?? {};
     const configured = config
-      ? [...config.components].filter((c) => c.isActive).sort((a, c) => a.order - c.order)
+      ? [...config.components].filter((c) => c.isActive && (b.status === "SUBMITTED" || !!locks[c.id])).sort((a, c) => a.order - c.order)
       : [];
     const components = configured.length > 0
       ? configured.map((c) => ({ id: c.id, name: c.name, maxMarks: c.maxMarks, marks: entry.componentMarks?.[c.id] ?? null }))
-      : Object.entries(entry.componentMarks ?? {}).map(([id, marks]) => ({ id, name: id, maxMarks: null, marks: marks ?? null }));
+      : Object.entries(entry.componentMarks ?? {}).filter(([id]) => b.status === "SUBMITTED" || !!locks[id]).map(([id, marks]) => ({ id, name: id, maxMarks: null, marks: marks ?? null }));
     const entered = components.filter((c) => c.marks != null);
     return {
       subjectCode: b.subjectCode,

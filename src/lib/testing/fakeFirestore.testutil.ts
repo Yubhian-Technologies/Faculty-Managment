@@ -133,34 +133,45 @@ export class FakeDocRef {
 
 type Op = "==" | "in" | "!=" | "<" | "<=" | ">" | ">=" | "array-contains";
 type Filter = [field: string, op: Op, value: unknown];
+type Order = [field: string, dir: "asc" | "desc"];
 
 export class FakeQuery {
   constructor(
     protected readonly db: FakeFirestore,
     protected readonly pathMatches: (path: string) => boolean,
     protected readonly filters: Filter[] = [],
-    protected readonly max?: number
+    protected readonly max?: number,
+    protected readonly orders: Order[] = [],
+    protected readonly after?: string
   ) {}
 
   where(field: string, op: Op, value: unknown): FakeQuery {
-    return new FakeQuery(this.db, this.pathMatches, [...this.filters, [field, op, value]], this.max);
+    return new FakeQuery(this.db, this.pathMatches, [...this.filters, [field, op, value]], this.max, this.orders, this.after);
   }
   limit(n: number): FakeQuery {
-    return new FakeQuery(this.db, this.pathMatches, this.filters, n);
+    return new FakeQuery(this.db, this.pathMatches, this.filters, n, this.orders, this.after);
   }
   select(): FakeQuery { return this; }
-  orderBy(): FakeQuery { return this; }
+  /** Sorts by the given field (document id breaks ties); with no argument the order stays as inserted. */
+  orderBy(field?: string, dir: "asc" | "desc" = "asc"): FakeQuery {
+    if (!field) return this;
+    return new FakeQuery(this.db, this.pathMatches, this.filters, this.max, [...this.orders, [field, dir]], this.after);
+  }
+  /** Continue after a document of the same query (paging). */
+  startAfter(snap: { id: string }): FakeQuery {
+    return new FakeQuery(this.db, this.pathMatches, this.filters, this.max, this.orders, snap.id);
+  }
 
   private matching(): FakeDocSnapshot[] {
-    const out: FakeDocSnapshot[] = [];
+    let out: FakeDocSnapshot[] = [];
     for (const [path, data] of this.db.docs) {
       if (!this.pathMatches(path)) continue;
       const ok = this.filters.every(([f, op, v]) => {
         const actual = f.includes(".") ? f.split(".").reduce<unknown>((o, k) => (o as Data | undefined)?.[k], data) : data[f];
         if (op === "==") return actual === v;
+        if (op === "array-contains") return Array.isArray(actual) && actual.includes(v);
         if (op === "!=") return actual !== undefined && actual !== v;
         if (op === "in") return (v as unknown[]).includes(actual);
-        if (op === "array-contains") return Array.isArray(actual) && actual.includes(v);
         if (actual === undefined || actual === null) return false;
         const a = actual instanceof Date ? actual.getTime() : (actual as number | string);
         const b = v instanceof Date ? v.getTime() : (v as number | string);
@@ -170,6 +181,23 @@ export class FakeQuery {
         return a >= b;
       });
       if (ok) out.push(new FakeDocSnapshot(new FakeDocRef(this.db, path), data));
+    }
+    if (this.orders.length) {
+      const val = (s: FakeDocSnapshot, f: string) => s.get(f) as string | number | undefined;
+      out = [...out].sort((x, y) => {
+        for (const [f, dir] of this.orders) {
+          const a = val(x, f), b = val(y, f);
+          if (a === b) continue;
+          const c = (a ?? "") < (b ?? "") ? -1 : 1;
+          return dir === "asc" ? c : -c;
+        }
+        const last = this.orders[this.orders.length - 1][1];
+        return (x.id < y.id ? -1 : 1) * (last === "asc" ? 1 : -1);
+      });
+    }
+    if (this.after !== undefined) {
+      const i = out.findIndex((s) => s.id === this.after);
+      out = i < 0 ? [] : out.slice(i + 1);
     }
     return this.max !== undefined ? out.slice(0, this.max) : out;
   }

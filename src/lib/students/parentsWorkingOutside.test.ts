@@ -112,14 +112,14 @@ describe("Update student data (bulk) and overwrite preview", () => {
   });
   it("a different value is an OVERWRITE shown with its before/after; a blank student is a FILL", () => {
     const stu = { id: "s1", data: { [FLAG]: false, [DETAILS]: "" } };
-    const r = classifyRowAgainstStudent({ rowNumber: 2, mobile: "9", values: { [FLAG]: "Yes", [DETAILS]: "Dubai" } }, stu, { fields: [FLAG, DETAILS], fillOnly: false });
+    const r = classifyRowAgainstStudent({ rowNumber: 2, roll: "R9", values: { [FLAG]: "Yes", [DETAILS]: "Dubai" } }, stu, { fields: [FLAG, DETAILS], fillOnly: false });
     const byKey = Object.fromEntries(r.changes.map((c) => [c.key, c]));
     expect(byKey[FLAG]).toMatchObject({ mode: "OVERWRITE", before: "No", after: "Yes", afterValue: true });
     expect(byKey[DETAILS]).toMatchObject({ mode: "FILL", before: "", after: "Dubai" });
   });
   it("answering No while details are on file is warned about, never erased", () => {
     const stu = { id: "s1", data: { [FLAG]: true, [DETAILS]: "Dubai" } };
-    const r = classifyRowAgainstStudent({ rowNumber: 2, mobile: "9", values: { [FLAG]: "No" } }, stu, { fields: [FLAG], fillOnly: false });
+    const r = classifyRowAgainstStudent({ rowNumber: 2, roll: "R9", values: { [FLAG]: "No" } }, stu, { fields: [FLAG], fillOnly: false });
     expect(r.warnings.join(" ")).toMatch(/Parents Working in Other States\/Country is No but details are on file/);
     expect(r.changes.map((c) => c.key)).toEqual([FLAG]);
   });

@@ -63,6 +63,10 @@ export function MidMarksSheetView({ initial, state: initialState, mode, cie = nu
   const [state, setState] = useState(initialState);
   const [rows, setRows] = useState<Record<string, Row>>(() => Object.fromEntries(initial.entries.map((e) => [e.studentId, rowOf(e)])));
   const [dirty, setDirty] = useState<Set<string>>(new Set());
+  // Edits per student since the page opened: a save clears a student's "unsaved" mark only when nothing more was
+  // typed for them while it ran (otherwise those last boxes would stay on screen but never be sent).
+  const edits = useRef<Record<string, number>>({});
+  const touch = (sid: string) => { edits.current[sid] = (edits.current[sid] ?? 0) + 1; setDirty((d) => new Set(d).add(sid)); };
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [find, setFind] = useState("");
@@ -103,11 +107,11 @@ export function MidMarksSheetView({ initial, state: initialState, mode, cie = nu
 
   const setBox = (sid: string, key: string, text: string) => {
     setRows((p) => ({ ...p, [sid]: { ...p[sid], q: { ...p[sid].q, [key]: text } } }));
-    setDirty((d) => new Set(d).add(sid));
+    touch(sid);
   };
   const setAbsent = (sid: string, absent: boolean) => {
     setRows((p) => ({ ...p, [sid]: { absent, q: absent ? {} : p[sid].q, ab: [] } }));
-    setDirty((d) => new Set(d).add(sid));
+    touch(sid);
   };
   /** Format sheets: AB in one part (its boxes cleared); AB in every part = absent. */
   const togglePartAb = (sid: string, partId: string) => {
@@ -119,13 +123,15 @@ export function MidMarksSheetView({ initial, state: initialState, mode, cie = nu
       const cleared = on ? Object.fromEntries(Object.entries(cur.q).filter(([k]) => q.columns.find((c) => c.key === k)?.partId !== partId)) : cur.q;
       return { ...p, [sid]: { absent: false, q: cleared, ab } };
     });
-    setDirty((d) => new Set(d).add(sid));
+    touch(sid);
   };
 
   const take = (d: { sheet?: MidMarksSheet; state?: EntryState | null }) => { if (d.sheet) setSheet(d.sheet); if (d.state !== undefined) setState(d.state); };
 
   const save = useCallback(async (action?: "SUBMIT") => {
-    const ids = [...dirty];
+    // Submit sends every student exactly as shown, so nothing on screen can be left behind.
+    const ids = action === "SUBMIT" ? sheet.entries.map((e) => e.studentId).filter((sid) => rows[sid]) : [...dirty];
+    const sentAt = Object.fromEntries(ids.map((sid) => [sid, edits.current[sid] ?? 0]));
     if (!action && ids.length === 0) return true;
     for (const sid of ids) {
       const r = rows[sid];
@@ -145,7 +151,8 @@ export function MidMarksSheetView({ initial, state: initialState, mode, cie = nu
       const d = (await res.json()) as { sheet?: MidMarksSheet; state?: EntryState; error?: string };
       if (!res.ok || !d.sheet) throw new Error(d.error ?? "Unable to save the marks.");
       take(d);
-      setDirty((cur) => { const n = new Set(cur); ids.forEach((i) => n.delete(i)); return n; });
+      // Still unsaved: a student typed into while this save ran.
+      setDirty((cur) => { const n = new Set(cur); ids.forEach((i) => { if ((edits.current[i] ?? 0) === sentAt[i]) n.delete(i); }); return n; });
       setSavedAt(new Date().toISOString());
       if (action === "SUBMIT") toast({ variant: "success", title: "Mid marks submitted to the Exam Cell." });
       return true;

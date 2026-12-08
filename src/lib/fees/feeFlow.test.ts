@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { asFirestore, FakeFirestore } from "@/test-support/fakeFirestore";
-import { cancelReceipt, raiseFees, recordCounterPayment, setFunding, withConcession } from "./server";
+import { addGovtReceived, cancelReceipt, govtReleasesFor, raiseFees, recordCounterPayment, reverseGovtRelease, setFunding, withConcession } from "./server";
+import { releaseState } from "./rules";
 import type { FeeReceipt, FeeStructure, StudentFeeAccount } from "@/types/fees";
 
 // The fee flow on an in-memory Firestore with real transaction semantics: raise a batch's fees by category (A, Spot
@@ -76,13 +77,13 @@ describe("FR / NFR and paying", () => {
     const pay = (rev: number, amount: number, mode = "CASH", reference = "") => recordCounterPayment(db, C, { accountId: "2026-27__st1", rev, amount, mode, reference, paidOn: "2026-07-20", byName: "Acc" });
     const first = await pay(1, 30000);
     // Instalment 1 = 60%: Tuition 27,000 (College A/c) + Special 3,000 (Special A/c).
-    expect(first.receipt.receiptNo).toMatch(/^FR-TC\/\d{2}\/\d{1,2}\/1$/);
+    expect(first.receipt.receiptNo).toMatch(/^TC\/FR\/\d{2}\/\d{2}\/0001$/);
     expect(first.receipt.allocation.map((x) => [x.no, x.headName, x.bankAccountName, x.amount])).toEqual([[1, "Tuition", "College A/c", 27000], [1, "Special Fee", "Special A/c", 3000]]);
     await expect(pay(1, 1000)).rejects.toThrow(/changed since you opened it/);
     await expect(pay(2, 20001)).rejects.toThrow(/more than the balance/);
     await expect(pay(2, 100, "UPI")).rejects.toThrow(/reference/);
     const second = await pay(2, 20000, "UPI", "UTR123");
-    expect(second.receipt.receiptNo).toMatch(/\/2$/);
+    expect(second.receipt.receiptNo).toMatch(/\/0002$/);
     expect(second.account).toMatchObject({ balance: 0, status: "CLEARED" });
   });
 
@@ -115,6 +116,39 @@ describe("FR / NFR and paying", () => {
     const re = await raise(db);
     expect(re.find((r) => r.rollNumber === "26A001")?.outcome).toBe("KEPT");
     expect(re.find((r) => r.rollNumber === "26A002")?.outcome).toBe("UPDATED");
+  });
+});
+
+describe("FR reimbursement released by the government", () => {
+  it("Not -> Partially -> Fully Released as the Scholarship Cell records releases; a reversal is kept and brings it back", async () => {
+    const s = setup(); await raise(s.db);
+    const { db, fake } = s;
+    await setFunding(db, C, { accountId: "2026-27__st1", funding: "FR", byName: "SC" });
+    let a = await account(db, "2026-27__st1");
+    expect(releaseState(a)).toMatchObject({ status: "NOT_RELEASED", share: 45000, released: 0, pending: 45000 });
+    // The student's own part is untouched by the government's money.
+    expect(a).toMatchObject({ studentShare: 5000, balance: 5000 });
+    const credit = (id: string, amount: number) => {
+      fake.seed(P(`feeGovtCredits/${id}`), { academicYear: "2026-27", receivedOn: "2026-11-01", reference: id, scheme: "", total: amount, rows: [{ accountId: "2026-27__st1", rollNumber: "26A001", amount }], accountIds: ["2026-27__st1"], createdAt: `2026-11-0${id.length}T00:00:00Z`, byName: "SC" });
+      return addGovtReceived(db, C, [{ accountId: "2026-27__st1", amount }], id, "SC");
+    };
+    await credit("g1", 20000);
+    a = await account(db, "2026-27__st1");
+    expect(releaseState(a)).toMatchObject({ status: "PARTIALLY_RELEASED", released: 20000, pending: 25000 });
+    expect(a).toMatchObject({ studentShare: 5000, balance: 5000 });
+    await credit("g22", 25000);
+    expect(releaseState(await account(db, "2026-27__st1"))).toMatchObject({ status: "FULLY_RELEASED", pending: 0, excess: 0 });
+    expect((await govtReleasesFor(db, C, { id: "2026-27__st1", academicYear: "2026-27" })).map((r) => r.amount).sort()).toEqual([20000, 25000]);
+
+    const out = await reverseGovtRelease(db, C, { creditId: "g22", accountId: "2026-27__st1", reason: "Wrong student", byName: "SC" });
+    expect(out).toMatchObject({ amount: 25000, govtReceived: 20000 });
+    a = await account(db, "2026-27__st1");
+    expect(releaseState(a)).toMatchObject({ status: "PARTIALLY_RELEASED", released: 20000 });
+    expect(a.history?.at(-1)).toMatchObject({ action: "GOVT_RELEASE_REVERSED" });
+    const list = await govtReleasesFor(db, C, { id: "2026-27__st1", academicYear: "2026-27" });
+    expect(list.find((r) => r.creditId === "g22")?.reversed).toMatchObject({ reason: "Wrong student", byName: "SC" });
+    await expect(reverseGovtRelease(db, C, { creditId: "g22", accountId: "2026-27__st1", reason: "again", byName: "SC" })).rejects.toThrow(/already reversed/);
+    await expect(reverseGovtRelease(db, C, { creditId: "g1", accountId: "2026-27__st2", reason: "x", byName: "SC" })).rejects.toThrow(/not on that government receipt/);
   });
 });
 
@@ -161,7 +195,7 @@ describe("online fee payment (CCAvenue)", () => {
 
     await order("FMSA", 30000);
     const s1 = await settlePayment(db, C, resp("FMSA", 30000));
-    expect(s1).toMatchObject({ newlyPaid: true, payment: { status: "SUCCESS", receiptNo: expect.stringMatching(/^FR-TC\//) } });
+    expect(s1).toMatchObject({ newlyPaid: true, payment: { status: "SUCCESS", receiptNo: expect.stringMatching(/^TC\/FR\//) } });
     const rc = (await db.doc(P(`feeReceipts/${onlineReceiptId("FMSA")}`)).get()).data() as FeeReceipt;
     expect(rc).toMatchObject({ receiptNo: s1!.payment.receiptNo, source: "ONLINE", mode: "ONLINE", reference: "TFMSA", amount: 30000 });
     expect(rc.allocation.map((x) => [x.headName, x.bankAccountName, x.amount])).toEqual([["Tuition", "College A/c", 27000], ["Special Fee", "Special A/c", 3000]]);

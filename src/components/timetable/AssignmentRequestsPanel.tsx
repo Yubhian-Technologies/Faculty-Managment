@@ -28,7 +28,22 @@ function ordinalYear(year: number) {
 function statusBadge(status: FacultyAssignmentRequest["status"]) {
   if (status === "ALLOCATED") return <Badge variant="approved">Allocated</Badge>;
   if (status === "DECLINED") return <Badge variant="rejected">Declined</Badge>;
+  if (status === "REPLACED") return <Badge variant="secondary">Replaced</Badge>;
   return <Badge variant="modified">Pending</Badge>;
+}
+
+/** The request's own line: a lend, or a Replace Faculty request (who out, who in). */
+function requestLine(r: FacultyAssignmentRequest, dir: "incoming" | "outgoing") {
+  if (r.replaceAssignmentId) {
+    const swap = `${r.proposedFacultyName ?? "a faculty member"} in place of ${r.replaceFromFacultyName || "the current faculty"}`;
+    return dir === "incoming"
+      ? `${r.requestedByName} (${r.requestingDepartment}) asked for ${swap}`
+      : `Replace Faculty: ${swap} · Sent to ${r.targetDepartmentName}`;
+  }
+  if (r.status === "REPLACED") return `Lent by ${r.targetDepartmentName} - the subject was later given to another faculty member`;
+  return dir === "incoming"
+    ? `${r.requestedByName} (${r.requestingDepartment}) asked ${r.targetDepartmentName} to lend a faculty member`
+    : `Sent to ${r.targetDepartmentName}`;
 }
 
 interface AssignmentRequestsPanelProps {
@@ -143,7 +158,8 @@ export function AssignmentRequestsPanel({ timetableHrefFor, title = "Assignment 
   // Finished: declined, or allocated and closed by the lending side (busy periods
   // shared + notified). Those live in their own tab so the other two only hold
   // requests that still need someone to act.
-  const isCompleted = (r: FacultyAssignmentRequest) => r.status === "DECLINED" || (r.status === "ALLOCATED" && !!r.busyClosed);
+  const isCompleted = (r: FacultyAssignmentRequest) =>
+    r.status === "DECLINED" || r.status === "REPLACED" || (r.status === "ALLOCATED" && !!r.busyClosed);
   // A request the viewer raised to another department they also head is BOTH: sent by them, and theirs to fulfil.
   const isIncoming = (r: FacultyAssignmentRequest) => r.incomingForMe ?? r.requestedBy !== user?.uid;
   // Who can be lent for a request: the department it was SENT TO only (an HOD of several
@@ -155,10 +171,10 @@ export function AssignmentRequestsPanel({ timetableHrefFor, title = "Assignment 
   const outgoing = requests.filter((r) => r.requestedBy === user?.uid && !isCompleted(r));
   const completed = requests.filter(isCompleted);
 
-  async function handleAllocate(reqId: string) {
-    const facultyId = pickedFaculty[reqId];
+  async function handleAllocate(reqId: string, defaultFacultyId?: string) {
+    const facultyId = pickedFaculty[reqId] || defaultFacultyId;
     if (!facultyId) {
-      toast({ variant: "destructive", title: "Pick a faculty member first" });
+      toast({ variant: "destructive", title: "Select a faculty member first." });
       return;
     }
     setBusyId(reqId);
@@ -168,9 +184,16 @@ export function AssignmentRequestsPanel({ timetableHrefFor, title = "Assignment 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "allocate", facultyId }),
       });
-      const json = await res.json() as { error?: string };
+      const json = await res.json() as { error?: string; overlaps?: string[] };
       if (!res.ok) throw new Error(json.error ?? "Unable to allocate");
-      toast({ variant: "success", title: "Faculty allocated", description: "Mark their busy periods, add another faculty if needed, then Notify department & close." });
+      toast(defaultFacultyId
+        ? {
+          variant: "success", title: "Faculty replaced",
+          description: (json.overlaps ?? []).length > 0
+            ? `The timetable, attendance and marks moved to them. They also have a class at the same period number on ${json.overlaps!.join(", ")} - check it is not a clash.`
+            : "The timetable, attendance and marks moved to them.",
+        }
+        : { variant: "success", title: "Faculty allocated", description: "Mark their busy periods, add another faculty if needed, then Notify department & close." });
       setPickedFaculty((p) => ({ ...p, [reqId]: "" }));
       setAddingAnotherId(null);
       await load();
@@ -385,16 +408,21 @@ export function AssignmentRequestsPanel({ timetableHrefFor, title = "Assignment 
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {r.courseName} · {ordinalYear(r.year)} · Section {r.sectionName} · {r.hoursPerWeek} hrs/wk
                     </p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      {dir === "incoming"
-                        ? `${r.requestedByName} (${r.requestingDepartment}) asked ${r.targetDepartmentName} to lend a faculty member`
-                        : `Sent to ${r.targetDepartmentName}`}
-                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{requestLine(r, dir)}</p>
+                    {r.reason && <p className="text-xs text-muted-foreground mt-0.5">Reason: {r.reason}</p>}
                   </div>
                   {statusBadge(r.status)}
                 </div>
 
-                {r.status === "ALLOCATED" && (() => {
+                {/* A Replace Faculty request: the existing periods moved with the assignment, so there is no busy-periods step. */}
+                {r.status === "ALLOCATED" && r.replaceAssignmentId && (
+                  <p className="text-xs text-muted-foreground">
+                    Now taught by <span className="text-foreground font-medium">{requestAllocations(r).map((x) => x.facultyName).join(", ")}</span>
+                    {" "}in place of {r.replaceFromFacultyName || "the earlier faculty"}. The timetable, attendance and marks moved with the subject.
+                  </p>
+                )}
+
+                {r.status === "ALLOCATED" && !r.replaceAssignmentId && (() => {
                   const allocs = requestAllocations(r);
                   const takenIds = new Set(allocs.map((x) => x.facultyId));
                   const pickable = facultyFor(r).filter((f) => !takenIds.has(f.id));
@@ -632,15 +660,16 @@ export function AssignmentRequestsPanel({ timetableHrefFor, title = "Assignment 
 
                 {dir === "incoming" && r.status === "PENDING" && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {/* A Replace Faculty request comes with the faculty the requester named, picked by default. */}
                     <FacultySearchSelect
                       faculty={facultyFor(r)}
                       showLoad
-                      value={pickedFaculty[r.id] ?? ""}
+                      value={pickedFaculty[r.id] || r.proposedFacultyId || ""}
                       onValueChange={(v) => setPickedFaculty((p) => ({ ...p, [r.id]: v }))}
                       placeholder={facultyFor(r).length ? "Select faculty" : "No faculty in your department"}
                     />
-                    <Button size="sm" loading={busyId === r.id} onClick={() => void handleAllocate(r.id)}>
-                      Allocate
+                    <Button size="sm" loading={busyId === r.id} onClick={() => void handleAllocate(r.id, r.proposedFacultyId)}>
+                      {r.replaceAssignmentId ? "Accept" : "Allocate"}
                     </Button>
                     <Button size="sm" variant="outline" disabled={busyId === r.id} onClick={() => void handleDecline(r.id)}>
                       Decline

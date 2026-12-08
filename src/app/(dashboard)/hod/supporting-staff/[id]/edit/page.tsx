@@ -20,8 +20,9 @@ export default function EditHodSupportingStaffPage() {
         // The record's own department decides which designations are offered (a designation can be limited to departments).
         const rec = await fetch(`/api/college/supporting-staff/${params.id}`).then((r) => r.json() as Promise<{ staff?: { department?: string; designation?: string } }>).catch(() => ({} as { staff?: { department?: string; designation?: string } }));
         const dept = rec.staff?.department;
-        const res = await fetch(`/api/college/designations?category=TECHNICAL${dept ? `&department=${encodeURIComponent(dept)}` : ""}`);
-        const data = await res.json() as { items?: DesignationCatalogItem[] };
+        // No department on the record = nothing to offer beyond the person's current designation (never the whole catalog).
+        const res = dept ? await fetch(`/api/college/designations?category=TECHNICAL&department=${encodeURIComponent(dept)}`) : null;
+        const data = (res ? await res.json() : {}) as { items?: DesignationCatalogItem[] };
         const names = (data.items ?? []).filter((d) => d.isActive).map((d) => d.name);
         // Keep the person's current designation selectable even if it is now limited to other departments.
         setDesignationOptions(rec.staff?.designation && !names.includes(rec.staff.designation) ? [rec.staff.designation, ...names] : names);

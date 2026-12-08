@@ -21,6 +21,8 @@ const STUDENT: VarKey[] = [
   { key: "studentName", label: "Student name", sample: "K. Anjali" },
   { key: "regdNo", label: "Regd. No", sample: "26BV1A01001" },
   { key: "classLabel", label: "Year, Degree and Semester", sample: "I Year B.Tech, Semester I" },
+  { key: "classShort", label: "Class, short (I B.Tech-I Sem.)", sample: "I B.Tech-I Sem." },
+  { key: "classSection", label: "Class and section, short (I B.Tech-I Sem.- CSE-A)", sample: "I B.Tech-I Sem.- CSE-A" },
   { key: "section", label: "Section", sample: "CSE-A" },
 ];
 const COLLEGE: VarKey = { key: "collegeName", label: "Institution name", sample: "Vishnu Women's University" };
@@ -328,6 +330,32 @@ export function classLabelOf(year: number, courseName: string, semesterInYear?: 
   const y = `${ROMAN[year] ?? year} Year`;
   return [`${y}${courseName ? ` ${courseName}` : ""}`, semesterInYear ? `Semester ${ROMAN[semesterInYear] ?? semesterInYear}` : ""].filter(Boolean).join(", ");
 }
+
+/** Short degree names by course code (Course Catalog code) or full name: BTECH / "Bachelor of Technology" -> "B.Tech". */
+const DEGREE_SHORT: Record<string, string> = {
+  BTECH: "B.Tech", MTECH: "M.Tech", BE: "B.E", ME: "M.E", MBA: "MBA", MCA: "MCA", BBA: "BBA", BCA: "BCA", BSC: "B.Sc", MSC: "M.Sc",
+  BCOM: "B.Com", MCOM: "M.Com", BA: "B.A", MA: "M.A", BPHARM: "B.Pharm", MPHARM: "M.Pharm", PHARMD: "Pharm.D", BARCH: "B.Arch", PHD: "Ph.D", DIPLOMA: "Diploma",
+};
+const DEGREE_BY_NAME: Record<string, string> = {
+  "BACHELOR OF TECHNOLOGY": "B.Tech", "MASTER OF TECHNOLOGY": "M.Tech", "BACHELOR OF ENGINEERING": "B.E", "MASTER OF ENGINEERING": "M.E",
+  "MASTER OF BUSINESS ADMINISTRATION": "MBA", "MASTER OF COMPUTER APPLICATIONS": "MCA", "BACHELOR OF BUSINESS ADMINISTRATION": "BBA",
+  "BACHELOR OF COMPUTER APPLICATIONS": "BCA", "BACHELOR OF SCIENCE": "B.Sc", "MASTER OF SCIENCE": "M.Sc", "BACHELOR OF COMMERCE": "B.Com",
+  "MASTER OF COMMERCE": "M.Com", "BACHELOR OF PHARMACY": "B.Pharm", "MASTER OF PHARMACY": "M.Pharm", "DOCTOR OF PHARMACY": "Pharm.D",
+};
+export function degreeShort(code: string, name: string): string {
+  const k = String(code ?? "").toUpperCase().replace(/[^A-Z]/g, "");
+  if (DEGREE_SHORT[k]) return DEGREE_SHORT[k];
+  const byName = DEGREE_BY_NAME[String(name ?? "").trim().toUpperCase().replace(/\s+/g, " ")];
+  return byName ?? (String(code ?? "").trim() || String(name ?? "").trim());
+}
+/** "I B.Tech-I Sem." - year of study, short degree, semester of that year when known. */
+export function classShortOf(year: number, degree: string, semesterInYear?: number | null): string {
+  const y = year ? `${ROMAN[year] ?? year}` : "";
+  const base = [y, degree].filter(Boolean).join(" ");
+  return semesterInYear ? `${base}-${ROMAN[semesterInYear] ?? semesterInYear} Sem.` : base;
+}
+/** "I B.Tech-I Sem.- CSE-A" (the college's own way of writing a class and section). */
+export const classSectionOf = (short: string, section: string) => (section ? (short ? `${short}- ${section}` : section) : short);
 
 /**
  * The student's current run of whole days absent, ending on the latest class day: `days` are the section's class

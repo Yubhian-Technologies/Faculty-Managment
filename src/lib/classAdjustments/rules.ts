@@ -101,12 +101,14 @@ export function clashWith<P extends { slotId: string; startTime: string; endTime
 }
 
 /** A date an adjustment can be arranged for: today up to MAX_DAYS_AHEAD days on. Returns an error message or null. */
-export function dateProblem(date: string, today: string): string | null {
+export function dateProblem(date: string, today: string, maxAhead: number | null = MAX_DAYS_AHEAD): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "Select a date.";
   if (date < today) return "A class can only be adjusted for today or a later date.";
+  // maxAhead null = no limit (an HOD arranging for their faculty).
+  if (maxAhead == null) return null;
   const max = new Date(`${today}T00:00:00Z`);
-  max.setUTCDate(max.getUTCDate() + MAX_DAYS_AHEAD);
-  if (date > max.toISOString().slice(0, 10)) return `A class can be adjusted up to ${MAX_DAYS_AHEAD} days ahead.`;
+  max.setUTCDate(max.getUTCDate() + maxAhead);
+  if (date > max.toISOString().slice(0, 10)) return `A class can be adjusted up to ${maxAhead} days ahead.`;
   return null;
 }
 

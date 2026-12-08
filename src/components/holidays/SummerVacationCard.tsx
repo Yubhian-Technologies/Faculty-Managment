@@ -11,20 +11,21 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { toast } from "@/hooks/useToast";
 import { formatDate, toDateInputValue } from "@/lib/utils";
-import { academicSessionLabel, currentAcademicStartYear, recentAcademicSessions } from "@/lib/college/academicSession";
+import { istDateKey } from "@/lib/attendance/istTime";
+import { recentCalendarYears } from "@/lib/college/holidayYearTable";
 import type { SummerHoliday } from "@/types";
 
-function emptySummerForm(academicYear: string) {
+function emptySummerForm(academicYear = istDateKey().slice(0, 4)) {
   return { academicYear, fromDate: "", toDate: "" };
 }
 
-// Summer Vacation - one continuous from/to break per academic year. Shown as a banner across every role's
+// Summer Vacation - one continuous from/to break per year. Shown as a banner across every role's
 // Leave module from the day before it begins (see SummerHolidayBanner.tsx).
 export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean }) {
   const [summerHolidays, setSummerHolidays] = useState<SummerHoliday[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState(emptySummerForm(academicSessionLabel(currentAcademicStartYear())));
+  const [form, setForm] = useState(() => emptySummerForm());
   const [isSaving, setIsSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SummerHoliday | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -45,15 +46,15 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
   function openDialog(existing?: SummerHoliday) {
     setForm(
       existing
-        ? { academicYear: existing.academicYear, fromDate: toDateInputValue(existing.fromDate), toDate: toDateInputValue(existing.toDate) }
-        : emptySummerForm(academicSessionLabel(currentAcademicStartYear()))
+        ? { academicYear: toDateInputValue(existing.fromDate).slice(0, 4), fromDate: toDateInputValue(existing.fromDate), toDate: toDateInputValue(existing.toDate) }
+        : emptySummerForm()
     );
     setOpen(true);
   }
 
   async function handleSave() {
     if (!form.academicYear || !form.fromDate || !form.toDate) {
-      toast({ variant: "destructive", title: "Academic year, from date and to date are all required" });
+      toast({ variant: "destructive", title: "Year, from date and to date are all required" });
       return;
     }
     if (form.toDate < form.fromDate) {
@@ -105,7 +106,7 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
                 <Sun className="h-4 w-4 text-muted-foreground" />
                 Summer Vacation
               </p>
-              <p className="text-xs text-muted-foreground mt-0.5">One summer break per academic year. A notice appears on everyone&apos;s Leave page from the day before it starts.</p>
+              <p className="text-xs text-muted-foreground mt-0.5">One summer break per year. A notice appears on everyone&apos;s Leave page from the day before it starts.</p>
             </div>
             {!viewOnly && <Button variant="outline" size="sm" onClick={() => openDialog()}>
               <Plus className="h-3.5 w-3.5 mr-1.5" />Set Summer Vacation
@@ -114,13 +115,13 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
           {isLoading ? (
             <div className="h-10 bg-muted animate-pulse rounded-lg" />
           ) : summerHolidays.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No summer holidays have been set for any academic year.</p>
+            <p className="text-xs text-muted-foreground">No summer holidays have been set for any year.</p>
           ) : (
             <div className="space-y-2">
               {summerHolidays.map((s) => (
                 <div key={s.id} className="flex items-center justify-between gap-3 rounded-lg border p-3 flex-wrap">
                   <div className="text-sm">
-                    <span className="font-medium">{s.academicYear}</span>
+                    <span className="font-medium">{toDateInputValue(s.fromDate).slice(0, 4)}</span>
                     <span className="text-muted-foreground"> &middot; {formatDate(s.fromDate)} &ndash; {formatDate(s.toDate)}</span>
                   </div>
                   {!viewOnly && (
@@ -144,15 +145,15 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Set Summer Vacation</DialogTitle>
-            <DialogDescription>One range per academic year. Setting it again for the same year replaces the existing range.</DialogDescription>
+            <DialogDescription>One range per year. Setting it again for the same year replaces the existing range.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label>Academic Year</Label>
+              <Label>Year</Label>
               <Select value={form.academicYear} onValueChange={(v) => setForm((f) => ({ ...f, academicYear: v }))}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {recentAcademicSessions().map((y) => <SelectItem key={y} value={y}>{y}</SelectItem>)}
+                  {recentCalendarYears(istDateKey()).map((y) => <SelectItem key={y} value={y}>{y}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -178,7 +179,7 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
         open={!!deleteTarget}
         onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}
         title="Remove summer holidays?"
-        description={`This will remove the ${deleteTarget?.academicYear ?? ""} summer holidays range and its Leave-module banner. This cannot be undone.`}
+        description={`This will remove the ${deleteTarget ? toDateInputValue(deleteTarget.fromDate).slice(0, 4) : ""} summer holidays range and its Leave-module banner. This cannot be undone.`}
         confirmLabel="Remove"
         variant="destructive"
         onConfirm={() => void handleDelete()}

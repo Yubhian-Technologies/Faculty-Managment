@@ -79,7 +79,7 @@ export function SectionPermissionsFeed() {
                   </div>
                   <div className="flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-muted-foreground" />
-                    <span>{formatPeriods(req.payload.periods)}</span>
+                    <span>{formatPeriods(req.payload.periods, req.payload.periodsByDate)}</span>
                   </div>
                   {req.payload.venue && (
                     <div className="flex min-w-0 items-center gap-1">

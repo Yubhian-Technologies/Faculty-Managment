@@ -14,11 +14,12 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { FacultySearchSelect } from "@/components/timetable/FacultySearchSelect";
+import { FacultySearchSelect, type FacultySearchOption } from "@/components/timetable/FacultySearchSelect";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { sectionDisplayLabel } from "@/lib/sections/sectionLabel";
-import { matchesCurrentSemester } from "@/lib/college/semester";
+import { matchesCurrentSemester, defaultPrepareSemester } from "@/lib/college/semester";
+import { semesterState } from "@/lib/college/semesterPhase";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { yearSemesterLabelIn, semesterInYearLabel } from "@/lib/academic/format";
 import type {
@@ -28,6 +29,7 @@ import type {
 function statusBadge(status: FacultyAssignmentRequest["status"]) {
   if (status === "ALLOCATED") return <Badge variant="approved">Allocated</Badge>;
   if (status === "DECLINED") return <Badge variant="rejected">Declined</Badge>;
+  if (status === "REPLACED") return <Badge variant="secondary">Replaced</Badge>;
   return <Badge variant="modified">Pending</Badge>;
 }
 
@@ -158,7 +160,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
     ? null
     : selectedSemester != null && semesterOptions.includes(selectedSemester)
       ? selectedSemester
-      : semesterOptions[0];
+      : (defaultPrepareSemester(timings, semesterOptions) ?? semesterOptions[0]);
 
   // Fetch subjects assigned to this specific semester and year by Dean Academics
   useEffect(() => {
@@ -499,6 +501,19 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
   const [replaceFacultyId, setReplaceFacultyId] = useState("");
   const [replaceReason, setReplaceReason] = useState("");
   const [replacing, setReplacing] = useState(false);
+  // "" = our own department (replaced at once); a department id = a request its HOD accepts.
+  const [replaceDeptId, setReplaceDeptId] = useState("");
+  const [otherDeptFaculty, setOtherDeptFaculty] = useState<(FacultySearchOption & { department?: string })[] | null>(null);
+
+  useEffect(() => {
+    if (!replaceDeptId) return;
+    let live = true;
+    fetch(`/api/college/faculty-assignment-requests?candidatesFor=${encodeURIComponent(replaceDeptId)}`)
+      .then((r) => r.json() as Promise<{ faculty?: (FacultySearchOption & { department?: string })[] }>)
+      .then((d) => { if (live) setOtherDeptFaculty(d.faculty ?? []); })
+      .catch(() => { if (live) toast({ variant: "destructive", title: "Unable to load faculty" }); });
+    return () => { live = false; };
+  }, [replaceDeptId]);
 
   // Whoever is not already on this subject for this section (the current faculty included).
   const replaceCandidates = useMemo(() => {
@@ -506,19 +521,43 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
     const onIt = new Set(assignments
       .filter((a) => a.sectionId === replaceTarget.sectionId && a.subjectId === replaceTarget.subjectId && !a.isPast)
       .map((a) => a.facultyId));
-    return faculty.filter((f) => !onIt.has(f.id));
-  }, [replaceTarget, assignments, faculty]);
+    return (replaceDeptId ? (otherDeptFaculty ?? []) : faculty).filter((f) => !onIt.has(f.id));
+  }, [replaceTarget, assignments, faculty, replaceDeptId, otherDeptFaculty]);
+  const replaceDeptName = departments.find((d) => d.id === replaceDeptId)?.name ?? "";
+  // A Replace Faculty request already waiting for this assignment.
+  const pendingReplaceFor = (assignmentId: string) =>
+    assignmentRequests.find((r) => r.replaceAssignmentId === assignmentId && r.status === "PENDING");
 
   function openReplace(a: TeachingAssignment) {
     setReplaceTarget(a);
     setReplaceFacultyId("");
     setReplaceReason("");
+    setReplaceDeptId("");
+    setOtherDeptFaculty(null);
   }
 
   async function handleReplace() {
     if (!replaceTarget || !replaceFacultyId) return;
     setReplacing(true);
     try {
+      if (replaceDeptId) {
+        const res = await fetch("/api/college/faculty-assignment-requests", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            replaceAssignmentId: replaceTarget.id, targetDepartmentId: replaceDeptId, proposedFacultyId: replaceFacultyId, reason: replaceReason,
+          }),
+        });
+        const json = await res.json().catch(() => ({})) as { error?: string };
+        if (!res.ok) {
+          toast({ variant: "destructive", title: "Unable to send request", description: json.error });
+          return;
+        }
+        toast({ variant: "success", title: "Request sent", description: `The faculty is replaced once the ${replaceDeptName} HOD accepts. Track it under Sent Requests.` });
+        setReplaceTarget(null);
+        load();
+        return;
+      }
       const res = await fetch(`/api/college/teaching-assignments/${replaceTarget.id}/replace-faculty`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -534,8 +573,8 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
         variant: "success",
         title: "Faculty replaced",
         description: overlaps.length > 0
-          ? `The timetable and attendance carry on. The new faculty also has a class at the same period number on ${overlaps.join(", ")} in another section - check it is not a clash.`
-          : "The timetable and attendance carry on under the new faculty.",
+          ? `The timetable, attendance and marks moved to the new faculty. They also have a class at the same period number on ${overlaps.join(", ")} in another section - check it is not a clash.`
+          : "The timetable, attendance and marks moved to the new faculty.",
       });
       setReplaceTarget(null);
       load();
@@ -578,6 +617,12 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
                 {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{semesterInYearLabel(semesterOptions, s, { format: "short" })}</SelectItem>)}
               </SelectContent>
             </Select>
+            {(() => {
+              const running = timings.map((t) => semesterState(t).current?.semester).find((s) => s != null);
+              return running != null && effectiveSemester != null && effectiveSemester !== running
+                ? <p className="mt-2 text-xs text-muted-foreground">Semester {running} class work has ended. You are preparing Semester {effectiveSemester}.</p>
+                : null;
+            })()}
           </CardContent>
         </Card>
       )}
@@ -782,6 +827,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
                     </p>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Section {r.sectionName} · Sent to {r.targetDepartmentName}
+                      {r.replaceAssignmentId && ` · Replace ${r.replaceFromFacultyName || "faculty"} with ${r.proposedFacultyName ?? "their faculty"}`}
                     </p>
                     {r.status === "ALLOCATED" && (
                       <p className="text-xs text-muted-foreground mt-0.5">
@@ -839,7 +885,13 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
                                 ? <Badge variant="outline" className="text-xs">Sem {a.timetableSemester}</Badge>
                                 : <span className="text-muted-foreground">-</span>}
                             </td>
-                            <td className="px-3 py-2.5">{a.facultyName}</td>
+                            <td className="px-3 py-2.5">
+                              {a.facultyName}
+                              {(() => {
+                                const p = pendingReplaceFor(a.id);
+                                return p ? <Badge variant="modified" className="ml-2 text-[10px]">Replacement requested from {p.targetDepartmentName}</Badge> : null;
+                              })()}
+                            </td>
                             <td className="px-3 py-2.5">{a.hoursPerWeek} hrs/wk</td>
                             <td className="px-3 py-2.5 text-right whitespace-nowrap">
                               {!a.isPast && (
@@ -883,23 +935,46 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
         title="Replace Faculty"
         description={
           replaceTarget
-            ? `${replaceTarget.subjectName} · Section ${replaceTarget.sectionName ?? ""}. The timetable, attendance already marked and marks stay as they are; `
-              + `${replaceTarget.facultyName} stops teaching it and the new faculty carries on from here.`
+            ? `${replaceTarget.subjectName} · Section ${replaceTarget.sectionName ?? ""}. ${replaceTarget.facultyName} stops teaching it; the timetable, `
+              + "attendance already marked and marks move to the new faculty, and everything is shown under them from then on."
+              + (replaceDeptId ? ` Another department's faculty: the ${replaceDeptName || "department"} HOD accepts the request first.` : "")
             : undefined
         }
-        confirmLabel="Replace"
+        confirmLabel={replaceDeptId ? "Send Request" : "Replace"}
         loading={replacing}
-        confirmDisabled={!replaceFacultyId}
+        confirmDisabled={!replaceFacultyId || (!!replaceTarget && !!replaceDeptId && !!pendingReplaceFor(replaceTarget.id))}
         onConfirm={() => { void handleReplace(); }}
       >
         <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label>Department</Label>
+            <Select
+              value={replaceDeptId || "own"}
+              onValueChange={(v) => { setReplaceDeptId(v === "own" ? "" : v); setReplaceFacultyId(""); setOtherDeptFaculty(null); }}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="own">Our Department (Replace Now)</SelectItem>
+                {departments
+                  .filter((d) => d.id !== course?.departmentId && d.name !== replaceTarget?.department)
+                  .sort((x, y) => x.name.localeCompare(y.name))
+                  .map((d) => <SelectItem key={d.id} value={d.id}>{d.name} (Send Request)</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {replaceTarget && replaceDeptId && pendingReplaceFor(replaceTarget.id) && (
+              <p className="text-xs text-destructive">
+                A replacement request is already pending with {pendingReplaceFor(replaceTarget.id)!.targetDepartmentName}. Withdraw it first.
+              </p>
+            )}
+          </div>
           <div className="space-y-1.5">
             <Label>New Faculty</Label>
             <FacultySearchSelect
               faculty={replaceCandidates}
               value={replaceFacultyId}
               onValueChange={setReplaceFacultyId}
-              placeholder={replaceCandidates.length ? "Select faculty" : "No other faculty available"}
+              disabled={!!replaceDeptId && otherDeptFaculty === null}
+              placeholder={replaceDeptId && otherDeptFaculty === null ? "Loading…" : replaceCandidates.length ? "Select faculty" : "No other faculty available"}
               className="w-full"
               showLoad
             />

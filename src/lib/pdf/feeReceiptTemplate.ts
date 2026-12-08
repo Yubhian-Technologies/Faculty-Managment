@@ -41,14 +41,17 @@ const dateText = (iso?: string) => (iso ? formatDate(new Date(iso)) : "");
 export interface FeeReceiptData {
   payment: Pick<Payment, "id" | "receiptNo" | "amount" | "status" | "purpose" | "studentName" | "studentRollNumber" | "studentYear" | "studentDepartment" | "academicYear" | "trackingId" | "bankRefNo" | "paymentMode" | "cardName" | "settledAt" | "createdAt" | "refundedAmount">;
   college: { name: string; place?: string; logoUrl?: string };
+  /** A copy label at the top right (none by default). */
   copy?: string;
+  /** "I B.Tech. ECE" - worked out by the server (lib/fees/classLine.ts); older answers fall back to year + department. */
+  classLine?: string;
 }
 
 export function getFeeReceiptHTML(d: FeeReceiptData): string {
   const p = d.payment;
   const paidOn = dateText(p.settledAt ?? p.createdAt);
   const mode = ["Online - CCAvenue", p.paymentMode, p.cardName].filter(Boolean).join(" / ");
-  const yearBranch = [p.studentYear ? ROMAN[p.studentYear] ?? String(p.studentYear) : "", p.studentDepartment ?? ""].filter(Boolean);
+  const yearBranch = d.classLine ? [d.classLine] : [[p.studentYear ? ROMAN[p.studentYear] ?? String(p.studentYear) : "", p.studentDepartment ?? ""].filter(Boolean).join(" ")].filter(Boolean);
   return `<!doctype html><html><head><meta charset="utf-8"><title>Fee Receipt ${esc(p.receiptNo ?? p.id)}</title><style>
   @page { size: A4; margin: 12mm; }
   * { box-sizing: border-box; }
@@ -67,7 +70,7 @@ export function getFeeReceiptHTML(d: FeeReceiptData): string {
   .kv b { font-weight: bold; }
   .line { display: flex; gap: 3mm; align-items: baseline; margin-top: 3mm; }
   .fill { flex: 1; border-bottom: 1px dotted #333; padding: 0 1mm .5mm; font-weight: bold; }
-  .from { display: grid; grid-template-columns: auto 1fr auto auto auto; gap: 4mm; align-items: baseline; margin-top: 4mm; border-bottom: 1px dotted #333; padding-bottom: .5mm; font-weight: bold; }
+  .from { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4mm; align-items: baseline; margin-top: 4mm; border-bottom: 1px dotted #333; padding-bottom: .5mm; font-weight: bold; }
   .from span:first-child { font-weight: normal; }
   .bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 4mm; }
   table { border-collapse: collapse; width: 100%; }
@@ -79,7 +82,7 @@ export function getFeeReceiptHTML(d: FeeReceiptData): string {
   .gen { font-size: 10.5px; color: #444; margin-top: 1.5mm; }
   @media print { .noprint { display: none; } }
 </style></head><body><div class="page"><div class="box">
-  <span class="copy">${esc(d.copy ?? "STUDENT")}</span>
+  ${d.copy ? `<span class="copy">${esc(d.copy)}</span>` : ""}
   <div class="head">
     <img src="${esc(logoSrc(d.college.logoUrl))}" alt="College logo" />
     <div class="center">

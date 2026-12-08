@@ -15,11 +15,11 @@ import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember(...SELF_CHECK_IN_ROLES);
-    const body = (await readJsonBody(request)) as { step?: unknown; response?: unknown; label?: unknown; touchPoints?: unknown };
+    const body = (await readJsonBody(request)) as { step?: unknown; response?: unknown; label?: unknown; touchPoints?: unknown; screenShort?: unknown };
     const db = getAdminDb();
     const user = (await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get()).data() as { name?: string; email?: string } | undefined;
     if (body.step === "options") {
-      return NextResponse.json(await registrationOptions(db, session.collegeId, session.uid, user?.email || user?.name || "", request, deviceKindOf(request.headers, body.touchPoints)));
+      return NextResponse.json(await registrationOptions(db, session.collegeId, session.uid, user?.email || user?.name || "", request, deviceKindOf(request.headers, body.touchPoints, body.screenShort)));
     }
     if (body.step === "verify" && body.response && typeof body.response === "object") {
       const saved = await verifyRegistration(db, session.collegeId, session.uid, body.response as RegistrationResponseJSON, typeof body.label === "string" ? body.label : "", request);

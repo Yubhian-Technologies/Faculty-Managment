@@ -9,6 +9,7 @@ import { getHodDepartmentScope, getDepartmentTreeNames, canHodManageFacultyDepar
 import { isTimetableInchargeForDepartment } from "@/lib/departments/timetableIncharge";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { isFacultyAvailable } from "@/types";
+import { replaceAssignmentFaculty } from "@/lib/teaching/replaceFaculty";
 import { allocationFields, facultyNamesText, requestAllocations } from "@/lib/teaching/requestAllocations";
 import { matchesCurrentSemester, resolveCurrentSemester, loadEffectiveTiming } from "@/lib/college/semester";
 import {
@@ -217,6 +218,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     // while it is ALLOCATED and the lender hasn't closed it (Notify & close, or Edit
     // to reopen). "decline" is only for a request nobody has been allocated to yet.
     const addingAnother = body.action === "allocate" && reqData.status === "ALLOCATED";
+    const isReplace = !!reqData.replaceAssignmentId;
+    if (addingAnother && isReplace) {
+      return NextResponse.json({ error: "This request replaces one faculty member, so it takes only one." }, { status: 409 });
+    }
     if (addingAnother && reqData.busyClosed) {
       return NextResponse.json({ error: "This request is closed - click Edit to add another faculty" }, { status: 409 });
     }
@@ -240,11 +245,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ ok: true });
     }
 
-    if ((body.action !== "allocate" && body.action !== "reallocate") || !body.facultyId) {
-      return NextResponse.json({ error: "action and facultyId are required" }, { status: 400 });
+    // Accepting a Replace Faculty request without picking anyone = the faculty the requester named.
+    const facultyId = body.facultyId || (body.action === "allocate" && isReplace ? reqData.proposedFacultyId : undefined);
+    if ((body.action !== "allocate" && body.action !== "reallocate") || !facultyId) {
+      return NextResponse.json({ error: "Select the faculty member." }, { status: 400 });
     }
 
-    const facultySnap = await collegeRef.collection("facultyMembers").doc(body.facultyId).get();
+    const facultySnap = await collegeRef.collection("facultyMembers").doc(facultyId).get();
     if (!facultySnap.exists) return NextResponse.json({ error: "Faculty record not found. It may have been deleted." }, { status: 404 });
     const faculty = facultySnap.data() as { legalName?: string; department?: string; status?: string };
     const allocatedName = facultyDisplayName(faculty);
@@ -286,14 +293,59 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const courseSnap = await collegeRef.collection("courses").doc(reqData.courseId).get();
     const course = courseSnap.data() as { departmentId?: string } | undefined;
 
-    if (requestAllocations(reqData).some((a) => a.facultyId === body.facultyId)) {
+    if (requestAllocations(reqData).some((a) => a.facultyId === facultyId)) {
       return NextResponse.json({ error: "This faculty is already allocated to this request" }, { status: 409 });
     }
+    const writer = { uid: session.uid, name: session.email || session.role };
+
+    // Accepting a Replace Faculty request: the SAME assignment moves to this faculty (timetable, attendance, marks -
+    // replaceAssignmentFaculty), and the request closes with it. Nothing new is created.
+    if (isReplace && body.action === "allocate") {
+      const assignmentId = reqData.replaceAssignmentId as string;
+      const result = await replaceAssignmentFaculty({
+        db, collegeId: session.collegeId, assignmentId, newFacultyId: facultyId, writer,
+        reason: reqData.reason ? `${reqData.reason} (request from ${reqData.requestedByName})` : `Request from ${reqData.requestedByName}`,
+        via: {
+          requestId: id,
+          apply: (r, allocations) => (r.status !== "PENDING"
+            ? "This request has already been handled."
+            // The periods are already on the timetable, so there is no busy-periods step to close.
+            : { status: "ALLOCATED", allocatedBy: session.uid, ...allocationFields(allocations), busyClosed: true, busyClosedAt: now }),
+        },
+      });
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+
+      await collegeRef.collection("auditLogs").add({
+        collegeId: session.collegeId,
+        action: "TEACHING_ASSIGNMENT_FACULTY_REPLACED",
+        performedBy: session.uid,
+        performedByName: writer.name,
+        targetId: assignmentId,
+        details: {
+          requestId: id, fromFacultyId: result.fromFacultyId, fromFacultyName: result.fromFacultyName,
+          toFacultyId: facultyId, toFacultyName: result.toFacultyName, subjectName: reqData.subjectName,
+          sectionName: reqData.sectionName, lendingDepartment: reqData.targetDepartmentName, slotCount: result.slotCount,
+        },
+        timestamp: now,
+      });
+      const what = `${reqData.subjectName} (Section ${reqData.sectionName})`;
+      await notify(
+        db, session.collegeId, reqData.requestedBy, "FACULTY_ASSIGNMENT_ALLOCATED", "Faculty replaced",
+        `${reqData.targetDepartmentName} accepted: ${result.toFacultyName} now teaches ${what} in place of ${result.fromFacultyName}.`
+          + (result.overlaps.length > 0 ? ` They also have a class at the same period number on ${result.overlaps.join(", ")} - check it is not a clash.` : ""),
+        requesterRequestsLink(requesterRole),
+      );
+      if (result.newUid) await notify(db, session.collegeId, result.newUid, "TEACHING_ASSIGNMENT_REPLACED", "You now teach a subject", `You are now the faculty for ${what}, in place of ${result.fromFacultyName}. Its timetable, attendance and marks are now under you.`);
+      if (result.oldUid) await notify(db, session.collegeId, result.oldUid, "TEACHING_ASSIGNMENT_REPLACED", "Teaching assignment changed", `${result.toFacultyName} now teaches ${what}. Its timetable, attendance and marks moved to them.`);
+      return NextResponse.json({ ok: true, teachingAssignmentId: assignmentId, overlaps: result.overlaps, movedSessions: result.movedSessions });
+    }
+
     if (body.action === "reallocate") {
       // Swaps ONE allocated faculty member (oldFacultyId) for the new one: the
-      // same teaching assignment and its timetable slots are pointed at the new
-      // faculty, so the timetable and both sides' views stay in step. Busy
-      // periods declared for the old faculty don't carry over.
+      // same teaching assignment moves to the new faculty with everything on it
+      // (replaceAssignmentFaculty - timetable, attendance, marks), so the
+      // timetable and both sides' views stay in step. Busy periods declared for
+      // the old faculty don't carry over.
       const current = requestAllocations(reqData);
       const oldFacultyId = body.fromFacultyId ?? "";
       const target = current.find((a) => a.facultyId === oldFacultyId);
@@ -301,7 +353,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         return NextResponse.json({ error: "Pick which allocated faculty member to change" }, { status: 400 });
       }
       const slotSnaps = await collegeRef.collection("timetableSlots").where("assignmentId", "==", target.teachingAssignmentId).get();
-      const newFacultySlots = await collegeRef.collection("timetableSlots").where("facultyId", "==", body.facultyId).get();
+      const newFacultySlots = await collegeRef.collection("timetableSlots").where("facultyId", "==", facultyId).get();
       const busyKeys = new Set(
         newFacultySlots.docs
           .filter((d) => d.data().assignmentId !== target.teachingAssignmentId)
@@ -314,15 +366,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (clash) {
         return NextResponse.json({ error: "That faculty member already has a class in one of this subject's periods" }, { status: 409 });
       }
-      const newName = allocatedName || body.facultyName || "";
-      const nextAllocations = current.map((a) => (a.facultyId === oldFacultyId
-        ? { facultyId: body.facultyId as string, facultyName: newName, teachingAssignmentId: a.teachingAssignmentId, busyPeriods: [], allocatedBy: session.uid }
-        : a));
-      const batch = db.batch();
-      batch.update(collegeRef.collection("teachingAssignments").doc(target.teachingAssignmentId), { facultyId: body.facultyId, facultyName: newName, updatedAt: now });
-      for (const s of slotSnaps.docs) batch.update(s.ref, { facultyId: body.facultyId, facultyName: newName, updatedAt: now });
-      batch.update(reqRef, { ...allocationFields(nextAllocations), updatedAt: now });
-      await batch.commit();
+      const taId = target.teachingAssignmentId;
+      const result = await replaceAssignmentFaculty({
+        db, collegeId: session.collegeId, assignmentId: taId, newFacultyId: facultyId, writer,
+        reason: `Changed by ${reqData.targetDepartmentName}`,
+        via: {
+          requestId: id,
+          apply: (r, allocations) => (r.status !== "ALLOCATED"
+            ? "Only an allocated request can change its faculty member"
+            : allocationFields(allocations.map((a) => (a.teachingAssignmentId === taId ? { ...a, busyPeriods: [], allocatedBy: session.uid } : a)))),
+        },
+      });
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+      const newName = result.toFacultyName;
       await collegeRef.collection("auditLogs").add({
         collegeId: session.collegeId,
         action: "FACULTY_ASSIGNMENT_REALLOCATED",
@@ -344,7 +400,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const taRef = collegeRef.collection("teachingAssignments").doc();
     await taRef.set({
       collegeId: session.collegeId,
-      facultyId: body.facultyId,
+      facultyId,
       facultyName: allocatedName || body.facultyName || "",
       department: reqData.requestingDepartment,
       departmentId: course?.departmentId ?? "",
@@ -368,7 +424,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const allocatedAs = allocatedName || body.facultyName || "";
     const nextAllocations = [
       ...requestAllocations(reqData),
-      { facultyId: body.facultyId, facultyName: allocatedAs, teachingAssignmentId: taRef.id, busyPeriods: [], allocatedBy: session.uid },
+      { facultyId, facultyName: allocatedAs, teachingAssignmentId: taRef.id, busyPeriods: [], allocatedBy: session.uid },
     ];
     await reqRef.update({
       status: "ALLOCATED",

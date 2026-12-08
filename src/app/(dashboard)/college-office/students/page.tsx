@@ -11,27 +11,23 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
-} from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Pagination } from "@/components/shared/Pagination";
 import { toast } from "@/hooks/useToast";
 import { departmentsOfferingCourse, yearOptionsForDepartment, yearOptionsForCourse } from "@/components/students/RosterFieldInputs";
 import { StudentFormDialog } from "@/components/students/StudentFormDialog";
 import { StudentPasswordDialog } from "@/components/students/StudentPasswordDialog";
-import { EDITABLE_ROSTER_FIELDS, LIST_ROSTER_FIELDS, rosterFieldDisplay } from "@/lib/students/rosterFields";
+import { LIST_ROSTER_FIELDS, rosterFieldDisplay } from "@/lib/students/rosterFields";
 import { StudentDepartmentCell } from "@/components/students/StudentDepartmentCell";
-import { toCSV, downloadCSV } from "@/lib/utils/csv";
 import { GraduatedStudentsView } from "@/components/students/GraduatedStudentsView";
 import { StudentPromotionsPanel } from "@/components/students/StudentPromotionsPanel";
 import { StudentStrengthDashboard } from "@/components/students/StudentStrengthDashboard";
 import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
+import { ExportStudentsDialog } from "@/components/students/ExportStudentsDialog";
 import type { StudentListItem, Department, AcademicYear, Course } from "@/types";
 import { selectableYears } from "@/lib/college/courseYears";
 import { DepartmentPickSelect } from "@/components/shared/DepartmentPickSelect";
@@ -232,16 +228,7 @@ function OfficeStudentsContent() {
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
 
-  // CSV export - a separate, deliberately unrestricted multi-select (any
-  // combination of course/department/year, or none at all for "everyone")
-  // rather than reusing the single-value list filters above. Firestore
-  // querying happens server-side (fetchStudentsForExport); an empty
-  // selection in any group means "don't filter on that dimension".
   const [exportOpen, setExportOpen] = useState(false);
-  const [exportCourses, setExportCourses] = useState<string[]>([]);
-  const [exportDepartments, setExportDepartments] = useState<string[]>([]);
-  const [exportYears, setExportYears] = useState<string[]>([]);
-  const [isExporting, setIsExporting] = useState(false);
 
   const loadMetadata = useCallback(async () => {
     try {
@@ -420,58 +407,6 @@ function OfficeStudentsContent() {
   );
   const sectionFilter = keepSectionPick(sectionPick, sectionOptions, sectionsLoaded);
 
-  // Same Course -> Department -> Year cascade as the filter bar above, but
-  // multi-select: each group's options are the UNION of what's valid across
-  // every currently-selected value in the group(s) upstream of it, since more
-  // than one course/department can be picked at once. A selection that falls
-  // out of range when an upstream group narrows (e.g. Department picked, then
-  // Course narrowed to something that department doesn't offer) is dropped
-  // from what's shown/sent here - derived on every render rather than pruned
-  // via an effect, so it can't drift from what's actually still valid.
-  // Course must be picked before Department has anything to offer - showing
-  // every department in the college by default (before any course is even
-  // chosen) is confusing clutter (e.g. both "BASIC SCIENCE" and its own
-  // sub-departments listed side by side with no context narrowing them).
-  // Year deliberately stays independent of this (see its own hint below) -
-  // "export every Year 1 student, regardless of course/department" is a
-  // common, legitimate export this dialog's own "leave a group empty to
-  // include all" design exists for.
-  const exportDepartmentOptions = useMemo(() => {
-    if (exportCourses.length === 0) return [];
-    const offeringIds = new Set(
-      exportCourses.flatMap((c) => departmentsOfferingCourse(departments, courses, c).map((d) => d.id))
-    );
-    return activeDepartments.filter((d) => offeringIds.has(d.id));
-  }, [exportCourses, activeDepartments, departments, courses]);
-
-  const effectiveExportDepartments = useMemo(
-    () => exportDepartments.filter((name) => exportDepartmentOptions.some((d) => d.name === name)),
-    [exportDepartments, exportDepartmentOptions]
-  );
-
-  const exportYearOptions = useMemo(() => {
-    const courseList = exportCourses.length > 0 ? exportCourses : [""];
-    const allowed = new Set<number>();
-    if (effectiveExportDepartments.length > 0) {
-      for (const dept of effectiveExportDepartments) {
-        for (const c of courseList) {
-          for (const y of yearOptionsForDepartment(departments, courses, dept, c, years)) allowed.add(y);
-        }
-      }
-    } else if (exportCourses.length > 0) {
-      for (const c of exportCourses) {
-        for (const y of yearOptionsForCourse(courses, c, years)) allowed.add(y);
-      }
-    } else {
-      return years;
-    }
-    return Array.from(allowed).sort((a, b) => a - b);
-  }, [exportCourses, effectiveExportDepartments, departments, courses, years]);
-
-  const effectiveExportYears = useMemo(
-    () => exportYears.filter((y) => exportYearOptions.includes(Number(y))),
-    [exportYears, exportYearOptions]
-  );
 
   // The draft as the exact filter set a request would carry.
   const draftFilters = useMemo<StudentListFilters>(() => ({
@@ -601,50 +536,6 @@ function OfficeStudentsContent() {
     }
   }
 
-  // Exports every student matching the chosen course(s)/department(s)/year(s)
-  // - any combination, or none at all for "everyone" - as a CSV, with every
-  // roster field plus current Section/Status. Fetches straight from the
-  // server (fetchStudentsForExport), never from the one page of `students`
-  // already in memory, since an export routinely spans far more than one page.
-  async function handleExport() {
-    setIsExporting(true);
-    try {
-      const params = new URLSearchParams();
-      params.set("export", "1");
-      if (exportCourses.length > 0) params.set("courses", exportCourses.join(","));
-      if (effectiveExportDepartments.length > 0) params.set("departments", effectiveExportDepartments.join(","));
-      if (effectiveExportYears.length > 0) params.set("years", effectiveExportYears.join(","));
-      const res = await fetch(`/api/college/students?${params.toString()}`);
-      const json = await res.json() as { students?: StudentListItem[]; total?: number; truncated?: boolean; error?: string };
-      if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to export students" }); return; }
-      const rows = json.students ?? [];
-      if (rows.length === 0) {
-        toast({ variant: "destructive", title: "No students match the selected filters" });
-        return;
-      }
-      const headers = [...EDITABLE_ROSTER_FIELDS.map((f) => f.label), "Section", "Status"];
-      const csvRows = rows.map((s) => [
-        ...EDITABLE_ROSTER_FIELDS.map((f) => rosterFieldDisplay(f, s)),
-        s.section || "",
-        s.status || "",
-      ]);
-      downloadCSV(toCSV([headers, ...csvRows]), `students_export_${new Date().toISOString().slice(0, 10)}.csv`);
-      toast({
-        variant: "success",
-        title: `Exported ${rows.length} student${rows.length === 1 ? "" : "s"}`
-          + (json.truncated ? ` (of ${json.total} matching - narrow your filters to get the rest)` : ""),
-      });
-      setExportOpen(false);
-    } catch {
-      toast({ variant: "destructive", title: "Network error - try again" });
-    } finally {
-      setIsExporting(false);
-    }
-  }
-
-  function toggleInList(list: string[], value: string): string[] {
-    return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
-  }
 
   function openAdd() {
     setEditTarget(null);
@@ -1114,55 +1005,7 @@ function OfficeStudentsContent() {
       )}
 
       {/* ── Export ── */}
-      <Dialog open={exportOpen} onOpenChange={setExportOpen}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Export Students</DialogTitle>
-            <DialogDescription>Select a course first; the Department list depends on it. Leave Department or Academic Year empty to include all. Academic Year can be selected without a course or department. Every roster field is included in the CSV.</DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-5 max-h-[60vh] overflow-y-auto pr-1">
-            <ExportFilterGroup
-              title="Course"
-              options={courseNames.map((name) => ({
-                value: name,
-                label: name,
-                code: courses.find((c) => c.name === name)?.code,
-              }))}
-              selected={exportCourses}
-              onToggle={(v) => setExportCourses((prev) => toggleInList(prev, v))}
-              onClear={() => setExportCourses([])}
-            />
-            <ExportFilterGroup
-              title="Department"
-              hint={exportCourses.length > 0
-                ? "Narrowed to departments offering the selected course(s)."
-                : "Select a course above first - department options will appear here."}
-              options={exportDepartmentOptions.map((d) => ({ value: d.name, label: d.name, code: d.code }))}
-              selected={effectiveExportDepartments}
-              onToggle={(v) => setExportDepartments((prev) => toggleInList(prev, v))}
-              onClear={() => setExportDepartments([])}
-            />
-            <ExportFilterGroup
-              title="Academic Year"
-              hint={exportCourses.length > 0 || effectiveExportDepartments.length > 0
-                ? "Narrowed to years actually taught for the selection above." : undefined}
-              options={exportYearOptions.map((y) => ({ value: String(y), label: ordinalYear(y) }))}
-              selected={effectiveExportYears}
-              onToggle={(v) => setExportYears((prev) => toggleInList(prev, v))}
-              onClear={() => setExportYears([])}
-              columns={3}
-            />
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setExportOpen(false)}>Cancel</Button>
-            <Button onClick={() => void handleExport()} loading={isExporting}>
-              <Download className="h-4 w-4 mr-2" />Export CSV
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="college" departments={departments} courses={courses} years={years} />
 
       {/* ── Add / Edit Student dialog ── */}
       <StudentFormDialog
@@ -1223,75 +1066,6 @@ function OfficeStudentsContent() {
   );
 }
 
-interface ExportFilterOption {
-  value: string;
-  label: string;
-  /** Short code shown as a badge before the label (e.g. a department's "IT", a course's "BTECH"). */
-  code?: string;
-}
-
-/**
- * A labeled checkbox group for the Export dialog - "All" (empty selection)
- * reads as "no filter on this dimension", so there's no explicit "All"
- * checkbox to pick; "Clear" just empties the selection back to that state.
- *
- * Full-width rows by default (`columns` unset) - department/course names run
- * long (e.g. "ARTIFICIAL INTELLIGENCE AND MACHINE LEARNING"), and a
- * multi-column grid with `truncate` was cutting them off mid-word. Only the
- * Academic Year group (short labels) opts into a denser grid via `columns`.
- */
-function ExportFilterGroup({
-  title, hint, options, selected, onToggle, onClear, columns,
-}: {
-  title: string;
-  hint?: string;
-  options: ExportFilterOption[];
-  selected: string[];
-  onToggle: (value: string) => void;
-  onClear: () => void;
-  columns?: number;
-}) {
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-1">
-        <p className="text-sm font-medium">{title}</p>
-        <span className="text-xs text-muted-foreground">
-          {selected.length === 0 ? "All" : `${selected.length} selected`}
-          {selected.length > 0 && (
-            <button type="button" onClick={onClear} className="ml-2 text-primary hover:underline">Clear</button>
-          )}
-        </span>
-      </div>
-      {hint && <p className="text-xs text-muted-foreground mb-2">{hint}</p>}
-      {options.length === 0 ? (
-        <p className="text-xs text-muted-foreground rounded-lg border p-3">
-          No options available{hint ? " for the current selection above." : "."}
-        </p>
-      ) : (
-        <div
-          className="grid gap-x-4 gap-y-2 rounded-lg border p-3 max-h-48 overflow-y-auto"
-          style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
-        >
-          {options.map((o) => (
-            <label key={o.value} className="flex items-start gap-2 text-sm cursor-pointer">
-              <Checkbox
-                className="mt-0.5 shrink-0"
-                checked={selected.includes(o.value)}
-                onCheckedChange={() => onToggle(o.value)}
-              />
-              <span className="min-w-0">
-                {o.code && (
-                  <Badge variant="secondary" className="mr-1.5 align-middle text-[10px] px-1.5 py-0">{o.code}</Badge>
-                )}
-                <span className="align-middle break-words">{o.label}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function OfficeStudentsPage() {
   return (

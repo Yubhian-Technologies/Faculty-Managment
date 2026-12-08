@@ -1,5 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { coversPeriod, loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
+import { coversPeriod, isGatePassSource, loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import { PERMISSION_STAGE_LABELS, PERMISSION_KIND, type PermissionPayload, type PermissionStage } from "./types";
 import { store } from "./wiring";
 
@@ -24,6 +24,7 @@ export async function onDutyDetailsFor(db: Firestore, collegeId: string, date: s
   const sources = (await loadOnDutyDay(db, collegeId, date))?.byStudent[studentId] ?? {};
   const out: OnDutyDetail[] = [];
   for (const [sourceId, periods] of Object.entries(sources)) {
+    if (isGatePassSource(sourceId)) continue; // a gate pass locks the mark ABSENT; it is not an On Duty reason
     if (!coversPeriod({ [sourceId]: periods }, periodNumber)) continue;
     const req = sourceId.startsWith(PERMISSION_PREFIX) ? await store(db).get<PermissionPayload>(collegeId, sourceId.slice(PERMISSION_PREFIX.length)) : null;
     if (!req || req.kind !== PERMISSION_KIND || req.status !== "APPROVED") { out.push({ source: "OTHER", title: null, category: null, fromDate: null, toDate: null, grantedBy: null }); continue; }

@@ -34,7 +34,9 @@ export async function PUT(request: Request) {
     // A choice is for a whole lab (unit = subjectId) or for one faculty of a lab two faculty share (subjectId~facultyId).
     interface Change { key: string; facultyId?: string; batch: string | null }
     const bySubject = new Map<string, Change[]>();
-    for (const [key, row] of Object.entries(cleaned.choices)) {
+    const keyOf = new Map(periods.map((p) => [p.id, p.key]));
+    for (const [id, row] of Object.entries(cleaned.choices)) {
+      const key = keyOf.get(id) ?? id;
       for (const [unit, batch] of Object.entries(row)) {
         const { subjectId, facultyId } = splitUnitId(unit);
         bySubject.set(subjectId, [...(bySubject.get(subjectId) ?? []), { key, facultyId, batch }]);

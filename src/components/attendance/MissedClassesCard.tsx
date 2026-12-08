@@ -121,7 +121,7 @@ function LateMarkDialog({ period, onClose, onDone }: { period: Missed; onClose: 
       });
       const d = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) { setError(d.error ?? "Unable to submit the attendance. Try again."); return; }
-      toast({ variant: "success", title: "Attendance submitted.", description: "Marked late - your HOD has been told." });
+      toast({ variant: "success", title: "Attendance submitted.", description: `Presentees: ${sess.entries.filter((e) => marks[e.studentId] === "PRESENT").length}, Absentees: ${sess.entries.filter((e) => marks[e.studentId] === "ABSENT").length}. Marked late - your HOD has been told.` });
       onDone();
     } catch {
       setError("Unable to submit the attendance. Check the connection and try again.");
@@ -154,11 +154,11 @@ function LateMarkDialog({ period, onClose, onDone }: { period: Missed; onClose: 
               </div>
             </div>
             <ul className="max-h-72 divide-y overflow-y-auto rounded-md border text-sm">
-              {sess.entries.map((e) => {
+              {sess.entries.map((e, i) => {
                 const m = marks[e.studentId];
                 return (
                   <li key={e.studentId} className="flex items-center justify-between gap-2 px-3 py-1.5">
-                    <span className="min-w-0 truncate"><span className="text-muted-foreground">{e.rollNumber || "-"}</span> {e.name}</span>
+                    <span className="min-w-0 truncate"><span className="mr-2 text-muted-foreground">{i + 1}.</span><span className="font-mono">{e.rollNumber || e.name}</span></span>
                     {m === "ON_DUTY" ? (
                       <span className="text-xs text-muted-foreground">On Duty</span>
                     ) : (

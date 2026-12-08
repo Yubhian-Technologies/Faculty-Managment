@@ -18,7 +18,8 @@ const TIMETABLE_INCHARGE_HREFS = [
   "/panel/timetable-incharge", "/panel/assignment-requests", "/panel/faculty-timetable",
   "/college-staff/timetable-incharge", "/college-staff/assignment-requests", "/college-staff/faculty-timetable",
 ];
-const SECTION_INCHARGE_HREFS = ["/panel/students", "/panel/students/batches", "/panel/section", "/panel/students/class-representatives"];
+// Class Fees (/panel/fees): the class in-charge's own sections' fees - nothing to show anyone else.
+const SECTION_INCHARGE_HREFS = ["/panel/students", "/panel/students/batches", "/panel/section", "/panel/students/class-representatives", "/panel/fees"];
 const LAB_BATCHES_HREF = "/panel/students/batches";
 const QUESTION_BANK_HREFS = ["/panel/mid-bank"];
 // Faculty > Mid Marks: only where the Exam Cell turned on the Faculty Mid Marks Page (examSettings/mid.midMarksPage).
@@ -33,6 +34,21 @@ const INVIGILATION_HREFS = ["/panel/invigilation"];
 // The faculty's own Certificates entry shows only for an approver / issuer: named as a person in an active
 // certificate's approvals or as its issuer, or with a request waiting on them now (as mentor / class in-charge). A seat's own Certificates entry (HOD, Principal, Exam Cell ...) is a different page.
 const PANEL_CERTIFICATES_HREF = "/panel/certificates";
+
+// The sidebar's "is there one?" checks (Mid Timetable published, an invigilation duty, the Faculty Mid Marks page) change
+// rarely but were asked on almost every page load (thousands of API calls a day): the answer is kept for 30 minutes,
+// in memory and in this tab's sessionStorage (so a reload doesn't ask again). Signing in again starts afresh.
+const MENU_CHECK_TTL = 30 * 60_000;
+async function menuCheck(key: string, fetcher: () => Promise<boolean>): Promise<boolean> {
+  const k = `fms-menu-check:${key}`;
+  try {
+    const raw = sessionStorage.getItem(k);
+    if (raw) { const { at, v } = JSON.parse(raw) as { at: number; v: boolean }; if (Date.now() - at < MENU_CHECK_TTL) return v; }
+  } catch { /* private mode / blocked storage */ }
+  const v = await fetcher();
+  try { sessionStorage.setItem(k, JSON.stringify({ at: Date.now(), v })); } catch { /* ignore */ }
+  return v;
+}
 
 export function useNavVisibility() {
   const user = useAuthStore((s) => s.user);
@@ -76,17 +92,17 @@ export function useNavVisibility() {
   const wantsTimetable = !!primary && !!user?.collegeId && [primary, ...(seatRoles ?? [])].some((r) => MID_TIMETABLE_ROLES.includes(r));
   const { data: hasTimetable } = useQuery({
     queryKey: ["mid-timetable-exists", user?.collegeId, user?.uid],
-    queryFn: () => fetch("/api/college/mid-timetables/published?exists=1").then((r) => (r.ok ? r.json() : { exists: false })).then((d: { exists?: boolean }) => Boolean(d.exists)),
+    queryFn: () => menuCheck(`mid-timetable:${user?.uid}`, () => fetch("/api/college/mid-timetables/published?exists=1").then((r) => (r.ok ? r.json() : { exists: false })).then((d: { exists?: boolean }) => Boolean(d.exists))),
     enabled: wantsTimetable,
-    staleTime: 5 * 60_000,
+    staleTime: MENU_CHECK_TTL,
   });
 
   const wantsDuties = !!primary && !!user?.collegeId && [primary, ...(seatRoles ?? [])].includes("PANEL_MEMBER");
   const { data: hasDuties } = useQuery({
     queryKey: ["invigilation-exists", user?.collegeId, user?.uid],
-    queryFn: () => fetch("/api/college/invigilation/my?exists=1").then((r) => (r.ok ? r.json() : { exists: false })).then((d: { exists?: boolean }) => Boolean(d.exists)),
+    queryFn: () => menuCheck(`invigilation:${user?.uid}`, () => fetch("/api/college/invigilation/my?exists=1").then((r) => (r.ok ? r.json() : { exists: false })).then((d: { exists?: boolean }) => Boolean(d.exists))),
     enabled: wantsDuties,
-    staleTime: 5 * 60_000,
+    staleTime: MENU_CHECK_TTL,
   });
 
   const wantsCertificates = !!primary && !!user?.collegeId && [primary, ...(seatRoles ?? [])].includes("PANEL_MEMBER");
@@ -99,9 +115,9 @@ export function useNavVisibility() {
 
   const { data: midMarksPage } = useQuery({
     queryKey: ["mid-marks-page", user?.collegeId],
-    queryFn: () => fetch("/api/college/exam-mid-settings").then((r) => (r.ok ? r.json() : {})).then((d: { settings?: { midMarksPage?: boolean } }) => d.settings?.midMarksPage === true),
+    queryFn: () => menuCheck(`mid-marks-page:${user?.collegeId}`, () => fetch("/api/college/exam-mid-settings").then((r) => (r.ok ? r.json() : {})).then((d: { settings?: { midMarksPage?: boolean } }) => d.settings?.midMarksPage === true)),
     enabled: wantsDuties,
-    staleTime: 5 * 60_000,
+    staleTime: MENU_CHECK_TTL,
   });
 
   const hiddenItems = useMemo(() => {

@@ -1,0 +1,212 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Download } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { toast } from "@/hooks/useToast";
+import { dmy } from "@/lib/utils";
+import { departmentsOfferingCourse, yearOptionsForCourse, yearOptionsForDepartment } from "@/components/students/RosterFieldInputs";
+import { PRIMARY_ROSTER_FIELDS, ROSTER_DETAIL_GROUPS, ROSTER_FIELDS, rosterFieldDisplay, type RosterField } from "@/lib/students/rosterFields";
+import { REDACTED_FOR_DEPARTMENT_ROLES } from "@/lib/students/listProjection";
+import type { Course, Department, StudentListItem } from "@/types";
+
+// Students > Export (College Office, Principal / VP, HOD): every student matching the picked Course(s) ->
+// Department(s) -> Year(s) and Status, as an Excel file with the picked column groups. Regd. Nos and phone numbers
+// stay text; dates are DD/MM/YYYY.
+//  - mode "college" (College Office, Principal / VP): GET /api/college/students?export=1 (server filters, full record).
+//  - mode "hod": GET /api/college/students?selectAll=1 - the HOD's own roster only (server-scoped, sensitive fields
+//    already removed), filtered here; those columns are not offered.
+
+const STATUSES = [
+  { value: "REGULAR", label: "Regular" }, { value: "DETAINED", label: "Detained" },
+  { value: "DISCONTINUED", label: "Discontinued" }, { value: "GRADUATED", label: "Graduated" },
+];
+const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
+const yearLabel = (y: number) => `${ROMAN[y] ?? y} Year`;
+
+type Extra = { key: string; label: string; value: (s: StudentListItem) => string };
+const EXTRAS: Extra[] = [
+  { key: "section", label: "Section", value: (s) => s.section || "" },
+  { key: "secondaryDepartment", label: "Core Department", value: (s) => (s as { secondaryDepartment?: string }).secondaryDepartment || "" },
+  { key: "status", label: "Status", value: (s) => STATUSES.find((x) => x.value === (s.status || "REGULAR"))?.label ?? String(s.status ?? "") },
+  { key: "mentor", label: "Mentor", value: (s) => String((s as { mentorName?: string }).mentorName ?? "") },
+];
+
+interface Group { id: string; title: string; fields: RosterField[]; extras?: Extra[] }
+
+export function ExportStudentsDialog({
+  open, onOpenChange, mode, departments, courses, years,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  mode: "college" | "hod";
+  /** Departments to offer (the HOD's own for mode "hod"). */
+  departments: Department[];
+  courses: Course[];
+  /** Year fallback when a course has no length (empty = 1..the longest course). */
+  years?: number[];
+}) {
+  const [pickCourses, setPickCourses] = useState<string[]>([]);
+  const [pickDepts, setPickDepts] = useState<string[]>([]);
+  const [pickYears, setPickYears] = useState<string[]>([]);
+  const [pickStatus, setPickStatus] = useState<string[]>(["REGULAR"]);
+  const [busy, setBusy] = useState(false);
+
+  const hidden = useMemo(() => new Set<string>(mode === "hod" ? REDACTED_FOR_DEPARTMENT_ROLES : []), [mode]);
+  const groups = useMemo<Group[]>(() => {
+    const byKey = new Map(ROSTER_FIELDS.map((f) => [f.key, f]));
+    const out: Group[] = [{ id: "identity", title: "Student, Class & Mentor", fields: PRIMARY_ROSTER_FIELDS.filter((f) => !hidden.has(f.key)), extras: EXTRAS }];
+    for (const g of ROSTER_DETAIL_GROUPS) {
+      const fields = g.keys.map((k) => byKey.get(k)).filter((f): f is RosterField => !!f && !hidden.has(f.key));
+      if (fields.length) out.push({ id: g.title, title: g.title, fields });
+    }
+    return out;
+  }, [hidden]);
+  const [pickGroups, setPickGroups] = useState<string[]>(["identity", "Contact & Address", "Family & Guardian"]);
+
+  const fallbackYears = useMemo(() => {
+    if (years?.length) return years;
+    const max = Math.max(4, ...courses.map((c) => Number((c as { durationYears?: number }).durationYears) || 0));
+    return Array.from({ length: max }, (_, i) => i + 1);
+  }, [years, courses]);
+  const active = useMemo(() => departments.filter((d) => d.isActive !== false).sort((a, b) => a.name.localeCompare(b.name)), [departments]);
+  const courseNames = useMemo(() => [...new Set(courses.map((c) => c.name))].sort(), [courses]);
+  const deptOptions = useMemo(() => {
+    if (!pickCourses.length) return mode === "hod" ? active : [];
+    const ids = new Set(pickCourses.flatMap((c) => departmentsOfferingCourse(departments, courses, c).map((d) => d.id)));
+    return active.filter((d) => ids.has(d.id));
+  }, [pickCourses, active, departments, courses, mode]);
+  const depts = pickDepts.filter((n) => deptOptions.some((d) => d.name === n));
+  const yearOptions = useMemo(() => {
+    const cs = pickCourses.length ? pickCourses : [""];
+    const set = new Set<number>();
+    if (depts.length) { for (const d of depts) for (const c of cs) for (const y of yearOptionsForDepartment(departments, courses, d, c, fallbackYears)) set.add(y); }
+    else if (pickCourses.length) { for (const c of pickCourses) for (const y of yearOptionsForCourse(courses, c, fallbackYears)) set.add(y); }
+    else return fallbackYears;
+    return [...set].sort((a, b) => a - b);
+  }, [pickCourses, depts, departments, courses, fallbackYears]);
+  const yrs = pickYears.filter((y) => yearOptions.includes(Number(y)));
+
+  const toggle = (set: React.Dispatch<React.SetStateAction<string[]>>) => (v: string) => set((p) => (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]));
+
+  async function load(): Promise<{ rows: StudentListItem[]; note: string }> {
+    if (mode === "college") {
+      const p = new URLSearchParams({ export: "1" });
+      if (pickCourses.length) p.set("courses", pickCourses.join(","));
+      if (depts.length) p.set("departments", depts.join(","));
+      if (yrs.length) p.set("years", yrs.join(","));
+      if (pickStatus.length) p.set("statuses", pickStatus.join(","));
+      const res = await fetch(`/api/college/students?${p}`);
+      const j = (await res.json()) as { students?: StudentListItem[]; total?: number; truncated?: boolean; error?: string };
+      if (!res.ok) throw new Error(j.error ?? "Unable to export the students.");
+      return { rows: j.students ?? [], note: j.truncated ? ` (first ${j.students?.length} of ${j.total} - narrow the filters for the rest)` : "" };
+    }
+    const res = await fetch("/api/college/students?selectAll=1");
+    const j = (await res.json()) as { students?: StudentListItem[]; truncated?: boolean; error?: string };
+    if (!res.ok) throw new Error(j.error ?? "Unable to export the students.");
+    const rows = (j.students ?? []).filter((s) => {
+      const sec = (s as { secondaryDepartment?: string }).secondaryDepartment ?? "";
+      return (!pickCourses.length || pickCourses.includes(String(s.course ?? "")))
+        && (!depts.length || depts.includes(s.department) || depts.includes(sec))
+        && (!yrs.length || yrs.includes(String(s.year)))
+        && (!pickStatus.length || pickStatus.includes(String(s.status || "REGULAR")));
+    });
+    return { rows, note: j.truncated ? " (your list is very large - narrow the filters on the Students page if any are missing)" : "" };
+  }
+
+  async function run() {
+    const chosen = groups.filter((g) => pickGroups.includes(g.id));
+    if (!chosen.length) { toast({ variant: "destructive", title: "Select at least one group of columns." }); return; }
+    setBusy(true);
+    try {
+      const { rows, note } = await load();
+      if (!rows.length) { toast({ variant: "destructive", title: "No students match the selected filters." }); return; }
+      const sorted = [...rows].sort((a, b) => (Number(a.year) || 0) - (Number(b.year) || 0) || String(a.department).localeCompare(String(b.department))
+        || String(a.section ?? "").localeCompare(String(b.section ?? "")) || String(a.rollNumber ?? "").localeCompare(String(b.rollNumber ?? "")));
+      const fields = chosen.flatMap((g) => g.fields);
+      const extras = chosen.flatMap((g) => g.extras ?? []);
+      const ExcelJS = (await import("exceljs")).default;
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("Students", { views: [{ state: "frozen", ySplit: 1 }] });
+      const headers = ["S.No", ...fields.map((f) => f.label), ...extras.map((e) => e.label)];
+      ws.columns = headers.map((h) => ({ header: h, width: Math.min(40, Math.max(10, h.length + 2)) }));
+      sorted.forEach((s, i) => {
+        ws.addRow([i + 1, ...fields.map((f) => (f.kind === "date" ? dmy(rosterFieldDisplay(f, s)) : rosterFieldDisplay(f, s))), ...extras.map((e) => e.value(s))]);
+      });
+      ws.getRow(1).font = { bold: true };
+      // Text, never numbers: Regd. Nos, phone, Aadhaar and account numbers must not turn into 9.18E+09.
+      ws.eachRow((row, n) => { if (n > 1) row.eachCell((c, col) => { if (col > 1) c.numFmt = "@"; }); });
+      ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: headers.length } };
+      const blob = new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `Students_${dmy(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date())).replace(/\//g, "-")}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast({ variant: "success", title: `${sorted.length} student${sorted.length === 1 ? "" : "s"} exported${note}.` });
+      onOpenChange(false);
+    } catch (e) {
+      toast({ variant: "destructive", title: (e as Error).message || "Unable to export the students." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!busy) onOpenChange(o); }}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Export Students</DialogTitle>
+          <DialogDescription>
+            {mode === "hod" ? "Your departments' students. " : ""}Leave a filter empty to include all. The file is Excel (.xlsx), sorted by year, department, section and Regd. No.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="max-h-[60vh] space-y-5 overflow-y-auto pr-1">
+          <ChipGroup title="Course" options={courseNames.map((n) => ({ value: n, label: n, code: courses.find((c) => c.name === n)?.code }))} selected={pickCourses} onToggle={toggle(setPickCourses)} onClear={() => setPickCourses([])} />
+          <ChipGroup title="Department" hint={mode === "college" && !pickCourses.length ? "Select a course above first - department options will appear here." : pickCourses.length ? "Departments offering the selected course(s)." : undefined}
+            options={deptOptions.map((d) => ({ value: d.name, label: d.name, code: d.code }))} selected={depts} onToggle={toggle(setPickDepts)} onClear={() => setPickDepts([])} />
+          <ChipGroup title="Year" options={yearOptions.map((y) => ({ value: String(y), label: yearLabel(y) }))} selected={yrs} onToggle={toggle(setPickYears)} onClear={() => setPickYears([])} columns={3} />
+          <ChipGroup title="Status" options={STATUSES} selected={pickStatus} onToggle={toggle(setPickStatus)} onClear={() => setPickStatus([])} columns={4} />
+          <ChipGroup title="Columns" hint={mode === "hod" ? "Bank, Aadhaar, caste / religion and admission scores are not included for the HOD." : undefined}
+            options={groups.map((g) => ({ value: g.id, label: `${g.title} (${g.fields.length + (g.extras?.length ?? 0)})` }))} selected={pickGroups}
+            onToggle={toggle(setPickGroups)} onClear={() => setPickGroups(groups.map((g) => g.id))} clearLabel="All" emptyLabel="None" columns={2} />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button loading={busy} onClick={() => void run()}><Download className="mr-2 h-4 w-4" />Export Excel</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ChipGroup({ title, hint, options, selected, onToggle, onClear, columns, clearLabel = "Clear", emptyLabel = "All" }: {
+  title: string; hint?: string; options: { value: string; label: string; code?: string }[]; selected: string[];
+  onToggle: (v: string) => void; onClear: () => void; columns?: number; clearLabel?: string; emptyLabel?: string;
+}) {
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <p className="text-sm font-medium">{title}</p>
+        <span className="text-xs text-muted-foreground">
+          {selected.length === 0 ? emptyLabel : `${selected.length} selected`}
+          <button type="button" onClick={onClear} className="ml-2 text-primary hover:underline">{clearLabel}</button>
+        </span>
+      </div>
+      {hint && <p className="mb-2 text-xs text-muted-foreground">{hint}</p>}
+      {options.length === 0 ? <p className="rounded-lg border p-3 text-xs text-muted-foreground">No options for the selection above.</p> : (
+        <div className="grid max-h-48 gap-x-4 gap-y-2 overflow-y-auto rounded-lg border p-3" style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
+          {options.map((o) => (
+            <label key={o.value} className="flex cursor-pointer items-start gap-2 text-sm">
+              <Checkbox className="mt-0.5 shrink-0" checked={selected.includes(o.value)} onCheckedChange={() => onToggle(o.value)} />
+              <span className="min-w-0">{o.code && <Badge variant="secondary" className="mr-1.5 px-1.5 py-0 align-middle text-[10px]">{o.code}</Badge>}<span className="break-words align-middle">{o.label}</span></span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

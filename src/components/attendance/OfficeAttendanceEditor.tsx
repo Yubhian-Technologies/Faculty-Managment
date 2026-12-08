@@ -1,7 +1,7 @@
 "use client";
 
 import { sortStudentsForList } from "@/lib/students/listOrder";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Lock } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,14 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
   const [isSaving, setIsSaving] = useState(false);
 
   const periodNumbers = periods.map((p) => p.periodNumber);
+
+  // Cells an approved Day Scholar gate pass has locked ABSENT ("studentId:periodNumber"): shown as a tag, left out of every
+  // change and of the save. The server refuses a change to them anyway.
+  const lockedCells = useMemo(() => {
+    const out = new Set<string>();
+    for (const [pn, sess] of Object.entries(sessions)) for (const e of sess.entries) if (e.locked) out.add(`${e.studentId}:${pn}`);
+    return out;
+  }, [sessions]);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,7 +106,7 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
       for (const [studentId, marks] of Object.entries(prev)) {
         out[studentId] = { ...marks };
         for (const n of periodNumbers) {
-          if (marks[n] !== "ON_DUTY" && sessions[n]?.status !== "SUBMITTED") out[studentId][n] = defaultFillFor(next);
+          if (marks[n] !== "ON_DUTY" && !lockedCells.has(`${studentId}:${n}`) && sessions[n]?.status !== "SUBMITTED") out[studentId][n] = defaultFillFor(next);
         }
       }
       return out;
@@ -106,13 +114,13 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
   }
 
   function setCell(studentId: string, periodNumber: number, status: Mark) {
-    setDraft((prev) => (prev[studentId]?.[periodNumber] === "ON_DUTY" ? prev : { ...prev, [studentId]: { ...prev[studentId], [periodNumber]: status } }));
+    setDraft((prev) => (prev[studentId]?.[periodNumber] === "ON_DUTY" || lockedCells.has(`${studentId}:${periodNumber}`) ? prev : { ...prev, [studentId]: { ...prev[studentId], [periodNumber]: status } }));
   }
 
   function setRow(studentId: string, status: StudentAttendanceMark) {
     setDraft((prev) => {
       const marks = { ...prev[studentId] };
-      for (const n of periodNumbers) if (marks[n] !== "ON_DUTY") marks[n] = status;
+      for (const n of periodNumbers) if (marks[n] !== "ON_DUTY" && !lockedCells.has(`${studentId}:${n}`)) marks[n] = status;
       return { ...prev, [studentId]: marks };
     });
   }
@@ -126,9 +134,9 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
     const failed: string[] = [];
     for (const n of periodNumbers) {
       const session = sessions[n];
-      // On Duty students are locked and left out of the update.
+      // On Duty students and gate pass locks are locked and left out of the update.
       const entries = roster
-        .filter((s) => draft[s.studentId]?.[n] !== "ON_DUTY")
+        .filter((s) => draft[s.studentId]?.[n] !== "ON_DUTY" && !lockedCells.has(`${s.studentId}:${n}`))
         .map((s) => ({ studentId: s.studentId, status: draft[s.studentId]?.[n] ?? null }));
       try {
         const res = await fetch(`/api/college/student-attendance/office-correction/${session.id}`, {
@@ -200,7 +208,7 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
                 </thead>
                 <tbody className="divide-y">
                   {roster.map((s, i) => {
-                    const open = periodNumbers.filter((n) => draft[s.studentId]?.[n] !== "ON_DUTY");
+                    const open = periodNumbers.filter((n) => draft[s.studentId]?.[n] !== "ON_DUTY" && !lockedCells.has(`${s.studentId}:${n}`));
                     return (
                       <tr key={s.studentId}>
                         <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
@@ -211,12 +219,17 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
                             {draft[s.studentId]?.[n] === "ON_DUTY" ? (
                               <span title="Approved permission (locked)" className="inline-flex rounded-full border px-2 py-0.5 text-xs font-medium">On Duty</span>
                             ) : (
-                              <Switch
-                                checked={draft[s.studentId]?.[n] === meaning}
-                                disabled={!mode || isSaving}
-                                onCheckedChange={(c) => setCell(s.studentId, n, c ? meaning : opposite)}
-                                aria-label={`Mark ${s.name} period ${n} ${meaning === "PRESENT" ? "present" : "absent"}`}
-                              />
+                              // A gate pass: the switch is left unmarked and disabled, with a "Gate Pass" label beside it.
+                              // (The server records the period as Absent and refuses any change to it.)
+                              <span className="inline-flex items-center gap-2">
+                                <Switch
+                                  checked={lockedCells.has(`${s.studentId}:${n}`) ? false : draft[s.studentId]?.[n] === meaning}
+                                  disabled={!mode || isSaving || lockedCells.has(`${s.studentId}:${n}`)}
+                                  onCheckedChange={(c) => setCell(s.studentId, n, c ? meaning : opposite)}
+                                  aria-label={lockedCells.has(`${s.studentId}:${n}`) ? `${s.name} period ${n}: approved exit (locked)` : `Mark ${s.name} period ${n} ${meaning === "PRESENT" ? "present" : "absent"}`}
+                                />
+                                {lockedCells.has(`${s.studentId}:${n}`) && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700" title="An approved exit (gate pass): this period is recorded as absent and can't be changed">Approved Exit</span>}
+                              </span>
                             )}
                           </td>
                         ))}

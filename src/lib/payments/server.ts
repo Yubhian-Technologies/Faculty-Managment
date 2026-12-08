@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/verifySession";
 import { badBodyResponse } from "@/lib/http/readJsonBody";
 import { openSecret } from "./secretBox";
+import { codeOf, departmentCodes, receiptClassLine } from "@/lib/fees/classLine";
 import type { CcavenueSettings, CcavenueSettingsView, Payment } from "@/types";
 
 // Server side of online payments: where things live, who may manage them, and the college's
@@ -97,3 +98,18 @@ export async function receiptCollege(db: Firestore, collegeId: string): Promise<
 
 /** A receipt exists only for money actually received (refunded ones keep theirs, stamped). */
 export const hasReceipt = (p: Pick<Payment, "status">) => p.status === "SUCCESS" || p.status === "REFUNDED" || p.status === "PARTIALLY_REFUNDED";
+
+/** A payment's class line for its receipt ("I B.Tech. ECE"): from the fee account for a fee, else the student record.
+ *  Never fails the receipt - falls back to "" (the template then prints year + department). */
+export async function paymentClassLine(db: Firestore, collegeId: string, p: Payment): Promise<string> {
+  try {
+    const college = db.collection("colleges").doc(collegeId);
+    const src = p.purpose?.kind === "FEE"
+      ? (await college.collection("studentFees").doc(p.purpose.accountId).get()).data()
+      : (await college.collection("students").doc(p.studentId).get()).data();
+    const year = Number(src?.year ?? p.studentYear ?? 0) || null;
+    const courseName = String(src?.courseName ?? src?.course ?? "");
+    const department = String(src?.department ?? p.studentDepartment ?? "");
+    return receiptClassLine(year, courseName, codeOf(await departmentCodes(db, collegeId), department), department);
+  } catch { return ""; }
+}

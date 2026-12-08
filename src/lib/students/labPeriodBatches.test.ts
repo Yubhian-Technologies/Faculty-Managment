@@ -110,3 +110,48 @@ describe("effectiveLabBatch with a period choice", () => {
     expect(effectiveLabBatch(undefined, modes, "s1", "che", "fB", false, { day: "THU", periodNumber: 5 })).toBeUndefined();
   });
 });
+
+describe("two semesters in one section", () => {
+  const info = [
+    { subjectId: "phy", subjectName: "Physics Lab", subjectCode: "PL" },
+    { subjectId: "che", subjectName: "Chemistry Lab", subjectCode: "CL" },
+    { subjectId: "cad", subjectName: "CAD Lab", subjectCode: "CD" },
+  ];
+  it("labs of different semesters in the same day and period are not side by side", () => {
+    const p = sideBySideLabPeriods([
+      { day: "MON", periodNumber: 5, subjectId: "phy", semester: 1 }, { day: "MON", periodNumber: 5, subjectId: "che", semester: 2 },
+    ], info);
+    expect(p).toEqual([]);
+  });
+  it("keeps each semester's periods apart, even on the same day and period", () => {
+    const p = sideBySideLabPeriods([
+      { day: "MON", periodNumber: 5, subjectId: "phy", semester: 1 }, { day: "MON", periodNumber: 5, subjectId: "che", semester: 1 },
+      { day: "MON", periodNumber: 5, subjectId: "cad", semester: 2 }, { day: "MON", periodNumber: 5, subjectId: "phy", semester: 2 },
+    ], info);
+    expect(p.map((x) => [x.id, x.key, x.semester])).toEqual([["S1|MON_5", "MON_5", 1], ["S2|MON_5", "MON_5", 2]]);
+    expect(p[1].labs.map((l) => l.subjectId)).toEqual(["cad", "phy"]);
+  });
+});
+
+describe("a lab shared by two faculty next to another lab", () => {
+  const info = [
+    { subjectId: "phy", subjectName: "Physics Lab", subjectCode: "PL", batchWise: true as boolean | null, faculty: [{ facultyId: "fA", facultyName: "Asha" }, { facultyId: "fB", facultyName: "Bhanu" }] },
+    { subjectId: "che", subjectName: "Chemistry Lab", subjectCode: "CL" },
+  ];
+  const slots = [
+    { day: "MON" as const, periodNumber: 5, subjectId: "phy", facultyId: "fA" }, { day: "MON" as const, periodNumber: 5, subjectId: "phy", facultyId: "fB" },
+    { day: "MON" as const, periodNumber: 5, subjectId: "che", facultyId: "fC" },
+  ];
+  const periods = sideBySideLabPeriods(slots, info);
+  const batches = ["Batch 1", "Batch 2", "Batch 3"];
+  it("the faculty of the shared lab need a batch (not optional) and can both take the same one", () => {
+    expect(periods[0].labs.filter((l) => l.facultyId).every((l) => !l.optional)).toBe(true);
+    const r = cleanPeriodChoices({ MON_5: { "phy~fA": "Batch 1", "phy~fB": "Batch 1", che: "Batch 2" } }, periods, batches);
+    expect(r).toEqual({ ok: true, choices: { MON_5: { "phy~fA": "Batch 1", "phy~fB": "Batch 1", che: "Batch 2" } } });
+  });
+  it("they may also take different batches, but never the other lab's batch", () => {
+    expect(cleanPeriodChoices({ MON_5: { "phy~fA": "Batch 1", "phy~fB": "Batch 3", che: "Batch 2" } }, periods, batches).ok).toBe(true);
+    expect(cleanPeriodChoices({ MON_5: { "phy~fA": "Batch 1", "phy~fB": "Batch 1", che: "Batch 1" } }, periods, batches).ok).toBe(false);
+    expect(cleanPeriodChoices({ MON_5: { "phy~fA": "Batch 1", "phy~fB": "", che: "Batch 2" } }, periods, batches).ok).toBe(false);
+  });
+});

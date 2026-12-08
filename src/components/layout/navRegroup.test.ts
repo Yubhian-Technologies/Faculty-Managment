@@ -22,15 +22,20 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/faculty",
     "/principal/leave-approvals",
     "/principal/leave-history",
+    "/principal/meetings",
+    "/principal/monthly-report",
     "/principal/student-permissions",
+    "/principal/event-requests",
     "/principal/attendance-report",
     "/principal/attendance-reports",
     "/principal/day-report",
+    "/principal/whatsapp",
     "/principal/circulars",
     "/principal/vacancies",
     "/principal/vacancies/general-admin",
     "/principal/budget",
     "/principal/payroll",
+    "/principal/fees",
     "/principal/fee-permissions",
     "/principal/budget/report",
     "/principal/purchase-clearance",
@@ -60,14 +65,19 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/faculty",
     "/principal/leave-approvals",
     "/principal/leave-history",
+    "/principal/meetings",
+    "/principal/monthly-report",
     "/principal/student-permissions",
+    "/principal/event-requests",
     "/principal/attendance-report",
     "/principal/attendance-reports",
     "/principal/day-report",
+    "/principal/whatsapp",
     "/principal/circulars",
     "/principal/vacancies",
     "/principal/budget",
     "/principal/payroll",
+    "/principal/fees",
     "/principal/fee-permissions",
     "/principal/budget/report",
     "/principal/purchase-clearance",
@@ -77,6 +87,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/leave",
     "/payslips",
     "/principal/audit-logs",
+    "/principal/semester-changeover",
     "/principal/role-assignments",
     "/principal/incident-record",
     "/principal/settings"
@@ -86,6 +97,8 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/faculty",
     "/hod/sections",
     "/hod/mentoring",
+    "/hod/meetings",
+    "/hod/monthly-report",
     "/hod/whatsapp",
     "/hod/certificate-requests",
     "/hod/incident-record",
@@ -105,6 +118,8 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/leave-approvals",
     "/hod/leave-history",
     "/hod/student-permissions",
+    "/hod/fees",
+    "/hod/event-requests",
     "/hod/fee-permissions",
     "/hod/faculty-attendance",
     "/hod/attendance-reports",
@@ -132,16 +147,19 @@ const EXPECTED: Record<string, string[]> = {
     "/panel/faculty-timetable",
     "/panel/internal-exam",
     "/panel/cea",
+    "/panel/meetings",
     "/panel/mid-marks",
     "/panel/mid-bank",
     "/panel/mid-timetable",
     "/panel/invigilation",
     "/panel/mark-attendance",
     "/panel/student-permissions",
+    "/panel/event-requests",
     "/panel/monthly-records",
     "/panel/topics-covered",
     "/panel/mentoring",
     "/panel/section",
+    "/panel/fees",
     "/panel/students",
     "/panel/students/batches",
     "/panel/students/class-representatives",
@@ -165,10 +183,18 @@ const EXPECTED: Record<string, string[]> = {
     "/student/cea",
     "/student/mid-marks",
     "/student/fees",
+    "/student/payments",
+    "/student/assignments",
+    "/student/learning-resources",
+    "/student/fee-notifications",
+    "/student/mentor-meetings",
+    "/student/peer-learning",
     "/student/mentoring",
     "/student/library",
+    "/student/shows",
     "/student/documents",
     "/student/permissions",
+    "/student/gate-pass",
     "/student/profile"
   ]
 };
@@ -224,6 +250,16 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
       expect(groupNavItems(getNavItemsForRole(role)).map((g) => g.title))
         .toEqual([null, "Students", "Faculty & Staff", "Academics", "Recruitment", "Finance", "Administration", "My Work"]);
     }
+  });
+
+  it("Student: its own groups, and a hidden old group keeps exactly its pages hidden", async () => {
+    const { groupNavItems } = await import("./navGroups");
+    const { hiddenItemsFromMovedModules } = await import("./navConfig");
+    expect(groupNavItems(getNavItemsForRole("STUDENT")).map((g) => g.title))
+      .toEqual([null, "Academic", "Examinations", "Fees Payment", "Permission Management", "Mentorship", "Campus Life", "Personal"]);
+    expect(hiddenItemsFromMovedModules("STUDENT", ["Resources"]).sort())
+      .toEqual(["/student/certificates", "/student/documents", "/student/library", "/student/profile", "/student/shows"]);
+    expect(migrateHiddenModules("STUDENT", ["Academics"])).toEqual(["Academics"]);
   });
 
   it("a page a college hid by its old group stays hidden - only that page, never its new neighbours", async () => {
