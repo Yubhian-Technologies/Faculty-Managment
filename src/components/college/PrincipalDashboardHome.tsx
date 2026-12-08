@@ -49,6 +49,7 @@ import type { ClassCell } from "@/lib/dashboard/hodDashboard";
 
 interface TodayData {
   now: string;
+  facultyHoliday?: string | null;
   current: { start: string; end: string; next?: boolean } | null;
   classes: {
     due: number; posted: number; running: number; total: number;
@@ -389,13 +390,13 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
           value={students ? students.total.toLocaleString("en-IN") : "-"}
           sub={students ? (students.years.length > 1 ? students.years.map((y) => `${roman(y.year)} ${y.count.toLocaleString("en-IN")}`).join(" · ") : `${students.sections} section${students.sections === 1 ? "" : "s"}`) : undefined} />
         <Kpi icon={ClipboardCheck} label="Today's Student Attendance" onOpen={() => setDetail("students")} loading={day.isLoading} error={day.isError}
-          value={day.data?.students.pct == null ? <span className="text-base font-semibold text-muted-foreground">Not yet recorded</span> : day.data.students.pct.toFixed(1)} unit={day.data?.students.pct == null ? undefined : "%"}
+          value={day.data?.students.pct == null ? <span className="text-base font-semibold text-muted-foreground">{day.data?.facultyHoliday ? "Holiday" : "Not yet recorded"}</span> : day.data.students.pct.toFixed(1)} unit={day.data?.students.pct == null ? undefined : "%"}
           meter={day.data?.students.pct != null ? [{ value: day.data.students.pct, color: day.data.students.pct < SHORT ? CRIT : "var(--primary)" }] : undefined}
-          sub={day.data?.students.pct != null ? `${day.data.students.absentAllDay} absent all day` : undefined} />
+          sub={day.data?.students.pct != null ? `${day.data.students.absentAllDay} absent all day` : day.data?.facultyHoliday ? "Today is a holiday" : undefined} />
         <Kpi icon={CalendarDays} label="Today's Class Status" onOpen={() => setDetail("classes")} loading={day.isLoading} error={day.isError}
-          value={cls ? cls.posted : "-"} unit={cls ? ` / ${cls.due} posted` : undefined}
+          value={day.data?.facultyHoliday ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : cls ? cls.posted : "-"} unit={cls && !day.data?.facultyHoliday ? ` / ${cls.due} posted` : undefined}
           meter={cls && cls.due ? [{ value: (cls.posted / cls.due) * 100, color: GOOD }, { value: (cls.overdue.length / cls.due) * 100, color: CRIT }] : undefined}
-          sub={cls ? (cls.overdue.length ? <Tag tone="crit">{cls.overdue.length} overdue · {overdueFaculty} faculty</Tag>
+          sub={day.data?.facultyHoliday ? "Today is a holiday" : cls ? (cls.overdue.length ? <Tag tone="crit">{cls.overdue.length} overdue · {overdueFaculty} faculty</Tag>
             // "Fully recorded" only once every period that has started is posted; before any is due, say so.
             : cls.due > 0 && cls.posted >= cls.due ? <Tag tone="good">Attendance Fully Recorded</Tag>
             : cls.due === 0 ? <Tag tone="info">None due yet</Tag>

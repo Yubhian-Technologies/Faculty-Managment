@@ -13,6 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getJson } from "@/components/dashboard/DashboardParts";
 import { toast } from "@/hooks/useToast";
+import { ReleaseBadge } from "./ReleaseStatus";
+import { RELEASE_LABEL, type ReleaseState } from "@/lib/fees/rules";
 import { cn, dmy, formatDateTime } from "@/lib/utils";
 import { downloadTableXlsx } from "@/lib/attendance/tableExport";
 import { PERMISSION_REASONS, STATUS_LABEL } from "@/lib/fees/permission";
@@ -40,6 +42,8 @@ interface AccountHit {
   studentShare: number; paid: number; balance: number; overdue: number; baseOverdue: number; suggested: number;
   instalments: { no: number; label: string; dueDate: string; amount: number; paid: number; due: number; overdue: boolean }[];
   permission: Row | null;
+  /** FR: the government's part, released or not (never shown as "Paid"). */
+  release: ReleaseState | null;
 }
 
 const TABS = [["active", "Active"], ["week", "Due This Week"], ["missed", "Missed"], ["all", "All"]] as const;
@@ -356,7 +360,7 @@ function GiveDialog({ today, initial, onClose, onDone }: { today: string; initia
                     <tr key={x.no} className="border-t">
                       <td className="py-1">{x.label}</td><td className="py-1">Due {dmy(x.dueDate) || "-"}</td>
                       <td className="py-1 text-right tabular-nums">{rupee(x.amount)}</td>
-                      <td className={cn("py-1 text-right tabular-nums", x.overdue && "font-medium text-destructive")}>{x.due > 0 ? `${rupee(x.due)} ${x.overdue ? "overdue" : "due"}` : "Paid"}</td>
+                      <td className={cn("py-1 text-right tabular-nums", x.overdue && "font-medium text-destructive")}>{x.due > 0 ? `${rupee(x.due)} ${x.overdue ? "overdue" : "due"}` : x.amount > 0 ? "Paid" : "-"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -446,8 +450,8 @@ function StudentsTab({ onGive, onChange, onHistory }: { onGive: (a: AccountHit) 
   function exportXlsx() {
     void downloadTableXlsx({
       title: "Fee Permissions - Students", subtitle: [q.data?.academicYear, cls].filter(Boolean).join(" · "),
-      headers: ["Regd. No", "Name", "Department", "Year", "Section", "To Pay", "Paid", "Balance", "Overdue", "Permission", "Pay By"],
-      rows: shown.map((r) => [r.rollNumber, r.name, r.department, r.year ?? "", r.section, r.studentShare, r.paid, Math.max(0, r.balance), r.overdue,
+      headers: ["Regd. No", "Name", "Department", "Year", "Section", "To Pay", "Paid", "Balance", "FR (Government)", "Overdue", "Permission", "Pay By"],
+      rows: shown.map((r) => [r.rollNumber, r.name, r.department, r.year ?? "", r.section, r.studentShare, r.paid, Math.max(0, r.balance), r.release ? RELEASE_LABEL[r.release.status] : "", r.overdue,
         r.permission ? STATUS_LABEL[r.permission.state.status] : "", r.permission ? r.permission.parts.map((p) => `${p.amount} by ${dmy(p.date)}`).join(", ") : ""]),
     }, "Fee_Permissions_Students.xlsx");
   }
@@ -521,7 +525,10 @@ function StudentsTab({ onGive, onChange, onHistory }: { onGive: (a: AccountHit) 
                               <td className="px-3 py-2 text-xs">{classOf(r)}</td>
                               <td className="px-3 py-2 text-right tabular-nums">{rupee(r.studentShare)}</td>
                               <td className="px-3 py-2 text-right tabular-nums">{rupee(r.paid)}</td>
-                              <td className="px-3 py-2 text-right tabular-nums">{r.balance > 0 ? rupee(r.balance) : <span className="text-emerald-700 dark:text-emerald-400">Paid</span>}</td>
+                              <td className="px-3 py-2 text-right tabular-nums">{r.balance > 0 ? rupee(r.balance) : r.release && r.studentShare <= 0
+                                ? <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="text-xs font-semibold text-muted-foreground">FR</span><ReleaseBadge status={r.release.status} /></span>
+                                : <span className="text-emerald-700 dark:text-emerald-400">Paid</span>}
+                                {r.release && r.studentShare > 0 && <span className="mt-0.5 flex justify-end"><ReleaseBadge status={r.release.status} /></span>}</td>
                               <td className={cn("px-3 py-2 text-right tabular-nums", r.baseOverdue > 0 && "text-destructive")}>
                                 {r.baseOverdue > 0 ? rupee(r.baseOverdue) : "-"}
                                 {r.baseOverdue > r.overdue && <span className="block text-xs text-muted-foreground">{rupee(r.baseOverdue - r.overdue)} on permission</span>}

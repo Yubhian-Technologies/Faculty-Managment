@@ -34,7 +34,6 @@ function holidayNote(h: Holiday, forStaff: boolean): string {
     h.category && h.category !== "REGULAR" ? HOLIDAY_CATEGORY_LABELS[h.category] : "",
     forStaff ? holidayScopeLabel(h) : "",
     forStaff && h.appliesTo === "STUDENTS" ? HOLIDAY_AUDIENCE_LABELS.STUDENTS : "",
-    h.hostelersOutingAllowed == null ? "" : h.hostelersOutingAllowed ? "Hostellers: outing permitted" : "Hostellers: no outing",
   ].filter(Boolean).join(" · ");
 }
 
