@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/hooks/useToast";
-import { api, rupees } from "@/lib/theatre/client";
+import { api, rupees, apiRetry, isRetryable, newIdempotencyKey } from "@/lib/theatre/client";
 import type { TheatreFoodItem, TheatreFoodOrder } from "@/types/theatre";
 
 // Food for the seat on one ticket. Pay at the counter.
@@ -15,18 +15,22 @@ export function StudentFoodOrder({ ticketId, seatId, onClose }: { ticketId: stri
   const mine = useQuery({ queryKey: ["theatre-my-orders"], queryFn: () => api<{ orders: TheatreFoodOrder[] }>("/api/college/student/me/theatre-orders"), refetchInterval: 20_000 });
   const [cart, setCart] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
+  // One id per order intent: a double tap or a retry returns the order already placed, never a second one.
+  const keyRef = useRef<string | null>(null);
   const items = menu.data?.items ?? [];
   const total = items.reduce((a, i) => a + i.price * (cart[i.id] ?? 0), 0);
-  const change = (id: string, d: number) => setCart((c) => ({ ...c, [id]: Math.max(0, Math.min(20, (c[id] ?? 0) + d)) }));
+  const change = (id: string, d: number) => { keyRef.current = null; setCart((c) => ({ ...c, [id]: Math.max(0, Math.min(20, (c[id] ?? 0) + d)) })); };
 
   async function place() {
     setBusy(true);
+    keyRef.current ??= newIdempotencyKey();
     try {
-      await api("/api/college/student/me/theatre-orders", "POST", { ticketId, lines: Object.entries(cart).filter(([, q]) => q > 0).map(([itemId, quantity]) => ({ itemId, quantity })) });
+      await apiRetry("/api/college/student/me/theatre-orders", "POST", { ticketId, lines: Object.entries(cart).filter(([, q]) => q > 0).map(([itemId, quantity]) => ({ itemId, quantity })) }, { "Idempotency-Key": keyRef.current });
+      keyRef.current = null;
       toast({ title: `Order placed for seat ${seatId}.` });
       setCart({});
       qc.invalidateQueries({ queryKey: ["theatre-my-orders"] });
-    } catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
+    } catch (e) { toast({ variant: "destructive", title: (e as Error).message }); if (!isRetryable(e)) keyRef.current = null; }
     finally { setBusy(false); }
   }
   async function cancel(id: string) {

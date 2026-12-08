@@ -11,7 +11,7 @@ import { toast } from "@/hooks/useToast";
 import { api, audienceLabel, fmtWhen } from "@/lib/theatre/client";
 import type { TheatreShow } from "@/types/theatre";
 
-interface ScanResult { ok: boolean; message: string; ticket?: { seatId: string; studentName: string; rollNumber: string } }
+interface ScanResult { ok: boolean; code?: string; message: string; ticket?: { seatId: string; studentName: string; rollNumber: string } }
 interface Detector { detect: (s: CanvasImageSource) => Promise<{ rawValue: string }[]> }
 
 // The show picked here decides what is valid: a QR from any other show is refused by the server.
@@ -40,6 +40,9 @@ export default function ScanPage() {
       const r = await api<ScanResult>("/api/college/theatre/scan", "POST", { showId: showRef.current, code: raw });
       if (r.ok) {
         toast({ title: r.ticket ? `Entry allowed: seat ${r.ticket.seatId}, ${r.ticket.studentName} (${r.ticket.rollNumber}).` : r.message });
+      } else if (r.code === "JUST_ADMITTED") {
+        // Not a fault: the same ticket was read twice. Neutral notice, the first read already let the student in.
+        toast({ title: r.message });
       } else {
         toast({ variant: "destructive", title: r.message });
       }

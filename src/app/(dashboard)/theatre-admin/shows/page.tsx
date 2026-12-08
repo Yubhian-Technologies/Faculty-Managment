@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { api, audienceLabel, fmtWhen } from "@/lib/theatre/client";
+import { api, audienceLabel, delayLabel, fmtWhen } from "@/lib/theatre/client";
 import { totalSeats } from "@/lib/theatre/rules";
 import { ShowPoster } from "@/components/theatre/ShowPoster";
 import type { TheatreShow } from "@/types/theatre";
@@ -22,6 +22,7 @@ function ShowCard({ s, past }: { s: TheatreShow; past?: boolean }) {
           <p className="text-xs text-muted-foreground">{fmtWhen(s.startsAtMs)}</p>
           <div className="flex flex-wrap gap-1">
             <Badge variant="outline">{audienceLabel(s.audience)}</Badge>
+            {!!s.delayedByMin && !past && <Badge variant="outline" className="border-amber-500 text-amber-700">Delayed {delayLabel(s.delayedByMin)}</Badge>}
             <Badge variant={s.status === "OPEN" && !past ? "default" : "secondary"}>{past && s.status !== "CANCELLED" ? "ENDED" : s.status}</Badge>
           </div>
           <p className="text-xs text-muted-foreground">{s.bookedCount ?? 0} of {totalSeats(s)} seats booked</p>

@@ -5,11 +5,11 @@ import QRCode from "react-qr-code";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { fmtWhen } from "@/lib/theatre/client";
+import { delayLabel, fmtWhen } from "@/lib/theatre/client";
 
 export interface StudentTicket {
   id: string; code: string; seatId: string; status: "ACTIVE" | "USED" | "CANCELLED"; showId: string;
-  movieName: string; posterUrl: string; startsAtMs: number; endsAtMs: number; cancelUntilMs?: number; showCancelled: boolean;
+  movieName: string; posterUrl: string; startsAtMs: number; endsAtMs: number; cancelUntilMs?: number; delayedByMin?: number; showCancelled: boolean;
   canCancel: boolean; canOrderFood: boolean; studentName: string; rollNumber: string;
 }
 
@@ -35,9 +35,9 @@ async function downloadPng(t: StudentTicket, svg: SVGElement) {
   a.click();
 }
 
-export function TicketCard({ t, onCancel, onFood }: { t: StudentTicket; onCancel?: () => void; onFood?: () => void }) {
+export function TicketCard({ t, over, onCancel, onFood }: { t: StudentTicket; /** The show has ended. */ over?: boolean; onCancel?: () => void; onFood?: () => void }) {
   const box = useRef<HTMLDivElement>(null);
-  const dead = t.status === "CANCELLED" || t.showCancelled;
+  const dead = t.status === "CANCELLED" || t.showCancelled || !!over;
   return (
     <Card><CardContent className="flex flex-col gap-3 p-4 sm:flex-row">
       <div ref={box} className={`self-center rounded-lg bg-white p-3 ${dead ? "opacity-30" : ""}`}>
@@ -49,12 +49,13 @@ export function TicketCard({ t, onCancel, onFood }: { t: StudentTicket; onCancel
         {t.canCancel && t.cancelUntilMs ? <p className="text-xs text-muted-foreground">Cancel until {fmtWhen(t.cancelUntilMs)}</p> : null}
         <p className="text-2xl font-bold">Seat {t.seatId}</p>
         <div className="flex flex-wrap gap-1">
-          <Badge variant={t.status === "ACTIVE" && !dead ? "default" : "secondary"}>{t.showCancelled ? "Show Cancelled" : t.status === "USED" ? "Entered" : t.status === "CANCELLED" ? "Cancelled" : "Valid"}</Badge>
+          {!!t.delayedByMin && !dead && <Badge variant="outline" className="border-amber-500 text-amber-700">Delayed {delayLabel(t.delayedByMin)}</Badge>}
+          <Badge variant={t.status === "ACTIVE" && !dead ? "default" : "secondary"}>{t.showCancelled ? "Show Cancelled" : t.status === "CANCELLED" ? "Cancelled" : t.status === "USED" ? "Entered" : over ? "Show Over" : "Valid"}</Badge>
         </div>
         <div className="flex flex-wrap gap-2 pt-2">
           {!dead && <Button size="sm" variant="outline" onClick={() => { const s = box.current?.querySelector("svg"); if (s) downloadPng(t, s as SVGElement).catch(() => undefined); }}>Download QR</Button>}
-          {t.canOrderFood && onFood && <Button size="sm" onClick={onFood}>Order Food</Button>}
-          {t.canCancel && onCancel && <Button size="sm" variant="ghost" onClick={onCancel}>Cancel Ticket</Button>}
+          {!over && t.canOrderFood && onFood && <Button size="sm" onClick={onFood}>Order Food</Button>}
+          {!over && t.canCancel && onCancel && <Button size="sm" variant="ghost" onClick={onCancel}>Cancel Ticket</Button>}
         </div>
       </div>
     </CardContent></Card>
