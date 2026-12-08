@@ -15,9 +15,10 @@ import type {
   MentoringSemesterOption,
   MentoringSemesterSheet,
   SheetBacklog,
+  SheetMidMark,
   SheetSubject,
 } from "@/types/mentoring";
-import { loadMenteeInternalMarks, loadStudentSemesterRanges, type MenteeInternalSubject } from "./progress";
+import { loadMenteeInternalMarks, loadStudentSemesterRanges, type MenteeInternalMarks, type MenteeInternalSubject } from "./progress";
 import { resolveSemesterSubjects, semesterDocRef, type SnapshotSubject } from "./semesterSnapshot";
 import {
   codeKey,
@@ -109,7 +110,7 @@ export async function buildSemesterSheet(
   const midsP = loadMidStarts(db, collegeId, student, semester);
   const departmentsP = studentDepartmentsForHistory(db, collegeId, student);
   const internalP = loadMenteeInternalMarks(db, collegeId, student)
-    .catch((err) => { console.error("[mentoring/semesterSheet internal]", err); return { subjects: [] as MenteeInternalSubject[] }; });
+    .catch((err) => { console.error("[mentoring/semesterSheet internal]", err); return { subjects: [] as MenteeInternalSubject[], mids: [] as MenteeInternalMarks["mids"] }; });
   const remarksP = semesterDocRef(db, collegeId, student.id, semester).get();
   const meetingsP = db.collection("colleges").doc(collegeId).collection("students").doc(student.id).collection("mentoringEntries")
     .where("section", "==", "meetings").where("semester", "==", semester).count().get()
@@ -176,9 +177,31 @@ export async function buildSemesterSheet(
   const overallOf = (h: StudentAttendanceHistory | null) => (h ? calcPercent(h.total.attend, h.total.held) : null);
 
   const internalFor = (s: SnapshotSubject): SheetSubject["internal"] => {
-    const candidates = internal.subjects.filter((m) => codeKey(m.subjectCode) === codeKey(s.code));
+    const keys = [s.code, s.shortCode].filter(Boolean).map((c) => codeKey(c as string));
+    const candidates = internal.subjects.filter((m) => keys.includes(codeKey(m.subjectCode)));
     const pick = candidates.filter((m) => m.year === year).pop() ?? (year == null ? candidates.pop() : undefined);
     return pick ? { components: pick.components, total: pick.total, maxTotal: pick.maxTotal } : null;
+  };
+
+  // Subjects outside the teaching load (Library, Counselling ...) are listed apart from the semester's subjects.
+  const nonTeaching = new Set<string>();
+  const masterIds = [...new Set([...set.subjects.map((s) => s.subjectId), ...mergedResults.map((g) => g.subjectId)].filter(Boolean))];
+  if (masterIds.length > 0) {
+    try {
+      const col = db.collection("colleges").doc(collegeId).collection("subjects");
+      const snaps = await db.getAll(...masterIds.map((id) => col.doc(id)));
+      for (const sn of snaps) if (sn.exists && (sn.data() as { isNonTeachingLoad?: boolean }).isNonTeachingLoad === true) nonTeaching.add(sn.id);
+    } catch (err) {
+      console.error("[mentoring/semesterSheet nonTeaching]", err);
+    }
+  }
+  const midFor = (s: SnapshotSubject, midNumber: number): SheetMidMark | null => {
+    const keys = [s.code, s.shortCode].filter(Boolean).map((c) => codeKey(c as string));
+    const hits = internal.mids.filter((m) =>
+      m.midNumber === midNumber && keys.includes(codeKey(m.subjectCode)) &&
+      (m.semester == null || m.semester === semester) && (year == null || m.year == null || m.year === year));
+    const pick = hits.pop();
+    return pick ? { total: pick.total, outOf: pick.outOf, absent: pick.absent } : null;
   };
 
   const subjects: SheetSubject[] = set.subjects.map((s) => {
@@ -190,6 +213,8 @@ export async function buildSemesterSheet(
       code: s.code,
       name: s.name,
       credits: s.credits ?? graded?.credits ?? null,
+      coCurricular: nonTeaching.has(s.subjectId),
+      mid: { mid1: midFor(s, 1), mid2: midFor(s, 2) },
       attendance: { mid1: percentFor(attMid1, s), mid2: percentFor(attMid2, s), end: percentFor(attEnd, s) },
       internal: internalFor(s),
       grade: graded ? { grade: graded.grade, points: graded.points, isPass: graded.isPass } : null,
@@ -200,6 +225,7 @@ export async function buildSemesterSheet(
     if (subjects.some((s) => codeKey(s.code) === codeKey(g.subjectCode) || s.subjectId === g.subjectId)) continue;
     subjects.push({
       subjectId: g.subjectId, code: g.subjectCode, name: g.subjectName, credits: g.credits,
+      coCurricular: nonTeaching.has(g.subjectId), mid: { mid1: null, mid2: null },
       attendance: { mid1: null, mid2: null, end: null }, internal: null,
       grade: { grade: g.grade, points: g.points, isPass: g.isPass },
     });
