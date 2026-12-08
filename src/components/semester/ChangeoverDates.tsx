@@ -94,7 +94,12 @@ export function ChangeoverDates({ canEdit }: { canEdit: boolean }) {
   const semesterChoices = useMemo(() => {
     const set = new Set((rows ?? []).flatMap((r) => r.semesters.map((s) => s.semester)));
     // None yet: the year's first semester, so its dates can be entered here.
-    if (set.size) set.add(Math.max(...set) + 1); else if (year) set.add(firstSemesterOfYear(year));
+    if (set.size) {
+      // The next semester is offered only while it still belongs to THIS year (Year I = Semesters 1-2); the next year's
+      // semesters are set from that year, never from here.
+      const next = Math.max(...set) + 1;
+      if (next < firstSemesterOfYear(year + 1)) set.add(next);
+    } else if (year) set.add(firstSemesterOfYear(year));
     return [...set].sort((a, b) => a - b);
   }, [rows, year]);
   // What will be saved: blank class-work dates take the semester's own.
