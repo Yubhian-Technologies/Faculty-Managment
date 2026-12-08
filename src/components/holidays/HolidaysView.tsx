@@ -60,9 +60,6 @@ export function HolidaysView({ forStaff = false }: { forStaff?: boolean }) {
                   <p key={b.id}>
                     <span className="font-medium">{SEM_BREAK_LABELS[b.kind]}</span>: {formatDate(b.fromDate)} to {formatDate(b.toDate)}
                     {forStaff && <span className="text-xs text-muted-foreground"> (students only)</span>}
-                    {b.hostelersOutingAllowed != null && (
-                      <span className="text-xs text-muted-foreground"> - {b.hostelersOutingAllowed ? "outing permitted" : "no outing"}</span>
-                    )}
                   </p>
                 ))}
                 {shownSummer.map((s) => (
