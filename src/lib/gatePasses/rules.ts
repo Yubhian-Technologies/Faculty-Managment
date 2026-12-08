@@ -8,16 +8,30 @@ import type { GatePass, GatePassAction, GatePassCapacity, GatePassPeriod, GatePa
 export const REASON_MIN = 3;
 export const REASON_MAX = 300;
 const MAX_PERIOD_NUMBER = 30;
+/** Most extra minutes a pass may carry past its last period. */
+export const GRACE_MAX = 60;
+const graceSchema = z.number({ message: `Enter grace minutes from 0 to ${GRACE_MAX}.` }).int(`Enter whole minutes from 0 to ${GRACE_MAX}.`)
+  .min(0, `Enter grace minutes from 0 to ${GRACE_MAX}.`).max(GRACE_MAX, `Grace can be at most ${GRACE_MAX} minutes.`).optional();
+
+/** The first minute the pass lets the student out: the grace minutes BEFORE the first period starts (so he can leave early). */
+export const hhmmMinus = (hhmmValue: string, minutes: number): string => {
+  const total = Math.max(0, minutesOf(hhmmValue) - minutes);
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+};
+export const validFromMinuteOf =(pass: Pick<GatePass, "fromTime"> & { graceMinutes?: number }) => Math.max(0, minutesOf(pass.fromTime) - (pass.graceMinutes ?? 0));
 
 export const gatePassInputSchema = z.object({
   reason: z.string().trim().min(REASON_MIN, `Enter a reason of ${REASON_MIN} to ${REASON_MAX} characters.`).max(REASON_MAX, `Enter a reason of ${REASON_MIN} to ${REASON_MAX} characters.`),
   periods: z.array(z.number().int().min(1).max(MAX_PERIOD_NUMBER), { message: "Pick the periods you will be out for." })
     .min(1, "Pick the periods you will be out for.").max(MAX_PERIOD_NUMBER, "Pick the periods you will be out for."),
+  graceMinutes: graceSchema,
 });
 export type GatePassInput = z.infer<typeof gatePassInputSchema>;
 
 export const gatePassActionSchema = z.object({
   action: z.enum(["APPROVE", "REJECT", "CANCEL", "REVOKE"]),
+  /** Only used by APPROVE: the approver's own grace, replacing the student's request. */
+  graceMinutes: graceSchema,
   remark: z.string().trim().max(REASON_MAX, `Enter a remark of ${REASON_MIN} to ${REASON_MAX} characters.`).optional(),
 });
 
@@ -102,10 +116,10 @@ export function lockedPeriodsAfter(current: Pick<GatePass, "status" | "passDate"
 }
 
 /** An APPROVED pass inside its window, from the start minute to the end minute inclusive. */
-export function isValidNow(pass: Pick<GatePass, "status" | "passDate" | "fromTime" | "toTime">, now: Date): boolean {
+export function isValidNow(pass: Pick<GatePass, "status" | "passDate" | "fromTime" | "toTime"> & Partial<Pick<GatePass, "graceMinutes">>, now: Date): boolean {
   if (pass.status !== "APPROVED" || pass.passDate !== istDateKey(now)) return false;
   const at = nowMinutes(now);
-  return at >= minutesOf(pass.fromTime) && at <= minutesOf(pass.toTime);
+  return at >= validFromMinuteOf(pass) && at <= minutesOf(pass.toTime);
 }
 
 /** A PENDING or APPROVED pass holds its student's one slot for the day. */

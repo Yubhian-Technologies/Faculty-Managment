@@ -10,6 +10,8 @@ import type { GatePass } from "./types";
  */
 export interface AttendanceLockWriter {
   set(tx: Transaction, collegeId: string, cover: { passId: string; passDate: string; studentId: string; periods: number[] }): void;
+  /** After a part-way withdrawal / revoke: sessions already opened for the freed periods stop holding the lock. */
+  releaseSessions?(collegeId: string, freed: { passDate: string; studentId: string; year: number; section: string; periods: number[] }): Promise<void>;
 }
 
 // Firestore version of the store.
@@ -78,11 +80,17 @@ export function createFirestoreStore(db: Firestore, lockWriter?: AttendanceLockW
 
     async update(collegeId, id, mutate: (current: GatePass) => UpdateOutcome) {
       const ref = passes(collegeId).doc(id);
-      return db.runTransaction(async (tx) => {
+      // Periods an APPROVED pass gives back with this decision (a part-way withdrawal or revoke), for the clean-up below.
+      let freed: number[] = [];
+      const result = await db.runTransaction(async (tx) => {
+        freed = [];
         const snap = await tx.get(ref);
         if (!snap.exists) throw new GatePassError("NOT_FOUND", "Gate pass not found. It may have been deleted.");
         const current = snap.data() as GatePass;
         const { next, assignPassNumber, lock } = mutate(current);
+        if (lock && current.status === "APPROVED" && current.periods?.length) {
+          freed = current.periods.map((p) => p.period).filter((n) => !lock.includes(n));
+        }
         // A lock with nobody to write it would approve a pass and leave attendance unprotected: refuse the whole decision.
         if (lock && !lockWriter) throw new Error("gate pass attendance lock writer is not configured");
         const saved: GatePass = { ...next, version: current.version + 1 };
@@ -99,6 +107,17 @@ export function createFirestoreStore(db: Firestore, lockWriter?: AttendanceLockW
         if (lock && lockWriter) lockWriter.set(tx, collegeId, { passId: saved.id, passDate: saved.passDate, studentId: saved.studentId, periods: lock });
         return saved;
       });
+      // A period of a block that was already opened for marking (a continuous lab is opened together, so its later
+      // periods can exist before they start) carries the lock in its own entries: give those back too. Best effort - the
+      // decision is already saved - and it costs nothing unless periods were actually freed.
+      if (freed.length > 0 && lockWriter?.releaseSessions) {
+        try {
+          await lockWriter.releaseSessions(collegeId, { passDate: result.passDate, studentId: result.studentId, year: result.year, section: result.section, periods: freed });
+        } catch (err) {
+          console.error("[gate-passes] could not release the freed periods in already-opened sessions", err);
+        }
+      }
+      return result;
     },
   };
 }

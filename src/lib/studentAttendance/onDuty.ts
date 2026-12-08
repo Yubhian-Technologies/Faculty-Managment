@@ -214,6 +214,85 @@ export async function applyOnDutyToExistingSessions(
 }
 
 /**
+ * Entries still stamped as locked by a gate pass for a period no pass / duty covers any more (the pass was withdrawn or
+ * revoked after this session was opened). Returns the corrected entries, or null when nothing is stale. A released entry
+ * goes back to the mark it held before the lock; never marked: unmarked in a draft, ABSENT in a submitted session (nobody
+ * marked the student present). `studentId` limits it to one student.
+ */
+export function liftStaleGatePassLocks(
+  entries: readonly StudentAttendanceEntry[], day: OnDutyDay | null | undefined, periodNumber: number | undefined, submitted: boolean, studentId?: string
+): StudentAttendanceEntry[] | null {
+  let changed = false;
+  const out = entries.map((e) => {
+    if (e.locked !== "GATE_PASS" || (studentId !== undefined && e.studentId !== studentId)) return e;
+    if (coverOf(day?.byStudent[e.studentId], periodNumber) !== null) return e; // still held by a pass or an official duty
+    changed = true;
+    const { locked, previousStatus, ...rest } = e;
+    void locked;
+    return { ...rest, status: previousStatus ?? (submitted ? ("ABSENT" as const) : null) };
+  });
+  return changed ? out : null;
+}
+
+/**
+ * Repairs the sessions in `sessions` (already read by the caller) that still carry a gate pass lock no pass covers any more,
+ * saving each fix in its own transaction. Returns the sessions with the corrected entries. The on-duty day is read only
+ * when a session actually carries a lock, so a normal day costs nothing extra.
+ */
+export async function healStaleGatePassLocks<T extends StudentAttendanceSession & { id: string }>(
+  db: Firestore, collegeId: string, date: string, sessions: readonly T[]
+): Promise<T[]> {
+  const suspects = sessions.filter((s) => s.entries?.some((e) => e.locked === "GATE_PASS"));
+  if (suspects.length === 0) return [...sessions];
+  const day = await loadOnDutyDay(db, collegeId, date);
+  const healed = new Map<string, T>();
+  for (const s of suspects) {
+    if (!liftStaleGatePassLocks(s.entries, day, s.periodNumber, s.status === "SUBMITTED")) continue;
+    const ref = db.collection("colleges").doc(collegeId).collection("studentAttendance").doc(s.id);
+    const fixed = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const cur = snap.data() as StudentAttendanceSession;
+      const entries = liftStaleGatePassLocks(cur.entries, day, cur.periodNumber, cur.status === "SUBMITTED");
+      if (!entries) return null;
+      tx.update(ref, { entries, presentCount: presentCountOf(entries), updatedAt: new Date() });
+      applyTallyDeltaInTx(tx, db, collegeId, cur, { ...cur, entries });
+      return { ...cur, entries, presentCount: presentCountOf(entries) };
+    });
+    if (fixed) healed.set(s.id, { ...s, ...fixed, id: s.id } as T);
+  }
+  return sessions.map((s) => healed.get(s.id) ?? s);
+}
+
+/**
+ * After a gate pass gave back some periods part-way (withdrawn / revoked): a period whose session was already opened -
+ * a continuous lab block is opened together, so its later periods exist before they start - still carries the lock in
+ * its entries. Gives those back (the mark it held before the lock, else unmarked / absent if already submitted) unless
+ * another source still covers the period. Reads one query per call and writes only the sessions that really change.
+ */
+export async function releaseGatePassFromSessions(
+  db: Firestore, collegeId: string, freed: { passDate: string; studentId: string; year: number; section: string; periods: readonly number[] }
+): Promise<number> {
+  const day = await loadOnDutyDay(db, collegeId, freed.passDate);
+  let changed = 0;
+  for (const doc of await sessionsFor(db, collegeId, freed.passDate, freed)) {
+    const first = doc.data() as StudentAttendanceSession;
+    if (!freed.periods.includes(first.periodNumber ?? -1)) continue;
+    changed += await db.runTransaction(async (tx) => {
+      const snap = await tx.get(doc.ref);
+      if (!snap.exists) return 0;
+      const s = snap.data() as StudentAttendanceSession;
+      const entries = liftStaleGatePassLocks(s.entries, day, s.periodNumber, s.status === "SUBMITTED", freed.studentId);
+      if (!entries) return 0;
+      tx.update(doc.ref, { entries, presentCount: presentCountOf(entries), updatedAt: new Date() });
+      applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
+      return 1;
+    });
+  }
+  return changed;
+}
+
+/**
  * After a source's coverage was withdrawn: puts entries back for any student who
  * is no longer covered for that period by ANY source. Returns entries changed.
  */

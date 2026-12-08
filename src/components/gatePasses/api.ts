@@ -18,7 +18,7 @@ export const fetchEligible = async () => (await call<{ eligible: boolean }>(`${B
 export interface RequestStateView { blocker: GatePassBlocker | null; periods: GatePassPeriodChoice[] }
 export const fetchRequestState = async () => call<RequestStateView>(`${BASE}?view=status`);
 export const fetchPass = async (id: string) => (await call<{ pass: GatePassView }>(`${BASE}/${id}`)).pass;
-export const raisePass = async (body: { reason: string; periods: number[] }) =>
+export const raisePass = async (body: { reason: string; periods: number[]; graceMinutes?: number }) =>
   (await call<{ pass: GatePassView }>(BASE, { method: "POST", body: JSON.stringify(body) })).pass;
-export const actOnPass = async (id: string, action: GatePassAction, remark?: string) =>
-  (await call<{ pass: GatePassView }>(`${BASE}/${id}`, { method: "POST", body: JSON.stringify({ action, remark }) })).pass;
+export const actOnPass = async (id: string, action: GatePassAction, remark?: string, graceMinutes?: number) =>
+  (await call<{ pass: GatePassView }>(`${BASE}/${id}`, { method: "POST", body: JSON.stringify({ action, remark, graceMinutes }) })).pass;
