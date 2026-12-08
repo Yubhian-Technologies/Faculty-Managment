@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { BackButton } from "@/components/theatre/BackButton";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -82,6 +83,7 @@ export default function ScanPage() {
 
   return (
     <div className="space-y-6">
+      <div className="-mb-3"><BackButton fallbackHref="/theatre-admin/shows" /></div>
       <PageHeader title="Scan Tickets" description="Pick the show at the door, then scan each student's QR code. A ticket works once, for its own show only." />
       <Card><CardContent className="space-y-4 p-4">
         <div className="space-y-1.5">

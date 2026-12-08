@@ -48,6 +48,10 @@ export async function withBookedCounts<T extends { id: string }>(db: Firestore, 
  */
 export async function autoCloseIfFull(db: Firestore, collegeId: string, showId: string): Promise<boolean> {
   const showRef = theatreCol(db, collegeId, "theatreShows").doc(showId);
+  // Two plain reads decide whether anything needs doing; the transaction (and its range read) only runs for a show that really is full.
+  const first = await showRef.get();
+  if (!first.exists || (first.data() as TheatreShow).status !== "OPEN") return false;
+  if ((await countBooked(db, collegeId, showId)) < totalSeats(first.data() as TheatreShow)) return false;
   return runTx(db, async (tx) => {
     const snap = await tx.get(showRef);
     if (!snap.exists) return false;
