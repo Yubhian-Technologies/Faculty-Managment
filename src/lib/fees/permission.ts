@@ -42,7 +42,7 @@ export function defaultAmount(a: Acct, today: string): number {
 export interface PermissionInput { kind: FeePermissionKind; parts: FeePermissionPart[]; reason: FeePermissionReason; reasonText?: string }
 
 /** Checks and cleans what was entered. Returns the error message (form-label words) or the clean input. */
-export function checkPermissionInput(raw: unknown, ctx: { today: string; balance: number; academicYear: string }):
+export function checkPermissionInput(raw: unknown, ctx: { today: string; balance: number; academicYear: string; extendAmount?: number }):
   { error: string } | { input: PermissionInput & { amount: number } } {
   const b = (raw ?? {}) as Record<string, unknown>;
   const kind = b.kind === "SPLIT" ? "SPLIT" : b.kind === "EXTEND" ? "EXTEND" : null;
@@ -72,6 +72,11 @@ export function checkPermissionInput(raw: unknown, ctx: { today: string; balance
   const amount = parts.reduce((n, p) => n + p.amount, 0);
   if (ctx.balance <= 0) return { error: "Nothing is due on this fee." };
   if (amount > ctx.balance) return { error: `That is more than the balance (Rs. ${ctx.balance}).` };
+  // Extend Date moves the date of what is due now - its amount is fixed (`extendAmount`), never typed.
+  if (kind === "EXTEND" && ctx.extendAmount !== undefined) {
+    if (ctx.extendAmount <= 0) return { error: "Nothing is due now to extend. Use Split Payment instead." };
+    if (amount !== ctx.extendAmount) return { error: `For Extend Date the amount is what is due (Rs. ${ctx.extendAmount}). It can't be changed.` };
+  }
   // A split only divides what the student owes into two payments - it never lowers the fee, so the two parts
   // must add up to the whole balance (a concession goes through Management).
   if (kind === "SPLIT" && amount !== ctx.balance) return { error: `The two parts must add up to the balance (Rs. ${ctx.balance}). A split can't reduce the fee.` };

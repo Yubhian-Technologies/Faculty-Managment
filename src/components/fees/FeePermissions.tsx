@@ -217,12 +217,16 @@ interface FormBody { kind: FeePermissionKind; parts: { amount: number; date: str
 
 /** The form shared by Give and Change: type, amount(s) + date(s), reason. */
 function PermissionForm({ today, initial, suggested, balance, paidTowards = 0, onChange }: {
-  today: string; initial?: Pick<FeePermission, "kind" | "parts" | "reason" | "reasonText">; suggested: number;
+  today: string; initial?: Pick<FeePermission, "kind" | "parts" | "reason" | "reasonText">;
+  /** Extend Date's amount: what is due now (a change keeps the permission's own amount) - shown, never typed. */
+  suggested: number;
   /** What a split must add up to: the whole balance (plus what was already paid towards this permission). */
   balance: number; paidTowards?: number; onChange: (b: FormBody) => void;
 }) {
   // A part already paid in full stays as it was (the server refuses a change too).
   const part1Locked = !!initial && initial.parts.length > 0 && paidTowards >= initial.parts[0].amount;
+  // A change keeps the type it was given with (cancel and give a new one to switch).
+  const typeLocked = !!initial;
   const [kind, setKind] = useState<FeePermissionKind>(initial?.kind ?? "EXTEND");
   const [a1, setA1] = useState(String(initial?.parts[0]?.amount ?? (suggested || "")));
   const [d1, setD1] = useState(initial?.parts[0]?.date ?? "");
@@ -240,8 +244,9 @@ function PermissionForm({ today, initial, suggested, balance, paidTowards = 0, o
   // can't be lowered through a permission.
   const rest = (first: string) => String(Math.max(0, balance - Number(first || 0)));
   function setKindTo(k: FeePermissionKind) {
-    if (part1Locked) return;
+    if (typeLocked) return;
     setKind(k);
+    if (k === "EXTEND") { const v = String(suggested || ""); setA1(v); emit({ kind: k, a1: v }); return; }
     if (k === "SPLIT") {
       const first = Number(a1) > 0 && Number(a1) < balance ? a1 : String(Math.ceil(balance / 2));
       setA1(first); setA2(rest(first)); emit({ kind: k, a1: first, a2: rest(first) }); return;
@@ -258,7 +263,7 @@ function PermissionForm({ today, initial, suggested, balance, paidTowards = 0, o
         <Label>Permission Type</Label>
         <div className="grid grid-cols-2 gap-2">
           {([["EXTEND", "Extend Date", "Pay the amount by a new date"], ["SPLIT", "Split Payment", "Pay in two parts on two dates"]] as const).map(([k, l, d]) => (
-            <button key={k} type="button" onClick={() => setKindTo(k)} disabled={part1Locked && kind !== k}
+            <button key={k} type="button" onClick={() => setKindTo(k)} disabled={typeLocked && kind !== k}
               className={cn("rounded-md border p-2.5 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50", kind === k ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted/50")}>
               <p className="font-medium">{l}</p><p className="text-xs text-muted-foreground">{d}</p>
             </button>
@@ -268,7 +273,9 @@ function PermissionForm({ today, initial, suggested, balance, paidTowards = 0, o
       <div className={cn("grid gap-3", kind === "SPLIT" ? "sm:grid-cols-2" : "")}>
         <div className="space-y-2 rounded-md border p-3">
           {kind === "SPLIT" && <p className="text-xs font-medium text-muted-foreground">Part 1{part1Locked && <span className="ml-1 text-emerald-700 dark:text-emerald-300">· Paid - can&apos;t change</span>}</p>}
-          <div className="space-y-1"><Label htmlFor="fp-a1">Amount (₹)</Label><Input id="fp-a1" inputMode="numeric" value={a1} disabled={part1Locked} onChange={(e) => setFirst(e.target.value.replace(/\D/g, ""))} /></div>
+          <div className="space-y-1"><Label htmlFor="fp-a1">Amount (₹)</Label>{kind === "EXTEND"
+            ? <><Input id="fp-a1" value={a1 ? rupee(Number(a1)) : "-"} readOnly className="bg-muted/50" /><p className="text-xs text-muted-foreground">{Number(a1) > 0 ? "The amount due - can't be changed" : "Nothing is due now. Use Split Payment instead."}</p></>
+            : <Input id="fp-a1" inputMode="numeric" value={a1} disabled={part1Locked} onChange={(e) => setFirst(e.target.value.replace(/\D/g, ""))} />}</div>
           <div className="space-y-1"><Label htmlFor="fp-d1">Pay By</Label><Input id="fp-d1" type="date" min={part1Locked ? undefined : today} value={d1} disabled={part1Locked} onChange={(e) => { setD1(e.target.value); emit({ d1: e.target.value }); }} /></div>
         </div>
         {kind === "SPLIT" && (
@@ -312,7 +319,7 @@ function PermissionFormDialog({ title, today, student, initial, suggested = 0, m
       <DialogContent className="max-w-xl">
         <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{student.name} · {student.rollNumber} · {student.academicYear}</DialogDescription></DialogHeader>
         {minAmount > 0 && <p className="rounded-md bg-muted px-3 py-2 text-sm">{rupee(minAmount)} is already paid towards this permission.</p>}
-        <PermissionForm today={today} initial={initial} suggested={suggested} balance={splitTotal} paidTowards={minAmount} onChange={setBody} />
+        <PermissionForm today={today} initial={initial} suggested={initial?.kind === "EXTEND" ? initial.amount : suggested} balance={splitTotal} paidTowards={minAmount} onChange={setBody} />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Close</Button>
           <Button disabled={busy || !body} onClick={async () => {

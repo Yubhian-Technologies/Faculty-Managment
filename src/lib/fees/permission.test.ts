@@ -97,4 +97,11 @@ describe("fee permission beside other dues", () => {
     expect(paidPartsChangeError(old, { kind: "EXTEND", parts: [{ amount: 90000, date: "2026-12-20" }] }, 50000)).toMatch(/type can't change/);
     expect(paidPartsChangeError(old, { kind: "SPLIT", parts: [{ amount: 45000, date: "2026-12-10" }, { amount: 45000, date: "2026-12-20" }] }, 20000)).toBeNull();
   });
+
+  it("keeps the Extend Date amount to what is due", () => {
+    const ctx = { today: "2026-11-30", balance: 90000, academicYear: "2026-27", extendAmount: 40000 };
+    expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 40000, date: "2026-12-05" }] }, ctx)).toMatchObject({ input: { amount: 40000 } });
+    expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 30000, date: "2026-12-05" }] }, ctx)).toMatchObject({ error: expect.stringMatching(/can't be changed/) });
+    expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2026-12-05" }] }, { ...ctx, extendAmount: 0 })).toMatchObject({ error: expect.stringMatching(/Nothing is due now/) });
+  });
 });
