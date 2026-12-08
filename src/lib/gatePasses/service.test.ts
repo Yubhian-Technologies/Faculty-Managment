@@ -3,6 +3,7 @@ import { GatePassError } from "./errors";
 import { FixedClock, MemoryDirectory, MemoryGatePassStore, RecordingAudit, RecordingNotifier } from "./memoryStore";
 import type { GatePassDeps } from "./ports";
 import { canRaisePass, getPass, listForDepartment, listInbox, listMine, requestBlocker, requestState, toView } from "./queries";
+import { isExpired, isValidNow } from "./rules";
 import { createPass, decide } from "./service";
 import type { ActingUser, StudentView } from "./types";
 
@@ -269,6 +270,58 @@ describe("attendance lock", () => {
     clock.at = ist(10, 50); // period 3 is under way
     await decide(deps, student1, p.id, { action: "CANCEL" });
     expect(store.attendanceLocks.get(p.id)).toEqual([3]);
+  });
+
+  describe("grace minutes", () => {
+    it("is asked by the student, kept when the approver accepts it, and lets the student out that many minutes BEFORE the first period", async () => {
+      const p = await createPass(deps, student1, { ...body, graceMinutes: 20 }); // periods 3-4: 10:40 to 12:20
+      expect(p).toMatchObject({ graceMinutes: 20, requestedGraceMinutes: 20, fromTime: "10:40", toTime: "12:20" });
+      const approved = await decide(deps, user("hod1", ["HOD"]), p.id, { action: "APPROVE" });
+      expect(approved.graceMinutes).toBe(20);
+      clock.at = ist(10, 19);
+      expect(isValidNow(approved, clock.now())).toBe(false); // earlier than the grace allows
+      clock.at = ist(10, 20); // 20 minutes before period 3
+      expect(isValidNow(approved, clock.now())).toBe(true);
+      clock.at = ist(12, 20);
+      expect(isValidNow(approved, clock.now())).toBe(true);
+      clock.at = ist(12, 21); // the end does not move
+      expect(isValidNow(approved, clock.now())).toBe(false);
+      expect(isExpired(approved, clock.now())).toBe(true);
+    });
+
+    it("without grace the pass is valid only from the first period", async () => {
+      const p = await createPass(deps, student1, body);
+      const approved = await decide(deps, user("hod1", ["HOD"]), p.id, { action: "APPROVE" });
+      clock.at = ist(10, 39);
+      expect(isValidNow(approved, clock.now())).toBe(false);
+      clock.at = ist(10, 40);
+      expect(isValidNow(approved, clock.now())).toBe(true);
+    });
+
+    it("lets the approver change it before approving; the student's own request is kept on the pass", async () => {
+      const p = await createPass(deps, student1, { ...body, graceMinutes: 45 });
+      const approved = await decide(deps, user("hod1", ["HOD"]), p.id, { action: "APPROVE", graceMinutes: 10 });
+      expect(approved).toMatchObject({ graceMinutes: 10, requestedGraceMinutes: 45 });
+      expect(approved.history.at(-1)?.remark).toBe("Grace changed from 45 to 10 min");
+    });
+
+    it("approving with 0 removes the grace, and a pass with none is unchanged", async () => {
+      const p = await createPass(deps, student1, { ...body, graceMinutes: 20 });
+      const approved = await decide(deps, user("hod1", ["HOD"]), p.id, { action: "APPROVE", graceMinutes: 0 });
+      expect("graceMinutes" in approved).toBe(false);
+      expect(approved.requestedGraceMinutes).toBe(20);
+    });
+
+    it("a pass raised without grace carries none", async () => {
+      const p = await createPass(deps, student1, body);
+      expect("graceMinutes" in p).toBe(false);
+    });
+
+    it("refuses a grace over the limit or a fractional one", async () => {
+      expect(await code(() => createPass(deps, student1, { ...body, graceMinutes: 61 }))).toBe("INVALID");
+      expect(await code(() => createPass(deps, student1, { ...body, graceMinutes: 5.5 }))).toBe("INVALID");
+      expect(await code(() => createPass(deps, student1, { ...body, graceMinutes: -1 }))).toBe("INVALID");
+    });
   });
 
   it("the same when the HOD, in-charge or mentor revokes in period 2", async () => {
