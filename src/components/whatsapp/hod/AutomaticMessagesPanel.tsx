@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CalendarClock, ChevronDown, ChevronRight, Users } from "lucide-react";
 import { Kpi, Panel, Tag } from "@/components/dashboard/DashboardParts";
 import { dmy } from "@/lib/utils";
+import { RunStatusDetail } from "./RunStatusDetail";
 
 // HOD > WhatsApp Notifications > Dashboard: the AUTOMATIC messages to parents (scheduled by the College Admin) for this
 // HOD's classes - the schedule, how many of their students each message reached, and who (api/college/hod/whatsapp/automatic).
@@ -72,7 +73,7 @@ export function AutomaticMessagesPanel() {
         )}
       </Panel>
 
-      <Panel title="Automatic Messages Sent" sub="Your classes, this month and last. Delivery counts are for the whole college's send." loading={q.isLoading} error={q.isError} onRetry={() => void q.refetch()}>
+      <Panel title="Automatic Messages Sent" sub="Your classes, this month and last. Open a message to see each of your students' delivery status." loading={q.isLoading} error={q.isError} onRetry={() => void q.refetch()}>
         {q.data && (runs.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">No automatic messages have reached your students yet.</p>
         ) : (
@@ -91,12 +92,13 @@ export function AutomaticMessagesPanel() {
                       </span>
                     </span>
                     <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      {r.counts ? <>College: {c.total ?? c.total_recipients ?? r.collegeRecipients ?? "-"} sent · {(c.delivered ?? 0) + (c.read ?? 0)} delivered · {c.read ?? 0} read · {c.failed ?? 0} failed</> : r.collegeRecipients != null ? `College: ${r.collegeRecipients} messages` : null}
-                      <Tag tone={r.status === "FAILED" ? "crit" : r.batchStatus === "completed" ? "good" : "warn"}>{r.status === "FAILED" ? "Failed" : r.batchStatus === "completed" ? "Completed" : "Sending"}</Tag>
+                      {r.counts ? <>College: {c.sent ?? 0} of {c.total_recipients ?? c.total ?? r.collegeRecipients ?? "-"} sent · {(c.delivered ?? 0) + (c.read ?? 0)} delivered · {c.read ?? 0} read · {c.failed ?? 0} failed</> : r.collegeRecipients != null ? `College: ${r.collegeRecipients} messages` : null}
+                      <Tag tone={r.status === "FAILED" ? "crit" : r.batchStatus === "completed" ? "good" : "warn"}>{r.status === "FAILED" ? "Failed" : r.batchStatus === "completed" ? "Completed" : r.batchStatus === "awaiting delivery" ? "Awaiting Delivery" : "Sending"}</Tag>
                     </span>
                   </button>
                   {isOpen && (
                     <div className="space-y-3 px-8 pb-4">
+                      <RunStatusDetail runId={r.runId} fallback={<>
                       {r.classes.map((cl) => (
                         <div key={cl.label}>
                           <p className="text-xs font-semibold text-muted-foreground">{cl.label} · {cl.count}</p>
@@ -110,6 +112,7 @@ export function AutomaticMessagesPanel() {
                           </ul>
                         </div>
                       ))}
+                      </>} />
                     </div>
                   )}
                 </li>
