@@ -438,9 +438,7 @@ export default function AcademicsHolidaysPage() {
                 <div key={s.id} className="flex items-center justify-between gap-3 rounded-lg border p-3 flex-wrap">
                   <div className="text-sm">
                     <span className="font-medium">{SEM_BREAK_LABELS[s.kind]}</span>
-                    <span className="text-muted-foreground"> &middot; {toYmd(s.fromDate).slice(0, 4)} &middot; {formatDate(s.fromDate)} &ndash; {formatDate(s.toDate)}</span>
-                    <span className="text-xs text-muted-foreground"> &middot; {s.hostelersOutingAllowed ? "hostellers: outing permitted" : "hostellers: no outing"}</span>
-                  </div>
+                    <span className="text-muted-foreground"> &middot; {toYmd(s.fromDate).slice(0, 4)} &middot; {formatDate(s.fromDate)} &ndash; {formatDate(s.toDate)}</span>                  </div>
                   {!viewOnly && <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setSemBreakDeleteTarget(s)}>
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>}
@@ -564,11 +562,6 @@ export default function AcademicsHolidaysPage() {
                         <p className="mt-1 text-xs text-muted-foreground">{holidayScopeLabel(h) || "Whole College"}</p>
                       </td>
                       <td className="px-4 py-2.5 text-xs text-muted-foreground space-y-0.5">
-                        <p>
-                          {h.hostelersOutingAllowed == null
-                            ? "Hostellers: not stated"
-                            : h.hostelersOutingAllowed ? "Hostellers: outing permitted" : "Hostellers: no outing"}
-                        </p>
                         {h.category === "BRIDGE" && h.compensatoryDateKey && (
                           <p>
                             Compensated on Sunday {formatDate(h.compensatoryDateKey)} ({DAY_NAMES[h.compensatoryFollowsDay ?? ""] ?? ""} timetable):{" "}
