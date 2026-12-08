@@ -7,6 +7,7 @@ import { AddStudentsImport } from "@/components/students/AddStudentsImport";
 import { RollNumberMappingImport } from "@/components/students/RollNumberMappingImport";
 import { StudentDataUpdateImport } from "@/components/students/StudentDataUpdateImport";
 import { FinalListSync } from "@/components/students/FinalListSync";
+import { HostellerCheckImport } from "@/components/students/HostellerCheckImport";
 
 // Three import modes on one page:
 //
@@ -21,13 +22,14 @@ import { FinalListSync } from "@/components/students/FinalListSync";
 // so a preview produced by one can never be applied by the other.
 //   Sync with final list - compares the college's final list for a year with the app: adds the new students, moves
 //                       section changes, marks those not in the list Discontinued (all reviewed first).
-type Mode = "add" | "map" | "update" | "sync";
+type Mode = "add" | "map" | "update" | "sync" | "hosteller";
 
 const TABS = [
   { key: "add", label: "Add students" },
   { key: "map", label: "Map Regd. Nos" },
   { key: "update", label: "Update student data" },
   { key: "sync", label: "Sync with final list" },
+  { key: "hosteller", label: "Hosteller Check" },
 ];
 
 function ImportTabs() {
@@ -52,7 +54,7 @@ function ImportTabs() {
       {!isSectionLocked && (
         <SegmentedTabs options={TABS} value={active} onChange={(k) => setMode(k as Mode)} />
       )}
-      {active === "add" ? <AddStudentsImport /> : active === "map" ? <RollNumberMappingImport /> : active === "sync" ? <FinalListSync /> : <StudentDataUpdateImport />}
+      {active === "add" ? <AddStudentsImport /> : active === "map" ? <RollNumberMappingImport /> : active === "sync" ? <FinalListSync /> : active === "hosteller" ? <HostellerCheckImport /> : <StudentDataUpdateImport />}
     </div>
   );
 }
