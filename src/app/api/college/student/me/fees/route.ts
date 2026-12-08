@@ -12,6 +12,7 @@ import { feeRefs, govtReleasesFor } from "@/lib/fees/server";
 import { govtInstalments, instalmentStates, releaseState } from "@/lib/fees/rules";
 import { minimumOnlineWith, permissionState, reasonLabel } from "@/lib/fees/permission";
 import { currentPermissionOf } from "@/lib/fees/permissionServer";
+import { codeOf, departmentCodes, receiptClassLine } from "@/lib/fees/classLine";
 import type { FeeReceipt, StudentFeeAccount } from "@/types/fees";
 
 // The signed-in student's own fees (always resolved from the session): each academic year's account - fee by head
@@ -69,8 +70,11 @@ export async function GET() {
         return { kind: p.kind, parts: p.parts, amount: p.amount, reason: reasonLabel(p.reason, p.reasonText), grantedBy: `${p.grantedBy.name} (${p.grantedBy.role})`, status: s.status, paidTowards: s.paidTowards, owed: s.owed, next: s.next };
       })(),
     }));
+    // Each receipt's class line ("I B.Tech. ECE") from its fee account (the year of study is kept there).
+    const codes = await departmentCodes(db, session.collegeId).catch(() => new Map<string, string>());
+    const accById = new Map(acc.docs.map((d) => [d.id, d.data() as StudentFeeAccount]));
     const receipts = rec.docs.map((d) => d.data() as FeeReceipt).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((r) => ({ id: r.id, receiptNo: r.receiptNo, academicYear: r.academicYear, amount: r.amount, mode: r.mode, reference: r.reference, paidOn: r.paidOn, allocation: r.allocation, cancelled: !!r.cancelled, source: r.source, rollNumber: r.rollNumber, name: r.name, department: r.department, section: r.section, courseName: r.courseName, bank: r.bank ?? "" }));
+      .map((r) => ({ classLine: receiptClassLine(accById.get(r.accountId)?.year ?? null, r.courseName, codeOf(codes, r.department), r.department), id: r.id, receiptNo: r.receiptNo, academicYear: r.academicYear, amount: r.amount, mode: r.mode, reference: r.reference, paidOn: r.paidOn, allocation: r.allocation, cancelled: !!r.cancelled, source: r.source, rollNumber: r.rollNumber, name: r.name, department: r.department, section: r.section, courseName: r.courseName, bank: r.bank ?? "" }));
     // Online payment (CCAvenue) shows only while the college's account is on.
     return NextResponse.json({ accounts, receipts, college, today, onlinePay: !!ccav, pendingPayments });
   } catch (err) {

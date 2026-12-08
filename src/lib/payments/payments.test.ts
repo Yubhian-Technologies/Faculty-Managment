@@ -116,8 +116,8 @@ describe("settlePayment", () => {
     await settlePayment(db, "c1", resp({ order_id: "FMS2", tracking_id: "3200" }));
     const a = String(fake.read(`${C}/payments/FMS1`)!.receiptNo);
     const b = String(fake.read(`${C}/payments/FMS2`)!.receiptNo);
-    expect(a).toMatch(/^FR-VIT\/\d{2}\/\d{1,2}\/1$/);
-    expect(b).toMatch(/\/2$/);
+    expect(a).toMatch(/^VIT\/FR\/\d{2}\/\d{2}\/0001$/);
+    expect(b).toMatch(/\/0002$/);
     // settling again never gives a new number
     await settlePayment(db, "c1", resp());
     expect(fake.read(`${C}/payments/FMS1`)!.receiptNo).toBe(a);
@@ -167,7 +167,7 @@ describe("fee receipt", () => {
     expect(rupeesInWords(31500000)).toBe("Indian Rupees Three Crore Fifteen Lakh Only");
   });
   it("receipt number like the college's (IST month)", () => {
-    expect(receiptNumber("VIT", new Date("2022-03-30T10:00:00Z"), 1396)).toBe("FR-VIT/22/3/1396");
-    expect(receiptNumber("VIT", new Date("2026-10-31T20:00:00Z"), 5)).toBe("FR-VIT/26/11/5"); // 1:30 am IST, 1 Nov
+    expect(receiptNumber("VIT", new Date("2022-03-30T10:00:00Z"), 1396)).toBe("VIT/FR/22/03/1396");
+    expect(receiptNumber("VIT", new Date("2026-10-31T20:00:00Z"), 5)).toBe("VIT/FR/26/11/0005"); // 1:30 am IST, 1 Nov
   });
 });

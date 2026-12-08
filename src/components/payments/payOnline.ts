@@ -16,7 +16,7 @@ async function startOnlinePayment(purpose: Record<string, unknown>): Promise<voi
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ purpose }),
   });
-  const json = (await res.json().catch(() => ({}))) as { action?: string; fields?: Record<string, string>; error?: string };
+  const json = (await res.json().catch(() => ({}))) as { action?: string; fields?: Record<string, string>; error?: string; classLine?: string };
   if (!res.ok || !json.action || !json.fields) throw new Error(json.error ?? "Unable to start the payment");
   const form = document.createElement("form");
   form.method = "POST";
@@ -48,11 +48,11 @@ export async function printFeeReceipt(url: string): Promise<void> {
   win.document.write("<p style=\"font-family:sans-serif;padding:24px\">Preparing the receipt...</p>");
   try {
     const res = await fetch(url);
-    const d = (await res.json()) as { payment?: import("@/types").Payment; college?: { name: string; place?: string; logoUrl?: string }; error?: string };
+    const d = (await res.json()) as { payment?: import("@/types").Payment; college?: { name: string; place?: string; logoUrl?: string }; error?: string; classLine?: string };
     if (!res.ok || !d.payment || !d.college) throw new Error(d.error ?? "Unable to load the receipt");
     const { getFeeReceiptHTML } = await import("@/lib/pdf/feeReceiptTemplate");
     win.document.open();
-    win.document.write(getFeeReceiptHTML({ payment: d.payment, college: d.college }));
+    win.document.write(getFeeReceiptHTML({ payment: d.payment, college: d.college, classLine: d.classLine }));
     win.document.close();
     const img = win.document.querySelector("img");
     if (img && !img.complete) await new Promise((r) => { img.onload = r; img.onerror = r; setTimeout(r, 3000); });
