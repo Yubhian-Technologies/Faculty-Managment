@@ -96,8 +96,10 @@ const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice
 // call, which already returns only what the signed-in role may see (an HOD only
 // gets their own department tree).
 
-export function StudentAttendanceReportView({ title = "Student Attendance", scoped, onlyOwnYears }: {
+export function StudentAttendanceReportView({ title = "Student Attendance", scoped, onlyOwnYears, inchargeOnly }: {
   title?: string;
+  /** Load only the sections the viewer is class incharge of, even if they also hold a wider role (the faculty "My class" tab). */
+  inchargeOnly?: boolean;
   /** The viewer only sees their own slice (an HOD, a class incharge): a filter level with a single option is picked for them and hidden. */
   scoped?: boolean;
   /** Offer only the semesters of years the viewer actually has a section in (a class incharge), not every semester the department runs. */
@@ -146,7 +148,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetch("/api/college/sections");
+        const res = await fetch(inchargeOnly ? "/api/college/sections?inchargeOnly=1" : "/api/college/sections");
         if (!res.ok) throw new Error("Unable to load sections");
         const json = (await res.json()) as { sections?: SectionListItem[] };
         setSections((json.sections ?? []).filter((s) => !!s.id));
@@ -166,7 +168,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
         setIsLoadingSections(false);
       }
     })();
-  }, []);
+  }, [inchargeOnly]);
 
   const courseKey = (s: SectionListItem) => s.courseName || s.courseId || "";
   const courses = useMemo(() => Array.from(new Set(sections.map(courseKey).filter(Boolean))).sort(), [sections]);

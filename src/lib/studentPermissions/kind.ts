@@ -17,6 +17,18 @@ import { PERMISSION_KIND, type PermissionContext, type PermissionPayload } from 
 
 const sourceOf = (id: string) => `permission:${id}`;
 
+/** The covered days grouped by the periods they carry, so each group is written / applied once. */
+function datesByPeriods(payload: PermissionPayload): [PermissionPayload["periods"], string[]][] {
+  const groups = new Map<string, [PermissionPayload["periods"], string[]]>();
+  for (const d of payload.coverageDates) {
+    const p = payload.periodsByDate?.[d] ?? payload.periods;
+    const g = groups.get(JSON.stringify(p)) ?? [p, []];
+    g[1].push(d);
+    groups.set(JSON.stringify(p), g);
+  }
+  return Array.from(groups.values());
+}
+
 /** Students grouped by (section, year), the unit the attendance sessions are found by. */
 function sessionTargets(payload: PermissionPayload) {
   const groups = new Map<string, { section: string; year: number; studentIds: string[] }>();
@@ -84,13 +96,13 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
     const cover = {
       sourceId: sourceOf(req.id), dates: req.payload.coverageDates, studentIds: req.payload.students.map((s) => s.id),
     };
-    if (change === "APPROVED") addOnDutyInTx(tx, ctx.db, ctx.collegeId, { ...cover, periods: req.payload.periods });
+    if (change === "APPROVED") for (const [periods, dates] of datesByPeriods(req.payload)) addOnDutyInTx(tx, ctx.db, ctx.collegeId, { ...cover, dates, periods });
     else removeOnDutyInTx(tx, ctx.db, ctx.collegeId, cover);
   },
 
   // Sessions that already exist (created, or even submitted, before approval).
   async afterApproved(ctx, req) {
-    await applyOnDutyToExistingSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates, periods: req.payload.periods, students: sessionTargets(req.payload) });
+    for (const [periods, dates] of datesByPeriods(req.payload)) await applyOnDutyToExistingSessions(ctx.db, ctx.collegeId, { dates, periods, students: sessionTargets(req.payload) });
   },
   async afterRevoked(ctx, req) {
     await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates, students: sessionTargets(req.payload) });

@@ -74,6 +74,8 @@ export interface PermissionPayload {
   toDate: string;
   /** "ALL" = every period on each covered day; otherwise just these period numbers. */
   periods: "ALL" | number[];
+  /** Optional per-day periods (class days only). When present it decides each day; `periods` is then the union of them. */
+  periodsByDate?: Record<string, "ALL" | number[]>;
   /** The class days in [fromDate, toDate] (holidays / Sundays removed) - what attendance is marked for. */
   coverageDates: string[];
   students: PermissionStudentRef[];

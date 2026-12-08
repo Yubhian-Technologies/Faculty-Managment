@@ -30,8 +30,9 @@ export async function fetchActiveDesignationNames(
 }
 
 // A designation tagged with departments (Technical only) is open to those departments; untagged = open to all.
-export function designationOpenTo(departmentNames: string[] | undefined, department: string): boolean {
-  if (!departmentNames?.length) return true;
+// `strict` (pickers): an untagged designation is open to nobody until it is assigned to a department.
+export function designationOpenTo(departmentNames: string[] | undefined, department: string, strict = false): boolean {
+  if (!departmentNames?.length) return !strict;
   const want = department.trim().toLowerCase();
   return departmentNames.some((n) => n.trim().toLowerCase() === want);
 }

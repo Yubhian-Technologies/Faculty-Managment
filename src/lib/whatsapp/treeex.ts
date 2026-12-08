@@ -23,7 +23,7 @@ export interface BatchRecipient { to: string; name?: string; variables: string[]
 export interface BatchInfo { batchId: string; status: string; counts: Record<string, number>; errorBreakdown: unknown; raw: Record<string, unknown> }
 
 type Fetcher = typeof fetch;
-interface CallOptions { idempotencyKey?: string; fetcher?: Fetcher; sleep?: (ms: number) => Promise<void>; apiKey?: string }
+export interface CallOptions { idempotencyKey?: string; fetcher?: Fetcher; sleep?: (ms: number) => Promise<void>; apiKey?: string }
 
 export const treeexConfigured = () => !!process.env.TREEEX_API_KEY?.trim();
 

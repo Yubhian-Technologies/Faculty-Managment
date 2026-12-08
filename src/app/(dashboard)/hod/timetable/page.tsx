@@ -22,6 +22,7 @@ import {
 import { ordinalYear } from "@/lib/timetable/gridModel";
 import { sectionDisplayLabel } from "@/lib/sections/sectionLabel";
 import { semesterInYearLabel } from "@/lib/academic/format";
+import { defaultPrepareSemester } from "@/lib/college/semester";
 import type { Course, CourseYearTiming, Department, Section } from "@/types";
 
 // Reaching one section's timetable used to be four clicks: a course tile, then
@@ -221,7 +222,13 @@ function SectionTimetable() {
           id,
           allTimings.find((x) => x.courseId === id && Number(x.year) === Number(year)) ?? null,
         ] as const);
-        if (!cancelled) setTimings(Object.fromEntries(entries));
+        if (!cancelled) {
+          setTimings(Object.fromEntries(entries));
+          const loadedTimings = entries.map((e) => e[1]);
+          const opts = Array.from(new Set(loadedTimings.flatMap((t) => (t?.semesters ?? []).map((x) => x.semester))));
+          // Pre-pick the semester being prepared (the next one once class work has ended), changeable.
+          setSemester((cur) => cur ?? defaultPrepareSemester(loadedTimings, opts));
+        }
       } catch {
         if (!cancelled) toast({ variant: "destructive", title: "Unable to load semesters" });
       } finally {

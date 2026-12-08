@@ -79,6 +79,16 @@ describe("only the registered phone itself signs a check-in (not a laptop's sync
     // iPhone / iPad Safari asking for the desktop site sends a Mac User-Agent, but has a touch screen.
     expect(deviceKindOf(h(MAC), 5)).toBe("PHONE");
     expect(deviceKindOf(h(MAC, { "sec-ch-ua-mobile": "?1" }))).toBe("PHONE");
+    // Android Chrome's "Desktop site": a Linux User-Agent, Sec-CH-UA-Mobile ?0 - a phone by its touch screen and size.
+    const DESKTOP_SITE = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
+    expect(deviceKindOf(h(DESKTOP_SITE, { "sec-ch-ua-mobile": "?0" }), 5, 412)).toBe("PHONE");
+    expect(deviceKindOf(h(DESKTOP_SITE, { "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Android"' }), 5, 393)).toBe("PHONE");
+    // ... but not a tablet (600+), a Linux laptop without touch, a touch laptop, a Chromebook, or no screen size sent.
+    expect(deviceKindOf(h(DESKTOP_SITE), 5, 800)).toBe("COMPUTER");
+    expect(deviceKindOf(h(DESKTOP_SITE), 0, 412)).toBe("COMPUTER");
+    expect(deviceKindOf(h(DESKTOP_SITE), 5)).toBe("COMPUTER");
+    expect(deviceKindOf(h("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130"), 10, 412)).toBe("COMPUTER");
+    expect(deviceKindOf(h("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) Chrome/130"), 10, 412)).toBe("COMPUTER");
   });
 
   it("a computer's own copy is refused; the phone itself or the phone via QR is accepted", async () => {

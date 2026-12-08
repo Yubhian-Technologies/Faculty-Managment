@@ -7,18 +7,21 @@ import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { indexDashSessions, studentFigures, addDays, type DashSession } from "@/lib/studentAttendance/dashboard";
 import { toDate } from "@/lib/utils";
-import { getBatch, sendBatch, TreeexError, type BatchRecipient } from "./treeex";
+import { getBatch, TreeexError } from "./treeex";
+import { makeBudget, queueRun, refreshRun, sendQueued, summarizeRun, type SendBudget } from "./singleSend";
 import {
-  absenceStreak, absentPeriodLine, inAudience, type Audience, absentToday, buildVariables, classLabelOf, cleanTemplates, dmyOf, dueNow, KIND_LABEL, MESSAGE_KINDS, pctNumber, previousMonth, readCollegeSettings, recipientNumbers,
+  absenceStreak, absentPeriodLine, inAudience, type Audience, absentToday, buildVariables, classLabelOf, classSectionOf, classShortOf, cleanTemplates, degreeShort, dmyOf, dueNow, MESSAGE_KINDS, pctNumber, previousMonth, readCollegeSettings, recipientNumbers,
   type AbsentSession, type CollegeWhatsappSettings, type ContactFields, type MessageKind, type TemplateSetting, type TemplateSettings,
 } from "./rules";
 import type { StudentAttendanceSession, StudentRecord } from "@/types";
 
 // Automatic WhatsApp messages to parents (lib/whatsapp/rules.ts for the rules, treeex.ts for the API).
-// Every 15 minutes the cron (api/cron/whatsapp) runs each college's messages that are due: ONE Treeex batch per
-// college per message per day, its Idempotency-Key fixed by the day (WA-{college}-{kind}-{date}) and saved on the
-// run BEFORE the call - a crashed or repeated tick replays it instead of sending twice. Later ticks read the batch's
-// progress (Treeex has no webhooks) until it completes; the College Admin may retry its failed recipients.
+// Every 15 minutes the cron (api/cron/whatsapp) runs each college's messages that are due: one run per college per
+// message per day (per month for the statement), its messages stored per student and sent ONE BY ONE with the
+// template's Template ID + Channel ID (lib/whatsapp/singleSend.ts; each with its own saved Idempotency-Key, paced
+// under Treeex's limit, carried over to the next tick when the time is up). Later ticks read each message's status
+// (Treeex has no webhooks) until every one is delivered / read / failed; the College Admin may retry failed ones.
+// Runs sent earlier as one Treeex batch (mode absent, batchId) are still read with getBatch until they close.
 
 type Db = Firestore;
 export const templatesRef = (db: Db) => db.collection("systemSettings").doc("whatsapp");
@@ -88,6 +91,8 @@ export interface RunRow {
   id: string; kind: MessageKind; date: string; status: "SENDING" | "SENT" | "FAILED" | "NOTHING_TO_SEND";
   recipients: number; students: number; noNumber: number; batchId?: string; batchStatus?: string; counts?: Record<string, number>;
   error?: string; startedAt: string; open?: boolean; retriedAt?: string; retriedByName?: string;
+  /** SINGLE = sent one by one (singleSend.ts); absent = an older run sent as one Treeex batch. */
+  mode?: "SINGLE";
 }
 
 const chunk = <T,>(list: T[], n: number) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
@@ -98,8 +103,8 @@ const SKIP_STATUS = new Set(["DISCONTINUED", "DETAINED", "GRADUATED"]);
  * (counted within the year). Courses and timings are read once per run.
  */
 function classLabels(db: Db, collegeId: string) {
-  const courseNames = db.collection("colleges").doc(collegeId).collection("courses").select("name").get()
-    .then((snap) => new Map(snap.docs.map((d) => [d.id, String(d.get("name") ?? "")])));
+  const courses = db.collection("colleges").doc(collegeId).collection("courses").select("name", "code").get()
+    .then((snap) => new Map(snap.docs.map((d) => [d.id, { name: String(d.get("name") ?? ""), code: String(d.get("code") ?? "") }])));
   const semCache = new Map<string, Promise<number | null>>();
   const semesterInYear = (courseId: string, year: number) => {
     const k = `${courseId}|${year}`;
@@ -112,10 +117,15 @@ function classLabels(db: Db, collegeId: string) {
     }).catch(() => null));
     return semCache.get(k)!;
   };
-  return async (st: Pick<StudentRecord, "courseId" | "year" | "course">) => {
+  /** The class values for a student: classLabel ("I Year Bachelor of Technology, Semester I"), classShort
+   *  ("I B.Tech-I Sem.") and classSection ("I B.Tech-I Sem.- CSE-A"). */
+  return async (st: Pick<StudentRecord, "courseId" | "year" | "course">, section: string) => {
     const year = Number(st.year) || 0;
-    const name = (st.courseId ? (await courseNames).get(st.courseId) : "") || String(st.course ?? "");
-    return classLabelOf(year, name, st.courseId && year ? await semesterInYear(st.courseId, year) : null);
+    const course = st.courseId ? (await courses).get(st.courseId) : undefined;
+    const name = course?.name || String(st.course ?? "");
+    const sem = st.courseId && year ? await semesterInYear(st.courseId, year) : null;
+    const classShort = classShortOf(year, degreeShort(course?.code ?? "", name), sem);
+    return { classLabel: classLabelOf(year, name, sem), classShort, classSection: classSectionOf(classShort, section) };
   };
 }
 const sectionOf = (s: Pick<StudentRecord, "department" | "section">) => s.section || s.department || "";
@@ -151,7 +161,7 @@ async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: Coll
       const to = recipientNumbers(stu, s.recipients);
       if (!to.length) { noNumber += 1; continue; }
       const variables = buildVariables(t.variables, {
-        studentName: stu.name, regdNo: stu.rollNumber, classLabel: await labelOf(stu), section: sectionOf(stu),
+        studentName: stu.name, regdNo: stu.rollNumber, ...(await labelOf(stu, sectionOf(stu))), section: sectionOf(stu),
         absentCount: a.absent, date: dmyOf(date), absentPeriodList: absentPeriodLine(a.periods),
         absentPeriods: `${a.absent} of ${a.held}`, absentSubjects: a.subjects.join(", "), collegeName: name,
       });
@@ -222,9 +232,9 @@ async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: College
       students += 1;
       const to = recipientNumbers(stu as ContactFields, s.recipients);
       if (!to.length) { noNumber += 1; continue; }
-      work.push(labelOf(stu).then((label) => {
+      work.push(labelOf(stu, sectionOf(stu) || sec.label).then((label) => {
         const variables = buildVariables(t.variables, {
-          studentName: stu.name, regdNo: stu.rollNumber, classLabel: label, section: sectionOf(stu) || sec.label,
+          studentName: stu.name, regdNo: stu.rollNumber, ...label, section: sectionOf(stu) || sec.label,
           percentNumber: pctNumber(f.pct), asOf: dmyOf(today), thresholdNumber: threshold,
           percentage: `${f.pct}%`, classesHeld: f.held, classesAttended: f.attended, threshold: `${threshold}%`, collegeName: name,
         });
@@ -272,7 +282,7 @@ async function planConsecutive(db: Db, collegeId: string, t: TemplateSetting, s:
     const to = recipientNumbers(f.stu as ContactFields, s.recipients);
     if (!to.length) { noNumber += 1; continue; }
     const variables = buildVariables(t.variables, {
-      studentName: f.stu.name, regdNo: f.stu.rollNumber, classLabel: await labelOf(f.stu), section: sectionOf(f.stu) || f.sec.label,
+      studentName: f.stu.name, regdNo: f.stu.rollNumber, ...(await labelOf(f.stu, sectionOf(f.stu) || f.sec.label)), section: sectionOf(f.stu) || f.sec.label,
       consecutiveDays: f.count, fromDate: dmyOf(f.from), toDate: dmyOf(f.to), collegeName: name,
     });
     for (const n of to) planned.push({ studentId: f.stu.id, name: f.stu.name, rollNumber: f.stu.rollNumber, to: n, variables, group: groupOf(f.stu) });
@@ -304,9 +314,9 @@ async function planMonthly(db: Db, collegeId: string, t: TemplateSetting, s: Col
       students += 1;
       const to = recipientNumbers(stu as ContactFields, s.recipients);
       if (!to.length) { noNumber += 1; continue; }
-      work.push(labelOf(stu).then((label) => {
+      work.push(labelOf(stu, sectionOf(stu) || sec.label).then((label) => {
         const variables = buildVariables(t.variables, {
-          studentName: stu.name, regdNo: stu.rollNumber, classLabel: label, section: sectionOf(stu) || sec.label,
+          studentName: stu.name, regdNo: stu.rollNumber, ...label, section: sectionOf(stu) || sec.label,
           monthAttended: m.attended, monthHeld: m.held, monthLabel: month.label, monthPct: pctNumber(m.pct), semesterPct: pctNumber(sem.pct), collegeName: name,
         });
         for (const n of to) planned.push({ studentId: stu.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables, group: groupOf(stu) });
@@ -329,12 +339,14 @@ export async function planFor(db: Db, collegeId: string, kind: MessageKind, t: T
 const runKey = (kind: MessageKind, date: string) => (kind === "MONTHLY_STATEMENT" ? previousMonth(date).key : date);
 const idempotencyKey = (collegeId: string, kind: MessageKind, date: string) => `WA-${collegeId}-${kind}-${runKey(kind, date)}`;
 
-/** Sends one message kind for one college today (once). Returns what happened. */
-export async function runKind(db: Db, collegeId: string, kind: MessageKind, t: TemplateSetting, s: CollegeWhatsappSettings, date: string): Promise<RunRow> {
+/** Starts one message kind for one college today (once): plans it, stores its messages and starts sending them one
+ *  by one (the rest go on the next ticks, pollRuns). Returns what happened. */
+export async function runKind(db: Db, collegeId: string, kind: MessageKind, t: TemplateSetting, s: CollegeWhatsappSettings, date: string, budget: SendBudget = makeBudget(60_000)): Promise<RunRow> {
   const runRef = runsCol(db, collegeId).doc(`${kind}__${runKey(kind, date)}`);
   const settingsRef = collegeSettingsRef(db, collegeId);
   const existing = (await runRef.get()).data() as RunRow | undefined;
-  if (existing && existing.status !== "SENDING") {
+  // Already planned (or done): the sending carries on in pollRuns.
+  if (existing && (existing.status !== "SENDING" || existing.mode === "SINGLE")) {
     await settingsRef.set({ [kind]: { lastRunDate: date } }, { merge: true });
     return existing;
   }
@@ -346,39 +358,49 @@ export async function runKind(db: Db, collegeId: string, kind: MessageKind, t: T
     await settingsRef.set({ [kind]: { lastRunDate: date } }, { merge: true });
     return row;
   }
-  const key = idempotencyKey(collegeId, kind, date);
-  // Saved before the call: a crash after Treeex accepted it is replayed with the same key on the next tick.
-  await runRef.set({ ...base, status: "SENDING", idempotencyKey: key, sample: planned.slice(0, 200).map((p) => ({ studentId: p.studentId, rollNumber: p.rollNumber, to: p.to.replace(/\d(?=\d{4})/g, "X") })) });
-  let row: RunRow;
-  try {
-    const recipients: BatchRecipient[] = planned.map((p) => ({ to: p.to, name: p.name, variables: p.variables }));
-    const res = await sendBatch({ name: `${KIND_LABEL[kind]} ${date}`, template: t.template, templateId: t.templateId, languageCode: t.languageCode, recipients, idempotencyKey: key });
-    row = { ...base, status: "SENT", batchId: res.batchId, batchStatus: res.status || "running", open: true };
-    // Who was messaged, class by class (the HOD's dashboard). Never fails the send.
-    await writeRunGroups(db, collegeId, runRef.id, kind, date, planned).catch((e) => console.error("[whatsapp/runGroups]", collegeId, runRef.id, e));
-    // Consecutive absence: each streak alerted is recorded only now (Treeex accepted it), so a replayed run plans the same students.
-    if (claimIds?.length) {
-      for (const ids of chunk(claimIds, 400)) {
-        const b = db.batch();
-        for (const id of ids) b.set(streakAlertsCol(db, collegeId).doc(id), { at: new Date().toISOString(), runId: runRef.id, batchId: res.batchId });
-        await b.commit();
-      }
-    }
-  } catch (err) {
-    if (!(err instanceof TreeexError)) throw err; // network / timeout: outcome unknown - stays SENDING, the next tick replays the key
-    row = { ...base, status: "FAILED", error: `${err.code}: ${err.message}` };
-  }
+  // Marked SENDING (one by one) before the messages are stored: a crash part-way re-queues the same documents.
+  await runRef.set({ ...base, status: "SENDING", mode: "SINGLE", idempotencyKey: idempotencyKey(collegeId, kind, date), sample: planned.slice(0, 200).map((p) => ({ studentId: p.studentId, rollNumber: p.rollNumber, to: maskTo(p.to) })) });
+  await queueRun(db, collegeId, runRef, planned);
+  const row: RunRow = { ...base, status: "SENT", mode: "SINGLE", batchStatus: "sending", open: true, counts: { total_recipients: planned.length, queued: planned.length, sent: 0, delivered: 0, read: 0, failed: 0, pending: planned.length } };
   await runRef.set(row, { merge: true });
   await settingsRef.set({ [kind]: { lastRunDate: date } }, { merge: true });
-  return row;
+  // Who was messaged, class by class (the HOD's dashboard). Never fails the send.
+  await writeRunGroups(db, collegeId, runRef.id, kind, date, planned).catch((e) => console.error("[whatsapp/runGroups]", collegeId, runRef.id, e));
+  // Consecutive absence: each streak is recorded as alerted now that its message is queued (a later run skips it).
+  if (claimIds?.length) {
+    for (const ids of chunk(claimIds, 400)) {
+      const b = db.batch();
+      for (const id of ids) b.set(streakAlertsCol(db, collegeId).doc(id), { at: new Date().toISOString(), runId: runRef.id });
+      await b.commit();
+    }
+  }
+  // Start sending right away; whatever is left goes on the next ticks.
+  await sendQueued(runRef, t, budget).catch((e) => console.error("[whatsapp/sendQueued]", collegeId, runRef.id, e));
+  const sum = await summarizeRun(runRef, row.startedAt);
+  await runRef.update({ counts: sum.counts, batchStatus: sum.batchStatus, open: sum.open, polledAt: new Date().toISOString() });
+  return { ...row, counts: sum.counts, batchStatus: sum.batchStatus, open: sum.open };
 }
 
-/** Reads the progress of this college's batches still running (up to 2 days old). */
-export async function pollRuns(db: Db, collegeId: string): Promise<number> {
+/** This college's runs still open: one-by-one runs send what is still queued and read the status of what is on its
+ *  way; older batch runs read the batch's progress (up to 2 days old). */
+export async function pollRuns(db: Db, collegeId: string, templates?: TemplateSettings, budget: SendBudget = makeBudget(60_000)): Promise<number> {
   const snap = await runsCol(db, collegeId).where("open", "==", true).limit(20).get();
   let n = 0;
   for (const d of snap.docs) {
     const r = d.data() as RunRow;
+    if (r.mode === "SINGLE") {
+      try {
+        const t = templates?.[r.kind];
+        if (t) await sendQueued(d.ref, t, budget);
+        await refreshRun(d.ref, budget);
+        const sum = await summarizeRun(d.ref, r.startedAt);
+        await d.ref.update({ counts: sum.counts, batchStatus: sum.batchStatus, open: sum.open, polledAt: new Date().toISOString() });
+        n += 1;
+      } catch (err) {
+        console.error("[whatsapp/pollRuns single]", collegeId, d.id, err);
+      }
+      continue;
+    }
     if (!r.batchId) { await d.ref.update({ open: false }); continue; }
     try {
       const b = await getBatch(r.batchId);
@@ -394,7 +416,7 @@ export async function pollRuns(db: Db, collegeId: string): Promise<number> {
 }
 
 /** One college's tick: each message that is due now, then the batches still running. */
-export async function sweepWhatsappCollege(db: Db, collegeId: string, group: TemplateSettings, now = new Date()) {
+export async function sweepWhatsappCollege(db: Db, collegeId: string, group: TemplateSettings, now = new Date(), budget: SendBudget = makeBudget(60_000)) {
   const date = istDateKey(now);
   const clock = { date, time: istTimeHHMM(now), weekday: istDayOfWeek(now) };
   const [s, templates] = await Promise.all([loadCollegeSettings(db, collegeId), loadEffectiveTemplates(db, collegeId, group)]);
@@ -402,8 +424,8 @@ export async function sweepWhatsappCollege(db: Db, collegeId: string, group: Tem
   for (const kind of MESSAGE_KINDS) {
     const t = templates[kind];
     if (!t || !dueNow(kind, s[kind], clock)) continue;
-    ran.push(await runKind(db, collegeId, kind, t, s, date));
+    ran.push(await runKind(db, collegeId, kind, t, s, date, budget));
   }
-  const polled = await pollRuns(db, collegeId);
+  const polled = await pollRuns(db, collegeId, templates, budget);
   return { ran, polled };
 }

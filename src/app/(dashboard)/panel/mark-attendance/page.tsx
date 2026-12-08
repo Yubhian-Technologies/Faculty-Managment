@@ -1034,6 +1034,29 @@ export default function MarkAttendancePage() {
             )}
           </div>
 
+          {isReadOnly && (
+            <Card>
+              <CardContent className="space-y-4 py-4 text-sm">
+                {expandedGroup.periodNumbers.map((pNum: number) => (
+                  <div key={pNum} className="space-y-2">
+                    <p className="font-medium">Period {pNum}</p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {([["PRESENT", "Presentees", "text-emerald-700 dark:text-emerald-400"], ["ABSENT", "Absentees", "text-red-700 dark:text-red-400"]] as const).map(([mark, label, tone]) => {
+                        const rows = studentRoster.filter((st) => draft[st.studentId]?.[pNum] === mark);
+                        return (
+                          <div key={mark} className="rounded-md border p-3">
+                            <p className={`font-semibold ${tone}`}>{label}: {rows.length}</p>
+                            <p className="mt-1 break-words font-mono text-xs">{rows.map((st) => st.rollNumber || st.name).join(", ") || "None"}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
           <Card className="overflow-hidden">
             {!isReadOnly && isExpandedOpen && (
               <div className="flex flex-wrap items-center justify-between gap-4 border-b px-4 py-3">
@@ -1066,7 +1089,6 @@ export default function MarkAttendancePage() {
                   <tr>
                     <th className="px-4 py-3">S.No</th>
                     <th className="px-4 py-3">Reg No.</th>
-                    <th className="px-4 py-3">Student Name</th>
                     {expandedGroup.periodNumbers.map((pNum: number) => {
                       const periodObj = expandedGroup.periods.find((p: TodayPeriod) => p.periodNumber === pNum);
                       return (
@@ -1083,8 +1105,8 @@ export default function MarkAttendancePage() {
                   {studentRoster.map((st, i) => (
                     <tr key={st.studentId}>
                       <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
-                      <td className="px-4 py-2.5 font-mono text-xs">{st.rollNumber}</td>
-                      <td className="px-4 py-2.5 font-medium text-foreground">{st.name}{st.detained && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800" title="Detained - stays in this section until Class-Work End">Detained</span>}</td>
+                      {/* Regd. No only; a student who has none yet is shown by name so the row can be told apart. */}
+                      <td className="px-4 py-2.5 font-mono text-xs">{st.rollNumber || st.name}{st.detained && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800" title="Detained - stays in this section until Class-Work End">Detained</span>}</td>
                       {expandedGroup.periodNumbers.map((pNum: number) => {
                         const status = draft[st.studentId]?.[pNum] ?? null;
                         const meaning = checkedMeaningFor(mode);
@@ -1096,6 +1118,10 @@ export default function MarkAttendancePage() {
                           <td key={pNum} className="px-3 py-2.5 text-center border-l whitespace-nowrap">
                             {isOnDuty ? (
                               <OnDutyTag studentId={st.studentId} studentName={st.name} date={dateStr} periodNumber={pNum} />
+                            ) : isReadOnly ? (
+                              <span className={`text-xs font-semibold ${status === "ABSENT" ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>
+                                {status === "ABSENT" ? "Absent" : status === "PRESENT" ? "Present" : "-"}
+                              </span>
                             ) : (
                               // A gate pass: the switch is left unmarked and disabled, with a "Gate Pass" label beside it.
                               // (The server records the period as Absent and refuses any change to it.)

@@ -172,7 +172,7 @@ function RequestCard({
               <span className="mx-1.5" aria-hidden>
                 ·
               </span>
-              {formatPeriods(p.periods)}
+              {formatPeriods(p.periods, p.periodsByDate)}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">

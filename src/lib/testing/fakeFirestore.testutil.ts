@@ -172,7 +172,6 @@ export class FakeQuery {
         if (op === "array-contains") return Array.isArray(actual) && actual.includes(v);
         if (op === "!=") return actual !== undefined && actual !== v;
         if (op === "in") return (v as unknown[]).includes(actual);
-        if (op === "array-contains") return Array.isArray(actual) && actual.includes(v);
         if (actual === undefined || actual === null) return false;
         const a = actual instanceof Date ? actual.getTime() : (actual as number | string);
         const b = v instanceof Date ? v.getTime() : (v as number | string);

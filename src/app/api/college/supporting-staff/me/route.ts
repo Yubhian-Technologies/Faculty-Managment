@@ -7,6 +7,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { PersonalDetailsInput } from "@/lib/firestore/personalDetails";
+import { parseStaffEdit } from "@/lib/supportingStaff/newStaffSchema";
 import { supportingStaffPersonalUpdate } from "@/lib/supportingStaff/personalUpdate";
 import { normalizeSupportingStaffProfile } from "@/lib/faculty/academicProfileCompat";
 import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
@@ -70,6 +71,12 @@ export async function PATCH(request: Request) {
     const doc = await findOwnRecord(db, session.collegeId, session.uid);
     if (!doc) return NextResponse.json({ error: UNLINKED_MESSAGE, code: "STAFF_RECORD_NOT_LINKED" }, { status: 404 });
     const current = doc.data() as { profilePhotoUrl?: string; legalName?: string; nameAsPerPan?: string };
+
+    // Same rules as Add, for the values that change. Date of Joining is never the person's own to send.
+    delete (body as { joiningDate?: unknown }).joiningDate;
+    const parsed = parseStaffEdit(body, migrateSupportingStaffDoc(doc.data()));
+    if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+    Object.assign(body, parsed.data);
 
     // Empty string clears the photo; anything else must be a real upload of this login's own (the value already
     // stored always passes, so a save that does not touch the photo can re-send it).

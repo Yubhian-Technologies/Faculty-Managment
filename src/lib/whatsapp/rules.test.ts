@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  absenceStreak, absentPeriodLine, classLabelOf, DEFAULT_TEMPLATES, MESSAGE_KINDS, pctNumber, previousMonth, VARIABLE_KEYS,
+  absenceStreak, absentPeriodLine, classLabelOf, classSectionOf, classShortOf, degreeShort, DEFAULT_TEMPLATES, MESSAGE_KINDS, pctNumber, previousMonth, VARIABLE_KEYS,
   absentToday, buildVariables, cleanCollegeSettings, cleanTemplates, dmyOf, dueNow, readCollegeSettings, recipientNumbers, toE164 } from "./rules";
 
 describe("whatsapp rules", () => {
@@ -80,6 +80,16 @@ describe("whatsapp rules", () => {
     expect(previousMonth("2028-03-01").to).toBe("2028-02-29");
     expect(classLabelOf(1, "B.Tech", 2)).toBe("I Year B.Tech, Semester II");
     expect(classLabelOf(3, "", null)).toBe("III Year");
+    // The college's short form for {{3}}: "I B.Tech-I Sem.- CSE-A".
+    expect(degreeShort("BTECH", "Bachelor of Technology")).toBe("B.Tech");
+    expect(degreeShort("", "Master of Business Administration")).toBe("MBA");
+    expect(degreeShort("MTECH", "")).toBe("M.Tech");
+    expect(degreeShort("XYZ", "Something")).toBe("XYZ");
+    expect(classShortOf(1, "B.Tech", 1)).toBe("I B.Tech-I Sem.");
+    expect(classShortOf(2, "MBA", 2)).toBe("II MBA-II Sem.");
+    expect(classShortOf(3, "B.Tech", null)).toBe("III B.Tech");
+    expect(classSectionOf("I B.Tech-I Sem.", "CSE-A")).toBe("I B.Tech-I Sem.- CSE-A");
+    expect(classSectionOf("I B.Tech-I Sem.", "")).toBe("I B.Tech-I Sem.");
     expect(pctNumber(68.4237)).toBe("68.42");
     expect(pctNumber(null)).toBe("0.00");
   });

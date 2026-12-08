@@ -27,14 +27,18 @@ export interface ClassGridData {
 
 /** Today's classes, sections x periods. `departments` (Principal / VP, whole college) adds department chips that narrow
  *  the grid to one department's sections; an HOD's own grid leaves it out. */
-/** `roomy`: taller, wider cells (the Principal's full-width grid). */
-export function ClassGrid({ data, onMore, departments, roomy = false }: { data: ClassGridData; onMore?: () => void; departments?: { name: string; code: string }[]; roomy?: boolean }) {
+/** `roomy`: taller, wider cells (the Principal's full-width grid). `hodDetail` (HOD): the picked cell's two-line heading, absentees by Regd. No without names. */
+export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail = false }: { data: ClassGridData; onMore?: () => void; departments?: { name: string; code: string }[]; roomy?: boolean; hodDetail?: boolean }) {
   // With many sections the grid scrolls inside the card (period row and section names stay in view), and the
   // viewer can narrow it to the sections with a period not posted yet (and, college-wide, to one department).
   const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [dept, setDept] = useState("");
   // A posted cell clicked: its absentees are listed under the grid.
   const [picked, setPicked] = useState<string | null>(null);
+  // A student with no Regd. No yet is still shown by name, so nobody is a blank line.
+  const absentee = (a: { name: string; rollNumber: string }) => hodDetail
+    ? <li key={a.rollNumber + a.name} className="truncate tabular-nums">{a.rollNumber || a.name}</li>
+    : <li key={a.rollNumber + a.name} className="truncate"><span className="tabular-nums text-muted-foreground">{a.rollNumber}</span> {a.name}</li>;
   if (data.total === 0) return <p className="py-6 text-center text-sm text-muted-foreground">No Classes Scheduled Today</p>;
   const inDept = dept ? data.sections.filter((s) => s.department === dept) : data.sections;
   const overdueIds = new Set(inDept.filter((s) => data.periods.some((p) => data.cells[`${s.id}|${p}`]?.status === "OVERDUE")).map((s) => s.id));
@@ -136,7 +140,14 @@ export function ClassGrid({ data, onMore, departments, roomy = false }: { data: 
         return (
           <div className="mt-2 rounded-lg border bg-muted/30 p-2.5 text-xs">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold">{sec?.label} · P{p} · {c.subject} · {cellFacultyLabel(c)} - {c.present} present of {c.total}, {(c.total ?? 0) - (c.present ?? 0)} absent</p>
+              {hodDetail ? (
+                <div className="space-y-1">
+                  <p className="font-semibold">{sec?.label} | P{p} | {c.subject} | {cellFacultyLabel(c)}</p>
+                  <p className="font-medium">Present: {c.present} | Absent: {(c.total ?? 0) - (c.present ?? 0)} | Total: {c.total} students</p>
+                </div>
+              ) : (
+                <p className="font-semibold">{sec?.label} · P{p} · {c.subject} · {cellFacultyLabel(c)} - {c.present} present of {c.total}, {(c.total ?? 0) - (c.present ?? 0)} absent</p>
+              )}
               <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setPicked(null)}>Close</button>
             </div>
             {c.parts ? (
@@ -146,7 +157,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false }: { data: 
                     <p className="font-medium">{cellPartLabel(x)}</p>
                     {x.absent.length === 0 ? <p className="text-muted-foreground">Everyone was present.</p> : (
                       <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3">
-                        {x.absent.map((a) => <li key={a.rollNumber + a.name} className="truncate"><span className="tabular-nums text-muted-foreground">{a.rollNumber}</span> {a.name}</li>)}
+                        {x.absent.map(absentee)}
                       </ul>
                     )}
                   </div>
@@ -154,7 +165,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false }: { data: 
               </div>
             ) : absent.length === 0 ? <p className="text-muted-foreground">{(c.present ?? 0) >= (c.total ?? 0) ? "Everyone was present." : "The absent students' names are not available here - open Attendance Reports."}</p> : (
               <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3">
-                {absent.map((a) => <li key={a.rollNumber + a.name} className="truncate"><span className="tabular-nums text-muted-foreground">{a.rollNumber}</span> {a.name}</li>)}
+                {absent.map(absentee)}
               </ul>
             )}
           </div>

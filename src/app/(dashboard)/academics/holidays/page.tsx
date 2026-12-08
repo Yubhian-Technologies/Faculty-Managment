@@ -1,5 +1,7 @@
 "use client";
 
+import { MonthSections } from "@/components/holidays/MonthSections";
+import { HolidaySheet, toYmd } from "@/components/holidays/HolidaySheet";
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -22,7 +24,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { toast } from "@/hooks/useToast";
 import { formatDate, toDate, toDateInputValue } from "@/lib/utils";
 import { holidayScopeLabel } from "@/lib/college/holidayScope";
-import { academicSessionLabel, currentAcademicStartYear, recentAcademicSessions } from "@/lib/college/academicSession";
+import { recentCalendarYears } from "@/lib/college/holidayYearTable";
 import { WORKING_DAY_ELIGIBLE_ROLES } from "@/lib/attendance/workingDays";
 import { nextSundayAfter, suggestBridgeDays } from "@/lib/college/holidayCalendar";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -58,19 +60,12 @@ function emptyForm() {
 
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 
-function emptySemBreakForm(academicYear: string) {
+function emptySemBreakForm(academicYear = istDateKey().slice(0, 4)) {
   return { academicYear, kind: "WINTER" as SemBreakKind, fromDate: "", toDate: "", hostelersOutingAllowed: false };
 }
 
 function emptyWorkingDayForm() {
   return { date: "", reason: "", roles: [] as UserRole[], isHalfDay: false, halfDaySession: "FN" as "FN" | "AN" };
-}
-
-// Session start year out of a "YYYY-YY" label, for sorting newest-first -
-// plain string sort would put "2029-30" before "2024-25" but also before
-// "2030-31" wrongly once double-digit-suffix years show up.
-function sessionStartYear(label: string): number {
-  return Number(label.slice(0, 4)) || 0;
 }
 
 // Academic Calendar Holidays - maintained by Academics, feeds the "Holidays"
@@ -81,6 +76,10 @@ export default function AcademicsHolidaysPage() {
   // The College Office reads the Principal's Academic Calendar (lib/auth/officeView.ts): nothing to add, edit or delete.
   const viewOnly = useCollegeViewOnly() && holidaysBase.startsWith("/principal");
   const inPrincipal = holidaysBase.startsWith("/principal");
+  // "View" = the printed list everyone else sees; a view-only caller starts there.
+  const [pickedTab, setPickedTab] = useState<"MANAGE" | "VIEW" | null>(null);
+  const tab = pickedTab ?? (viewOnly ? "VIEW" : "MANAGE");
+  const [sheetYear, setSheetYear] = useState(() => istDateKey().slice(0, 4));
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [open, setOpen] = useState(false);
@@ -103,7 +102,7 @@ export default function AcademicsHolidaysPage() {
   const [isDeletingWorkingDay, setIsDeletingWorkingDay] = useState(false);
   // Defaults to "All Years" so every holiday (imported ones of any session included) is listed in one table;
   // the year / month / General-Special pickers narrow it down once Load is pressed.
-  const [selectedAcademicYear, setSelectedAcademicYear] = useState(ALL_SENTINEL);
+  const [selectedYear, setSelectedYear] = useState(ALL_SENTINEL);
   const [selectedMonth, setSelectedMonth] = useState(""); // "" = all months
   const [selectedKind, setSelectedKind] = useState<HolidayKind | "">(""); // "" = both
   const [applied, setApplied] = useState({ year: ALL_SENTINEL, month: "", kind: "" as HolidayKind | "" });
@@ -129,22 +128,20 @@ export default function AcademicsHolidaysPage() {
   const [semBreaks, setSemBreaks] = useState<SemBreak[]>([]);
   const [isSemBreaksLoading, setIsSemBreaksLoading] = useState(true);
   const [semBreakOpen, setSemBreakOpen] = useState(false);
-  const [semBreakForm, setSemBreakForm] = useState(emptySemBreakForm(academicSessionLabel(currentAcademicStartYear())));
+  const [semBreakForm, setSemBreakForm] = useState(() => emptySemBreakForm());
   const [isSemBreakSaving, setIsSemBreakSaving] = useState(false);
   const [semBreakDeleteTarget, setSemBreakDeleteTarget] = useState<SemBreak | null>(null);
   const [isSemBreakDeleting, setIsSemBreakDeleting] = useState(false);
 
-  // recentAcademicSessions() only covers ~4 sessions around now - merge in
-  // whatever years actually show up in the data (older imported holidays,
-  // say) so the picker never hides real history.
-  const academicYearOptions = useMemo(() => {
-    const years = new Set([...recentAcademicSessions(), ...holidays.map((h) => h.academicYear)]);
-    return Array.from(years).sort((a, b) => sessionStartYear(b) - sessionStartYear(a));
-  }, [holidays]);
+  // Calendar years that hold a holiday, plus this one.
+  const holidayYearOptions = useMemo(
+    () => Array.from(new Set([istDateKey().slice(0, 4), ...holidays.map((h) => toYmd(h.date).slice(0, 4))])).sort().reverse(),
+    [holidays]
+  );
 
   const filteredHolidays = useMemo(
     () => holidays.filter((h) => {
-      if (applied.year !== ALL_SENTINEL && h.academicYear !== applied.year) return false;
+      if (applied.year !== ALL_SENTINEL && toYmd(h.date).slice(0, 4) !== applied.year) return false;
       if (applied.month) {
         const d = toDate(h.date);
         if (!d || d.getMonth() + 1 !== Number(applied.month)) return false;
@@ -335,7 +332,7 @@ export default function AcademicsHolidaysPage() {
 
   async function handleSaveSemBreak() {
     if (!semBreakForm.academicYear || !semBreakForm.fromDate || !semBreakForm.toDate) {
-      toast({ variant: "destructive", title: "Academic year, from date and to date are all required" });
+      toast({ variant: "destructive", title: "Year, from date and to date are all required" });
       return;
     }
     if (semBreakForm.toDate < semBreakForm.fromDate) {
@@ -407,6 +404,16 @@ export default function AcademicsHolidaysPage() {
         }
       />
 
+      <SegmentedTabs
+        value={tab}
+        onChange={(v) => setPickedTab(v as "MANAGE" | "VIEW")}
+        options={[{ key: "MANAGE", label: viewOnly ? "Details" : "Manage" }, { key: "VIEW", label: "View" }]}
+      />
+
+      {tab === "VIEW" ? (
+        <HolidaySheet holidays={holidays} year={sheetYear} onYearChange={setSheetYear} forStaff />
+      ) : (
+      <>
       <Card>
         <CardContent className="p-4 space-y-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -417,7 +424,7 @@ export default function AcademicsHolidaysPage() {
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">Winter and summer semester breaks. Classes are suspended for students; faculty continue to work.</p>
             </div>
-            {!viewOnly && <Button variant="outline" size="sm" onClick={() => { setSemBreakForm(emptySemBreakForm(academicSessionLabel(currentAcademicStartYear()))); setSemBreakOpen(true); }}>
+            {!viewOnly && <Button variant="outline" size="sm" onClick={() => { setSemBreakForm(emptySemBreakForm()); setSemBreakOpen(true); }}>
               <Plus className="h-3.5 w-3.5 mr-1.5" />Set Sem Break
             </Button>}
           </div>
@@ -431,7 +438,7 @@ export default function AcademicsHolidaysPage() {
                 <div key={s.id} className="flex items-center justify-between gap-3 rounded-lg border p-3 flex-wrap">
                   <div className="text-sm">
                     <span className="font-medium">{SEM_BREAK_LABELS[s.kind]}</span>
-                    <span className="text-muted-foreground"> &middot; {s.academicYear} &middot; {formatDate(s.fromDate)} &ndash; {formatDate(s.toDate)}</span>
+                    <span className="text-muted-foreground"> &middot; {toYmd(s.fromDate).slice(0, 4)} &middot; {formatDate(s.fromDate)} &ndash; {formatDate(s.toDate)}</span>
                     <span className="text-xs text-muted-foreground"> &middot; {s.hostelersOutingAllowed ? "hostellers: outing permitted" : "hostellers: no outing"}</span>
                   </div>
                   {!viewOnly && <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setSemBreakDeleteTarget(s)}>
@@ -463,12 +470,12 @@ export default function AcademicsHolidaysPage() {
       <Card>
         <CardContent className="p-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
-            <Label>Academic Year</Label>
-            <Select value={selectedAcademicYear} onValueChange={(v) => { setSelectedAcademicYear(v); }}>
+            <Label>Year</Label>
+            <Select value={selectedYear} onValueChange={setSelectedYear}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL_SENTINEL}>All Years</SelectItem>
-                {academicYearOptions.map((y) => <SelectItem key={y} value={y}>{y}</SelectItem>)}
+                {holidayYearOptions.map((y) => <SelectItem key={y} value={y}>{y}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -494,7 +501,7 @@ export default function AcademicsHolidaysPage() {
               </SelectContent>
             </Select>
           </div>
-          <Button disabled={isLoading} onClick={() => { setApplied({ year: selectedAcademicYear, month: selectedMonth, kind: selectedKind }); load(); }}>
+          <Button disabled={isLoading} onClick={() => { setApplied({ year: selectedYear, month: selectedMonth, kind: selectedKind }); load(); }}>
             Load
           </Button>
         </CardContent>
@@ -516,18 +523,19 @@ export default function AcademicsHolidaysPage() {
                 description={
                   holidays.length === 0
                     ? "Add holidays so they count in the Leave History Report."
-                    : "Try a different academic year, month or holiday type."
+                    : "Try a different year, month or holiday type."
                 }
               />
             </div>
           ) : (
+            <MonthSections items={filteredHolidays} render={(monthHolidays) => (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3">Name</th>
-                    <th className="px-4 py-3">Academic Year</th>
+                    <th className="px-4 py-3">Year</th>
                     <th className="px-4 py-3">Type</th>
                     <th className="px-4 py-3">General / Special</th>
                     <th className="px-4 py-3">Applies To</th>
@@ -536,11 +544,11 @@ export default function AcademicsHolidaysPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filteredHolidays.map((h) => (
+                  {monthHolidays.map((h) => (
                     <tr key={h.id}>
                       <td className="px-4 py-2.5 whitespace-nowrap">{formatDate(h.date)}</td>
                       <td className="px-4 py-2.5 font-medium text-foreground">{h.name}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{h.academicYear}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground">{toYmd(h.date).slice(0, 4)}</td>
                       <td className="px-4 py-2.5">
                         <Badge variant="secondary" className="text-xs">
                           {h.category && h.category !== "REGULAR" ? HOLIDAY_CATEGORY_LABELS[h.category] : HOLIDAY_TYPE_LABELS[h.type]}
@@ -581,6 +589,7 @@ export default function AcademicsHolidaysPage() {
                 </tbody>
               </table>
             </div>
+            )} />
           )}
         </CardContent>
       </Card>
@@ -652,6 +661,9 @@ export default function AcademicsHolidaysPage() {
           )}
         </CardContent>
       </Card>
+
+      </>
+      )}
 
       <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) { setForm(emptyForm()); setEditing(null); } }}>
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
@@ -846,16 +858,16 @@ export default function AcademicsHolidaysPage() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Set Semester Break</DialogTitle>
-            <DialogDescription>For students only. One winter and one summer break per academic year; setting it again replaces the existing break.</DialogDescription>
+            <DialogDescription>For students only. One winter and one summer break per year; setting it again replaces the existing break.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label>Academic Year</Label>
+                <Label>Year</Label>
                 <Select value={semBreakForm.academicYear} onValueChange={(v) => setSemBreakForm((f) => ({ ...f, academicYear: v }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {recentAcademicSessions().map((y) => <SelectItem key={y} value={y}>{y}</SelectItem>)}
+                    {recentCalendarYears(istDateKey()).map((y) => <SelectItem key={y} value={y}>{y}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
@@ -902,7 +914,7 @@ export default function AcademicsHolidaysPage() {
         open={!!semBreakDeleteTarget}
         onOpenChange={(open) => { if (!open) setSemBreakDeleteTarget(null); }}
         title="Remove sem break?"
-        description={`This will remove the ${semBreakDeleteTarget ? SEM_BREAK_LABELS[semBreakDeleteTarget.kind] : ""} for ${semBreakDeleteTarget?.academicYear ?? ""}. Classes will run on those dates again.`}
+        description={`This will remove the ${semBreakDeleteTarget ? SEM_BREAK_LABELS[semBreakDeleteTarget.kind] : ""} for ${semBreakDeleteTarget ? toYmd(semBreakDeleteTarget.fromDate).slice(0, 4) : ""}. Classes will run on those dates again.`}
         confirmLabel="Remove"
         variant="destructive"
         onConfirm={() => void handleDeleteSemBreak()}

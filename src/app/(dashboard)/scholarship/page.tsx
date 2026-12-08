@@ -11,14 +11,17 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
 import { cn, exportToCSV } from "@/lib/utils";
-import { academicYearOf } from "@/lib/fees/rules";
+import { academicYearOf, RELEASE_LABEL, releaseState, type ReleaseStatus } from "@/lib/fees/rules";
+import { ReleaseBadge, releaseLine } from "@/components/fees/ReleaseStatus";
+import { StudentReleaseDialog } from "@/components/fees/StudentReleaseDialog";
 import { downloadTemplate, readSheet } from "@/components/fees/scholarshipExcel";
 import { CollegePicker, useFeeCollege } from "@/components/fees/CollegePicker";
 
 // Scholarship Cell (location; pick the college) > FR / NFR Students: the Category A students of an academic year (their fees raised by Accounts).
 // FR = fee reimbursement - the government pays the FR-covered heads; NFR = the student pays all. Change one student,
 // or upload an Excel list (Regd. No + FR / NFR); every change is checked first. Spot and Category B students always
-// pay themselves and are not listed.
+// pay themselves and are not listed. Each FR student shows the reimbursement status (Not / Partially / Fully Released,
+// lib/fees/rules.ts releaseState); "Releases" opens their history - Record Release / Reverse (StudentReleaseDialog).
 
 interface Row {
   id: string; rollNumber: string; name: string; department: string; section: string; courseName: string; batch: string; funding: "FR" | "NFR"; fundingNote: string;
@@ -35,7 +38,8 @@ export default function ScholarshipHomePage() {
   const { colleges, collegeId, setCollegeId } = useFeeCollege();
   const qc = `collegeId=${encodeURIComponent(collegeId)}`;
   const [rows, setRows] = useState<Row[] | null>(null);
-  const [filter, setFilter] = useState({ q: "", dept: "", batch: "", funding: "" });
+  const [filter, setFilter] = useState({ q: "", dept: "", batch: "", funding: "", release: "" as ReleaseStatus | "" });
+  const [openRelease, setOpenRelease] = useState<string | null>(null);
   const [pending, setPending] = useState<{ rows: { rollNumber: string; funding: string; note?: string }[]; checks: Check[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
@@ -54,7 +58,7 @@ export default function ScholarshipHomePage() {
   const depts = useMemo(() => [...new Set((rows ?? []).map((r) => r.department))].sort(), [rows]);
   const batches = useMemo(() => [...new Set((rows ?? []).map((r) => r.batch))].sort().reverse(), [rows]);
   const q = filter.q.trim().toUpperCase();
-  const shown = (rows ?? []).filter((r) => (!q || r.rollNumber.toUpperCase().startsWith(q) || r.name.toUpperCase().includes(q)) && (!filter.dept || r.department === filter.dept) && (!filter.batch || r.batch === filter.batch) && (!filter.funding || r.funding === filter.funding));
+  const shown = (rows ?? []).filter((r) => (!q || r.rollNumber.toUpperCase().startsWith(q) || r.name.toUpperCase().includes(q)) && (!filter.dept || r.department === filter.dept) && (!filter.batch || r.batch === filter.batch) && (!filter.funding || r.funding === filter.funding) && (!filter.release || releaseState(r)?.status === filter.release));
 
   async function check(list: { rollNumber: string; funding: string; note?: string }[]) {
     setBusy(true);
@@ -99,6 +103,7 @@ export default function ScholarshipHomePage() {
         <div className="w-56 space-y-1"><Label className="text-xs">Department</Label><select className={selectClass} value={filter.dept} onChange={(e) => setFilter({ ...filter, dept: e.target.value })}><option value="">All departments</option>{depts.map((d) => <option key={d} value={d}>{d}</option>)}</select></div>
         <div className="w-36 space-y-1"><Label className="text-xs">Batch</Label><select className={selectClass} value={filter.batch} onChange={(e) => setFilter({ ...filter, batch: e.target.value })}><option value="">All batches</option>{batches.map((b) => <option key={b} value={b}>{b}</option>)}</select></div>
         <div className="w-32 space-y-1"><Label className="text-xs">FR / NFR</Label><select className={selectClass} value={filter.funding} onChange={(e) => setFilter({ ...filter, funding: e.target.value })}><option value="">Both</option><option value="FR">FR</option><option value="NFR">NFR</option></select></div>
+        <div className="w-44 space-y-1"><Label className="text-xs">Reimbursement</Label><select className={selectClass} value={filter.release} onChange={(e) => setFilter({ ...filter, release: e.target.value as ReleaseStatus | "" })}><option value="">Any</option>{(Object.keys(RELEASE_LABEL) as ReleaseStatus[]).map((k) => <option key={k} value={k}>{RELEASE_LABEL[k]}</option>)}</select></div>
         <div className="ml-auto flex gap-2">
           <LoadButton dirty={false} onClick={() => setTick((n) => n + 1)} />
           <Button variant="outline" onClick={() => void downloadTemplate("FR_NFR_Template", ["Regd. No", "FR / NFR"], ["26BV1A0501", "FR"])}><Download className="mr-1 h-4 w-4" />Template</Button>
@@ -112,15 +117,25 @@ export default function ScholarshipHomePage() {
             <span className="rounded-lg border px-3 py-2"><b>{rows.length}</b> Category A students</span>
             <span className="rounded-lg border border-emerald-400 px-3 py-2"><b>{counts.fr}</b> FR</span>
             <span className="rounded-lg border px-3 py-2"><b>{counts.nfr}</b> NFR</span>
-            <span className="rounded-lg border px-3 py-2">Government share <b>{rupee(rows.reduce((n, r) => n + r.govtShare, 0))}</b> · received <b>{rupee(rows.reduce((n, r) => n + r.govtReceived, 0))}</b></span>
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => exportToCSV(shown.map((r) => ({ ...r })), `FR_NFR_${year}`, [
+            <span className="rounded-lg border px-3 py-2">Government share <b>{rupee(rows.reduce((n, r) => n + r.govtShare, 0))}</b> · released <b>{rupee(rows.reduce((n, r) => n + r.govtReceived, 0))}</b></span>
+            {(Object.keys(RELEASE_LABEL) as ReleaseStatus[]).map((k) => {
+              const list = rows.map((r) => releaseState(r)).filter((x) => x?.status === k);
+              const amount = list.reduce((n, x) => n + (k === "NOT_RELEASED" ? x!.share : x!.released), 0);
+              return (
+                <button key={k} type="button" onClick={() => setFilter({ ...filter, release: filter.release === k ? "" : k })}
+                  className={cn("flex items-center gap-2 rounded-lg border px-3 py-2 text-left", filter.release === k && "border-foreground")}>
+                  <ReleaseBadge status={k} /><span><b>{list.length}</b> · {rupee(amount)}{k === "PARTIALLY_RELEASED" && list.length ? <span className="text-xs text-muted-foreground"> (pending {rupee(list.reduce((n, x) => n + x!.pending, 0))})</span> : null}</span>
+                </button>
+              );
+            })}
+            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => exportToCSV(shown.map((r) => { const x = releaseState(r); return { ...r, reimbursement: x ? RELEASE_LABEL[x.status] : "", govtPending: x ? x.pending : "" }; }), `FR_NFR_${year}`, [
               { key: "rollNumber", header: "Regd. No" }, { key: "name", header: "Name" }, { key: "department", header: "Department" }, { key: "section", header: "Section" }, { key: "batch", header: "Batch" },
-              { key: "funding", header: "FR / NFR" }, { key: "gross", header: "Fee" }, { key: "govtShare", header: "Government Share" }, { key: "govtReceived", header: "Government Received" }, { key: "studentShare", header: "Student Pays" }, { key: "paid", header: "Student Paid" },
+              { key: "funding", header: "FR / NFR" }, { key: "gross", header: "Fee" }, { key: "govtShare", header: "Government Share" }, { key: "govtReceived", header: "Government Released" }, { key: "reimbursement", header: "Reimbursement" }, { key: "govtPending", header: "Government Pending" }, { key: "studentShare", header: "Student Pays" }, { key: "paid", header: "Student Paid" },
             ])}><Download className="mr-1 h-4 w-4" />CSV</Button>
           </div>
           <Card><CardContent className="max-h-[34rem] overflow-auto p-0">
-            <table className="w-full min-w-[900px] text-sm">
-              <thead className="sticky top-0 bg-muted/60 text-left text-xs text-muted-foreground"><tr>{["Regd. No", "Name", "Department · Section", "Batch", "Fee", "Government", "Student Pays", "FR / NFR"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
+            <table className="w-full min-w-[1040px] text-sm">
+              <thead className="sticky top-0 bg-muted/60 text-left text-xs text-muted-foreground"><tr>{["Regd. No", "Name", "Department · Section", "Batch", "Fee", "Government", "Reimbursement", "Student Pays", "FR / NFR"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y">{shown.map((r) => (
                 <tr key={r.id}>
                   <td className="px-3 py-1.5 tabular-nums">{r.rollNumber}</td>
@@ -128,7 +143,12 @@ export default function ScholarshipHomePage() {
                   <td className="px-3 py-1.5 text-xs">{r.department} · {r.section}</td>
                   <td className="px-3 py-1.5 text-xs">{r.batch}</td>
                   <td className="px-3 py-1.5 tabular-nums">{rupee(r.gross)}</td>
-                  <td className="px-3 py-1.5 tabular-nums">{r.govtShare ? `${rupee(r.govtShare)}` : "-"}{r.govtShare ? <span className="block text-[11px] text-muted-foreground">received {rupee(r.govtReceived)}</span> : null}</td>
+                  <td className="px-3 py-1.5 tabular-nums">{r.govtShare ? `${rupee(r.govtShare)}` : "-"}</td>
+                  <td className="px-3 py-1.5">{(() => {
+                    const x = releaseState(r);
+                    if (!x) return r.govtReceived ? <span className="text-xs text-muted-foreground">released {rupee(r.govtReceived)}</span> : "-";
+                    return <button type="button" className="text-left" title="Releases" onClick={() => setOpenRelease(r.id)}><ReleaseBadge status={x.status} /><span className="block text-[11px] text-muted-foreground underline-offset-2 hover:underline">{releaseLine(x)}</span></button>;
+                  })()}</td>
                   <td className="px-3 py-1.5 tabular-nums">{rupee(r.studentShare)}{r.balance < 0 && <span className="block text-[11px] text-destructive">paid extra {rupee(-r.balance)}</span>}</td>
                   <td className="px-3 py-1.5">
                     <div className="inline-flex overflow-hidden rounded-md border text-xs">
@@ -146,6 +166,8 @@ export default function ScholarshipHomePage() {
         </>
       )}
       </>}
+
+      {openRelease && <StudentReleaseDialog collegeId={collegeId} accountId={openRelease} onClose={() => setOpenRelease(null)} onChanged={() => setTick((n) => n + 1)} />}
 
       {pending && (
         <Dialog open onOpenChange={(o) => { if (!o && !busy) setPending(null); }}>

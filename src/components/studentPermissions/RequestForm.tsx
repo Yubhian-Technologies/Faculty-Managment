@@ -83,6 +83,8 @@ export function RequestForm({
   const [toDate, setToDate] = useState(todayISO());
   const [allPeriods, setAllPeriods] = useState(true);
   const [periods, setPeriods] = useState<number[]>([]);
+  const [perDay, setPerDay] = useState(false);
+  const [byDate, setByDate] = useState<Record<string, number[]>>({});
   const [proof, setProof] = useState<{ url: string; name: string }[]>([]);
   const [students, setStudents] = useState<PickerStudent[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -116,6 +118,14 @@ export function RequestForm({
       Math.round((Date.parse(toDate) - Date.parse(fromDate)) / 86_400_000) + 1
     );
   }, [fromDate, toDate]);
+
+  // Every calendar day of the request (server drops holidays / Sundays); only offered for a short, valid range.
+  const dayList = useMemo(() => {
+    if (!days || days > 60) return [] as string[];
+    return Array.from({ length: days }, (_, i) => new Date(Date.parse(fromDate) + i * 86_400_000).toISOString().slice(0, 10));
+  }, [fromDate, days]);
+  const perDayActive = !allPeriods && perDay && dayList.length > 1;
+  const emptyDay = perDayActive && dayList.some((d) => !(byDate[d]?.length));
 
   async function onFile(files: FileList | null) {
     if (!files?.length) return;
@@ -154,7 +164,7 @@ export function RequestForm({
       days > limits.maxDays
     )
       out.push(`At most ${limits.maxDays} days per request`);
-    if (!allPeriods && periods.length === 0)
+    if (!allPeriods && !perDayActive && periods.length === 0)
       out.push("Choose the periods, or pick Whole day");
     return out;
   }, [
@@ -168,6 +178,7 @@ export function RequestForm({
     days,
     allPeriods,
     periods,
+    perDayActive,
   ]);
 
   const requiredMissing = (() => {
@@ -177,8 +188,9 @@ export function RequestForm({
     if (!title.trim()) return "Add a short title";
     if (!description.trim()) return "Describe the purpose";
     if (!fromDate || !toDate || toDate < fromDate) return "Check the dates";
-    if (!allPeriods && periods.length === 0)
+    if (!allPeriods && !perDayActive && periods.length === 0)
       return "Choose the periods, or pick Whole day";
+    if (emptyDay) return "Choose at least one period for every day";
     if (needsProof && proof.length === 0)
       return "Attach proof (an invitation, registration or letter)";
     if (mode === "faculty" && students.length === 0)
@@ -203,7 +215,8 @@ export function RequestForm({
         venue,
         fromDate,
         toDate,
-        periods: allPeriods ? "ALL" : periods,
+        periods: allPeriods ? "ALL" : perDayActive ? Array.from(new Set(dayList.flatMap((d) => byDate[d] ?? []))).sort((a, b) => a - b) : periods,
+        ...(perDayActive ? { periodsByDate: Object.fromEntries(dayList.map((d) => [d, byDate[d]])) } : {}),
         proof,
         ...(mode === "faculty"
           ? { studentIds: students.map((s) => s.id) }
@@ -224,6 +237,8 @@ export function RequestForm({
       setProof([]);
       setStudents([]);
       setPeriods([]);
+      setByDate({});
+      setPerDay(false);
       setAllPeriods(true);
       onCreated();
     } catch (e) {
@@ -265,36 +280,6 @@ export function RequestForm({
         <CardDescription>Once approved, the selected periods are shown as Permission in the students&apos; attendance and are excluded from the attendance percentage.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-2 sm:space-y-5 sm:p-6 sm:pt-3">
-        {mode === "student" && options.studentInfo && (
-          <div className="rounded-md border bg-muted/40 p-3 text-xs sm:text-sm">
-            <span className="font-semibold text-foreground">
-              Applying for Section:{" "}
-            </span>
-            {options.studentInfo.classLabel ? (
-              <span className="font-medium text-foreground">{options.studentInfo.classLabel}</span>
-            ) : (
-              <>
-                <span className="font-medium text-foreground">
-                  {options.studentInfo.department}
-                </span>
-                <span className="mx-1 text-muted-foreground" aria-hidden>
-                  •
-                </span>
-                <span>Year {options.studentInfo.year}</span>
-                <span className="mx-1 text-muted-foreground" aria-hidden>
-                  •
-                </span>
-                <span className="font-medium">
-                  Section {options.studentInfo.section}
-                </span>
-              </>
-            )}
-            <span className="ml-2 text-muted-foreground">
-              ({options.studentInfo.name} - {options.studentInfo.rollNumber})
-            </span>
-          </div>
-        )}
-
         <Section>1 · Permission Type</Section>
         <div className="grid gap-4 grid-cols-1 sm:grid-cols-2">
           <div className="space-y-1.5">
@@ -492,7 +477,7 @@ export function RequestForm({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-muted-foreground">
                   Tap each period you will miss
-                  {fromDate !== toDate ? " - the same periods apply to every day of the request" : ""}.
+                  {fromDate !== toDate && !perDayActive ? " - the same periods apply to every day of the request" : ""}.
                 </p>
                 <button
                   type="button"
@@ -504,8 +489,56 @@ export function RequestForm({
                   {periods.length === periodChoices.length ? "Clear all" : "Select all"}
                 </button>
               </div>
+              {dayList.length > 1 && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={perDay}
+                    onChange={(e) => {
+                      setPerDay(e.target.checked);
+                      // Start every day from what is already ticked, so only the differences need changing.
+                      if (e.target.checked) setByDate(Object.fromEntries(dayList.map((d) => [d, byDate[d] ?? periods])));
+                    }}
+                  />
+                  Different periods on different days
+                </label>
+              )}
+              {perDayActive && (
+                <div className="space-y-2">
+                  {dayList.map((d) => (
+                    <div key={d} className="flex flex-wrap items-center gap-1.5 rounded-md border bg-background p-2">
+                      <span className="w-28 text-xs font-medium">
+                        {new Date(`${d}T00:00:00+05:30`).toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Kolkata" })}
+                      </span>
+                      {periodChoices.map((p) => {
+                        const on = byDate[d]?.includes(p.number);
+                        return (
+                          <button
+                            key={p.number}
+                            type="button"
+                            aria-pressed={on}
+                            title={p.start && p.end ? `${formatTime12h(p.start)} - ${formatTime12h(p.end)}` : undefined}
+                            onClick={() =>
+                              setByDate((cur) => {
+                                const has = cur[d] ?? [];
+                                return { ...cur, [d]: has.includes(p.number) ? has.filter((x) => x !== p.number) : [...has, p.number].sort((x, y) => x - y) };
+                              })
+                            }
+                            className={`h-8 min-w-9 rounded-md border-2 px-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                              on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted/60"
+                            }`}
+                          >
+                            P{p.number}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                  <p className="text-xs text-muted-foreground">Holidays and Sundays in this range are skipped automatically.</p>
+                </div>
+              )}
               <div
-                className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+                className={`${perDayActive ? "hidden " : ""}grid grid-cols-2 gap-2 sm:grid-cols-4`}
                 role="group"
                 aria-label="Select periods"
               >

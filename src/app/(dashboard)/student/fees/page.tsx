@@ -12,7 +12,8 @@ import { payStudentFeeOnline } from "@/components/payments/payOnline";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { InstalmentState } from "@/lib/fees/rules";
+import type { InstalmentState, ReleaseState } from "@/lib/fees/rules";
+import { GovtInstalmentsTable, ReleaseBadge, releaseLine } from "@/components/fees/ReleaseStatus";
 
 const MODE_LABEL: Record<string, string> = { CASH: "Cash", DD: "Demand Draft", UPI: "UPI", BANK: "Bank Transfer", CHEQUE: "Cheque", ONLINE: "Paid Online" };
 
@@ -24,6 +25,10 @@ interface Account {
   heads: { headId: string; name: string; amount: number; govt: number; concession: number; student: number }[]; gross: number;
   concessions: { amount: number; reason: string; headName: string | null }[]; concessionTotal: number; govtShare: number;
   studentShare: number; paid: number; balance: number; status: string; instalments: InstalmentState[]; minOnline: number;
+  /** FR: the government's part released to the college so far (null = not FR). */
+  release: ReleaseState | null;
+  /** FR: the government's releases per government instalment. */
+  govtInstalments: { instalment: number | null; released: number; receivedOn: string[] }[];
   /** A fee payment permission given by the HOD / College Office / Principal / VP (time to pay, or two payments). */
   permission: {
     kind: "EXTEND" | "SPLIT"; parts: { amount: number; date: string }[]; amount: number; reason: string; grantedBy: string;
@@ -56,36 +61,52 @@ export default function StudentFeesPage() {
               <p className="font-semibold">{a.academicYear} <span className="text-sm font-normal text-muted-foreground">· {a.courseName} · Batch {a.batch}</span></p>
               <div className="flex flex-wrap items-center gap-3">
               {d.onlinePay && a.balance > 0 && <Button size="sm" onClick={() => setPaying(a)}><CreditCard className="mr-1 h-4 w-4" />Pay Online</Button>}
-              <p className="text-sm">{a.balance > 0 ? <>Balance <span className="text-lg font-semibold tabular-nums">{rupee(a.balance)}</span></> : <span className="font-semibold text-emerald-700 dark:text-emerald-300">Fully paid</span>}</p>
+              <p className="text-sm">{a.balance > 0
+                ? <>Balance <span className="text-lg font-semibold tabular-nums">{rupee(a.balance)}</span></>
+                : a.release
+                  ? (a.studentShare > 0 ? <span className="font-semibold text-emerald-700 dark:text-emerald-300">Your part: Paid</span> : null)
+                  : <span className="font-semibold text-emerald-700 dark:text-emerald-300">Fully paid</span>}</p>
+              {a.release && <p className="flex items-center gap-1.5 text-sm">Government: <ReleaseBadge status={a.release.status} /></p>}
               </div>
             </div>
             {a.permission && <PermissionCard p={a.permission} />}
             <div className="grid gap-2 text-sm sm:grid-cols-2">
               <div className="space-y-1 rounded-lg border p-3">
-                {a.heads.map((l) => <p key={l.headId} className="flex justify-between"><span>{l.name}</span><span className="tabular-nums">{rupee(l.amount)}</span></p>)}
-                <p className="flex justify-between border-t pt-1 font-medium"><span>Fee</span><span className="tabular-nums">{rupee(a.gross)}</span></p>
-                {a.govtShare > 0 && <p className="flex justify-between text-muted-foreground"><span>Paid by the government (FR)</span><span className="tabular-nums">− {rupee(a.govtShare)}</span></p>}
+                {a.funding === "FR" && a.govtShare > 0 ? <>
+                  {/* Worded like the admission letter: per FR-covered head, the fee fixed and what the student pays at admission (**). */}
+                  {a.heads.map((l) => l.govt > 0 ? (
+                    <div key={l.headId} className="space-y-1">
+                      <p className="flex justify-between gap-3"><span>{l.name} fixed for the college / course</span><span className="tabular-nums">{rupee(l.amount)}</span></p>
+                      <p className="flex justify-between gap-3"><span>{l.name} to be paid by you at the time of admission</span><span className="font-medium tabular-nums">{rupee(l.student)} **</span></p>
+                    </div>
+                  ) : <p key={l.headId} className="flex justify-between gap-3"><span>{l.name}</span><span className="tabular-nums">{rupee(l.amount)}</span></p>)}
+                  {a.release && <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"><ReleaseBadge status={a.release.status} />{releaseLine(a.release)}</p>}
+                </> : <>
+                  {a.heads.map((l) => <p key={l.headId} className="flex justify-between"><span>{l.name}</span><span className="tabular-nums">{rupee(l.amount)}</span></p>)}
+                  <p className="flex justify-between border-t pt-1 font-medium"><span>Fee</span><span className="tabular-nums">{rupee(a.gross)}</span></p>
+                </>}
                 {a.concessions.map((c, i) => <p key={i} className="flex justify-between text-muted-foreground"><span>Concession{c.headName ? ` (${c.headName})` : ""}</span><span className="tabular-nums">− {rupee(c.amount)}</span></p>)}
-                <p className="flex justify-between border-t pt-1 font-semibold"><span>You Pay</span><span className="tabular-nums">{rupee(a.studentShare)}</span></p>
-                <p className="flex justify-between text-emerald-700 dark:text-emerald-300"><span>Paid</span><span className="tabular-nums">{rupee(a.paid)}</span></p>
-              </div>
-              <div className="space-y-2">
-                {a.category === "A" && (
-                  <div className="rounded-lg border p-3 text-xs">
-                    <p className="font-medium">{a.funding === "FR" ? "Fee reimbursement (FR)" : "Not under fee reimbursement (NFR)"}</p>
-                    <p className="text-muted-foreground">{a.funding === "FR" ? "The government pays part of your fee to the college; you pay the rest shown here." : "You pay the full fee. The Scholarship Cell updates this if you come under fee reimbursement."}</p>
+                {/* The student's own instalments (none when the government covers the whole fee), then what is due now. */}
+                {a.studentShare > 0 && (
+                  <div className="space-y-1 border-t pt-1">
+                    {a.instalments.map((x) => (
+                      <div key={x.no} className="flex items-baseline justify-between gap-3">
+                        <span>{x.label}<span className={cn("block text-xs text-muted-foreground", x.overdue && "font-medium text-destructive")}>{x.dueDate ? `Due by ${dmy(x.dueDate)}` : "Due date not set yet"}{x.overdue ? " · Overdue" : ""}</span></span>
+                        <span className="text-right tabular-nums">{rupee(x.amount)}<span className={cn("block text-xs", x.due ? "text-muted-foreground" : "text-emerald-700 dark:text-emerald-300")}>{x.due ? (x.paid ? `${rupee(x.due)} due` : "Not paid") : "Paid"}</span></span>
+                      </div>
+                    ))}
                   </div>
                 )}
-                <table className="w-full text-sm">
-                  <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Instalment</th><th className="py-1">Due By</th><th className="py-1 text-right">Due</th></tr></thead>
-                  <tbody className="divide-y">{a.instalments.map((x) => (
-                    <tr key={x.no}>
-                      <td className="py-1.5">{x.label} <span className="text-xs text-muted-foreground">{rupee(x.amount)}</span></td>
-                      <td className={cn("py-1.5", x.overdue && "font-medium text-destructive")}>{x.dueDate ? dmy(x.dueDate) : "Not set yet"}{x.overdue && <span className="block text-[11px]">Overdue</span>}</td>
-                      <td className="py-1.5 text-right tabular-nums">{x.due ? rupee(x.due) : <span className="text-emerald-700 dark:text-emerald-300">Paid</span>}</td>
-                    </tr>
-                  ))}</tbody>
-                </table>
+                <p className="flex justify-between border-t pt-1 font-semibold"><span>{a.balance < 0 ? "Paid Extra" : "Total Due"}</span><span className={cn("tabular-nums", a.balance > 0 && "text-amber-700 dark:text-amber-300")}>{rupee(Math.abs(a.balance))}</span></p>
+              </div>
+              <div className="space-y-2">
+                {a.category === "A" && a.funding === "FR" && a.govtShare > 0 && <FeeReimbursementNote account={a} />}
+                {a.category === "A" && a.funding !== "FR" && (
+                  <div className="rounded-lg border p-3 text-xs">
+                    <p className="font-medium">Not under fee reimbursement (NFR)</p>
+                    <p className="text-muted-foreground">You pay the full fee. The Scholarship Cell updates this if you come under fee reimbursement.</p>
+                  </div>
+                )}
               </div>
             </div>
           </CardContent></Card>
@@ -163,6 +184,29 @@ function PermissionCard({ p }: { p: NonNullable<Account["permission"]> }) {
       </ul>
       <p className="mt-1 text-xs text-muted-foreground">
         {missed ? "The date has passed without full payment, so the amount is overdue again. Pay now or contact your HOD / College Office." : `Reason: ${p.reason}. Given by ${p.grantedBy}.`}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The fee reimbursement box beside the fee (the fee itself is worded like the admission letter on the left): the
+ * government's release status (lib/fees/rules.ts releaseState) and the condition that an ineligible student pays the
+ * whole fee.
+ */
+function FeeReimbursementNote({ account: a }: { account: Account }) {
+  return (
+    <div className="space-y-2 rounded-lg border p-3 text-xs">
+      <p className="text-sm font-medium">** {a.heads.filter((h) => h.govt > 0).map((h) => h.name).join(", ")} exempted under the fee reimbursement category.</p>
+      {a.release && (
+        <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground">Government reimbursement to the college: <ReleaseBadge status={a.release.status} /></p>
+      )}
+      <GovtInstalmentsTable rows={a.govtInstalments ?? []} />
+      <p className="text-muted-foreground">
+        Students of the SC / ST / BC / EWS / Disabled / Minority categories are considered for reimbursement of the tuition fee under the
+        Post Matric Scholarships (RTF) scheme, subject to verification and the eligibility criteria prescribed by the Government of Andhra
+        Pradesh from time to time. If you are declared not eligible for fee reimbursement at any point of time, you are liable to pay the
+        total fee as prescribed by the competent authority.
       </p>
     </div>
   );

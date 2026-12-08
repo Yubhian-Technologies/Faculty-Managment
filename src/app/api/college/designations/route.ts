@@ -57,8 +57,9 @@ export async function GET(request: Request) {
     const snap = await query.get();
     const items = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
-      // `department` = the department picking one (HOD forms): leave out designations tagged for other departments.
-      .filter((d) => !department || designationOpenTo((d as { departmentNames?: string[] }).departmentNames, department))
+      // `department` = the department picking one (HOD forms): only designations assigned to it. Supporting Staff
+      // designations with no department assigned are offered to nobody.
+      .filter((d) => !department || designationOpenTo((d as { departmentNames?: string[] }).departmentNames, department, category === "TECHNICAL"))
       .sort((a, b) => ((a as { name?: string }).name ?? "").localeCompare((b as { name?: string }).name ?? ""));
 
     return NextResponse.json({ items });
@@ -94,6 +95,9 @@ export async function POST(request: Request) {
     const departmentNames = cleanDepartmentNames(body.departmentNames);
     if (departmentNames.length && category !== "TECHNICAL") {
       return NextResponse.json({ error: "Only Supporting Staff designations can be limited to departments" }, { status: 400 });
+    }
+    if (category === "TECHNICAL" && !departmentNames.length) {
+      return NextResponse.json({ error: "Select at least one department for this designation." }, { status: 400 });
     }
 
     const db = getAdminDb();

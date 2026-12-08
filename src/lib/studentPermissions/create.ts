@@ -9,7 +9,7 @@ import { categoryTypeKeys, findCategory } from "./categories";
 import { headsDepartment, loadStudentByUid, loadStudentsByIds, ownershipOf, type SectionOwner } from "./directory";
 import { loadPermissionConfig } from "./configStore";
 import {
-  buildChain, checkLimits, periodsOverlap, resolveStageHours, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired,
+  buildChain, checkLimits, normalizePeriodsByDate, periodsOn, periodsOverlap, resolveStageHours, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired,
   type PermissionInput,
 } from "./rules";
 import {
@@ -80,6 +80,7 @@ async function createRequests(
 
   const calendarDays = await getClassDays(db, user.collegeId, input.fromDate, input.toDate);
   if (calendarDays.length === 0) throw invalid("There are no class days between those dates");
+  const { periods, periodsByDate } = normalizePeriodsByDate(input.periodsByDate, calendarDays, input.periods);
   const hours = noticeHours(new Date(), input.fromDate);
   const eng = engine(db);
 
@@ -94,7 +95,7 @@ async function createRequests(
     const limits = { ...resolved, proofRequired };
     const errors = checkLimits(input, limits, { studentCount: g.students.length, typeDisabled: isTypeDisabled(config, department, typeKeys), today: istDateKey() });
     if (errors.length) throw invalid(errors.join(". "));
-    const clash = await findClash(db, user.collegeId, department, g.students, calendarDays, input.periods);
+    const clash = await findClash(db, user.collegeId, department, g.students, calendarDays, { periods, periodsByDate });
     if (clash) throw invalid(`${clash.name} already has a permission covering ${dmy(clash.date)}`);
 
     const holds = { isHodOfDepartment: await headsDepartment(db, user, department), isVicePrincipal: user.roles.includes("VICE_PRINCIPAL"), isPrincipal: user.roles.includes("PRINCIPAL") };
@@ -113,7 +114,7 @@ async function createRequests(
       categoryId: category.id, groupId: category.groupId, categoryLabel: customLabel || category.label,
       ...(customLabel ? { otherCategory: customLabel } : {}),
       title: input.title, description: input.description, ...(input.venue ? { venue: input.venue } : {}),
-      fromDate: input.fromDate, toDate: input.toDate, periods: input.periods, coverageDates: calendarDays,
+      fromDate: input.fromDate, toDate: input.toDate, periods, ...(periodsByDate ? { periodsByDate } : {}), coverageDates: calendarDays,
       students: g.students, studentUids: g.students.flatMap((s) => (s.uid ? [s.uid] : [])), proof: input.proof,
       late: isLate(hours, limits.advanceNoticeHours), noticeHours: hours,
       ...(type === "STUDENT" && g.inchargeUid ? { inchargeUid: g.inchargeUid } : {}),
@@ -130,7 +131,7 @@ async function createRequests(
     // The "already covered?" check above and the save are separate steps, so a double-click (or two people) can slip two
     // requests through. Re-check now that this one exists: of two racing requests exactly one backs off.
     const pending = await store(db).listByScope<PermissionPayload>(user.collegeId, PERMISSION_KIND, [p.department], { limit: 300 });
-    if (hasEarlierPendingOverlap({ id: req.id, createdAt: req.createdAt, coverageDates: p.payload.coverageDates, studentIds: p.payload.students.map((s) => s.id), periods: p.payload.periods }, pending)) {
+    if (hasEarlierPendingOverlap({ id: req.id, createdAt: req.createdAt, coverageDates: p.payload.coverageDates, studentIds: p.payload.students.map((s) => s.id), periods: p.payload.periods, periodsByDate: p.payload.periodsByDate }, pending)) {
       await eng.cancel(ctxOf(db, user), { collegeId: user.collegeId, id: req.id, actor: { uid: user.uid, name: user.name }, remark: "Duplicate of an earlier request" });
       duplicate = p.payload.title;
       continue;
@@ -142,16 +143,22 @@ async function createRequests(
 }
 
 /** Is any of these students already covered - approved on duty, or in a pending request - on one of `dates`? */
-async function findClash(db: Firestore, collegeId: string, department: string, students: PermissionStudentRef[], dates: string[], periods: "ALL" | number[]) {
-  const onDuty = await findOnDutyClash(db, collegeId, dates, students.map((s) => s.id), periods);
-  if (onDuty) return { name: students.find((s) => s.id === onDuty.studentId)?.name ?? onDuty.studentId, date: onDuty.date };
+async function findClash(
+  db: Firestore, collegeId: string, department: string, students: PermissionStudentRef[], dates: string[],
+  mine: { periods: "ALL" | number[]; periodsByDate?: Record<string, "ALL" | number[]> }
+) {
+  // On-duty is read per day, so each day is judged against that day's own periods.
+  for (const d of dates) {
+    const onDuty = await findOnDutyClash(db, collegeId, [d], students.map((s) => s.id), periodsOn(mine, d));
+    if (onDuty) return { name: students.find((s) => s.id === onDuty.studentId)?.name ?? onDuty.studentId, date: onDuty.date };
+  }
 
   const ids = new Set(students.map((s) => s.id));
   const wanted = new Set(dates);
   const pending = await store(db).listByScope<PermissionPayload>(collegeId, PERMISSION_KIND, [department], { limit: 300 });
   for (const r of pending) {
-    if (r.status !== "PENDING" || !periodsOverlap(periods, r.payload.periods)) continue;
-    const date = r.payload.coverageDates.find((d) => wanted.has(d));
+    if (r.status !== "PENDING") continue;
+    const date = r.payload.coverageDates.find((d) => wanted.has(d) && periodsOverlap(periodsOn(mine, d), periodsOn(r.payload, d)));
     const hit = date && r.payload.students.find((s) => ids.has(s.id));
     if (hit) return { name: hit.name, date: date! };
   }

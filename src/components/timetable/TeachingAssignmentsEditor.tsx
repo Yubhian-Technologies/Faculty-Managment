@@ -18,7 +18,8 @@ import { FacultySearchSelect, type FacultySearchOption } from "@/components/time
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { sectionDisplayLabel } from "@/lib/sections/sectionLabel";
-import { matchesCurrentSemester } from "@/lib/college/semester";
+import { matchesCurrentSemester, defaultPrepareSemester } from "@/lib/college/semester";
+import { semesterState } from "@/lib/college/semesterPhase";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { yearSemesterLabelIn, semesterInYearLabel } from "@/lib/academic/format";
 import type {
@@ -159,7 +160,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
     ? null
     : selectedSemester != null && semesterOptions.includes(selectedSemester)
       ? selectedSemester
-      : semesterOptions[0];
+      : (defaultPrepareSemester(timings, semesterOptions) ?? semesterOptions[0]);
 
   // Fetch subjects assigned to this specific semester and year by Dean Academics
   useEffect(() => {
@@ -616,6 +617,12 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
                 {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{semesterInYearLabel(semesterOptions, s, { format: "short" })}</SelectItem>)}
               </SelectContent>
             </Select>
+            {(() => {
+              const running = timings.map((t) => semesterState(t).current?.semester).find((s) => s != null);
+              return running != null && effectiveSemester != null && effectiveSemester !== running
+                ? <p className="mt-2 text-xs text-muted-foreground">Semester {running} class work has ended. You are preparing Semester {effectiveSemester}.</p>
+                : null;
+            })()}
           </CardContent>
         </Card>
       )}
