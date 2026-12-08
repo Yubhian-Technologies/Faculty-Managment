@@ -83,7 +83,7 @@ function seed() {
 }
 
 async function fetchPayload(): Promise<StrengthPayload> {
-  const res = await GET();
+  const res = await GET(new Request("http://localhost/api/college/student-strength?fresh=1"));
   expect(res.status).toBe(200);
   return (await res.json()) as StrengthPayload;
 }
@@ -192,7 +192,7 @@ describe("GET /api/college/student-strength", () => {
 
   it("rejects callers the guard rejects", async () => {
     denied = true;
-    const res = await GET();
+    const res = await GET(new Request("http://localhost/api/college/student-strength?fresh=1"));
     expect(res.status).toBe(401);
   });
 });

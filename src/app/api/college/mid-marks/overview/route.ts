@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { courseIdsForKey, teachingFor } from "@/lib/midBank/server";
+import { courseIdsForKey, teachingForCached } from "@/lib/midBank/server";
 import { loadMode, midProgress, openCol, sheetSourceFor } from "@/lib/exams/midMarksEntryServer";
 import { loadPlan, planIdFor } from "@/lib/midTimetable/server";
 import { MID_MARKS_READERS, MidMarksError, midMarksErrorResponse } from "@/lib/exams/midMarksRoutes";
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     if (!courseKey || !(year > 0) || !(semester > 0) || !(mid > 0)) throw new MidMarksError("Select the course, year, semester and Mid.");
     const db = getAdminDb();
     const [{ ids }, mode] = await Promise.all([courseIdsForKey(db, session.collegeId, courseKey), loadMode(db, session.collegeId, courseKey, mid)]);
-    const rows = await teachingFor(db, session.collegeId, { courseIds: ids, year, semester });
+    const rows = await teachingForCached(db, session.collegeId, { courseIds: ids, year, semester });
     const groups = new Map<string, { subjectId: string; subjectName: string; subjectCode: string; branch: string; sections: { id: string; name: string; facultyName: string }[] }>();
     for (const r of rows) {
       const key = `${r.subjectId}|${r.branch}`;

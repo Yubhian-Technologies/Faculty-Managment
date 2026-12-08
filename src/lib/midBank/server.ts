@@ -57,6 +57,10 @@ export async function courseIdsForKey(db: Db, collegeId: string, courseKey: stri
  * sections of that year, the subjects assigned to that semester (Academics >
  * Curriculum), and the current teaching assignments joining them.
  */
+/** The shared copy of "who teaches which Mid subject where" (10 min, was 60 s): read-only screens (faculty Mid Question
+ *  Bank list, progress, Mid Marks overview) asked it ~640 times a day at ~700 reads each. Saves read it fresh. */
+const TEACHING_CACHE_MS = 10 * 60_000;
+
 export async function teachingFor(
   db: Db, collegeId: string, d: Pick<MidBankDeadline, "courseIds" | "year" | "semester"> & { midNumber?: number; id?: string },
   /** The Mid paper flow: a subject taught in parts files each section under the part it writes in this Mid. */
@@ -131,7 +135,7 @@ export async function teachingFor(
 /** `teachingFor` kept 60 s per server instance - for pages that SHOW progress / assignments (the progress list and the
  *  Assign card ask together). Writes (start, assign, save) call `teachingFor` itself. */
 export function teachingForCached(db: Db, collegeId: string, d: Pick<MidBankDeadline, "courseIds" | "year" | "semester">): Promise<TeachingRow[]> {
-  return cachedValue(`teachingFor/${collegeId}/${[...d.courseIds].sort().join(",")}/${d.year}/${d.semester}`, 60_000, () => teachingFor(db, collegeId, d));
+  return cachedValue(`teachingFor/${collegeId}/${[...d.courseIds].sort().join(",")}/${d.year}/${d.semester}`, TEACHING_CACHE_MS, () => teachingFor(db, collegeId, d));
 }
 
 /** The Mid paper flow's view of a deadline: as `teachingFor`, with a subject taught in parts filed per part. */
@@ -141,7 +145,7 @@ export function bankTeachingFor(db: Db, collegeId: string, d: Pick<MidBankDeadli
 
 /** `bankTeachingFor` kept 60 s per server instance (pages that only show progress / assignments). */
 export function bankTeachingForCached(db: Db, collegeId: string, d: Pick<MidBankDeadline, "courseIds" | "year" | "semester" | "midNumber">): Promise<TeachingRow[]> {
-  return cachedValue(`bankTeachingFor/${collegeId}/${[...d.courseIds].sort().join(",")}/${d.year}/${d.semester}/m${d.midNumber}`, 60_000, () => bankTeachingFor(db, collegeId, d));
+  return cachedValue(`bankTeachingFor/${collegeId}/${[...d.courseIds].sort().join(",")}/${d.year}/${d.semester}/m${d.midNumber}`, TEACHING_CACHE_MS, () => bankTeachingFor(db, collegeId, d));
 }
 
 export async function loadDeadline(db: Db, collegeId: string, id: string): Promise<MidBankDeadline | null> {

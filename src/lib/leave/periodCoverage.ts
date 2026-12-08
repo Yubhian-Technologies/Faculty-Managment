@@ -603,7 +603,11 @@ function chunk<T>(items: T[], size: number): T[][] {
 //      read), so a burst of polls or a sweep over 1,500 faculty reads once.
 // A caller that must see a change immediately (the attendance WRITE gate) passes
 // `fresh: true`.
-const SUBSTITUTION_CACHE_TTL_MS = 15_000;
+// 2 minutes (was 15 s): every faculty member's "today's classes" (Mark Attendance, check-out, dashboards, the
+// not-posted sweep) asks this, and each miss read the whole week's timetable of every covered section - the
+// second-largest Firestore read (~3.8K calls, ~620K reads a day). Substitutions change only when a leave / adjustment
+// is decided; the attendance WRITE gate still asks `fresh`.
+const SUBSTITUTION_CACHE_TTL_MS = 2 * 60_000;
 const SUBSTITUTION_CACHE_MAX = 200;
 const substitutionCache = new Map<string, { at: number; value: Promise<DateSubstitution[]> }>();
 
@@ -630,7 +634,7 @@ export async function getActiveSubstitutionsForDates(
     if (substitutionCache.size >= SUBSTITUTION_CACHE_MAX) substitutionCache.clear();
   }
   substitutionCache.set(key, { at: now, value });
-  // A failed read must not be served again for the next 15 seconds.
+  // A failed read must not be served again for the next 2 minutes.
   value.catch(() => { if (substitutionCache.get(key)?.value === value) substitutionCache.delete(key); });
   return value;
 }
