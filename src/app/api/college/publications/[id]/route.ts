@@ -13,7 +13,7 @@ import { buildEditTrail, clearEditTrail, summarizeFieldChanges } from "@/lib/res
 import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { finalizePublicationDetails, deriveFlatFields, summarizeChanges } from "@/lib/publications/deriveFlatFields";
 import { checkIsbnForSave } from "@/lib/publications/isbnGuard";
-import { duplicateWarningsForSave } from "@/lib/publications/duplicateWarningServer";
+import { duplicateRefusalForSave, duplicateWarningsForSave } from "@/lib/publications/duplicateWarningServer";
 import type { PublicationDetails, PublicationStatus } from "@/types";
 
 export async function GET(
@@ -167,6 +167,11 @@ export async function PATCH(
       if (body.details) {
         const isbnError = checkIsbnForSave(body.details.type, body.details.isbnNumber, { previousIsbn: pub.details?.isbnNumber });
         if (isbnError) return NextResponse.json({ error: isbnError }, { status: 400 });
+        // Refused when this edit INTRODUCES a pair already recorded elsewhere in the
+        // college; a pair the record already held is never re-judged, so an old
+        // duplicate can still have its other fields corrected.
+        const duplicate = await duplicateRefusalForSave(db, session.collegeId, pub.uid, body.details, pub.details, { excludeId: id });
+        if (duplicate) return NextResponse.json({ error: duplicate }, { status: 409 });
         const { details, internalAuthorUids } = await finalizePublicationDetails(db, session.collegeId, body.details);
         if (wasApproved && pub.details) changes = summarizeChanges(pub.details, details);
         Object.assign(updates, { details, internalAuthorUids }, deriveFlatFields(details));
@@ -219,6 +224,11 @@ export async function PATCH(
     if (body.details) {
       const isbnError = checkIsbnForSave(body.details.type, body.details.isbnNumber, { previousIsbn: pub.details?.isbnNumber });
       if (isbnError) return NextResponse.json({ error: isbnError }, { status: 400 });
+      // Refused when this edit INTRODUCES a pair already recorded elsewhere in the
+      // college; a pair the record already held is never re-judged, so an old
+      // duplicate can still have its other fields corrected.
+      const duplicate = await duplicateRefusalForSave(db, session.collegeId, pub.uid, body.details, pub.details, { excludeId: id });
+      if (duplicate) return NextResponse.json({ error: duplicate }, { status: 409 });
       const { details, internalAuthorUids } = await finalizePublicationDetails(db, session.collegeId, body.details);
       Object.assign(updates, { details, internalAuthorUids }, deriveFlatFields(details));
     }

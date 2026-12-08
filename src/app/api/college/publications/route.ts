@@ -12,7 +12,7 @@ import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { resolveOwnerDesignation } from "@/lib/publications/resolveOwnerDesignation";
 import { finalizePublicationDetails, deriveFlatFields } from "@/lib/publications/deriveFlatFields";
 import { checkIsbnForSave } from "@/lib/publications/isbnGuard";
-import { duplicateWarningsForSave, withRepeatWarnings } from "@/lib/publications/duplicateWarningServer";
+import { duplicateRefusalForSave, withRepeatWarnings } from "@/lib/publications/duplicateWarningServer";
 import type { PublicationDetails, PublicationStatus, UserRole } from "@/types";
 
 // Every college-scoped staff role - any of them can read their own
@@ -179,6 +179,13 @@ export async function POST(request: Request) {
       addedByName = (addedBySnap.data() as { name?: string } | undefined)?.name ?? (isRnD ? "R&D" : "Unknown");
     } catch { /* best-effort */ }
 
+    // The same publication already recorded in this college - by this person or
+    // anyone else, linked as co-author or not - is refused, so a paper is
+    // entered once. What counts as "the same" depends on the type (see
+    // duplicateWarning.ts); a record missing half its pair is not compared.
+    const duplicate = await duplicateRefusalForSave(db, session.collegeId, uid, details, undefined);
+    if (duplicate) return NextResponse.json({ error: duplicate }, { status: 409 });
+
     const ownerDesignation = await resolveOwnerDesignation(db, session.collegeId, uid, owner.role);
 
     const route = await resolveSubmissionRoute(db, session.collegeId, uid, isRnD);
@@ -215,12 +222,7 @@ export async function POST(request: Request) {
       rndLink: "/r-and-d/publications",
     });
 
-    // Told, not refused: a repeated DOI / ISBN / ISSN on this person's own
-    // profile is reported with the saved record, never a reason to reject it
-    // (see duplicateWarning.ts for why none of the three can be unique).
-    const warnings = await duplicateWarningsForSave(db, session.collegeId, uid, details, { excludeId: docRef.id });
-
-    return NextResponse.json({ id: docRef.id, ...(warnings.length ? { warnings } : {}) }, { status: 201 });
+    return NextResponse.json({ id: docRef.id }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

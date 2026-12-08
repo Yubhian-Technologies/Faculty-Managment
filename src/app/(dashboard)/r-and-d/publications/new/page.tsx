@@ -58,18 +58,12 @@ export default function NewPublicationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ uid, details }),
       });
-      const json = await res.json().catch(() => ({})) as { error?: string; warnings?: string[] };
+      const json = await res.json().catch(() => ({})) as { error?: string };
       if (!res.ok) {
         toast({ variant: "destructive", title: "Unable to add publication", description: json.error });
         return;
       }
       toast({ variant: "success", title: "Publication added" });
-      // Reported, never refused: the same ISBN or ISSN legitimately covers
-      // several works (see lib/publications/duplicateWarning.ts). Worded for
-      // R&D, who are recording this for someone else.
-      for (const warning of json.warnings ?? []) {
-        toast({ title: "Possible duplicate", description: warning });
-      }
       router.push("/r-and-d/publications");
     } catch {
       toast({ variant: "destructive", title: "Network error. Try again." });

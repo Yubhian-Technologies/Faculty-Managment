@@ -203,9 +203,8 @@ function PublicationFormFields({
         return;
       }
       toast({ variant: "success", title: editingId ? "Resubmitted for verification" : "Submitted for verification" });
-      // A repeated DOI / ISBN / ISSN is only ever reported - the record above
-      // is saved either way, since the same ISBN or ISSN legitimately covers
-      // several works (see lib/publications/duplicateWarning.ts).
+      // A new or changed duplicate is refused above. What can still come back is a
+      // warning for a pair this record already held (an old duplicate being edited).
       for (const warning of json.warnings ?? []) {
         toast({ title: "Possible duplicate", description: warning });
       }

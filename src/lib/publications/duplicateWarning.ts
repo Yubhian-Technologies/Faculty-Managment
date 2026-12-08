@@ -2,7 +2,8 @@ import { normalizeIsbn } from "@/lib/publications/isbn";
 import type { PublicationType } from "@/types";
 
 /**
- * "Is this publication already recorded?" - a WARNING, never a refusal.
+ * "Is this publication already recorded?" - refused when a save would add a
+ * duplicate, and warned about on records that already are one.
  *
  * What identifies a publication depends on its type, so the identifiers are
  * compared TOGETHER, never one at a time:
@@ -20,7 +21,9 @@ import type { PublicationType } from "@/types";
  * is found when Y adds it again even if X never linked Y as a co-author
  * (`internalAuthorUids` is set only for authors matched to an Employee ID).
  *
- * Nothing is refused, cleared or rewritten - the save goes through either way.
+ * A save that would INTRODUCE a duplicate is refused (see duplicateRefusal); one
+ * that keeps a pair the record already held is never re-judged, and nothing
+ * already stored is cleared or rewritten - old duplicates are only pointed out.
  */
 
 /** Hyphens and whitespace, which are formatting in an ISSN as in an ISBN. */
@@ -175,4 +178,62 @@ export function repeatWarningsByRecord(
     if (warnings.length) result.set(p.id, warnings);
   }
   return result;
+}
+
+/**
+ * The refusal for a save, or null when it may go ahead.
+ *
+ * Only an identity this save INTRODUCES is judged: a record being edited whose
+ * pair is unchanged is never re-judged, so one that was already a duplicate
+ * (saved before any check existed) can still have its other fields corrected.
+ * The same rule the ISBN format guard follows for values it never validated.
+ */
+export function duplicateRefusal(
+  incoming: Identifiers,
+  previous: Identifiers | null | undefined,
+  college: StoredPublication[],
+  profileUid: string,
+  opts: { excludeId?: string } = {}
+): string | null {
+  const mine = identityOf(incoming);
+  if (!mine) return null;
+  if (previous && identityOf(previous)?.key === mine.key) return null;
+  const warnings = publicationWarnings(incoming, college, profileUid, opts);
+  return warnings.length > 0 ? warnings.join(" ") : null;
+}
+
+/** A bulk-import row (or any record saved without `details`), as stored flat. */
+export interface FlatPublication {
+  venueType?: string | null;
+  isbnIssn?: string | null;
+  driveLink?: string | null;
+  citation?: string | null;
+}
+
+/** A DOI inside free text or a link: "doi: https://doi.org/10.1/x." -> "10.1/x". */
+const DOI_IN_TEXT = /10\.\d{4,9}\/[^\s"<>]+/i;
+
+/**
+ * The identifying fields of a record that carries no `details` - one made by
+ * the bulk import, which stores a citation, a link and a single "ISBN / ISSN"
+ * column instead of the form's fields. Without this such a record would be
+ * invisible to the duplicate check, as the new record and as the one it
+ * duplicates. Returns no type (so nothing is compared) when the sheet did not
+ * say whether it is a journal, conference, chapter or book.
+ */
+export function identifiersFromFlat(r: FlatPublication): Identifiers {
+  const v = (r.venueType ?? "").toLowerCase();
+  const type: PublicationType | undefined =
+    /text\s*book/.test(v) ? "TEXT_BOOK"
+    : /chapter/.test(v) ? "BOOK_CHAPTER"
+    : /conference|proceeding/.test(v) ? "CONFERENCE"
+    : /journal/.test(v) ? "JOURNAL"
+    : undefined;
+  const doi = (r.driveLink ?? "").match(DOI_IN_TEXT)?.[0] ?? (r.citation ?? "").match(DOI_IN_TEXT)?.[0];
+  const code = (r.isbnIssn ?? "").trim();
+  return {
+    type,
+    doi: doi?.replace(/[.,;)\]]+$/, ""),
+    ...(type === "JOURNAL" ? { issnNumber: code } : { isbnNumber: code }),
+  };
 }

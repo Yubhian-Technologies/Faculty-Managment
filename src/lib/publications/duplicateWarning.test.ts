@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { identityOf, normalizeDoi, normalizeIssn, publicationWarnings, repeatWarningsByRecord, type StoredPublication } from "./duplicateWarning";
+import { duplicateRefusal, identifiersFromFlat, identityOf, normalizeDoi, normalizeIssn, publicationWarnings, repeatWarningsByRecord, type StoredPublication } from "./duplicateWarning";
 
 describe("normalizeDoi", () => {
   it("reads the bare DOI out of every form the field receives", () => {
@@ -136,5 +136,78 @@ describe("repeatWarningsByRecord (records already stored)", () => {
     }
     expect(map.get("o")).toEqual(['This publication is already recorded by DS as "CFD Study" (same ISSN and DOI) and 3 more.']);
     expect(map.has("diff")).toBe(false);
+  });
+});
+
+describe("duplicateRefusal: a save that would add a duplicate", () => {
+  const stored: StoredPublication[] = [
+    { id: "x1", uid: "x", ownerName: "Faculty X", title: "A Shared Paper", details: { type: "JOURNAL", issnNumber: "1003-2169", doi: "10.1/shared" } },
+  ];
+  const same = { type: "JOURNAL", issnNumber: "10032169", doi: "https://doi.org/10.1/SHARED" };
+
+  it("refuses a new record that matches one already recorded, by anyone", () => {
+    expect(duplicateRefusal(same, undefined, stored, "y")).toBe(
+      'This publication is already recorded by Faculty X as "A Shared Paper" (same ISSN and DOI).'
+    );
+  });
+
+  it("allows a different paper in the same journal", () => {
+    expect(duplicateRefusal({ ...same, doi: "10.1/another" }, undefined, stored, "y")).toBeNull();
+  });
+
+  it("allows a record whose pair is incomplete", () => {
+    expect(duplicateRefusal({ type: "JOURNAL", issnNumber: "1003-2169" }, undefined, stored, "y")).toBeNull();
+    expect(duplicateRefusal({ type: "JOURNAL", doi: "10.1/shared" }, undefined, stored, "y")).toBeNull();
+  });
+
+  // The record IS an old duplicate: correcting something else on it must work.
+  it("never re-judges a pair the record already held", () => {
+    const before = { type: "JOURNAL", issnNumber: "1003-2169", doi: "10.1/shared" };
+    expect(duplicateRefusal(same, before, stored, "y", { excludeId: "y1" })).toBeNull();
+  });
+
+  it("refuses an edit that CHANGES the pair into a recorded one", () => {
+    const before = { type: "JOURNAL", issnNumber: "1003-2169", doi: "10.1/old" };
+    expect(duplicateRefusal(same, before, stored, "y", { excludeId: "y1" })).toContain("already recorded by Faculty X");
+  });
+
+  it("never refuses a record against itself", () => {
+    expect(duplicateRefusal(same, undefined, stored, "x", { excludeId: "x1" })).toBeNull();
+  });
+});
+
+describe("identifiersFromFlat: records made by the bulk import", () => {
+  it("reads the type, DOI and ISSN a journal row carries", () => {
+    expect(identifiersFromFlat({
+      venueType: "Journal", isbnIssn: "1003-2169",
+      driveLink: "https://doi.org/10.1007/s11630-022-1636-3", citation: "A, \"T\", J, 2022.",
+    })).toEqual({ type: "JOURNAL", doi: "10.1007/s11630-022-1636-3", issnNumber: "1003-2169" });
+  });
+
+  it("reads a conference or chapter row's code as an ISBN, taking the DOI from the citation when there is no link", () => {
+    const got = identifiersFromFlat({
+      venueType: "Book Chapter", isbnIssn: "978-1-003-48943-6",
+      citation: "A, \"T\", Book, 2026, doi: https://doi.org/10.26782/jmcms.2026.07.00015.",
+    });
+    expect(got).toEqual({ type: "BOOK_CHAPTER", doi: "10.26782/jmcms.2026.07.00015", isbnNumber: "978-1-003-48943-6" });
+    expect(identifiersFromFlat({ venueType: "International Conference" }).type).toBe("CONFERENCE");
+    expect(identifiersFromFlat({ venueType: "Text Book" }).type).toBe("TEXT_BOOK");
+  });
+
+  it("gives no type - so nothing is compared - when the sheet does not say", () => {
+    const got = identifiersFromFlat({ isbnIssn: "1003-2169", driveLink: "https://doi.org/10.1/a" });
+    expect(got.type).toBeUndefined();
+    expect(identityOf(got)).toBeNull();
+  });
+
+  it("makes an import row match the record it duplicates, whichever way it was entered", () => {
+    const fromForm: StoredPublication = {
+      id: "f", uid: "x", ownerName: "Faculty X", title: "Entered By Form",
+      details: { type: "JOURNAL", issnNumber: "10032169", doi: "10.1007/s11630-022-1636-3" },
+    };
+    const row = identifiersFromFlat({ venueType: "Journal", isbnIssn: "1003-2169", driveLink: "https://doi.org/10.1007/S11630-022-1636-3" });
+    expect(publicationWarnings(row, [fromForm], "y")).toEqual([
+      'This publication is already recorded by Faculty X as "Entered By Form" (same ISSN and DOI).',
+    ]);
   });
 });

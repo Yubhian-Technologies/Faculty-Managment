@@ -51,12 +51,16 @@ export default function EditPublicationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ details }),
       });
-      if (!res.ok) throw new Error();
+      const json = await res.json().catch(() => ({})) as { error?: string; warnings?: string[] };
+      if (!res.ok) {
+        // The server's reason - a duplicate of a publication already recorded in the
+        // college is refused with the title and who recorded it.
+        toast({ variant: "destructive", title: "Unable to update publication", description: json.error });
+        return;
+      }
       toast({ variant: "success", title: "Publication updated" });
-      // Reported, never refused - the save above already went through (see
-      // lib/publications/duplicateWarning.ts for why none of the three
-      // identifiers can be made unique).
-      const json = await res.json().catch(() => ({})) as { warnings?: string[] };
+      // A save of a pair the record already held is not refused; if that pair is
+      // repeated elsewhere it is reported here (lib/publications/duplicateWarning.ts).
       for (const warning of json.warnings ?? []) {
         toast({ title: "Possible duplicate", description: warning });
       }
