@@ -232,13 +232,18 @@ export async function POST(request: Request) {
       if (clash.length > 0) {
         return NextResponse.json({ error: labClashMessage(sectionName, clash, inchargeName), code: "LAB_BATCHES_NEEDED" }, { status: 409 });
       }
+    }
+    if (sectionId) {
       const opened = await collegeRef.collection("studentAttendance")
         .where("sectionId", "==", sectionId).where("date", "==", date).where("periodNumber", "==", windowCheck.slot.periodNumber)
         .select("assignmentId", "subjectId", "labBatch", "facultyName", "subjectName").limit(10).get();
-      // The same lab shared by several faculty for the whole section: whoever opened it first marks it.
-      const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId && !d.get("labBatch"));
+      // The same lab shared by several faculty for the whole section - or for the same lab batch - is one class:
+      // whoever opened it first marks it (a second copy would count the period twice for those students).
+      const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
+        && String(d.get("labBatch") ?? "") === (labBatch ?? ""));
       if (other) {
-        return NextResponse.json({ error: sharedSessionMessage(String(other.get("subjectName") ?? ""), sectionName, String(other.get("facultyName") ?? "")), code: "ALREADY_MARKED" }, { status: 409 });
+        const who = labBatch ? `${sectionName} (${labBatch})` : sectionName;
+        return NextResponse.json({ error: sharedSessionMessage(String(other.get("subjectName") ?? ""), who, String(other.get("facultyName") ?? "")), code: "ALREADY_MARKED" }, { status: 409 });
       }
     }
 
