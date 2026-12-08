@@ -17,10 +17,11 @@ import { resolveDesignation } from "@/lib/designations/validate";
 import { normalizeSupportingStaffProfile } from "@/lib/faculty/academicProfileCompat";
 import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
+import { parseNewStaff, type NewStaffBody } from "@/lib/supportingStaff/newStaffSchema";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, ROLE_LABELS } from "@/types";
 import type {
-  SupportingStaffCategory, SupportingStaffDesignation, FacultyStatus, CollegeType,
+  SupportingStaffDesignation, FacultyStatus, CollegeType,
 } from "@/types";
 
 function designationLabel(designation: SupportingStaffDesignation): string {
@@ -109,40 +110,15 @@ export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("COLLEGE_OFFICE", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "LIBRARY");
 
-    const body = (await readJsonBody(request)) as {
-      employeeId: string;
-      apaarFacultyId?: string;
-      email?: string;
-      collegeEmail: string;
-      password: string;
-      mobileNo?: string;
-      additionalPhoneNumbers?: { label?: string; number: string }[];
-      staffCategory: SupportingStaffCategory;
-      designation: SupportingStaffDesignation;
-      otherDesignationTitle?: string;
-      highestQualification: string;
-      joiningDate: string;
-      department?: string;
-      supportingStaffProfile?: Record<string, unknown>;
-      profilePhotoUrl?: string;
-    } & PersonalDetailsInput;
+    const parsed = parseNewStaff(await readJsonBody(request));
+    if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+    const body = parsed.data as NewStaffBody & PersonalDetailsInput;
 
     const {
       employeeId, collegeEmail, password, staffCategory, designation, highestQualification,
       joiningDate, profilePhotoUrl,
     } = body;
 
-    if (!employeeId || !collegeEmail || !password || !staffCategory || !designation || !highestQualification || !joiningDate) {
-      return NextResponse.json({ error: "Fill in all required fields." }, { status: 400 });
-    }
-    // Matches the mandatory field set the bulk-import template and Add Staff
-    // wizard's Personal Details step now both enforce. Name (as per PAN) and
-    // Name (as per Aadhar) are deliberately excluded - both are optional.
-    // Ratification Status is deliberately excluded too - Ratification is a
-    // Teaching Faculty-only concept, never applicable to Supporting Staff.
-    if (!body.mobileNo || !body.legalName || !body.gender || !body.dateOfBirth || !body.aadharNo || !body.panNo) {
-      return NextResponse.json({ error: "Missing required personal details - Mobile No, Full Name (as per SSC), Gender, Date of Birth, Aadhar No, and PAN No are all required" }, { status: 400 });
-    }
     if (!canRoleCreateSupportingStaff(session.role, staffCategory)) {
       return NextResponse.json(
         { error: `${(ROLE_LABELS as Record<string, string>)[session.role] ?? session.role} cannot add ${supportingStaffCategoryLabel(staffCategory)}` },

@@ -198,7 +198,7 @@ export default function NewHodSupportingStaffPage() {
       const json = await res.json() as { id?: string; error?: string };
 
       if (res.status === 409) {
-        toast({ variant: "destructive", title: "Already exists", description: json.error });
+        toast({ variant: "destructive", title: "Already exists", description: json.error?.includes("email") ? `${json.error} (${data.collegeEmail})` : json.error });
         return;
       }
       if (!res.ok) {
@@ -304,14 +304,14 @@ export default function NewHodSupportingStaffPage() {
 
                 <div className="space-y-2">
                   <Label htmlFor="collegeEmail">College Email *</Label>
-                  <Input id="collegeEmail" type="email" {...register("collegeEmail")} placeholder="name@example.com" />
+                  <Input id="collegeEmail" type="email" autoComplete="off" {...register("collegeEmail")} placeholder="name@example.com" />
                   {errors.collegeEmail && <p className="text-sm text-destructive">{errors.collegeEmail.message}</p>}
                   <p className="text-xs text-muted-foreground">This is used as their login username.</p>
                 </div>
 
                 <div className="space-y-2">
                   <Label htmlFor="password">Login Password *</Label>
-                  <Input id="password" type="password" {...register("password")} placeholder="Min 8 characters" />
+                  <Input id="password" type="password" autoComplete="new-password" {...register("password")} placeholder="Min 8 characters" />
                   {errors.password && <p className="text-sm text-destructive">{errors.password.message}</p>}
                   <p className="text-xs text-muted-foreground">Share this with the staff member so they can sign in with their college email.</p>
                 </div>

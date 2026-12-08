@@ -13,6 +13,7 @@ import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { resolveDesignation } from "@/lib/designations/validate";
 import { designationLabel } from "@/lib/designations/config";
 import { syncLinkedLoginName } from "@/lib/roles/loginSync";
+import { parseStaffEdit } from "@/lib/supportingStaff/newStaffSchema";
 import { supportingStaffPersonalUpdate } from "@/lib/supportingStaff/personalUpdate";
 import type { PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
@@ -195,6 +196,21 @@ export async function PATCH(
     ) {
       return NextResponse.json({ error: "The photo link is not valid. Upload the photo again." }, { status: 400 });
     }
+
+    // College Email is the login username and this route does not change the login, so once a login exists the
+    // record's address is fixed. The form sends it back on every save: the same address is simply not written.
+    const login = snap.data() as { userUid?: string; collegeEmail?: string };
+    if (body.collegeEmail !== undefined && login.userUid && login.collegeEmail) {
+      if (String(body.collegeEmail).trim().toLowerCase() !== login.collegeEmail.trim().toLowerCase()) {
+        return NextResponse.json({ error: "College Email is the login username and cannot be changed here." }, { status: 409 });
+      }
+      delete body.collegeEmail;
+    }
+
+    // Same rules as Add, for the values that change.
+    const parsed = parseStaffEdit(body, migrateSupportingStaffDoc(snap.data() ?? {}));
+    if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+    Object.assign(body, parsed.data);
 
     const updates: Record<string, unknown> = { updatedAt: new Date() };
 

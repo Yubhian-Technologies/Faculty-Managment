@@ -34,3 +34,9 @@ export function holidayYearTable<T extends { ymd: string }>(items: T[], year: st
     return { month, rows };
   });
 }
+
+/** Calendar years a break can be set for: next year back to two years ago, newest first. `today` is "YYYY-MM-DD". */
+export function recentCalendarYears(today: string): string[] {
+  const y = Number(today.slice(0, 4));
+  return [y + 1, y, y - 1, y - 2].map(String);
+}

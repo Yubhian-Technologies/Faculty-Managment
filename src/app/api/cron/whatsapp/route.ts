@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
+import { makeBudget } from "@/lib/whatsapp/singleSend";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -26,6 +27,7 @@ function isAuthorized(request: Request): boolean {
 }
 
 export async function POST(request: Request) {
+  const started = Date.now();
   if (!isAuthorized(request)) return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
   try {
     const db = getAdminDb();
@@ -57,11 +59,14 @@ export async function POST(request: Request) {
     }
     // Each college's own templates (else the group default) are read per college in sweepWhatsappCollege.
     const colleges = await db.collection("colleges").select().get();
+    // One sending window for the whole tick (every college), well inside maxDuration: messages still queued at the end
+    // go on the next tick.
+    const budget = makeBudget(Math.max(30_000, 240_000 - (Date.now() - started)));
     const results: Record<string, unknown> = {};
     const failed: string[] = [];
     for (const c of colleges.docs) {
       try {
-        const r = await sweepWhatsappCollege(db, c.id, templates);
+        const r = await sweepWhatsappCollege(db, c.id, templates, new Date(), budget);
         if (r.ran.length || r.polled) results[c.id] = { ran: r.ran.map((x) => ({ kind: x.kind, status: x.status, recipients: x.recipients, error: x.error })), polled: r.polled };
       } catch (e) {
         failed.push(c.id);

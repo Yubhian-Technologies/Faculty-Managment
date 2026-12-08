@@ -6,7 +6,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { cleanShowInput } from "@/lib/theatre/rules";
-import { setShowStatus, theatreCol, updateShow } from "@/lib/theatre/server";
+import { allowEntry, countBooked, delayShow, setShowStatus, theatreCol, updateShow } from "@/lib/theatre/server";
 import { THEATRE_READ_ROLES, THEATRE_WRITE_ROLES, actorNameOf, theatreError } from "@/lib/theatre/http";
 import type { ShowStatus } from "@/types/theatre";
 
@@ -26,7 +26,7 @@ export async function GET(_req: Request, { params }: Ctx) {
       void _u;
       return { ...t, id: d.id };
     });
-    return NextResponse.json({ show: { ...showSnap.data(), id }, tickets: list });
+    return NextResponse.json({ show: { ...showSnap.data(), id, bookedCount: await countBooked(db, session.collegeId, id) }, tickets: list });
   } catch (err) {
     return theatreError(err, "college/theatre/shows/[id] GET");
   }
@@ -40,10 +40,24 @@ export async function PATCH(request: Request, { params }: Ctx) {
     const body = ((await readJsonBody(request)) ?? {}) as Record<string, unknown>;
     const db = getAdminDb();
     const name = await actorNameOf(db, session.collegeId, session.uid, session.email || "");
+    if (body.action === "ALLOW_ENTRY") {
+      await allowEntry(db, session.collegeId, id, Date.now());
+      await writeAuditLogSafe(db, session.collegeId, {
+        action: "THEATRE_ENTRY_ALLOWED", performedBy: session.uid, performedByName: name, targetId: id, details: {},
+      });
+      return NextResponse.json({ ok: true });
+    }
+    if (body.action === "DELAY") {
+      const r = await delayShow(db, session.collegeId, id, Number(body.minutes), String(body.reason ?? ""), Date.now());
+      await writeAuditLogSafe(db, session.collegeId, {
+        action: "THEATRE_SHOW_DELAYED", performedBy: session.uid, performedByName: name, targetId: id, details: { minutes: Number(body.minutes), ...r },
+      });
+      return NextResponse.json({ ok: true, ...r });
+    }
     if (body.action === "STATUS") {
       const to = body.status as ShowStatus;
       if (!["OPEN", "CLOSED", "CANCELLED"].includes(to)) return NextResponse.json({ error: "Select a valid status." }, { status: 400 });
-      const r = await setShowStatus(db, session.collegeId, id, to, Date.now());
+      const r = await setShowStatus(db, session.collegeId, id, to, Date.now(), { checkReady: true });
       await writeAuditLogSafe(db, session.collegeId, {
         action: `THEATRE_SHOW_${to}`, performedBy: session.uid, performedByName: name, targetId: id, details: { ...r },
       });

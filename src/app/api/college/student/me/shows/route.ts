@@ -3,7 +3,8 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { theatreCol } from "@/lib/theatre/server";
+import { theatreCol, withBookedCounts } from "@/lib/theatre/server";
+import { totalSeats } from "@/lib/theatre/rules";
 import { loadOwnTheatreStudent, theatreError } from "@/lib/theatre/http";
 import type { TheatreShow } from "@/types/theatre";
 
@@ -17,16 +18,19 @@ export async function GET() {
     if (!own.eligibility.ok) return NextResponse.json({ shows: [], notice: own.eligibility.message });
 
     const snap = await theatreCol(db, session.collegeId, "theatreShows")
-      .where("audience", "==", own.eligibility.audience).where("status", "==", "OPEN").get();
+      .where("audience", "==", own.eligibility.audience).where("status", "in", ["OPEN", "CLOSED"]).get();
     const now = Date.now();
-    const shows = snap.docs
+    const live = snap.docs
       .map((d) => ({ ...(d.data() as TheatreShow), id: d.id }))
-      .filter((s) => s.endsAtMs > now)
-      .sort((a, b) => a.startsAtMs - b.startsAtMs)
+      // Open shows, plus shows that closed themselves because every seat was taken (listed as sold out).
+      .filter((s) => s.endsAtMs > now && (s.status === "OPEN" || s.autoClosed === true))
+      .sort((a, b) => a.startsAtMs - b.startsAtMs);
+    const shows = (await withBookedCounts(db, session.collegeId, live))
       .map((s) => ({
         id: s.id, movieName: s.movieName, posterUrl: s.posterUrl, startsAtMs: s.startsAtMs, endsAtMs: s.endsAtMs,
-        maxSeatsPerStudent: s.maxSeatsPerStudent, seatsLeft: Math.max(0, s.rows * s.seatsPerRow - (s.blockedSeats?.length ?? 0) - (s.bookedCount ?? 0)),
-        started: now >= s.startsAtMs,
+        maxSeatsPerStudent: s.maxSeatsPerStudent, seatsLeft: Math.max(0, totalSeats(s) - (s.bookedCount ?? 0)),
+        started: now >= s.startsAtMs, delayedByMin: s.delayedByMin ?? 0,
+        full: s.status === "CLOSED" || totalSeats(s) - (s.bookedCount ?? 0) <= 0,
       }));
     return NextResponse.json({ shows, notice: null });
   } catch (err) {

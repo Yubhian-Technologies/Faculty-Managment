@@ -44,7 +44,7 @@ type FetchResult = { ok: true; data: StrengthPayload } | { ok: false; error: str
 
 async function fetchStrength(): Promise<FetchResult> {
   try {
-    const res = await fetch("/api/college/student-strength", { cache: "no-store" });
+    const res = await fetch("/api/college/student-strength?fresh=1", { cache: "no-store" });
     const json = (await res.json()) as StrengthPayload & { error?: string };
     if (!res.ok) return { ok: false, error: json.error ?? "Unable to load student strength" };
     return { ok: true, data: json };

@@ -1,6 +1,8 @@
 // Day Scholar Gate Pass: a Day Scholar asks to leave during college hours; the HOD, class
 // in-charge or mentor approves; the student shows the pass at the gate. The gate check is
-// manual and outside the app, and a pass never touches attendance. Types only - no logic.
+// manual and outside the app. A pass is for a continuous run of the class's periods; while it is
+// APPROVED those periods are locked ABSENT on the student's attendance (the bridge is
+// src/lib/gatePassAttendance - this module itself never imports attendance code). Types only - no logic.
 
 export type GatePassStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "REVOKED";
 export type GatePassCapacity = "HOD" | "CLASS_INCHARGE" | "MENTOR";
@@ -22,6 +24,9 @@ export interface GatePassEvent {
   remark?: string;
 }
 
+/** One class period the pass covers, with its clock range as it was when the pass was raised (IST "HH:MM"). */
+export interface GatePassPeriod { period: number; startTime: string; endTime: string }
+
 /** colleges/{collegeId}/gatePasses/{id}. Server-only; times are IST wall-clock "HH:MM". */
 export interface GatePass {
   id: string;
@@ -38,8 +43,11 @@ export interface GatePass {
   section: string;
   reason: string;
   passDate: string; // YYYY-MM-DD (IST)
+  /** The first period's start and the last period's end. Passes raised before periods existed carry only these. */
   fromTime: string; // HH:MM
   toTime: string; // HH:MM
+  /** The continuous periods the pass covers (absent on an older, time-only pass - those never touch attendance). */
+  periods?: GatePassPeriod[];
   status: GatePassStatus;
   /** Login uids of the class in-charge and the mentor (whichever exist) - the inbox query reads this. */
   approverUids: string[];
@@ -68,6 +76,8 @@ export interface StudentView {
   department: string;
   secondaryDepartment?: string;
   courseName?: string;
+  /** The student record's own course id - the fallback when their section can't be resolved. */
+  courseId?: string;
   year: number;
   section: string;
   status: string;
@@ -79,9 +89,14 @@ export interface StudentView {
 export type GatePassView = Omit<GatePass, "approverUids" | "inchargeUid" | "mentorUid"> & {
   isValidNow: boolean;
   isExpired: boolean;
+  /** An APPROVED period pass can be withdrawn only until its first period starts. Worked out here, never by the phone. */
+  canWithdraw: boolean;
   serverTime: string; // ISO
 };
 
 /** Why a student can't raise a gate pass right now - shown on the page in place of the form. */
-export type GatePassBlockerCode = "NOT_LINKED" | "NO_CLASS_DAY" | "AFTER_HOURS" | "ALREADY_REQUESTED" | "NO_APPROVER";
+export type GatePassBlockerCode = "NOT_LINKED" | "NO_CLASS_DAY" | "AFTER_HOURS" | "ALREADY_REQUESTED" | "NO_APPROVER" | "NO_TIMING";
 export interface GatePassBlocker { code: GatePassBlockerCode; title: string; message: string; passId?: string }
+
+/** Today's periods a student can still pick (every period of the class, each flagged when it has already started). */
+export interface GatePassPeriodChoice extends GatePassPeriod { started: boolean }

@@ -16,9 +16,9 @@ import { DAY_LABELS, type DayOfWeek } from "@/types";
 
 /** `unit` = the subject, or subject~faculty when one lab is shared by two faculty in the period. */
 interface PeriodLab { unit: string; subjectId: string; subjectName: string; subjectCode: string; facultyName?: string; optional?: boolean; batch: string | null }
-interface LabPeriod { key: string; day: DayOfWeek; periodNumber: number; labs: PeriodLab[] }
-/** Consecutive periods of one day with the same labs and the same choices - shown and saved as one row. */
-interface Block { id: string; day: DayOfWeek; from: number; to: number; keys: string[]; labs: PeriodLab[] }
+interface LabPeriod { key: string; id: string; semester: number | null; semesterStatus?: "CURRENT" | "UPCOMING" | "ENDED"; day: DayOfWeek; periodNumber: number; labs: PeriodLab[] }
+/** Consecutive periods of one day (of one semester) with the same labs and the same choices - shown and saved as one row. */
+interface Block { id: string; semester: number | null; semesterStatus?: LabPeriod["semesterStatus"]; day: DayOfWeek; from: number; to: number; keys: string[]; labs: PeriodLab[] }
 
 const sig = (p: LabPeriod) => p.labs.map((l) => `${l.unit}:${(l.batch ?? "").toLowerCase()}`).join("|");
 
@@ -26,10 +26,10 @@ function toBlocks(periods: LabPeriod[]): Block[] {
   const out: Block[] = [];
   for (const p of periods) {
     const last = out[out.length - 1];
-    if (last && last.day === p.day && last.to === p.periodNumber - 1 && sig({ ...p, labs: last.labs }) === sig(p)) {
-      last.to = p.periodNumber; last.keys.push(p.key);
+    if (last && last.semester === p.semester && last.day === p.day && last.to === p.periodNumber - 1 && sig({ ...p, labs: last.labs }) === sig(p)) {
+      last.to = p.periodNumber; last.keys.push(p.id);
     } else {
-      out.push({ id: p.key, day: p.day, from: p.periodNumber, to: p.periodNumber, keys: [p.key], labs: p.labs });
+      out.push({ id: p.id, semester: p.semester, semesterStatus: p.semesterStatus, day: p.day, from: p.periodNumber, to: p.periodNumber, keys: [p.id], labs: p.labs });
     }
   }
   return out;
@@ -65,11 +65,24 @@ export function LabPeriodBatches({ sectionId }: { sectionId: string }) {
   const unset = blocks.filter((b) => b.labs.some((l) => !l.optional && !l.batch)).length;
 
   const start = (b: Block) => { setEditing(b.id); setDraft(Object.fromEntries(b.labs.map((l) => [l.unit, l.batch]))); };
-  const pick = (unit: string, batch: string) => setDraft((d) => {
+  const pick = (block: Block, unit: string, batch: string) => setDraft((d) => {
     const next = { ...d };
-    // A batch goes to one lab (or faculty) per period: picking it here takes it off the other.
-    for (const [id, b] of Object.entries(next)) if (id !== unit && b && b.toLowerCase() === batch.toLowerCase()) next[id] = null;
-    next[unit] = d[unit] === batch ? null : batch;
+    const subjectOf = (u: string) => block.labs.find((l) => l.unit === u)?.subjectId;
+    const mine = subjectOf(unit);
+    // Next to another lab, the faculty of one lab work that lab together and may take the same batch; anywhere else a
+    // batch goes to one lab (or faculty) per period: picking it here takes it off the other.
+    const sharedLab = new Set(block.labs.map((l) => l.subjectId)).size > 1;
+    for (const [id, b] of Object.entries(next)) {
+      if (id === unit || !b || b.toLowerCase() !== batch.toLowerCase()) continue;
+      if (sharedLab && subjectOf(id) === mine) continue;
+      next[id] = null;
+    }
+    const clearing = d[unit] === batch;
+    next[unit] = clearing ? null : batch;
+    // The lab's other faculty start on the same batch (change one of them to split the lab between them).
+    if (sharedLab && !clearing) {
+      for (const l of block.labs) if (l.unit !== unit && l.subjectId === mine && !next[l.unit]) next[l.unit] = batch;
+    }
     return next;
   });
 
@@ -109,11 +122,21 @@ export function LabPeriodBatches({ sectionId }: { sectionId: string }) {
             Divide the section into at least two batches above first; they then appear here.
           </p>
         )}
-        {blocks.map((b) => {
+        {blocks.map((b, i) => {
           const isEditing = editing === b.id;
+          const newSemester = i === 0 ? b.semester != null : blocks[i - 1].semester !== b.semester;
           const when = `${DAY_LABELS[b.day]} · ${b.from === b.to ? `Period ${b.from}` : `Periods ${b.from}-${b.to}`}`;
           return (
-            <div key={b.id} className={cn("rounded-lg border p-3", isEditing && "border-primary")}>
+            <div key={b.id} className="space-y-2">
+              {newSemester && b.semester != null && (
+                <div className="flex items-center gap-2 pt-2 first:pt-0">
+                  <p className="text-sm font-semibold">Semester {b.semester}</p>
+                  {b.semesterStatus === "CURRENT" && <Badge variant="approved" className="text-[10px]">Running</Badge>}
+                  {b.semesterStatus === "UPCOMING" && <Badge variant="outline" className="text-[10px]">Not started</Badge>}
+                  {b.semesterStatus === "ENDED" && <Badge variant="outline" className="text-[10px]">Ended</Badge>}
+                </div>
+              )}
+            <div className={cn("rounded-lg border p-3", isEditing && "border-primary")}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium">{when}</p>
                 {!isEditing ? (
@@ -135,7 +158,7 @@ export function LabPeriodBatches({ sectionId }: { sectionId: string }) {
                       {isEditing ? (
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {batches.map((batch) => (
-                            <button key={batch} type="button" onClick={() => pick(l.unit, batch)} aria-pressed={chosen === batch}
+                            <button key={batch} type="button" onClick={() => pick(b, l.unit, batch)} aria-pressed={chosen === batch}
                               className={cn("rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
                                 chosen === batch ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary")}>{batch}</button>
                           ))}
@@ -151,6 +174,7 @@ export function LabPeriodBatches({ sectionId }: { sectionId: string }) {
                   );
                 })}
               </div>
+            </div>
             </div>
           );
         })}

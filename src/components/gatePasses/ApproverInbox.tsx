@@ -62,7 +62,7 @@ export function ApproverInbox({ showDepartment }: { showDepartment: boolean }) {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold">{p.studentName} <span className="font-normal text-muted-foreground">({p.rollNumber})</span></p>
-                    <p className="text-xs text-muted-foreground">{p.department}, Year {p.year}, Section {p.section} - {dmy(p.passDate)}, {p.fromTime} to {p.toTime}</p>
+                    <p className="text-xs text-muted-foreground">{p.department}, Year {p.year}, Section {p.section} - {dmy(p.passDate)}, {p.fromTime} to {p.toTime}{p.periods?.length ? ` (Period${p.periods.length > 1 ? "s" : ""} ${p.periods.map((x) => x.period).join(", ")})` : ""}</p>
                   </div>
                   <GatePassStatusBadge status={p.status} expired={p.isExpired} />
                 </div>

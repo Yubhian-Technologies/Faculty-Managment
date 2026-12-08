@@ -27,7 +27,7 @@ export function MyPasses() {
           <Link href={`/student/gate-pass/${p.id}`} className="flex items-center justify-between gap-3 rounded-xl border bg-card p-4 hover:bg-muted/40">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{p.reason}</p>
-              <p className="text-xs text-muted-foreground">{dmy(p.passDate)}, {p.fromTime} to {p.toTime}{p.passNumber ? ` - ${p.passNumber}` : ""}</p>
+              <p className="text-xs text-muted-foreground">{dmy(p.passDate)}, {p.fromTime} to {p.toTime}{p.periods?.length ? ` (P${p.periods[0].period}${p.periods.length > 1 ? `-P${p.periods[p.periods.length - 1].period}` : ""})` : ""}{p.passNumber ? ` - ${p.passNumber}` : ""}</p>
             </div>
             <GatePassStatusBadge status={p.status} expired={p.isExpired} />
           </Link>

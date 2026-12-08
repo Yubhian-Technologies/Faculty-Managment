@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Banknote, CalendarClock, Download, Landmark, RefreshCw, Wallet, IndianRupee } from "lucide-react";
+import { AlertTriangle, CalendarClock, Download, Landmark, RefreshCw, Wallet, IndianRupee } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
@@ -19,13 +19,16 @@ const MODE: Record<string, string> = { CASH: "Cash", UPI: "UPI", BANK: "Bank Tra
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
 const lakh = (n: number) => (Math.abs(n) >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : Math.abs(n) >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : rupee(n));
 
-type DashData = Dash & { options?: { departments: string[]; years: number[] }; deptCodes?: Record<string, string> };
+type DashData = Dash & { options?: { departments: string[]; years: number[]; courses?: { key: string; name: string }[]; batchesByCourse?: Record<string, string[]> }; deptCodes?: Record<string, string>; kind?: "COLLEGE" | "HOD" | "INCHARGE" };
 
 // One colour per category, used for its card stripe, summary dot and matrix heading (identity, never status).
 const CAT_COLOR: Record<CategoryKey, string> = { "A-FR": "#0f766e", "A-NFR": "#1d4ed8", SPOT: "#c2410c", B: "#6d28d9" };
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
 
-export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear }: { collegeId: string; options: FeeOptions; academicYear: string; setAcademicYear: (y: string) => void }) {
+/** `mine`: the role-wise view (Principal / VP whole college, HOD their students, class in-charge their sections;
+ *  api/college/fees/dashboard/mine) - read only, no bank / fee-head split or online payments, HOD / in-charge rows by
+ *  section. Default: Accounts / College Office (api/college/fees/dashboard). */
+export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear, mine = false }: { collegeId: string; options: FeeOptions; academicYear: string; setAcademicYear: (y: string) => void; mine?: boolean }) {
   const [courseKey, setCourseKey] = useState("");
   const [batch, setBatch] = useState("");
   const [department, setDepartment] = useState("");
@@ -36,7 +39,7 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
   const [tick, setTick] = useState(0);
   // The Students With a Balance list's filter (a category chip, or a Branch x Category cell).
   const [pick, setPick] = useState<{ cat: CategoryKey | ""; branch: string }>({ cat: "", branch: "" });
-  const url = `/api/college/fees/dashboard?${new URLSearchParams({ academicYear, ...(courseKey ? { courseKey } : {}), ...(batch ? { batch } : {}), ...(department ? { department } : {}), ...(year ? { year } : {}) })}`;
+  const url = `/api/college/fees/dashboard${mine ? "/mine" : ""}?${new URLSearchParams({ academicYear, ...(courseKey ? { courseKey } : {}), ...(batch ? { batch } : {}), ...(department ? { department } : {}), ...(year ? { year } : {}) })}`;
 
   useEffect(() => {
     let live = true;
@@ -49,7 +52,10 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
   const reload = useCallback(() => { setLoading(true); setTick((n) => n + 1); }, []);
   const change = (f: () => void) => { setLoading(true); setPick({ cat: "", branch: "" }); f(); };
 
-  const batches = courseKey ? options.batchesByCourse[courseKey] ?? [] : [];
+  // The role-wise view offers only its own students' courses / batches.
+  const courseList = mine ? d?.options?.courses ?? [] : options.courses;
+  const batches = courseKey ? (mine ? d?.options?.batchesByCourse?.[courseKey] : options.batchesByCourse[courseKey]) ?? [] : [];
+  const bySection = mine && d?.kind !== undefined && d.kind !== "COLLEGE";
   const t = d?.totals;
   const collectedPct = t ? pct(t.collected, t.payable) : 0;
   const empty = !!d && d.totals.students === 0;
@@ -63,7 +69,7 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
         </div>
         <div className="min-w-[12rem] flex-1 space-y-1 sm:max-w-xs"><Label className="text-xs">Course</Label>
           <select className={selectClass} value={courseKey} onChange={(e) => change(() => { setCourseKey(e.target.value); setBatch(""); })}>
-            <option value="">All Courses</option>{options.courses.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}
+            <option value="">All Courses</option>{courseList.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}
           </select>
         </div>
         <div className="w-36 space-y-1"><Label className="text-xs">Batch</Label>
@@ -71,9 +77,9 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
             <option value="">All Batches</option>{batches.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>
         </div>
-        <div className="min-w-[12rem] flex-1 space-y-1 sm:max-w-xs"><Label className="text-xs">Branch</Label>
+        <div className="min-w-[12rem] flex-1 space-y-1 sm:max-w-xs"><Label className="text-xs">{bySection ? "Section" : "Branch"}</Label>
           <select className={selectClass} value={department} onChange={(e) => change(() => setDepartment(e.target.value))}>
-            <option value="">All Branches</option>{(d?.options?.departments ?? []).map((x) => <option key={x} value={x}>{x}</option>)}
+            <option value="">{bySection ? "All Sections" : "All Branches"}</option>{(d?.options?.departments ?? []).map((x) => <option key={x} value={x}>{x}</option>)}
           </select>
         </div>
         <div className="w-32 space-y-1"><Label className="text-xs">Year of Study</Label>
@@ -90,28 +96,36 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
         <p className="rounded-lg border bg-card py-10 text-center text-sm text-muted-foreground">No fees are raised for {academicYear} with these filters yet. Raise or import them on the Raise Fees or Import Previous tab.</p>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+          {/* Category cards first (CAT-A FR, CAT-A NFR, CAT-A SPOT, CAT-B MGT), then Total Fee, Overdue, Collected Today. */}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-7">
+            {CATEGORY_KEYS.map((k) => {
+              const r = d?.byCategory.find((x) => x.key === k);
+              const fr = k === "A-FR";
+              const p = r ? (fr ? pct(r.govtReceived, r.govtShare) : pct(r.collected, r.payable)) : 0;
+              return (
+                <Kpi key={k} icon={fr ? Landmark : Wallet} label={CATEGORY_GROUP[k]} href="#fee-categories" loading={loading && !d} error={error && !d}
+                  value={!d ? "-" : r ? lakh(fr ? r.govtShare : r.raised) : lakh(0)}
+                  meter={r ? [{ value: Math.min(100, p), color: CAT_COLOR[k] }] : undefined}
+                  sub={d && (!r ? "No students" : fr
+                    ? <><span className="block">Students: {r.students.toLocaleString("en-IN")}</span><span className="block">Government released: {lakh(r.govtReceived)}</span><span className="block">Pending: {lakh(Math.max(0, r.govtShare - r.govtReceived))}</span>{r.payable > 0 ? <span className="block">Students paid: {lakh(r.collected)} of {lakh(r.payable)}</span> : null}</>
+                    : <><span className="block">Students: {r.students.toLocaleString("en-IN")}</span><span className="block">Collected: {lakh(r.collected)} ({p}%)</span><span className="block">Balance: {lakh(r.balance)}</span></>)} />
+              );
+            })}
             <Kpi icon={IndianRupee} label="Total Fee" loading={loading && !d} error={error && !d} value={t ? lakh(t.raised) : "-"}
-              sub={t && <>{t.students.toLocaleString("en-IN")} students · Government (FR) {lakh(t.govtShare)} · Students {lakh(t.payable)}</>} />
-            <Kpi icon={Wallet} label="Fee Paid (Collected)" loading={loading && !d} error={error && !d} value={t ? lakh(t.collected) : "-"}
               meter={t ? [{ value: Math.min(100, collectedPct), color: "var(--primary)" }] : undefined}
-              sub={t && d && <>{collectedPct}% of {lakh(t.payable)} payable by students · {d.collections.year.count.toLocaleString("en-IN")} receipts</>} />
-            <Kpi icon={Banknote} label="Balance" loading={loading && !d} error={error && !d} value={t ? lakh(t.balance) : "-"}
-              sub={t && <>{t.yetToClear.toLocaleString("en-IN")} students yet to clear · {t.notStarted.toLocaleString("en-IN")} paid nothing</>} />
+              sub={t && d && <><span className="block">Students: {t.students.toLocaleString("en-IN")}</span><span className="block">Government (FR): {lakh(t.govtShare)}</span><span className="block">Students pay: {lakh(t.payable)}</span><span className="block">Collected: {lakh(t.collected)} ({collectedPct}%)</span><span className="block">Balance: {lakh(t.balance)}</span><span className="block">Receipts: {d.collections.year.count.toLocaleString("en-IN")}</span></>} />
             <Kpi icon={AlertTriangle} label="Overdue" tone={t && t.overdue > 0 ? "crit" : undefined} href="#fee-overdue-cat" loading={loading && !d} error={error && !d}
               value={t ? lakh(t.overdue) : "-"} sub={t && (d?.instalments.some((i) => !i.dueDate) && t.overdue === 0 ? <span className="text-amber-700">Due dates not set yet</span> : <>{t.overdueStudents.toLocaleString("en-IN")} students past a due date{t.permittedStudents ? <span className="block text-sky-700 dark:text-sky-400">{lakh(t.permitted)} more on fee permission ({t.permittedStudents.toLocaleString("en-IN")})</span> : null}</>)} />
-            <Kpi icon={Landmark} label="Government Share (FR)" loading={loading && !d} error={error && !d} value={t ? lakh(t.govtShare) : "-"}
-              sub={t && <>Received {lakh(t.govtReceived)} · Pending {lakh(Math.max(0, t.govtShare - t.govtReceived))}</>} />
             <Kpi icon={CalendarClock} label="Collected Today" loading={loading && !d} error={error && !d} value={d ? lakh(d.collections.today.amount) : "-"}
               sub={d && <>{d.collections.today.count} receipts · this month {lakh(d.collections.month.amount)}</>} />
           </div>
 
           {d && (
             <>
-              <SectionTitle title="By Category" sub="CAT-A (FR) · CAT-A (NFR) · CAT-A (SPOT) · CAT-B (MGT)" />
+              <div id="fee-categories" className="scroll-mt-24"><SectionTitle title="By Category" sub="CAT-A (FR) · CAT-A (NFR) · CAT-A (SPOT) · CAT-B (MGT)" /></div>
               <CategoryCards rows={d.byCategory} />
               <CategorySummary d={d} />
-              <BranchMatrix d={d} code={code} onPick={(branch, cat) => { setPick({ cat, branch }); jumpTo("fee-balances"); }} />
+              <BranchMatrix d={d} code={code} bySection={bySection} onPick={(branch, cat) => { setPick({ cat, branch }); jumpTo("fee-balances"); }} />
               <div className="grid gap-4 xl:grid-cols-2">
                 <WhoHasPaid rows={d.byCategory} />
                 <OverdueByCategory d={d} />
@@ -140,6 +154,7 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
                 </Panel>
               </div>
 
+              {!mine && <>
               <SectionTitle title="Expenditure Breakdown" sub="Allocation and Utilisation of Funds" />
               <div className="grid gap-4 xl:grid-cols-2">
                 <Panel title="Bank Account-wise Fee Collection" sub="Each Fee Head is Mapped to Its Designated Bank Account (As Configured in Setup).">
@@ -149,6 +164,7 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
                   <MoneyTable rows={d.byHead} first="Fee Head" />
                 </Panel>
               </div>
+              </>}
 
               <div className="grid gap-4 xl:grid-cols-2">
                 <Panel title="Instalments" sub="Per instalment, all students together">
@@ -169,7 +185,7 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
                     </table>
                   </div>
                 </Panel>
-                <Panel title="Online Payments" sub="CCAvenue payments for fees this year">
+                {!mine &&                 <Panel title="Online Payments" sub="CCAvenue payments for fees this year">
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <Stat label="Successful" value={d.online.success} sub={rupee(d.online.successAmount)} />
                     <Stat label="Failed / Cancelled" value={d.online.failed} />
@@ -177,7 +193,7 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
                     <Stat label="To Refund" value={d.online.needsRefund} tone={d.online.needsRefund ? "crit" : undefined} sub={d.online.refunded ? `${d.online.refunded} refunded` : undefined} />
                   </div>
                   {d.pendingConcessions > 0 && <p className="mt-3 text-xs text-muted-foreground"><Tag tone="warn">{d.pendingConcessions}</Tag> concession requests are waiting for the Management.</p>}
-                </Panel>
+                </Panel>}
               </div>
 
               <ClassAndDepartment d={d} academicYear={academicYear} />
@@ -228,7 +244,9 @@ function CategoryCards({ rows }: { rows: CategoryRow[] }) {
                   )}
                 </div>
                 <div className="h-1.5 rounded-full bg-muted"><div className="h-full rounded-full" style={{ width: `${Math.min(100, p)}%`, background: CAT_COLOR[k] }} /></div>
-                <p className="text-xs text-muted-foreground">{fr ? `Government ${p}% received · ${lakh(Math.max(0, r.govtShare - r.govtReceived))} pending` : `${p}% collected`}</p>
+                {fr
+                  ? <p className="text-xs text-muted-foreground">{`Government ${p}% received · ${lakh(Math.max(0, r.govtShare - r.govtReceived))} pending`}</p>
+                  : <p className="flex justify-between gap-2 text-xs text-muted-foreground"><span>{p}% collected</span><span>{lakh(r.balance)} pending</span></p>}
               </>
             ) : <p className="py-4 text-center text-xs text-muted-foreground">No fees in this category.</p>}
           </Card>
@@ -285,7 +303,7 @@ function CategorySummary({ d }: { d: DashData }) {
   );
 }
 
-function BranchMatrix({ d, code, onPick }: { d: DashData; code: (dept: string) => string; onPick: (branch: string, cat: CategoryKey | "") => void }) {
+function BranchMatrix({ d, code, onPick, bySection = false }: { d: DashData; code: (dept: string) => string; onPick: (branch: string, cat: CategoryKey | "") => void; bySection?: boolean }) {
   const [view, setView] = useState<"money" | "students" | "pct">("money");
   const cats = CATEGORY_KEYS.filter((k) => d.byCategory.some((r) => r.key === k));
   const cell = "px-3 py-2 text-right tabular-nums whitespace-nowrap";
@@ -305,7 +323,7 @@ function BranchMatrix({ d, code, onPick }: { d: DashData; code: (dept: string) =
   const totals = { cats: Object.fromEntries(cats.map((k) => [k, d.byBranch.reduce<BranchCell>((n, b) => { const c = b.cats[k]; if (c) { n.students += c.students; n.payable += c.payable; n.collected += c.collected; n.balance += c.balance; n.govt += c.govt; n.govtReceived += c.govtReceived ?? 0; } return n; }, { students: 0, payable: 0, collected: 0, balance: 0, govt: 0, govtReceived: 0 })])) as Record<CategoryKey, BranchCell>,
     total: d.byBranch.reduce<BranchCell>((n, b) => ({ students: n.students + b.total.students, payable: n.payable + b.total.payable, collected: n.collected + b.total.collected, balance: n.balance + b.total.balance, govt: n.govt + b.total.govt, govtReceived: n.govtReceived + (b.total.govtReceived ?? 0) }), { students: 0, payable: 0, collected: 0, balance: 0, govt: 0, govtReceived: 0 }) };
   return (
-    <Panel title="Branch × Category" sub="Branch-wise fee collected and balance fee details of each category. Click BALANCE to get the list.">
+    <Panel title={bySection ? "Section × Category" : "Branch × Category"} sub={`${bySection ? "Section" : "Branch"}-wise fee collected and balance fee details of each category. Click BALANCE to get the list.`}>
       <div className="mb-3 flex flex-wrap gap-1">
         {([["money", "Collected / Balance"], ["students", "Students"], ["pct", "Collected %"]] as const).map(([v, l]) => (
           <Button key={v} size="sm" variant={view === v ? "default" : "outline"} onClick={() => setView(v)}>{l}</Button>
@@ -331,13 +349,13 @@ function BranchMatrix({ d, code, onPick }: { d: DashData; code: (dept: string) =
             {d.byBranch.map((b) => (
               <tr key={b.key}>
                 <td className="px-3 py-2 whitespace-nowrap" title={b.label}>{code(b.label)}</td>
-                {cats.flatMap((k) => show(b.cats[k], k, b.key))}
+                {cats.map((k) => <Fragment key={k}>{show(b.cats[k], k, b.key)}</Fragment>)}
                 {show(b.total, "total", b.key).map((x, i) => <Fragment key={`tt${i}`}>{x}</Fragment>)}
               </tr>
             ))}
             <tr className="bg-muted/50 font-semibold">
               <td className="px-3 py-2">Total</td>
-              {cats.flatMap((k) => show(totals.cats[k], k, ""))}
+              {cats.map((k) => <Fragment key={k}>{show(totals.cats[k], k, "")}</Fragment>)}
               {show(totals.total, "total", "")}
             </tr>
           </tbody>

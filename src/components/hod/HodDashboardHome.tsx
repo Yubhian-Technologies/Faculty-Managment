@@ -223,13 +223,13 @@ export function HodDashboardHome() {
           value={students ? students.total.toLocaleString("en-IN") : "-"}
           sub={students ? (students.years.length > 1 ? students.years.map((y) => `${["I", "II", "III", "IV", "V"][y.year - 1] ?? y.year} ${y.count}`).join(" · ") : `${students.sections} section${students.sections === 1 ? "" : "s"}`) : undefined} />
         <Kpi icon={ClipboardCheck} label="Today's Student Attendance" onOpen={() => setDetail("students")} loading={day.isLoading} error={day.isError}
-          value={day.data?.students.pct == null ? <span className="text-base font-semibold text-muted-foreground">Not yet recorded</span> : day.data.students.pct.toFixed(1)} unit={day.data?.students.pct == null ? undefined : "%"}
+          value={day.data?.students.pct == null ? <span className="text-base font-semibold text-muted-foreground">{facultyHoliday ? "Holiday" : "Not yet recorded"}</span> : day.data.students.pct.toFixed(1)} unit={day.data?.students.pct == null ? undefined : "%"}
           meter={day.data?.students.pct != null ? [{ value: day.data.students.pct, color: day.data.students.pct < SHORT ? CRIT : "var(--primary)" }] : undefined}
-          sub={day.data?.students.pct != null ? `${day.data.students.absentAllDay} absent all day` : undefined} />
+          sub={day.data?.students.pct != null ? `${day.data.students.absentAllDay} absent all day` : facultyHoliday ? "Today is a holiday" : undefined} />
         <Kpi icon={CalendarDays} label="Today's Class Status" onOpen={() => setDetail("classes")} loading={day.isLoading} error={day.isError}
-          value={cls ? cls.posted : "-"} unit={cls ? ` / ${cls.due} posted` : undefined}
+          value={facultyHoliday ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : cls ? cls.posted : "-"} unit={cls && !facultyHoliday ? ` / ${cls.due} posted` : undefined}
           meter={cls && cls.due ? [{ value: (cls.posted / cls.due) * 100, color: GOOD }, { value: (dueOverdue / cls.due) * 100, color: CRIT }] : undefined}
-          sub={cls ? (dueOverdue ? <Tag tone="crit">{dueOverdue} overdue</Tag>
+          sub={facultyHoliday ? "Today is a holiday" : cls ? (dueOverdue ? <Tag tone="crit">{dueOverdue} overdue</Tag>
             // "Fully recorded" only once every period that has started is posted; before any is due, say so.
             : cls.due > 0 && cls.posted >= cls.due ? <Tag tone="good">Attendance Fully Recorded</Tag>
             : cls.due === 0 ? <Tag tone="info">None due yet</Tag>
@@ -317,7 +317,7 @@ export function HodDashboardHome() {
         <div className="grid gap-3.5 lg:grid-cols-[2fr_1fr]">
           <Panel id="classes" title="Today's Class Schedule" sub="Section-wise and Period-wise Schedule" href="/hod/attendance-reports" linkLabel="View Attendance Reports"
             loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
-            {cls && <ClassGrid data={cls} onMore={() => setDetail("classes")} />}
+            {cls && <ClassGrid data={cls} hodDetail onMore={() => setDetail("classes")} />}
           </Panel>
           <Panel id="by-section" title="Section-wise Student Attendance" sub="Today's Attendance – Ascending Order" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {day.data && (day.data.noClassReason ? (

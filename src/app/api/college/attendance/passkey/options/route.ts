@@ -18,8 +18,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Phone fingerprint / face unlock check-in is not turned on for your college." }, { status: 400 });
     }
     // A computer is sent straight to the phone's QR code (only the phone itself may sign - passkeyDevice.ts).
-    const body = (await readJsonBody(request).catch(() => ({}))) as { touchPoints?: unknown };
-    const kind = deviceKindOf(request.headers, body?.touchPoints);
+    const body = (await readJsonBody(request).catch(() => ({}))) as { touchPoints?: unknown; screenShort?: unknown };
+    const kind = deviceKindOf(request.headers, body?.touchPoints, body?.screenShort);
     return NextResponse.json(await authenticationOptions(db, session.collegeId, session.uid, request, kind));
   } catch (err) {
     return passkeyErrorResponse(err, "attendance/passkey/options POST");

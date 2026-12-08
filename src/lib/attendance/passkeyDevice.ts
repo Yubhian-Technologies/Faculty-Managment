@@ -21,17 +21,25 @@ export const REGISTER_ON_PHONE_MESSAGE =
   "Unable to register a computer for check-in. Open Vishnu People on the phone you carry every day and register it there.";
 
 /**
- * PHONE when the browser says it is a mobile device: Chromium's `Sec-CH-UA-Mobile: ?1`, a phone User-Agent, or
- * an Apple "desktop website" User-Agent (iPhone / iPad Safari send a Mac one) on a touch screen (`touchPoints`,
- * posted by the page - a Mac has none). Everything else - Mac, Windows, Linux, Android tablets - is a COMPUTER.
+ * PHONE when the browser says it is a mobile device: Chromium's `Sec-CH-UA-Mobile: ?1`, a phone User-Agent, or a
+ * phone asking for the DESKTOP SITE - iPhone / iPad Safari send a Mac User-Agent, Android Chrome a Linux one
+ * ("X11; Linux x86_64", `Sec-CH-UA-Mobile: ?0`) - recognised by its touch screen (`touchPoints`, posted by the page -
+ * a Mac has none) and, for Android / Linux, a phone-sized screen (`screenShort` = the screen's shorter side in CSS
+ * pixels, posted by the page; a tablet is 600+). Everything else - Mac, Windows, Linux, Chromebooks, Android
+ * tablets - is a COMPUTER.
  */
-export function deviceKindOf(headers: Headers, touchPoints?: unknown): DeviceKind {
+export const PHONE_SCREEN_MAX = 500;
+export function deviceKindOf(headers: Headers, touchPoints?: unknown, screenShort?: unknown): DeviceKind {
   if (headers.get("sec-ch-ua-mobile") === "?1") return "PHONE";
   const ua = headers.get("user-agent") ?? "";
   if (/iPhone|iPod/i.test(ua)) return "PHONE";
   if (/Android/i.test(ua) && /Mobile/i.test(ua)) return "PHONE";
   const touch = typeof touchPoints === "number" && Number.isFinite(touchPoints) ? touchPoints : 0;
   if (/Macintosh/i.test(ua) && touch > 1) return "PHONE";
+  // Android Chrome's "Desktop site": a Linux (not Chromebook) or Android browser, touch screen, phone-sized.
+  const short = typeof screenShort === "number" && Number.isFinite(screenShort) ? screenShort : 0;
+  const androidish = /Android/i.test(ua) || /"Android"/i.test(headers.get("sec-ch-ua-platform") ?? "") || (/Linux/i.test(ua) && !/CrOS/i.test(ua));
+  if (androidish && touch > 0 && short > 0 && short <= PHONE_SCREEN_MAX) return "PHONE";
   return "COMPUTER";
 }
 

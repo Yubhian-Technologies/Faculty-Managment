@@ -1,13 +1,22 @@
-import type { Firestore } from "firebase-admin/firestore";
+import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { GatePassError } from "./errors";
 import type { GatePassStore, UpdateOutcome } from "./ports";
 import { compactDate, formatPassNumber, holdsDayLock } from "./rules";
 import type { GatePass } from "./types";
 
+/**
+ * Writes a pass's attendance lock inside the store's own transaction (one blind write, no reads). Injected, so this module
+ * imports no attendance code: the implementation lives in lib/gatePassAttendance and is wired in wiring.ts.
+ */
+export interface AttendanceLockWriter {
+  set(tx: Transaction, collegeId: string, cover: { passId: string; passDate: string; studentId: string; periods: number[] }): void;
+}
+
 // Firestore version of the store.
 //   colleges/{c}/gatePasses/{id}                   the pass
 //   colleges/{c}/gatePassLocks/{studentId}__{date} exists while the student has a PENDING / APPROVED pass that day
 //   colleges/{c}/gatePassCounters/{YYYYMMDD}       { count } - last pass number given that day
+//   colleges/{c}/onDutyDays/{date}                 the attendance lock of an APPROVED pass, as source "gatepass:{id}" (via the writer)
 // Every list query uses equality / `in` / `array-contains` only (no orderBy), so no composite index is needed;
 // the caller sorts. ponytail: each list returns at most LIMIT documents, unordered - a student with over 200
 // passes (or a department with over 200 pending) would see an arbitrary 200. Add an indexed orderBy then.
@@ -20,7 +29,7 @@ const clean = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 const chunks = <T>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
-export function createFirestoreStore(db: Firestore): GatePassStore {
+export function createFirestoreStore(db: Firestore, lockWriter?: AttendanceLockWriter): GatePassStore {
   const col = (c: string, name: string) => db.collection("colleges").doc(c).collection(name);
   const passes = (c: string) => col(c, "gatePasses");
   const lockRef = (c: string, p: Pick<GatePass, "studentId" | "passDate">) => col(c, "gatePassLocks").doc(`${p.studentId}__${p.passDate}`);
@@ -73,7 +82,9 @@ export function createFirestoreStore(db: Firestore): GatePassStore {
         const snap = await tx.get(ref);
         if (!snap.exists) throw new GatePassError("NOT_FOUND", "Gate pass not found. It may have been deleted.");
         const current = snap.data() as GatePass;
-        const { next, assignPassNumber } = mutate(current);
+        const { next, assignPassNumber, lock } = mutate(current);
+        // A lock with nobody to write it would approve a pass and leave attendance unprotected: refuse the whole decision.
+        if (lock && !lockWriter) throw new Error("gate pass attendance lock writer is not configured");
         const saved: GatePass = { ...next, version: current.version + 1 };
         // Reads come before writes: the counter is read now, written below.
         if (assignPassNumber) {
@@ -84,6 +95,8 @@ export function createFirestoreStore(db: Firestore): GatePassStore {
         }
         tx.set(ref, clean(saved));
         if (!holdsDayLock(saved.status)) tx.delete(lockRef(collegeId, saved));
+        // The decision and its attendance lock commit together or not at all (one extra write, on the day's on-duty document).
+        if (lock && lockWriter) lockWriter.set(tx, collegeId, { passId: saved.id, passDate: saved.passDate, studentId: saved.studentId, periods: lock });
         return saved;
       });
     },

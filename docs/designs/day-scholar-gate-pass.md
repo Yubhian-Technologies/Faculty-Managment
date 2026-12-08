@@ -4,6 +4,13 @@
 *   **Status:** Draft
 *   **Date:** 2026-12-06
 
+> **Update (2026-12-07):** this design was written for a pass with no attendance effect and a
+> free time window. That has changed. A pass is now for a continuous stretch of the class's
+> **periods**, and while it is approved those periods are **locked Absent** on the student's
+> attendance (counted as missed, not changeable); if it is withdrawn or revoked part-way
+> through, the periods that have started stay locked Absent and the rest are released. Where this document says a pass never touches attendance or uses Leave At /
+> Valid Until, read the "Day Scholar Gate Pass" section of `CLAUDE.md` instead.
+
 --------------------------------------------------------------------------------
 
 ## Overview

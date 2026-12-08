@@ -14,10 +14,27 @@ export interface TheatreShow {
   startsAtMs: number;
   endsAtMs: number;
   rows: number;
+  /** Seats in the first row (A); also the width of any row without its own count. */
   seatsPerRow: number;
+  /** Seats in each row, A first (e.g. 12, 14, 12, 14 ...). Shows saved before this existed have none: every row then has `seatsPerRow`. */
+  rowSeats?: number[];
   blockedSeats: string[];
   maxSeatsPerStudent: number;
+  /** When scanning starts (epoch ms); absent on older shows. */
+  entryOpensAtMs?: number;
+  /** Students may cancel until this time (epoch ms); absent on older shows. */
+  cancelUntilMs?: number;
+  /** When food ordering opens (epoch ms); absent on older shows. */
+  foodOpensAtMs?: number;
+  /** False when no food is served at this show (absent = served). */
+  foodAvailable?: boolean;
+  /** Total minutes the show was pushed back (absent = on time), the start it was first set for, and the latest reason. */
+  delayedByMin?: number;
+  originalStartsAtMs?: number;
+  delayReason?: string;
   status: ShowStatus;
+  /** True when the show closed itself because every seat was taken (it reopens if a seat frees up); false once the admin sets a status. */
+  autoClosed?: boolean;
   bookedCount: number;
   createdByUid: string;
   createdByName: string;

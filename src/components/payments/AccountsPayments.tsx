@@ -28,7 +28,14 @@ export function AccountsPayments() {
   const [proxyConfigured, setProxyConfigured] = useState(false);
   useEffect(() => {
     fetch("/api/college/payments/colleges").then((r) => r.json() as Promise<{ colleges?: { id: string; name: string }[] }>)
-      .then((d) => { const list = d.colleges ?? []; setColleges(list); if (list.length === 1) setCollegeId(list[0].id); }).catch(() => setColleges([]));
+      .then((d) => {
+        const list = d.colleges ?? [];
+        setColleges(list);
+        // ?collegeId= (a link from the Accounts Dashboard) opens that college when it is one of theirs.
+        const asked = new URLSearchParams(window.location.search).get("collegeId") ?? "";
+        if (asked && list.some((c) => c.id === asked)) setCollegeId(asked);
+        else if (list.length === 1) setCollegeId(list[0].id);
+      }).catch(() => setColleges([]));
   }, []);
 
   return (
