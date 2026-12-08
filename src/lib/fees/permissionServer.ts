@@ -166,7 +166,7 @@ export async function grantPermission(db: Db, staff: Staff, body: Record<string,
     if (!snap.exists) throw new FeeError("Fee account not found. It may have been deleted.", 404);
     const a = snap.data() as StudentFeeAccount;
     if (!(await staff.canManage(a))) throw new FeeError("This student is not in your departments.", 403);
-    const checked = checkPermissionInput(body, { today, balance: a.balance, academicYear: a.academicYear });
+    const checked = checkPermissionInput(body, { today, balance: a.balance, academicYear: a.academicYear, extendAmount: defaultAmount(a, today) });
     if ("error" in checked) throw new FeeError(checked.error);
     const existing = currentPermission(await permissionsOfAccount(db, staff.collegeId, accountId, tx));
     const blocked = newPermissionBlocked(existing, a, today);
@@ -222,7 +222,9 @@ export async function updatePermission(db: Db, staff: Staff, id: string, body: R
     if (!a) throw new FeeError("Fee account not found. It may have been deleted.", 404);
     // A part already paid may keep its past date: dates are checked from the day the permission was given. What
     // is owed under it may grow up to the account's balance (plus what was already paid towards it).
-    const checked = checkPermissionInput(body, { today: istDay(p.createdAt), balance: a.balance + s.paidTowards, academicYear: p.academicYear });
+    // The type stays as given (cancel and give a new one to switch); an Extend Date keeps its amount - only the date moves.
+    if (body.kind !== p.kind) throw new FeeError("The permission type can't change. Cancel it and give a new one.", 409);
+    const checked = checkPermissionInput(body, { today: istDay(p.createdAt), balance: a.balance + s.paidTowards, academicYear: p.academicYear, ...(p.kind === "EXTEND" ? { extendAmount: p.amount } : {}) });
     if ("error" in checked) throw new FeeError(checked.error);
     const { input } = checked;
     if (input.amount < s.paidTowards) throw new FeeError(`Rs. ${s.paidTowards} is already paid towards this permission - the amount can't be less.`);
