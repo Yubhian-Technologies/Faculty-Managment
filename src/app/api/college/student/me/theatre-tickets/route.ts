@@ -29,7 +29,7 @@ export async function GET() {
       if (!show) continue;
       tickets.push({
         id: t.id, code: t.code, seatId: t.seatId, status: t.status, showId: t.showId,
-        movieName: show.movieName, posterUrl: show.posterUrl, startsAtMs: show.startsAtMs, endsAtMs: show.endsAtMs, cancelUntilMs: cancelDeadline(show),
+        movieName: show.movieName, posterUrl: show.posterUrl, startsAtMs: show.startsAtMs, endsAtMs: show.endsAtMs, cancelUntilMs: cancelDeadline(show), delayedByMin: show.delayedByMin ?? 0,
         showCancelled: show.status === "CANCELLED",
         canCancel: t.status === "ACTIVE" && show.status !== "CANCELLED" && canCancelTicket(show, now),
         canOrderFood: t.status !== "CANCELLED" && foodWindowOpen(show, now),

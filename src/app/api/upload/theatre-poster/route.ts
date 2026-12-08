@@ -7,8 +7,8 @@ import { getAdminStorage } from "@/lib/firebase/admin";
 import { imageKind, imageSize } from "@/lib/midBank/imageSize";
 import { THEATRE_WRITE_ROLES, theatreError } from "@/lib/theatre/http";
 
-// A movie poster for a show. Real PNG / JPEG bytes only (the claimed type is not trusted), <= 2 MB.
-const MAX_BYTES = 2 * 1024 * 1024;
+// A movie poster for a show. Real PNG / JPEG bytes only (the claimed type is not trusted), <= 10 MB.
+const MAX_BYTES = 10 * 1024 * 1024;
 
 export async function POST(request: Request) {
   try {
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     if (!file || typeof file === "string") return NextResponse.json({ error: "Select a poster image." }, { status: 400 });
     const buffer = Buffer.from(await file.arrayBuffer());
     if (buffer.byteLength === 0) return NextResponse.json({ error: "The image is empty." }, { status: 400 });
-    if (buffer.byteLength > MAX_BYTES) return NextResponse.json({ error: "The poster must be 2 MB or smaller." }, { status: 400 });
+    if (buffer.byteLength > MAX_BYTES) return NextResponse.json({ error: "The poster must be 10 MB or smaller." }, { status: 400 });
     const kind = imageKind(buffer);
     if (!kind) return NextResponse.json({ error: "Only PNG or JPEG images are accepted." }, { status: 400 });
     if (!imageSize(buffer)) return NextResponse.json({ error: "Unable to read the image." }, { status: 400 });

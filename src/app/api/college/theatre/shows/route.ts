@@ -6,14 +6,15 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { cleanShowInput } from "@/lib/theatre/rules";
-import { createShow, theatreCol } from "@/lib/theatre/server";
+import { createShow, theatreCol, withBookedCounts } from "@/lib/theatre/server";
 import { THEATRE_READ_ROLES, THEATRE_WRITE_ROLES, actorNameOf, theatreError } from "@/lib/theatre/http";
 
 export async function GET() {
   try {
     const session = await requireCollegeMember(...THEATRE_READ_ROLES);
     const snap = await theatreCol(getAdminDb(), session.collegeId, "theatreShows").orderBy("startsAtMs", "desc").limit(200).get();
-    return NextResponse.json({ shows: snap.docs.map((d) => ({ ...d.data(), id: d.id })) });
+    const shows = await withBookedCounts(getAdminDb(), session.collegeId, snap.docs.map((d) => ({ ...(d.data() as Record<string, unknown>), id: d.id })));
+    return NextResponse.json({ shows });
   } catch (err) {
     return theatreError(err, "college/theatre/shows GET");
   }
