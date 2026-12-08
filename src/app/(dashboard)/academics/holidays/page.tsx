@@ -411,7 +411,7 @@ export default function AcademicsHolidaysPage() {
       />
 
       {tab === "VIEW" ? (
-        <HolidaySheet holidays={holidays} year={sheetYear} onYearChange={setSheetYear} forStaff />
+        <HolidaySheet holidays={holidays} year={sheetYear} onYearChange={setSheetYear} forStaff canEditNote={!viewOnly} />
       ) : (
       <>
       <Card>

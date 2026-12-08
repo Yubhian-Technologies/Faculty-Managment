@@ -29,7 +29,6 @@ export function PassView({ id }: { id: string }) {
   if (isLoading) return <p className="text-sm text-muted-foreground" aria-busy="true">Loading gate pass...</p>;
   if (error || !pass) return <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">{error instanceof Error ? error.message : "Gate pass not found. It may have been deleted."}</p>;
 
-  const open = pass.status === "PENDING" || pass.status === "APPROVED";
   const notValid = pass.isValidNow
     ? null
     : pass.status !== "APPROVED" ? (pass.status === "PENDING" ? "Waiting for approval" : pass.status === "REJECTED" ? "Rejected" : pass.status === "REVOKED" ? "Revoked" : "Cancelled")
@@ -69,6 +68,7 @@ export function PassView({ id }: { id: string }) {
         <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
           <dt className="text-muted-foreground">Date</dt><dd className="font-medium">{dmy(pass.passDate)}</dd>
           <dt className="text-muted-foreground">Valid</dt><dd className="font-medium">{pass.fromTime} to {pass.toTime}</dd>
+          {!!pass.periods?.length && (<><dt className="text-muted-foreground">Periods</dt><dd className="font-medium">{pass.periods.length === 1 ? `Period ${pass.periods[0].period}` : `Periods ${pass.periods[0].period} to ${pass.periods[pass.periods.length - 1].period}`}</dd></>)}
           <dt className="text-muted-foreground">Reason</dt><dd className="font-medium">{pass.reason}</dd>
           <dt className="text-muted-foreground">Status</dt><dd><GatePassStatusBadge status={pass.status} expired={pass.isExpired} /></dd>
           {pass.status === "APPROVED" && pass.passNumber && (<><dt className="text-muted-foreground">Pass No</dt><dd className="font-mono text-base font-bold">{pass.passNumber}</dd></>)}
@@ -79,7 +79,14 @@ export function PassView({ id }: { id: string }) {
         <p className="rounded-lg bg-muted py-2 text-center font-mono text-2xl tabular-nums" aria-label="Current time in IST">{clockText(now)}</p>
       </div>
 
-      {open && !pass.isExpired && <Button variant="outline" className="w-full" onClick={cancel}>Cancel Gate Pass</Button>}
+      {pass.canWithdraw && <Button variant="outline" className="w-full" onClick={cancel}>{pass.status === "APPROVED" ? "Withdraw Gate Pass" : "Cancel Gate Pass"}</Button>}
+      {pass.status === "APPROVED" && !!pass.periods?.length && (
+        <p className="text-center text-xs text-muted-foreground">
+          {pass.canWithdraw
+            ? "Withdrawing part-way through frees the periods that have not started. Periods already started stay marked absent."
+            : "This pass is over. Its periods stay marked absent."}
+        </p>
+      )}
     </div>
   );
 }

@@ -3,41 +3,39 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
+import { nextPick } from "@/lib/gatePasses/pick";
 import { REASON_MAX } from "@/lib/gatePasses/rules";
+import type { GatePassPeriodChoice } from "@/lib/gatePasses/types";
 import { raisePass } from "./api";
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-
-/** Leave At = now, Valid Until = two hours later (never past 23:59). */
-function defaults() {
-  const now = new Date();
-  const end = new Date(now.getTime() + 2 * 3_600_000);
-  return { from: hhmm(now), to: end.getDate() !== now.getDate() ? "23:59" : hhmm(end) };
-}
-
-export function RequestForm({ onRaised }: { onRaised?: (id: string) => void }) {
+export function RequestForm({ periods, onRaised }: { periods: GatePassPeriodChoice[]; onRaised?: (id: string) => void }) {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
-  const [{ from, to }, setTimes] = useState(defaults);
+  const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
+
+  // A period that has started since the page loaded can no longer be given away, so it drops out of the pick.
+  const started = new Set(periods.filter((p) => p.started).map((p) => p.period));
+  const chosen = picked.filter((n) => !started.has(n));
+  const first = periods.find((p) => p.period === chosen[0]);
+  const last = periods.find((p) => p.period === chosen[chosen.length - 1]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      const pass = await raisePass({ reason, fromTime: from, toTime: to });
+      const pass = await raisePass({ reason, periods: chosen });
       toast({ title: "Gate pass requested." });
       setReason("");
+      setPicked([]);
       await queryClient.invalidateQueries({ queryKey: ["gate-passes"] });
       onRaised?.(pass.id);
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to raise the gate pass." });
-      await queryClient.invalidateQueries({ queryKey: ["gate-passes", "status"] }); // the reason may now be on screen instead of the form
+      await queryClient.invalidateQueries({ queryKey: ["gate-passes", "status"] }); // a period may have started, or the reason may now be on screen instead of the form
     } finally {
       setBusy(false);
     }
@@ -46,23 +44,42 @@ export function RequestForm({ onRaised }: { onRaised?: (id: string) => void }) {
   return (
     <form onSubmit={submit} className="space-y-4 rounded-xl border bg-card p-4 sm:p-6">
       <p className="text-sm text-muted-foreground">
-        For Day Scholars leaving college today. Your HOD, class in-charge or mentor decides. Show the approved pass at the gate. A gate pass does not give you attendance for the periods you miss.
+        For Day Scholars leaving college today. Pick the periods you will be out for - one continuous stretch, and only periods that have not started.
+        Your HOD, class in-charge or mentor decides. Once approved, those periods are marked absent and cannot be changed. If you withdraw the pass (or it is revoked) part-way through, the periods that have already started stay absent and the rest are released.
       </p>
       <div className="space-y-1.5">
         <Label htmlFor="gp-reason">Reason</Label>
         <Textarea id="gp-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={REASON_MAX} rows={3} required />
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="gp-from">Leave At</Label>
-          <Input id="gp-from" type="time" value={from} onChange={(e) => setTimes((t) => ({ ...t, from: e.target.value }))} required />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="gp-to">Valid Until</Label>
-          <Input id="gp-to" type="time" value={to} onChange={(e) => setTimes((t) => ({ ...t, to: e.target.value }))} required />
-        </div>
-      </div>
-      <Button type="submit" disabled={busy || reason.trim().length < 3}>{busy ? "Requesting..." : "Request Gate Pass"}</Button>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Periods</legend>
+        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="Today's periods">
+          {periods.map((p) => {
+            const on = chosen.includes(p.period);
+            return (
+              <li key={p.period}>
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={on}
+                  disabled={p.started}
+                  onClick={() => setPicked(nextPick(chosen, p.period))}
+                  className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors ${on ? "border-primary bg-primary/10 font-medium" : "bg-background hover:bg-muted/50"} ${p.started ? "cursor-not-allowed opacity-50" : ""}`}
+                >
+                  <span>Period {p.period}</span>
+                  <span className="text-muted-foreground tabular-nums">{p.startTime} - {p.endTime}{p.started ? " (started)" : ""}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="text-sm" aria-live="polite">
+          {first && last
+            ? <>Out from <strong>{first.startTime}</strong> to <strong>{last.endTime}</strong> ({chosen.length === 1 ? `Period ${chosen[0]}` : `Periods ${chosen[0]} to ${chosen[chosen.length - 1]}`}).</>
+            : <span className="text-muted-foreground">No period picked yet.</span>}
+        </p>
+      </fieldset>
+      <Button type="submit" disabled={busy || reason.trim().length < 3 || chosen.length === 0}>{busy ? "Requesting..." : "Request Gate Pass"}</Button>
     </form>
   );
 }

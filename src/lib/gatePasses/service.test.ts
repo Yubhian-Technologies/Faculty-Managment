@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GatePassError } from "./errors";
 import { FixedClock, MemoryDirectory, MemoryGatePassStore, RecordingAudit, RecordingNotifier } from "./memoryStore";
 import type { GatePassDeps } from "./ports";
-import { canRaisePass, getPass, listForDepartment, listInbox, listMine, requestBlocker, toView } from "./queries";
+import { canRaisePass, getPass, listForDepartment, listInbox, listMine, requestBlocker, requestState, toView } from "./queries";
 import { createPass, decide } from "./service";
 import type { ActingUser, StudentView } from "./types";
 
-// 2026-12-07 at the given IST time
+// 2026-12-07 at the given IST time. The class has eight periods (see DEFAULT_PERIODS): 09:00 09:50 10:40 11:30 | 13:00 13:50 14:40 15:30.
+// The clock below is 10:30, so periods 1 and 2 have started and period 3 (10:40) has not.
 const ist = (h: number, m: number) => new Date(Date.UTC(2026, 11, 7, h, m) - 330 * 60_000);
 const C = "college1";
 
@@ -14,7 +15,7 @@ const student = (over: Partial<StudentView> = {}): StudentView => ({
   id: "s1", uid: "stu1", name: "A Student", rollNumber: "R1", department: "CSE", year: 2, section: "A", status: "REGULAR", mentorUid: "mentor1", ...over,
 });
 const user = (uid: string, roles: string[] = ["PANEL_MEMBER"]): ActingUser => ({ uid, name: `Name ${uid}`, collegeId: C, roles });
-const body = { reason: "Family emergency", fromTime: "10:30", toTime: "13:00" };
+const body = { reason: "Family emergency", periods: [3, 4] }; // 10:40 - 12:20
 const code = async (run: () => Promise<unknown>) => { try { await run(); return null; } catch (e) { return e instanceof GatePassError ? e.code : "OTHER"; } };
 
 let store: MemoryGatePassStore, directory: MemoryDirectory, notifier: RecordingNotifier, audit: RecordingAudit, clock: FixedClock, deps: GatePassDeps;
@@ -39,6 +40,8 @@ describe("createPass", () => {
   it("saves a PENDING pass for today with the class in-charge and mentor as approvers, and tells all three kinds of approver", async () => {
     const p = await raise();
     expect(p).toMatchObject({ status: "PENDING", passDate: "2026-12-07", department: "CSE", approverUids: ["inch1", "mentor1"], version: 1 });
+    expect(p).toMatchObject({ fromTime: "10:40", toTime: "12:20", periods: [{ period: 3, startTime: "10:40", endTime: "11:30" }, { period: 4, startTime: "11:30", endTime: "12:20" }] });
+    expect(store.attendanceLocks.size).toBe(0); // nothing is locked until it is approved
     expect(await store.get(C, p.id)).not.toBeNull();
     expect(notifier.raised[0].recipients).toEqual([
       { uid: "hod1", capacity: "HOD" }, { uid: "inch1", capacity: "CLASS_INCHARGE" }, { uid: "mentor1", capacity: "MENTOR" },
@@ -59,12 +62,30 @@ describe("createPass", () => {
     expect(store.passes.size).toBe(0);
   });
 
-  it("refuses a day that is not a class day and a bad window", async () => {
+  it("refuses a day that is not a class day and a bad pick", async () => {
     directory.data.classDay = false;
     expect(await code(raise)).toBe("INVALID");
     directory.data.classDay = true;
-    expect(await code(() => createPass(deps, user("stu1", ["STUDENT"]), { ...body, fromTime: "13:00", toTime: "12:00" }))).toBe("INVALID");
-    expect(await code(() => createPass(deps, user("stu1", ["STUDENT"]), { reason: "x", fromTime: "10:30", toTime: "13:00" }))).toBe("INVALID");
+    const as = (b: unknown) => createPass(deps, user("stu1", ["STUDENT"]), b);
+    expect(await code(() => as({ ...body, periods: [3, 5] }))).toBe("INVALID"); // not continuous
+    expect(await code(() => as({ ...body, periods: [2, 3] }))).toBe("INVALID"); // period 2 started at 09:50
+    expect(await code(() => as({ ...body, periods: [9] }))).toBe("INVALID"); // not a period of this class
+    expect(await code(() => as({ ...body, periods: [] }))).toBe("INVALID");
+    expect(await code(() => as({ reason: "x", periods: [3] }))).toBe("INVALID");
+    expect(store.passes.size).toBe(0);
+  });
+
+  it("is refused when the class has no period timings", async () => {
+    directory.data.periods = null;
+    expect(await code(raise)).toBe("INVALID");
+    expect(store.passes.size).toBe(0);
+  });
+
+  it("takes a later stretch across the break, and a single period", async () => {
+    const p = await createPass(deps, user("stu1", ["STUDENT"]), { ...body, periods: [4, 5] });
+    expect(p).toMatchObject({ fromTime: "11:30", toTime: "13:50" });
+    await decide(deps, user("stu1", ["STUDENT"]), p.id, { action: "CANCEL" });
+    expect(await createPass(deps, user("stu1", ["STUDENT"]), { ...body, periods: [8] })).toMatchObject({ fromTime: "15:30", toTime: "16:20" });
   });
 
   it("routes to the HOD only when there is no mentor and no class in-charge", async () => {
@@ -150,12 +171,21 @@ describe("decide", () => {
     expect(await code(() => getPass({ store, directory }, user("stranger"), p.id))).toBe("NOT_FOUND");
   });
 
-  it("refuses to approve or reject once the window has passed (cancel and revoke stay open)", async () => {
+  it("refuses to approve or reject once the first period has started (a waiting request can still be cancelled)", async () => {
     const p = await raise();
-    clock.at = ist(13, 1);
+    clock.at = ist(10, 40); // period 3 begins
     expect(await code(() => decide(deps, user("mentor1"), p.id, { action: "APPROVE" }))).toBe("EXPIRED");
     expect(await code(() => decide(deps, user("mentor1"), p.id, { action: "REJECT", remark: "Too late" }))).toBe("EXPIRED");
+    expect(await listInbox({ store, directory }, user("mentor1"), clock.now())).toEqual([]); // no longer waiting for anyone
+    expect(store.attendanceLocks.size).toBe(0);
     expect(await code(() => decide(deps, user("stu1", ["STUDENT"]), p.id, { action: "CANCEL" }))).toBeNull();
+    expect(await code(() => createPass(deps, user("stu1", ["STUDENT"]), { ...body, periods: [5] }))).toBeNull(); // the day is free again (period 5 is still ahead)
+  });
+
+  it("can still approve one minute before the first period", async () => {
+    const p = await raise();
+    clock.at = ist(10, 39);
+    expect((await decide(deps, user("mentor1"), p.id, { action: "APPROVE" })).status).toBe("APPROVED");
   });
 
   it("hands out pass numbers in order and writes one audit entry per action", async () => {
@@ -184,6 +214,9 @@ describe("queries", () => {
     expect(view).toMatchObject({ isValidNow: true, isExpired: false, status: "APPROVED" });
     expect(view).not.toHaveProperty("approverUids");
     expect(toView(approved, ist(13, 1))).toMatchObject({ isValidNow: false, isExpired: true });
+    expect(toView(approved, ist(10, 39))).toMatchObject({ canWithdraw: true });
+    expect(toView(approved, ist(10, 40))).toMatchObject({ canWithdraw: true, isValidNow: true }); // part-way through
+    expect(toView(approved, ist(12, 21))).toMatchObject({ canWithdraw: false, isExpired: true });
   });
 
   it("gives an HOD the department's recent passes of every status, and refuses anyone else", async () => {
@@ -194,13 +227,106 @@ describe("queries", () => {
   });
 });
 
-describe("review fixes", () => {
-  it("refuses a window that ends after the college end time", async () => {
-    directory.data.endTime = "16:30";
-    expect(await code(() => createPass(deps, user("stu1", ["STUDENT"]), { ...body, toTime: "16:31" }))).toBe("INVALID");
-    expect((await createPass(deps, user("stu1", ["STUDENT"]), { ...body, toTime: "16:30" })).status).toBe("PENDING");
+describe("attendance lock", () => {
+  const student1 = user("stu1", ["STUDENT"]);
+
+  it("locks exactly the picked periods when a pass is approved, whoever approves it", async () => {
+    const p = await raise();
+    await decide(deps, user("mentor1"), p.id, { action: "APPROVE" });
+    expect(store.attendanceLocks.get(p.id)).toEqual([3, 4]);
   });
 
+  it("locks nothing for a rejection, and nothing while a request is only waiting", async () => {
+    const p = await raise();
+    expect(store.attendanceLocks.size).toBe(0);
+    await decide(deps, user("mentor1"), p.id, { action: "REJECT", remark: "Exam today" });
+    expect(store.attendanceLocks.size).toBe(0);
+  });
+
+  it("unlocks when the student withdraws an approved pass before the first period starts", async () => {
+    const p = await raise();
+    await decide(deps, user("mentor1"), p.id, { action: "APPROVE" });
+    clock.at = ist(10, 39);
+    expect((await decide(deps, student1, p.id, { action: "CANCEL" })).status).toBe("CANCELLED");
+    expect(store.attendanceLocks.has(p.id)).toBe(false);
+    expect(await code(raise)).toBeNull(); // and the day is free for a new pass
+  });
+
+  it("a withdrawal in period 2 of a 4-period pass keeps periods 1-2 locked Absent and frees periods 3-4 (student withdraws)", async () => {
+    const p = await createPass(deps, student1, { ...body, periods: [3, 4, 5, 6] }); // 10:40, 11:30, 13:00, 13:50
+    await decide(deps, user("mentor1"), p.id, { action: "APPROVE" });
+    expect(store.attendanceLocks.get(p.id)).toEqual([3, 4, 5, 6]);
+    clock.at = ist(11, 40); // the pass's 2nd period (period 4) is under way
+    expect((await decide(deps, student1, p.id, { action: "CANCEL" })).status).toBe("CANCELLED");
+    expect(store.attendanceLocks.get(p.id)).toEqual([3, 4]);
+    expect(await code(() => createPass(deps, student1, { ...body, periods: [5] }))).toBeNull(); // the day is free for a new pass
+  });
+
+  it("a 3-period pass withdrawn during its first period keeps only that period locked and frees the other two", async () => {
+    const p = await createPass(deps, student1, { ...body, periods: [3, 4, 5] }); // 10:40, 11:30, 13:00
+    await decide(deps, user("mentor1"), p.id, { action: "APPROVE" });
+    expect(store.attendanceLocks.get(p.id)).toEqual([3, 4, 5]);
+    clock.at = ist(10, 50); // period 3 is under way
+    await decide(deps, student1, p.id, { action: "CANCEL" });
+    expect(store.attendanceLocks.get(p.id)).toEqual([3]);
+  });
+
+  it("the same when the HOD, in-charge or mentor revokes in period 2", async () => {
+    for (const [approver, roles] of [["hod1", ["HOD"]], ["inch1", ["PANEL_MEMBER"]], ["mentor1", ["PANEL_MEMBER"]]] as const) {
+      clock.at = ist(10, 30);
+      const p = await createPass(deps, student1, { ...body, periods: [3, 4, 5, 6] });
+      await decide(deps, user("mentor1"), p.id, { action: "APPROVE" });
+      clock.at = ist(11, 40);
+      await decide(deps, user(approver, [...roles]), p.id, { action: "REVOKE", remark: "Called back" });
+      expect(store.attendanceLocks.get(p.id), approver).toEqual([3, 4]);
+    }
+  });
+
+  it("closing a pass after it is over changes nothing: every period stays locked", async () => {
+    const p = await raise();
+    await decide(deps, user("mentor1"), p.id, { action: "APPROVE" });
+    clock.at = ist(12, 21); // periods 3-4 ended at 12:20
+    expect(await code(() => decide(deps, student1, p.id, { action: "CANCEL" }))).toBeNull(); // closing a finished pass for the record is allowed (old rule)
+    expect(store.attendanceLocks.get(p.id)).toEqual([3, 4]); // and both periods stay locked
+  });
+
+  it("lets an approver revoke before the first period: every period is released", async () => {
+    const p = await raise();
+    await decide(deps, user("mentor1"), p.id, { action: "APPROVE" });
+    clock.at = ist(10, 35);
+    await decide(deps, user("inch1"), p.id, { action: "REVOKE", remark: "Changed plan" });
+    expect(store.attendanceLocks.has(p.id)).toBe(false);
+  });
+
+  it("on a later revoke, keeps the periods that have started locked and releases the rest", async () => {
+    const p = await createPass(deps, student1, { ...body, periods: [3, 4, 5] }); // 10:40, 11:30, 13:00
+    await decide(deps, user("mentor1"), p.id, { action: "APPROVE" });
+    expect(store.attendanceLocks.get(p.id)).toEqual([3, 4, 5]);
+    clock.at = ist(11, 35); // periods 3 and 4 are under way or done; 5 has not started
+    expect((await decide(deps, user("inch1"), p.id, { action: "REVOKE", remark: "Parent called" })).status).toBe("REVOKED");
+    expect(store.attendanceLocks.get(p.id)).toEqual([3, 4]);
+  });
+
+  it("never touches attendance for an older time-only pass", async () => {
+    await store.create(C, {
+      id: "legacy", collegeId: C, studentId: "s1", studentUid: "stu1", studentName: "A Student", rollNumber: "R1", department: "CSE", year: 2, section: "A",
+      reason: "Old pass", passDate: "2026-12-07", fromTime: "10:30", toTime: "13:00", status: "PENDING", approverUids: ["mentor1"], mentorUid: "mentor1",
+      history: [], version: 1, createdAt: clock.now().toISOString(), updatedAt: clock.now().toISOString(),
+    });
+    expect((await decide(deps, user("mentor1"), "legacy", { action: "APPROVE" })).status).toBe("APPROVED");
+    expect(store.attendanceLocks.size).toBe(0);
+    expect((await decide(deps, student1, "legacy", { action: "CANCEL" })).status).toBe("CANCELLED"); // the old withdraw rule
+  });
+
+  it("puts the periods in the audit entry, still without the reason", async () => {
+    const p = await raise();
+    await decide(deps, user("mentor1"), p.id, { action: "APPROVE" });
+    expect(audit.entries.at(-1)?.details).toMatchObject({ periods: [3, 4], fromTime: "10:40", toTime: "12:20" });
+    expect(JSON.stringify(audit.entries)).not.toContain("Family emergency");
+  });
+});
+
+describe("review fixes", () => {
   it("lets an approver revoke or cancel a pass after its window, but not decide one", async () => {
     const a = await raise();
     await decide(deps, user("mentor1"), a.id, { action: "APPROVE" });
@@ -232,9 +358,25 @@ describe("review fixes", () => {
 describe("requestBlocker (why the form isn't shown)", () => {
   const blocker = (u = "stu1") => requestBlocker({ store, directory }, user(u, ["STUDENT"]), clock.now());
 
-  it("is null on a class day, inside college hours, with nothing open and an approver", async () => {
-    directory.data.endTime = "16:30";
+  const state = (u = "stu1") => requestState({ store, directory }, user(u, ["STUDENT"]), clock.now());
+
+  it("is null on a class day, with a period still ahead, nothing open and an approver", async () => {
     expect(await blocker()).toBeNull();
+  });
+
+  it("lists every period of the class, flagging the ones that have already started", async () => {
+    const { blocker: b, periods } = await state();
+    expect(b).toBeNull();
+    expect(periods).toHaveLength(8);
+    expect(periods.map((p) => p.started)).toEqual([true, true, false, false, false, false, false, false]); // now = 10:30
+    expect(periods[2]).toMatchObject({ period: 3, startTime: "10:40", endTime: "11:30", started: false });
+    clock.at = ist(10, 40);
+    expect((await state()).periods.map((p) => p.started)).toEqual([true, true, true, false, false, false, false, false]); // 10:40 = started
+  });
+
+  it("offers no periods while blocked", async () => {
+    directory.data.classDay = false;
+    expect((await state()).periods).toEqual([]);
   });
 
   it("says why, with a code, for each case - and the same case createPass refuses", async () => {
@@ -242,9 +384,14 @@ describe("requestBlocker (why the form isn't shown)", () => {
     expect((await blocker())?.code).toBe("NO_CLASS_DAY");
     directory.data.classDay = true;
 
-    directory.data.endTime = "10:30"; // closing time reached
+    clock.at = ist(15, 30); // the last period (15:30) has started: nothing is left to take a pass for
     expect((await blocker())?.code).toBe("AFTER_HOURS");
-    directory.data.endTime = "16:30";
+    clock.at = ist(10, 30);
+
+    directory.data.periods = null;
+    expect((await blocker())?.code).toBe("NO_TIMING");
+    expect(await code(raise)).toBe("INVALID");
+    directory.data.periods = undefined;
 
     expect((await blocker("nobody"))?.code).toBe("NOT_LINKED");
 
