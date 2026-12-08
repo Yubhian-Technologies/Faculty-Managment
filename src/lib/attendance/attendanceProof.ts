@@ -41,6 +41,7 @@ export interface AttendanceProofBody {
   passkey?: unknown;
   /** `navigator.maxTouchPoints` of the page - tells an iPhone / iPad asking for the desktop site from a Mac (passkeyDevice.ts). */
   touchPoints?: unknown;
+  screenShort?: unknown;
 }
 
 export type AttendanceProofEvidence =
@@ -106,7 +107,7 @@ export async function verifyAttendanceProof(
     const loc = locationProblem();
     if (loc) return loc;
     // Only the registered phone itself may sign - not a laptop's synced copy of its passkey.
-    const deviceKind = deviceKindOf(request.headers, body.touchPoints);
+    const deviceKind = deviceKindOf(request.headers, body.touchPoints, body.screenShort);
     const route = passkeyRouteOf((body.passkey as { authenticatorAttachment?: unknown } | null)?.authenticatorAttachment, deviceKind);
     if (!route) return { ok: false, status: 403, error: COMPUTER_COPY_MESSAGE };
     try {

@@ -37,12 +37,19 @@ function touchPoints(): number {
   return typeof navigator === "undefined" ? 0 : navigator.maxTouchPoints ?? 0;
 }
 
+/** The screen's shorter side in CSS pixels - with touchPoints, tells an Android phone on the "Desktop site" (which
+ *  sends a Linux User-Agent) from a laptop or tablet (passkeyDevice.ts). */
+function screenShort(): number {
+  return typeof screen === "undefined" ? 0 : Math.min(screen.width || 0, screen.height || 0);
+}
+
 /** Best guess for the hint shown before the prompt; the server decides. */
 function looksLikeComputer(): boolean {
   if (typeof navigator === "undefined") return false;
   const ua = navigator.userAgent;
   if (/iPhone|iPod/i.test(ua) || (/Android/i.test(ua) && /Mobile/i.test(ua))) return false;
-  return !(/Macintosh/i.test(ua) && touchPoints() > 1);
+  if (/Macintosh/i.test(ua) && touchPoints() > 1) return false;
+  return !((/Android|Linux/i.test(ua) && !/CrOS/i.test(ua)) && touchPoints() > 0 && screenShort() > 0 && screenShort() <= 500);
 }
 
 function webauthnMessage(err: unknown): string {
@@ -132,7 +139,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
     setStage("working");
     try {
       const optRes = await fetch("/api/college/attendance/passkey/register", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step: "options", touchPoints: touchPoints() }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step: "options", touchPoints: touchPoints(), screenShort: screenShort() }),
       });
       const options = await optRes.json();
       if (!optRes.ok) return fail(options.error ?? "Unable to register this phone.");
@@ -155,7 +162,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
     setStage("working");
     try {
       const optRes = await fetch("/api/college/attendance/passkey/options", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ touchPoints: touchPoints() }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ touchPoints: touchPoints(), screenShort: screenShort() }),
       });
       const options = await optRes.json();
       if (!optRes.ok) return fail(options.error ?? "Unable to start phone unlock.");
@@ -174,7 +181,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
       const res = await fetch(`/api/college/attendance/${mode}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, passkey, touchPoints: touchPoints(),
+          latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, passkey, touchPoints: touchPoints(), screenShort: screenShort(),
           ...(late ? { lateReason: lateReason.trim() } : {}),
           ...(mode === "check-out" && earlyReason ? { earlyReason } : {}),
         }),
