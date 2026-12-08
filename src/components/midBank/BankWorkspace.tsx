@@ -491,6 +491,7 @@ export function BankWorkspace({ detail, initialQ }: { detail: MidBankDetail; ini
                       <span className="flex items-center gap-1 text-xs font-normal text-muted-foreground">
                         <input type="number" min={1} max={bank.marks - (partsFor(qFormat) - 1)} aria-label={`Marks for ${partLabel(qFormat, i)}`}
                           value={p.marks || ""} onChange={(e) => setPartMarks(i, e.target.value)}
+                          onWheel={(e) => e.currentTarget.blur()} onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault(); }}
                           className="h-7 w-14 rounded-md border border-input bg-background px-1 text-center text-sm font-semibold text-foreground" /> marks
                       </span>
                     )}

@@ -500,7 +500,7 @@ export default function NewFacultyPage() {
       const json = (await res.json()) as { id?: string; error?: string };
 
       if (res.status === 409) {
-        toast({ variant: "destructive", title: "Already exists", description: json.error });
+        toast({ variant: "destructive", title: "Already exists", description: json.error?.includes("email") ? `${json.error} (${data.collegeEmail})` : json.error });
         return;
       }
       if (!res.ok) {
@@ -781,7 +781,7 @@ export default function NewFacultyPage() {
                         <Input
                           id="collegeEmail"
                           type="email"
-                          {...register("collegeEmail")}
+                          autoComplete="off" {...register("collegeEmail")}
                           placeholder="username@institution.edu.in"
                         />
                         {errors.collegeEmail && (
@@ -795,7 +795,7 @@ export default function NewFacultyPage() {
                         <Input
                           id="password"
                           type="password"
-                          {...register("password")}
+                          autoComplete="new-password" {...register("password")}
                           placeholder="Minimum 8 characters"
                         />
                         {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}

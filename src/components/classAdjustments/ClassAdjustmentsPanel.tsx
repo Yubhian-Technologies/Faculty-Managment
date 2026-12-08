@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeftRight, CalendarClock, Repeat2 } from "lucide-react";
+import { ArrowLeftRight, CalendarClock, CalendarRange, Repeat2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
+import { HodBulkAdjustDialog } from "@/components/classAdjustments/HodBulkAdjustDialog";
 import type { ClassAdjustment, ClassAdjustmentLeg } from "@/types";
 
 // "Adjust / Swap a Class" on Work Adjustments (lib/classAdjustments/server.ts): a faculty member hands a period to a
@@ -77,6 +78,40 @@ function RowCard({ r, actions }: { r: Row; actions?: React.ReactNode }) {
   );
 }
 
+// Adjustments an HOD arranged together (one faculty member, a day / week) share a batchId: shown as one card.
+function groupByBatch(rows: Row[]): { batchId?: string; rows: Row[] }[] {
+  const out: { batchId?: string; rows: Row[] }[] = [];
+  const at = new Map<string, number>();
+  for (const r of rows) {
+    if (!r.batchId) { out.push({ rows: [r] }); continue; }
+    const i = at.get(r.batchId);
+    if (i == null) { at.set(r.batchId, out.length); out.push({ batchId: r.batchId, rows: [r] }); } else out[i].rows.push(r);
+  }
+  return out;
+}
+
+function GroupCard({ rows, canCancel, onCancelAll }: { rows: Row[]; canCancel: (r: Row) => boolean; onCancelAll: () => void }) {
+  const sorted = [...rows].sort((a, b) => a.date.localeCompare(b.date));
+  const open = rows.filter(canCancel).length;
+  const first = sorted[0].date;
+  const last = sorted[sorted.length - 1].date;
+  return (
+    <div className="rounded-lg border p-3 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="outline" className="gap-1 text-[11px]"><ArrowLeftRight className="h-3 w-3" />{rows.length} classes</Badge>
+        <span className="text-sm font-medium">{rows[0].requesterName}</span>
+        <span className="text-sm text-muted-foreground">{first === last ? niceDate(first) : `${niceDate(first)} - ${niceDate(last)}`}</span>
+        <span className="text-xs text-muted-foreground">Arranged by {rows[0].createdByName}</span>
+        {open > 0 && <Button variant="outline" size="sm" className="ml-auto" onClick={onCancelAll}>Cancel {open === rows.length ? "All" : `${open} Open`}</Button>}
+      </div>
+      <details>
+        <summary className="cursor-pointer text-xs text-muted-foreground">Show each class</summary>
+        <div className="mt-2 space-y-2">{sorted.map((r) => <RowCard key={r.id} r={r} />)}</div>
+      </details>
+    </div>
+  );
+}
+
 export function ClassAdjustmentsPanel() {
   // "?adjust=<slotId>" (the early check-out popup's Adjust Class): open the form on today's period.
   const [presetSlotId] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("adjust") ?? ""));
@@ -85,6 +120,8 @@ export function ClassAdjustmentsPanel() {
   const [declineFor, setDeclineFor] = useState<Row | null>(null);
   const [cancelFor, setCancelFor] = useState<Row | null>(null);
   const [note, setNote] = useState("");
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [cancelGroupFor, setCancelGroupFor] = useState<{ batchId: string; rows: Row[] } | null>(null);
 
   const query = useQuery({
     queryKey: ["class-adjustments"],
@@ -122,6 +159,25 @@ export function ClassAdjustmentsPanel() {
     }
   }
 
+  async function cancelGroup(batchId: string, reason: string) {
+    setBusyId(batchId);
+    try {
+      const res = await fetch("/api/college/class-adjustments/bulk/cancel", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ batchId, reason }),
+      });
+      if (!res.ok) throw new Error(await readError(res, "Unable to cancel the class adjustments."));
+      const d = (await res.json()) as { cancelled: string[]; skipped: { label: string; reason: string }[] };
+      toast({ title: d.cancelled.length === 1 ? "Class adjustment cancelled." : `${d.cancelled.length} class adjustments cancelled.` });
+      if (d.skipped.length) toast({ variant: "destructive", title: `${d.skipped.length} could not be cancelled: ${d.skipped[0].label} - ${d.skipped[0].reason}` });
+      setCancelGroupFor(null); setNote("");
+      load();
+    } catch (e) {
+      toast({ variant: "destructive", title: (e as Error).message });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const canCancel = (r: Row) => (r.status === "PENDING" || r.status === "ACCEPTED") && r.date >= today;
 
   return (
@@ -133,7 +189,12 @@ export function ClassAdjustmentsPanel() {
             Reassign a scheduled period to a colleague handling the same section, allowing them to teach their assigned subject, or exchange periods with them on the same day.
           </p>
         </div>
-        <Button size="sm" onClick={() => setOpen(true)} className="shrink-0"><CalendarClock className="h-4 w-4 mr-1.5" />Adjust or Swap</Button>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          {data?.isHod && data.departmentFaculty.some((f) => f.id !== data.myFacultyId) && (
+            <Button size="sm" variant="outline" onClick={() => setBulkOpen(true)}><CalendarRange className="h-4 w-4 mr-1.5" />Arrange for a Day or Week</Button>
+          )}
+          <Button size="sm" onClick={() => setOpen(true)}><CalendarClock className="h-4 w-4 mr-1.5" />Adjust or Swap</Button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-5">
         {query.error && !data ? <p className="text-sm text-destructive">{(query.error as Error).message}</p>
@@ -161,10 +222,14 @@ export function ClassAdjustmentsPanel() {
             {data?.isHod && (
               <section className="space-y-2">
                 <h3 className="text-sm font-semibold">Department Class Adjustments</h3>
-                {deptOnly.length === 0 ? <p className="text-sm text-muted-foreground">No class adjustments in your department in the last 30 days.</p> : deptOnly.map((r) => (
-                  <RowCard key={r.id} r={r} actions={canCancel(r) ? (
-                    <Button variant="outline" size="sm" disabled={busyId === r.id} onClick={() => { setNote(""); setCancelFor(r); }}>Cancel</Button>
-                  ) : undefined} />
+                {deptOnly.length === 0 ? <p className="text-sm text-muted-foreground">No class adjustments in your department in the last 30 days.</p> : groupByBatch(deptOnly).map((g) => (
+                  g.batchId && g.rows.length > 1 ? (
+                    <GroupCard key={g.batchId} rows={g.rows} canCancel={canCancel} onCancelAll={() => { setNote(""); setCancelGroupFor({ batchId: g.batchId!, rows: g.rows }); }} />
+                  ) : g.rows.map((r) => (
+                    <RowCard key={r.id} r={r} actions={canCancel(r) ? (
+                      <Button variant="outline" size="sm" disabled={busyId === r.id} onClick={() => { setNote(""); setCancelFor(r); }}>Cancel</Button>
+                    ) : undefined} />
+                  ))
                 ))}
               </section>
             )}
@@ -181,6 +246,30 @@ export function ClassAdjustmentsPanel() {
           initialSlotId={presetSlotId ?? ""}
         />
       )}
+
+      {bulkOpen && data && (
+        <HodBulkAdjustDialog
+          faculty={data.departmentFaculty.filter((f) => f.id !== data.myFacultyId)}
+          onClose={() => setBulkOpen(false)}
+          onDone={() => { setBulkOpen(false); load(); }}
+        />
+      )}
+
+      <Dialog open={!!cancelGroupFor} onOpenChange={(o) => { if (!o) setCancelGroupFor(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Cancel Class Adjustments</DialogTitle>
+            <DialogDescription>
+              Every open class in this group goes back to its own faculty and everyone involved is told. A class with attendance already taken under it stays.
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason (optional)" rows={3} maxLength={300} />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCancelGroupFor(null)}>Close</Button>
+            <Button variant="destructive" loading={!!cancelGroupFor && busyId === cancelGroupFor.batchId} onClick={() => { if (cancelGroupFor) void cancelGroup(cancelGroupFor.batchId, note); }}>Cancel Adjustments</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!declineFor || !!cancelFor} onOpenChange={(o) => { if (!o) { setDeclineFor(null); setCancelFor(null); } }}>
         <DialogContent className="max-w-md">
@@ -302,7 +391,7 @@ function AdjustDialog({ onClose, onDone, myFacultyId, departmentFaculty, initial
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="adj-date">Date</Label>
-              <Input id="adj-date" type="date" value={date} min={today} max={addDays(today, 14)} onChange={(e) => { if (e.target.value) { setDate(e.target.value); setSlotId(""); setToId(""); } }} />
+              <Input id="adj-date" type="date" value={date} min={today} max={forOther ? undefined : addDays(today, 14)} onChange={(e) => { if (e.target.value) { setDate(e.target.value); setSlotId(""); setToId(""); } }} />
             </div>
             <div className="space-y-1.5">
               <Label>Type</Label>

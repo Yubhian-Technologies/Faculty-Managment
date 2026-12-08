@@ -32,6 +32,8 @@ const PUBLIC_PATHS = [
   "/vishnulogo.png",
   // Institution logos (public/institutions/) shown in the landing page hero marquee.
   "/institutions",
+  // "Under Development" artwork (public/illustrations/).
+  "/illustrations",
   // face-api.js model weights (public/models/) - fetched client-side by
   // MarkAttendanceDialog regardless of which authenticated role is checking
   // in, so this must stay reachable rather than fall under role path gating.
@@ -68,6 +70,7 @@ const ROLE_PATH_MAP: Record<string, string[]> = {
   MANAGEMENT: ["/management"],
   WEBMASTER: ["/webmaster", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH],
   HR: ["/hr", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH],
+  THEATRE_ADMIN: ["/theatre-admin", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH],
   SCHOLARSHIP_CELL: ["/scholarship"],
   ADMINISTRATION: ["/administration", "/location-staff-admin", "/location-dept-head"],
   HR_ADMIN: ["/hr-admin"],

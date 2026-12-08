@@ -11,6 +11,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { FacultyLeisureFilter } from "@/components/timetable/FacultyLeisureFilter";
 import { TeachingNowFilter } from "@/components/timetable/TeachingNowFilter";
+import { IndividualTimetablePanel } from "@/components/timetable/IndividualTimetablePanel";
 import { isoDateKey } from "@/lib/leave/dayCounter";
 import { InstitutionalTimetableTable } from "@/components/timetable/InstitutionalTimetableTable";
 import { ordinalYear, resolveTimetableDays, latestEffectiveDate } from "@/lib/timetable/gridModel";
@@ -75,7 +76,7 @@ export default function PrincipalTimetablePage() {
   const { nameFor } = useFacultyDisplayNames();
   const canSeeLeisure = !NO_LEISURE_ROLES.includes(user?.role ?? "");
   const canSeeTeachingNow = !!user && !NO_TEACHING_NOW_ROLES.includes(user.role);
-  const [panel, setPanel] = useState<"" | "leisure" | "teaching">("");
+  const [panel, setPanel] = useState<"" | "leisure" | "teaching" | "individual">("");
 
   // One view for every case: pick Course / Department / Year / Section (each defaults to "All"), press Load.
   // Nothing about the timetables is read until Load: the pickers are built from the sections list alone
@@ -299,7 +300,7 @@ export default function PrincipalTimetablePage() {
           {([
             ["", "Section timetable"],
             ["leisure", "Leisure faculty"],
-            ...(canSeeTeachingNow ? [["teaching", "Teaching at this time"]] : []),
+            ...(canSeeTeachingNow ? [["teaching", "Teaching at this time"], ["individual", "Individual timetable"]] : []),
           ] as [typeof panel, string][]).map(([key, label]) => (
             <button
               key={key || "timetable"}
@@ -319,6 +320,7 @@ export default function PrincipalTimetablePage() {
 
       {panel === "leisure" && <FacultyLeisureFilter />}
       {panel === "teaching" && canSeeTeachingNow && <TeachingNowFilter />}
+      {panel === "individual" && canSeeTeachingNow && <IndividualTimetablePanel scopeLabel="in the college" filters />}
 
       {/* Kept mounted (just hidden) so the picked filters survive a visit to another tab. */}
       <div className={panel === "" ? "space-y-6" : "hidden"}>

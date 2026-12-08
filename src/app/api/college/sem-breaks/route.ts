@@ -4,7 +4,8 @@ import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { recentAcademicSessions } from "@/lib/college/academicSession";
+import { istDateKey } from "@/lib/attendance/istTime";
+import { recentCalendarYears } from "@/lib/college/holidayYearTable";
 import { isDateKey } from "@/lib/college/holidayCalendar";
 import type { SemBreak, SemBreakKind } from "@/types";
 
@@ -16,7 +17,7 @@ function parseDate(dateStr: string): Date {
 }
 
 // Students-only winter/summer semester breaks (doc id = `${academicYear}_${kind}`,
-// so setting one again overwrites). Faculty keep working - see classDay.ts, the
+// `academicYear` holds the calendar year, e.g. "2026"; older records "2025-26"), so setting one again replaces it. Faculty keep working - see classDay.ts, the
 // only place that reads these to close classes.
 export async function GET() {
   try {
@@ -24,7 +25,7 @@ export async function GET() {
       "STUDENT", "PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL",
       "COLLEGE_OFFICE", "ACCOUNTS", "FINANCE", "COLLEGE_STAFF",
       "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D",
-      "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "PLACEMENT_DEPT", "PURCHASE_DEPT"
+      "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "PLACEMENT_DEPT", "PURCHASE_DEPT"
     );
     const db = getAdminDb();
     const snap = await db.collection("colleges").doc(session.collegeId).collection("semBreaks")
@@ -47,14 +48,17 @@ export async function POST(request: Request) {
     };
 
     const academicYear = body.academicYear?.trim();
-    if (!academicYear || !recentAcademicSessions().includes(academicYear)) {
-      return NextResponse.json({ error: "Invalid academic year" }, { status: 400 });
+    if (!academicYear || !recentCalendarYears(istDateKey()).includes(academicYear)) {
+      return NextResponse.json({ error: "Select a valid year." }, { status: 400 });
     }
     if (!body.kind || !KINDS.includes(body.kind)) {
       return NextResponse.json({ error: "Choose winter or summer sem break" }, { status: 400 });
     }
     if (!isDateKey(body.fromDate) || !isDateKey(body.toDate)) {
       return NextResponse.json({ error: "fromDate and toDate (YYYY-MM-DD) are required" }, { status: 400 });
+    }
+    if (!body.fromDate.startsWith(`${academicYear}-`)) {
+      return NextResponse.json({ error: "From date must be in the selected year." }, { status: 400 });
     }
     if (body.toDate < body.fromDate) {
       return NextResponse.json({ error: "To date cannot be before From date" }, { status: 400 });
@@ -78,6 +82,12 @@ export async function POST(request: Request) {
       updatedAt: now,
       ...(existing.exists ? {} : { createdAt: now }),
     }, { merge: true });
+
+    // One break of a kind per year: drop one saved for the same year under another id (older "2025-26" records).
+    const all = await docRef.parent.get();
+    await Promise.all(all.docs
+      .filter((d) => d.id !== docRef.id && d.data().kind === body.kind && d.data().fromDate?.toDate().getFullYear() === Number(academicYear))
+      .map((d) => d.ref.delete()));
 
     return NextResponse.json({ id: docRef.id });
   } catch (err) {
