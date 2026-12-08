@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CreditCard, Printer } from "lucide-react";
+import { CreditCard, Loader2, Printer } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -35,11 +35,12 @@ interface Account {
     status: "ACTIVE" | "PART_PAID" | "MISSED" | "COMPLETED"; paidTowards: number; owed: number; next: { no: number; amount: number; date: string } | null;
   } | null;
 }
+type PendingPayment = { id: string; amount: number; createdAt: string; lastCheckedAt?: string | null };
 type Receipt = StudentFeeReceiptData["receipt"] & { id: string; source: string; cancelled: boolean };
 const rupee = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 export default function StudentFeesPage() {
-  const [d, setD] = useState<{ accounts: Account[]; receipts: Receipt[]; college: StudentFeeReceiptData["college"]; onlinePay?: boolean } | null>(null);
+  const [d, setD] = useState<{ accounts: Account[]; receipts: Receipt[]; college: StudentFeeReceiptData["college"]; onlinePay?: boolean; pendingPayments?: PendingPayment[] } | null>(null);
   const [paying, setPaying] = useState<Account | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -47,11 +48,36 @@ export default function StudentFeesPage() {
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? "Unable to load your fees."); setD(j); })
       .catch((e: Error) => setError(e.message));
   }, []);
+  // An online payment not yet confirmed (the UPI app never came back, or the page was closed): the server asks
+  // CCAvenue itself on each load (at most every 15 s), so ask again every 5 s until it is settled - then the paid
+  // amount, receipt and balance appear by themselves.
+  const pendingCount = d?.pendingPayments?.length ?? 0;
+  useEffect(() => {
+    if (!pendingCount) return;
+    const t = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      fetch("/api/college/student/me/fees").then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (!j) return;
+          const before = pendingCount;
+          setD(j);
+          if ((j.pendingPayments?.length ?? 0) < before) toast({ variant: "success", title: "Payment confirmed. Your receipt is ready below." });
+        })
+        .catch(() => { /* offline - try again next time */ });
+    }, 5_000);
+    return () => window.clearInterval(t);
+  }, [pendingCount]);
   const print = (r: Receipt) => d && printStudentFeeReceipt({ receipt: r, college: d.college }).catch((e: Error) => toast({ variant: "destructive", title: e.message }));
 
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader title="Fee Details" description="View your fee structure for each academic year, payment due dates, and receipts." />
+      {!!pendingCount && d?.pendingPayments?.map((p) => (
+        <div key={p.id} className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
+          <p>Online payment of <span className="font-semibold">{rupee(p.amount)}</span> is being confirmed with CCAvenue (order {p.id}). This page updates by itself. If you paid, do not pay again - the payment is not lost. If you did not complete it, it closes by itself.</p>
+        </div>
+      ))}
       {error ? <p className="text-sm text-destructive">{error}</p> : !d ? <div className="h-40 animate-pulse rounded-2xl bg-muted/40" /> : d.accounts.length === 0 ? (
         <p className="text-sm text-muted-foreground">No fee details are available at the moment.</p>
       ) : d.accounts.map((a) => {

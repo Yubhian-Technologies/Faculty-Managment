@@ -7,10 +7,12 @@ import { paymentOf } from "@/lib/payments/server";
 import { checkPaymentStatus } from "@/lib/payments/statusCheck";
 
 // Every 15 minutes (functions/src/index.ts paymentStatusSweep, Bearer CRON_SECRET): asks CCAvenue
-// about payments left INITIATED for 15 minutes to 3 days (the student closed the browser before
+// about payments left INITIATED for 3 minutes to 7 days (the student closed the browser before
 // coming back) and records the answer. Needs the static-IP proxy; without it, does nothing.
-const MIN_AGE_MS = 15 * 60_000;
-const MAX_AGE_MS = 3 * 24 * 3600_000;
+// From 3 minutes old (was 15: with a 15-minute tick a UPI payment whose browser never came back waited up to 30
+// minutes) to 7 days (was 3: a payment missed for a few days - e.g. before the scheduler ran - is still found).
+const MIN_AGE_MS = 3 * 60_000;
+const MAX_AGE_MS = 7 * 24 * 3600_000;
 const MAX_PER_RUN = 60;
 
 function isAuthorized(request: Request): boolean {

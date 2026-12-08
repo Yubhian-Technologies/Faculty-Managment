@@ -261,7 +261,7 @@ function TakePayment({ collegeId, account, today, onlinePay, onSaved }: { colleg
   );
 }
 
-interface CounterStatus { state: "READY" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED" | "REFUNDED"; receipt: FeeReceipt | null; paymentMode: string | null; failureMessage: string | null; needsRefund: boolean }
+interface CounterStatus { state: "READY" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED" | "REFUNDED"; receipt: FeeReceipt | null; paymentMode: string | null; failureMessage: string | null; needsRefund: boolean; lastCheckedAt?: string | null; checkError?: string | null }
 
 /** CCAvenue at the counter: a QR for this one payment, then wait until CCAvenue confirms it - the receipt is made by itself. */
 function OnlinePay({ collegeId, account, amount, amountOk, onPaid }: { collegeId: string; account: StudentFeeAccount; amount: number; amountOk: boolean; onPaid: (r: FeeReceipt | null) => void }) {
@@ -326,10 +326,10 @@ function OnlinePay({ collegeId, account, amount, amountOk, onPaid }: { collegeId
         </div>
       )}
       <div className={cn("flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm", state === "PAID" && "border-emerald-300 bg-emerald-50 text-emerald-900", state === "FAILED" && "border-red-300 bg-red-50 text-red-900")}>
-        {state === "READY" && <><Loader2 className="h-4 w-4 animate-spin text-amber-600" /><b>Waiting for payment…</b><span className="text-muted-foreground">checking every few seconds</span></>}
+        {state === "READY" && <><Loader2 className="h-4 w-4 animate-spin text-amber-600" /><b>Waiting for payment…</b><span className="text-muted-foreground">{status?.lastCheckedAt ? `checked with CCAvenue at ${new Date(status.lastCheckedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "checking with CCAvenue every few seconds"}</span>{status?.checkError && <span className="block w-full text-xs text-amber-700">Unable to reach CCAvenue just now - still trying. A payment already made is not lost: it is recorded as soon as CCAvenue answers.</span>}</>}
         {state === "PAID" && <><CheckCircle2 className="h-4 w-4" /><b>Paid</b>{status?.receipt && <span>· Receipt {status.receipt.receiptNo}</span>}{status?.paymentMode && <span>· {status.paymentMode}</span>}{status?.needsRefund && <span className="text-destructive">· paid twice - refund on Payments</span>}</>}
         {state === "FAILED" && <><XCircle className="h-4 w-4" /><b>The payment did not go through.</b>{status?.failureMessage && <span className="text-xs">{status.failureMessage}</span>}</>}
-        {(state === "EXPIRED" || state === "CANCELLED") && <><XCircle className="h-4 w-4 text-muted-foreground" /><b>{state === "EXPIRED" ? "The QR has expired." : "Payment request cancelled."}</b></>}
+        {(state === "EXPIRED" || state === "CANCELLED") && <><XCircle className="h-4 w-4 text-muted-foreground" /><b>{state === "EXPIRED" ? "The QR has expired." : "Payment request cancelled."}</b>{state === "EXPIRED" && <span className="text-muted-foreground">If the student already paid, keep this open - it is still being checked with CCAvenue for 30 minutes.</span>}</>}
       </div>
       {state === "READY"
         ? <Button variant="outline" className="w-full" onClick={() => void stop()}>Cancel This Payment Request</Button>
