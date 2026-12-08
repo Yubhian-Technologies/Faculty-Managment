@@ -3,6 +3,10 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
+import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
+import { loadEffectiveTiming } from "@/lib/college/semester";
+import { assignmentSemesterStatus } from "@/lib/teaching/assignmentSemester";
 import { LAB_BATCH_SETTINGS, labBatchSettingId, normalizeBatch } from "./labBatchMode";
 import { sideBySideLabPeriods, type LabPeriod } from "./labPeriodBatches";
 
@@ -74,19 +78,28 @@ export async function sectionLabPeriods(collegeId: string, section: Section & { 
   // One lab is enough now: two faculty may take it in the same period (each a batch).
   if (labs.length < 1) return { periods: [], batches };
   const labIds = new Set(labs.map((l) => l.subjectId));
+  // Slots of an earlier academic year (the cohort before) are history, never a period to divide.
+  const academicYear = await resolveCollegeAcademicYear(db, collegeId);
   const slots = slotSnap.docs
     .map((d) => d.data() as TimetableSlot)
-    .filter((s) => labIds.has(s.subjectId));
+    .filter((s) => labIds.has(s.subjectId) && matchesCurrentAcademicYear(s.academicYear, academicYear));
   const live = await activeSlotsOn(db, collegeId, slots, istDateKey(new Date()));
   const settings = await db.getAll(...labs.map((l) => col.collection(LAB_BATCH_SETTINGS).doc(labBatchSettingId(section.id, l.subjectId))));
   const settingBySubject = new Map(settings.filter((s) => s.exists).map((s) => [(s.data() as SectionLabBatchSetting).subjectId, s.data() as SectionLabBatchSetting]));
-  return {
-    periods: sideBySideLabPeriods(live, labs.map((l) => ({
-      ...l,
-      batchWise: settingBySubject.has(l.subjectId) ? settingBySubject.get(l.subjectId)!.batchWise !== false : null,
-      batchByPeriod: settingBySubject.get(l.subjectId)?.batchByPeriod,
-      batchByPeriodFaculty: settingBySubject.get(l.subjectId)?.batchByPeriodFaculty,
-    }))),
-    batches,
-  };
+  const periods = sideBySideLabPeriods(live, labs.map((l) => ({
+    ...l,
+    batchWise: settingBySubject.has(l.subjectId) ? settingBySubject.get(l.subjectId)!.batchWise !== false : null,
+    batchByPeriod: settingBySubject.get(l.subjectId)?.batchByPeriod,
+    batchByPeriodFaculty: settingBySubject.get(l.subjectId)?.batchByPeriodFaculty,
+  })));
+  // Say where each semester stands, and list the running one first, then the one still to start, then finished ones.
+  if (periods.some((p) => p.semester != null)) {
+    const timing = await loadEffectiveTiming(db, collegeId, section.courseId, Number(section.year));
+    for (const p of periods) {
+      if (p.semester != null) p.semesterStatus = assignmentSemesterStatus({ timetableSemester: p.semester }, timing);
+    }
+    const rank = (p: LabPeriod) => (p.semesterStatus === "CURRENT" ? 0 : p.semesterStatus === "UPCOMING" ? 1 : 2);
+    periods.sort((a, b) => rank(a) - rank(b));
+  }
+  return { periods, batches };
 }
