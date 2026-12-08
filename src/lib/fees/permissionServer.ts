@@ -5,7 +5,7 @@ import { loadHodStudentScope } from "@/lib/mentoring/access";
 import { actorName } from "./http";
 import { FeeError, feeRefs, todayIst } from "./server";
 import { instalmentStates, releaseState } from "./rules";
-import { checkPermissionInput, currentPermission, defaultAmount, feeStanding, newPermissionBlocked, overdueWithPermission, permissionState, reasonLabel, type FeeStanding } from "./permission";
+import { checkPermissionInput, currentPermission, paidPartsChangeError, defaultAmount, feeStanding, newPermissionBlocked, overdueWithPermission, permissionState, reasonLabel, type FeeStanding } from "./permission";
 
 // Server side of fee payment permissions (types/fees.ts FeePermission, rules in ./permission.ts).
 // Who: the HOD (students their department rules let them manage - the mentoring check), the College Office,
@@ -226,6 +226,8 @@ export async function updatePermission(db: Db, staff: Staff, id: string, body: R
     if ("error" in checked) throw new FeeError(checked.error);
     const { input } = checked;
     if (input.amount < s.paidTowards) throw new FeeError(`Rs. ${s.paidTowards} is already paid towards this permission - the amount can't be less.`);
+    const lockedError = paidPartsChangeError(p, input, s.paidTowards);
+    if (lockedError) throw new FeeError(lockedError, 409);
     const open = input.parts.reduce((acc, part) => { acc.cum += part.amount; if (acc.cum > s.paidTowards && part.date < today) acc.bad = true; return acc; }, { cum: 0, bad: false });
     if (open.bad) throw new FeeError("A part not yet paid can't have a date before today.");
     const next: FeePermission = {
