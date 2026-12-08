@@ -10,7 +10,7 @@ import { RunStatusDetail } from "./RunStatusDetail";
 // HOD > WhatsApp Notifications > Dashboard: the AUTOMATIC messages to parents (scheduled by the College Admin) for this
 // HOD's classes - the schedule, how many of their students each message reached, and who (api/college/hod/whatsapp/automatic).
 
-interface Schedule {
+export interface Schedule {
   kind: string; label: string; enabled: boolean; templateSet: boolean; time: string; day: number | null; dayOfMonth: number | null;
   minAbsentPeriods: number | null; days: number | null; threshold: number | null; lastRunDate: string | null;
 }
@@ -22,7 +22,7 @@ interface Run {
 const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const to12 = (t: string) => { const [h, m] = t.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
 
-function when(s: Schedule): string {
+export function when(s: Schedule): string {
   const at = to12(s.time);
   if (s.kind === "LOW_ATTENDANCE") return `Every ${WEEKDAY[s.day ?? 1]} at ${at}, below ${s.threshold ?? 75}%`;
   if (s.kind === "MONTHLY_STATEMENT") return `Day ${s.dayOfMonth ?? 1} of each month at ${at}, every student`;
