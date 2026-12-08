@@ -107,13 +107,13 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
                   value={!d ? "-" : r ? lakh(fr ? r.govtShare : r.raised) : lakh(0)}
                   meter={r ? [{ value: Math.min(100, p), color: CAT_COLOR[k] }] : undefined}
                   sub={d && (!r ? "No students" : fr
-                    ? <>{r.students.toLocaleString("en-IN")} students · Government released {lakh(r.govtReceived)} · pending {lakh(Math.max(0, r.govtShare - r.govtReceived))}{r.payable > 0 ? <span className="block">Students paid {lakh(r.collected)} of {lakh(r.payable)}</span> : null}</>
-                    : <>{r.students.toLocaleString("en-IN")} students · Collected {lakh(r.collected)} ({p}%) · Balance {lakh(r.balance)}</>)} />
+                    ? <><span className="block">Students: {r.students.toLocaleString("en-IN")}</span><span className="block">Government released: {lakh(r.govtReceived)}</span><span className="block">Pending: {lakh(Math.max(0, r.govtShare - r.govtReceived))}</span>{r.payable > 0 ? <span className="block">Students paid: {lakh(r.collected)} of {lakh(r.payable)}</span> : null}</>
+                    : <><span className="block">Students: {r.students.toLocaleString("en-IN")}</span><span className="block">Collected: {lakh(r.collected)} ({p}%)</span><span className="block">Balance: {lakh(r.balance)}</span></>)} />
               );
             })}
             <Kpi icon={IndianRupee} label="Total Fee" loading={loading && !d} error={error && !d} value={t ? lakh(t.raised) : "-"}
               meter={t ? [{ value: Math.min(100, collectedPct), color: "var(--primary)" }] : undefined}
-              sub={t && d && <>{t.students.toLocaleString("en-IN")} students · Government (FR) {lakh(t.govtShare)} · Students {lakh(t.payable)}<span className="block">Collected {lakh(t.collected)} ({collectedPct}%) · Balance {lakh(t.balance)} · {d.collections.year.count.toLocaleString("en-IN")} receipts</span></>} />
+              sub={t && d && <><span className="block">Students: {t.students.toLocaleString("en-IN")}</span><span className="block">Government (FR): {lakh(t.govtShare)}</span><span className="block">Students pay: {lakh(t.payable)}</span><span className="block">Collected: {lakh(t.collected)} ({collectedPct}%)</span><span className="block">Balance: {lakh(t.balance)}</span><span className="block">Receipts: {d.collections.year.count.toLocaleString("en-IN")}</span></>} />
             <Kpi icon={AlertTriangle} label="Overdue" tone={t && t.overdue > 0 ? "crit" : undefined} href="#fee-overdue-cat" loading={loading && !d} error={error && !d}
               value={t ? lakh(t.overdue) : "-"} sub={t && (d?.instalments.some((i) => !i.dueDate) && t.overdue === 0 ? <span className="text-amber-700">Due dates not set yet</span> : <>{t.overdueStudents.toLocaleString("en-IN")} students past a due date{t.permittedStudents ? <span className="block text-sky-700 dark:text-sky-400">{lakh(t.permitted)} more on fee permission ({t.permittedStudents.toLocaleString("en-IN")})</span> : null}</>)} />
             <Kpi icon={CalendarClock} label="Collected Today" loading={loading && !d} error={error && !d} value={d ? lakh(d.collections.today.amount) : "-"}
@@ -244,7 +244,9 @@ function CategoryCards({ rows }: { rows: CategoryRow[] }) {
                   )}
                 </div>
                 <div className="h-1.5 rounded-full bg-muted"><div className="h-full rounded-full" style={{ width: `${Math.min(100, p)}%`, background: CAT_COLOR[k] }} /></div>
-                <p className="text-xs text-muted-foreground">{fr ? `Government ${p}% received · ${lakh(Math.max(0, r.govtShare - r.govtReceived))} pending` : `${p}% collected`}</p>
+                {fr
+                  ? <p className="text-xs text-muted-foreground">{`Government ${p}% received · ${lakh(Math.max(0, r.govtShare - r.govtReceived))} pending`}</p>
+                  : <p className="flex justify-between gap-2 text-xs text-muted-foreground"><span>{p}% collected</span><span>{lakh(r.balance)} pending</span></p>}
               </>
             ) : <p className="py-4 text-center text-xs text-muted-foreground">No fees in this category.</p>}
           </Card>
@@ -347,13 +349,13 @@ function BranchMatrix({ d, code, onPick, bySection = false }: { d: DashData; cod
             {d.byBranch.map((b) => (
               <tr key={b.key}>
                 <td className="px-3 py-2 whitespace-nowrap" title={b.label}>{code(b.label)}</td>
-                {cats.flatMap((k) => show(b.cats[k], k, b.key))}
+                {cats.map((k) => <Fragment key={k}>{show(b.cats[k], k, b.key)}</Fragment>)}
                 {show(b.total, "total", b.key).map((x, i) => <Fragment key={`tt${i}`}>{x}</Fragment>)}
               </tr>
             ))}
             <tr className="bg-muted/50 font-semibold">
               <td className="px-3 py-2">Total</td>
-              {cats.flatMap((k) => show(totals.cats[k], k, ""))}
+              {cats.map((k) => <Fragment key={k}>{show(totals.cats[k], k, "")}</Fragment>)}
               {show(totals.total, "total", "")}
             </tr>
           </tbody>
