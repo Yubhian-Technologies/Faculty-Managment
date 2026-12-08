@@ -181,7 +181,7 @@ export async function GET(request: Request) {
         const entries: StudentAttendanceEntry[] = applyOnDutyToEntries(
           students.map((st) => ({ studentId: st.id, rollNumber: st.rollNumber, name: st.name, status: null, ...(st.status === "DETAINED" ? { detained: true as const } : {}) })), onDutyDay, p.periodNumber,
         );
-        return { key: `${p.assignmentId}_${p.periodNumber}`, entries: entries.map((e) => ({ studentId: e.studentId, rollNumber: e.rollNumber, name: e.name, status: e.status === "ON_DUTY" ? "ON_DUTY" as const : null, ...(e.detained ? { detained: true as const } : {}) })) };
+        return { key: `${p.assignmentId}_${p.periodNumber}`, entries: entries.map((e) => ({ studentId: e.studentId, rollNumber: e.rollNumber, name: e.name, status: e.status === "ON_DUTY" ? "ON_DUTY" as const : null, ...(e.locked ? { locked: e.locked } : {}), ...(e.detained ? { detained: true as const } : {}) })) };
       }));
       const rosterBy = new Map(rosters.filter((r): r is NonNullable<typeof r> => !!r).map((r) => [r.key, r.entries]));
       const withRosters = periods.map((p) => ({ ...p, roster: rosterBy.get(`${p.assignmentId}_${p.periodNumber}`) ?? null }));

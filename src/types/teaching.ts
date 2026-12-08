@@ -289,7 +289,8 @@ export interface TeachingAssignment {
 // (still filed under the requesting section's own department) - periods for it
 // are then picked the normal way, via the Timetable page's "Add a subject".
 
-export type FacultyAssignmentRequestStatus = "PENDING" | "ALLOCATED" | "DECLINED";
+// REPLACED: a lend whose assignment was later given to someone outside it (Replace Faculty) - kept as history only.
+export type FacultyAssignmentRequestStatus = "PENDING" | "ALLOCATED" | "DECLINED" | "REPLACED";
 
 export interface RequestAllocation {
   facultyId: string;
@@ -354,6 +355,16 @@ export interface FacultyAssignmentRequest {
   busyClosed?: boolean;
   busyClosedAt?: Timestamp;
   declineReason?: string;
+  // A Replace Faculty request (another department's faculty takes over an EXISTING assignment): the
+  // assignment and who teaches it now, the faculty the requester picked, and why. Accepting it moves
+  // that same assignment to the allocated faculty (lib/teaching/replaceFaculty.ts) - nothing new is created.
+  replaceAssignmentId?: string;
+  replaceFromFacultyId?: string;
+  replaceFromFacultyName?: string;
+  proposedFacultyId?: string;
+  proposedFacultyName?: string;
+  reason?: string;
+  replacedAt?: Timestamp;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
