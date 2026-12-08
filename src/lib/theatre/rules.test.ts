@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_THEATRE, allSeatIds, noSuchSeatMessage, parseSeatList, unknownSeats, alternatingRowSeats, audienceForGender, bookingClosedReason, canCancelTicket, canStudentSeeShow, cleanFoodItemInput,
-  cleanShowInput, foodWindowOpen, parseDelayMinutes, isValidSeat, parseIstLocal, rowSeatCounts, scanVerdict, studentEligibility, totalSeats,
+  cleanShowInput, effectiveShowStatus, foodWindowOpen, parseDelayMinutes, isValidSeat, parseIstLocal, rowSeatCounts, scanVerdict, studentEligibility, totalSeats,
 } from "./rules";
 
 const MIN = 60_000;
@@ -176,5 +176,17 @@ describe("no food at a show", () => {
     const show = { status: "OPEN" as const, startsAtMs: 1_000_000, endsAtMs: 2_000_000 };
     expect(foodWindowOpen(show, 1_500_000)).toBe(true);
     expect(foodWindowOpen({ ...show, foodAvailable: false }, 1_500_000)).toBe(false);
+  });
+});
+
+describe("state shown to the admin", () => {
+  const show = { startsAtMs: 1000, endsAtMs: 5000 };
+  it("an open show reads closed once it starts and ended once it is over", () => {
+    expect(effectiveShowStatus({ ...show, status: "OPEN" }, 999)).toBe("OPEN");
+    expect(effectiveShowStatus({ ...show, status: "OPEN" }, 1000)).toBe("CLOSED");
+    expect(effectiveShowStatus({ ...show, status: "OPEN" }, 5000)).toBe("ENDED");
+    expect(effectiveShowStatus({ ...show, status: "DRAFT" }, 999)).toBe("DRAFT");
+    expect(effectiveShowStatus({ ...show, status: "CLOSED" }, 999)).toBe("CLOSED");
+    expect(effectiveShowStatus({ ...show, status: "CANCELLED" }, 6000)).toBe("CANCELLED");
   });
 });

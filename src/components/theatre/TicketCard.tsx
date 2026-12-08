@@ -10,7 +10,7 @@ import { delayLabel, fmtWhen } from "@/lib/theatre/client";
 export interface StudentTicket {
   id: string; code: string; seatId: string; status: "ACTIVE" | "USED" | "CANCELLED"; showId: string;
   movieName: string; posterUrl: string; startsAtMs: number; endsAtMs: number; cancelUntilMs?: number; delayedByMin?: number; showCancelled: boolean;
-  canCancel: boolean; canOrderFood: boolean; studentName: string; rollNumber: string;
+  canCancel: boolean; canOrderFood: boolean; foodOpensAtMs?: number; foodAvailable?: boolean; studentName: string; rollNumber: string;
 }
 
 /** Draws the QR + show details to a PNG and saves it to the phone. */
@@ -47,6 +47,9 @@ export function TicketCard({ t, over, onCancel, onFood }: { t: StudentTicket; /*
         <p className="truncate font-semibold">{t.movieName}</p>
         <p className="text-sm text-muted-foreground">{fmtWhen(t.startsAtMs)}</p>
         {t.canCancel && t.cancelUntilMs ? <p className="text-xs text-muted-foreground">Cancel until {fmtWhen(t.cancelUntilMs)}</p> : null}
+        {!dead && !t.canOrderFood && (t.foodAvailable === false
+          ? <p className="text-xs text-muted-foreground">Food is not served at this show.</p>
+          : t.foodOpensAtMs ? <p className="text-xs text-muted-foreground">Food ordering opens {fmtWhen(t.foodOpensAtMs)}</p> : null)}
         <p className="text-2xl font-bold">Seat {t.seatId}</p>
         <div className="flex flex-wrap gap-1">
           {!!t.delayedByMin && !dead && <Badge variant="outline" className="border-amber-500 text-amber-700">Delayed {delayLabel(t.delayedByMin)}</Badge>}

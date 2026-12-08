@@ -24,7 +24,9 @@ export default function StudentShowsPage() {
   const [foodFor, setFoodFor] = useState<string | null>(null);
   const [cached, setCached] = useState<StudentTicket[]>([]);
   const shows = useQuery({ queryKey: ["student-shows"], queryFn: () => api<{ shows: ShowCard[]; notice: string | null }>("/api/college/student/me/shows") });
-  const tickets = useQuery({ queryKey: ["student-theatre-tickets"], queryFn: () => api<{ tickets: StudentTicket[] }>("/api/college/student/me/theatre-tickets") });
+  const tickets = useQuery({ queryKey: ["student-theatre-tickets"], queryFn: () => api<{ tickets: StudentTicket[] }>("/api/college/student/me/theatre-tickets"),
+    // Food opening, cancel deadlines and show start all depend on the clock, so never serve a cached answer here.
+    staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: true, refetchInterval: 60_000 });
 
   // Tickets stay on the phone: the last answer is kept so a QR still opens with no signal at the door.
   useEffect(() => { try { setCached(JSON.parse(localStorage.getItem(CACHE_KEY) ?? "[]")); } catch { /* none kept */ } }, []);
