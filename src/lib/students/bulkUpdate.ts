@@ -1,12 +1,14 @@
 import { CASTE_OPTIONS } from "@/lib/import/fieldConstraints";
 import { EMAIL_REGEX, PHONE_REGEX } from "@/lib/validations";
 import { ROSTER_DETAIL_GROUPS, ROSTER_FIELDS, type RosterField } from "./rosterFields";
-import { normalizeStudentMobile, studentMobileProblem } from "./studentMobile";
+import { normalizeStudentMobile } from "./studentMobile";
+import { rollKey } from "./rollNumberUniqueness";
 
-// "Update student data": the College Office picks WHICH detail fields to change, downloads a template holding Student
-// Mobile No + those columns, fills it in and uploads it. Each row finds its student by Student Mobile No (the same key
-// the Regd. No mapping uses) and updates only the picked fields. This file is the pure rules; the server resolves the
-// students (bulkUpdateResolve.ts) and writes (api/college/students/bulk-update). It does not touch the Regd. No mapping.
+// "Update student data": the College Office picks WHICH detail fields to change, downloads a template holding Regd. No
+// + those columns, fills it in and uploads it. Each row finds its student by Regd. No (compared the way the app compares
+// every Regd. No - letters and digits only, any case: "24PA1A0501" = "24pa1a0501" = "24-PA1A0501") and updates only the
+// picked fields. This file is the pure rules; the server resolves the students (bulkUpdateResolve.ts) and writes
+// (api/college/students/bulk-update). A student with no Regd. No yet can't be found this way (map the Regd. No first).
 //
 // Per field, for a non-blank cell (a blank cell NEVER changes anything):
 //   student blank        -> FILL
@@ -17,7 +19,10 @@ import { normalizeStudentMobile, studentMobileProblem } from "./studentMobile";
 // Not copied from the student self-edit rules, on purpose: self-edit clears dependent details when an answer flips
 // (Handicapped Type when "No") and mirrors Permanent Address. Both erase data, so here they only raise a WARNING.
 
-/** Mobile is the key; Regd. No lives in the Map Regd. Nos tab; identity/academic fields have their own flows. */
+/**
+ * Regd. No is the key and is never changed here. Student Mobile No is not offered either: it is unique across ALL
+ * colleges (claimed in studentMobileKeys), so changing it has its own flow. Identity / academic fields have theirs.
+ */
 export const BULK_UPDATE_FIELDS: string[] = ROSTER_DETAIL_GROUPS.flatMap((g) => g.keys).filter((k) => k !== "mobileNo");
 const ALLOWED = new Set(BULK_UPDATE_FIELDS);
 
@@ -34,9 +39,9 @@ export type BulkUpdateOutcome =
   | "WILL_UPDATE"
   | "NO_CHANGE"
   | "NO_MATCH"
-  | "MOBILE_SHARED"
+  | "ROLL_SHARED"
   | "DUPLICATE_IN_FILE"
-  | "BAD_MOBILE"
+  | "BAD_ROLL"
   | "BAD_VALUE";
 
 /** Outcomes that mean "a write may happen". */
@@ -45,8 +50,8 @@ export const BULK_APPLIED_OUTCOMES: BulkUpdateOutcome[] = ["WILL_UPDATE"];
 export interface BulkUpdateRow {
   /** The row's number in the uploaded sheet, for the results table. */
   rowNumber: number;
-  /** Student Mobile No as typed. */
-  mobile: string;
+  /** Regd. No as typed. */
+  roll: string;
   /** Field key -> the cell text (picked fields only; blanks may be omitted or ""). */
   values: Record<string, string>;
 }
@@ -73,8 +78,10 @@ export interface BulkFieldChange {
 
 export interface BulkUpdateResult {
   rowNumber: number;
-  mobile: string;
-  mobileNormalized: string;
+  /** Regd. No as typed in the file. */
+  roll: string;
+  /** The comparison key of it (letters and digits, lower-case) - "" when unusable. */
+  rollKey: string;
   outcome: BulkUpdateOutcome;
   message: string;
   studentId?: string;
@@ -326,52 +333,60 @@ export function bulkUpdatesOf(changes: BulkFieldChange[]): Record<string, string
 
 export interface ClassifyBulkInput {
   rows: BulkUpdateRow[];
-  /** Normalised 10-digit mobile -> the college's students holding it. */
-  studentsByMobile: Map<string, BulkStudent[]>;
-  /** Mobiles with no student here but registered to a student of another college. */
-  otherCollegeMobiles?: Set<string>;
+  /** Regd. No comparison key (`rollKey`) -> the college's students holding it. */
+  studentsByRoll: Map<string, BulkStudent[]>;
+  /** Regd. Nos with no student here but held by a student of another college. */
+  otherCollegeRolls?: Set<string>;
   fields: string[];
   fillOnly: boolean;
 }
 
-const emptyResult = (row: BulkUpdateRow, mobileNormalized: string) => ({
-  rowNumber: row.rowNumber, mobile: row.mobile, mobileNormalized,
+/** Why a typed Regd. No can't be used to find a student, or null when it can. */
+export function rollProblem(raw: string): string | null {
+  const t = String(raw ?? "").trim();
+  if (!t) return "Regd. No is missing in this row";
+  if (!rollKey(t)) return "This is not a Regd. No - it has no letters or digits";
+  if (t.length > 40) return "This is too long to be a Regd. No";
+  return null;
+}
+
+const emptyResult = (row: BulkUpdateRow, key: string) => ({
+  rowNumber: row.rowNumber, roll: row.roll, rollKey: key,
   changes: [] as BulkFieldChange[], held: [] as BulkFieldChange[], sameCount: 0, warnings: [] as string[],
 });
 
 export function classifyBulkUpdate(input: ClassifyBulkInput): BulkUpdateResult[] {
   const seen = new Map<string, number>();
   for (const r of input.rows) {
-    const m = normalizeStudentMobile(r.mobile);
-    if (!studentMobileProblem(r.mobile)) seen.set(m, (seen.get(m) ?? 0) + 1);
+    if (!rollProblem(r.roll)) { const k = rollKey(r.roll); seen.set(k, (seen.get(k) ?? 0) + 1); }
   }
 
   return input.rows.map((row): BulkUpdateResult => {
-    const m = normalizeStudentMobile(row.mobile);
-    const problem = studentMobileProblem(row.mobile);
-    if (problem) return { ...emptyResult(row, m), outcome: "BAD_MOBILE", message: problem };
+    const problem = rollProblem(row.roll);
+    if (problem) return { ...emptyResult(row, ""), outcome: "BAD_ROLL", message: problem };
+    const k = rollKey(row.roll);
 
-    if ((seen.get(m) ?? 0) > 1) {
-      return { ...emptyResult(row, m), outcome: "DUPLICATE_IN_FILE", message: "This mobile number appears more than once in the file - none of its rows was applied" };
+    if ((seen.get(k) ?? 0) > 1) {
+      return { ...emptyResult(row, k), outcome: "DUPLICATE_IN_FILE", message: "This Regd. No appears more than once in the file - none of its rows was applied" };
     }
 
-    const holders = input.studentsByMobile.get(m) ?? [];
+    const holders = input.studentsByRoll.get(k) ?? [];
     if (holders.length === 0) {
       return {
-        ...emptyResult(row, m), outcome: "NO_MATCH",
-        message: input.otherCollegeMobiles?.has(m)
-          ? "This number belongs to a student of another college - it can't be updated from here"
-          : "No student on your roster has this mobile number",
+        ...emptyResult(row, k), outcome: "NO_MATCH",
+        message: input.otherCollegeRolls?.has(k)
+          ? "This Regd. No belongs to a student of another college - it can't be updated from here"
+          : "No student on your roster has this Regd. No",
       };
     }
     if (holders.length > 1) {
-      return { ...emptyResult(row, m), outcome: "MOBILE_SHARED", message: `${holders.length} students on your roster share this mobile number - fix that first; nothing was guessed` };
+      return { ...emptyResult(row, k), outcome: "ROLL_SHARED", message: `${holders.length} students on your roster share this Regd. No - fix that first; nothing was guessed` };
     }
 
     const student = holders[0];
     const res = classifyRowAgainstStudent(row, student, { fields: input.fields, fillOnly: input.fillOnly });
     return {
-      ...emptyResult(row, m), ...res,
+      ...emptyResult(row, k), ...res,
       studentId: student.id,
       studentName: typeof student.data.name === "string" ? student.data.name : undefined,
       rollNumber: typeof student.data.rollNumber === "string" ? student.data.rollNumber : undefined,
@@ -381,7 +396,7 @@ export function classifyBulkUpdate(input: ClassifyBulkInput): BulkUpdateResult[]
 
 export function summarizeBulkUpdate(results: BulkUpdateResult[]): Record<BulkUpdateOutcome, number> {
   const counts: Record<BulkUpdateOutcome, number> = {
-    WILL_UPDATE: 0, NO_CHANGE: 0, NO_MATCH: 0, MOBILE_SHARED: 0, DUPLICATE_IN_FILE: 0, BAD_MOBILE: 0, BAD_VALUE: 0,
+    WILL_UPDATE: 0, NO_CHANGE: 0, NO_MATCH: 0, ROLL_SHARED: 0, DUPLICATE_IN_FILE: 0, BAD_ROLL: 0, BAD_VALUE: 0,
   };
   for (const r of results) counts[r.outcome]++;
   return counts;

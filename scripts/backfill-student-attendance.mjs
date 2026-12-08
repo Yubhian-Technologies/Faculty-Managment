@@ -116,8 +116,8 @@ async function fetchSectionStudents(collegeRef, { dep, sec, yr, courseId, labBat
 
 /** Same rule as src/lib/students/labBatchMode.ts effectiveLabBatch. */
 function effectiveLabBatch(slotLabBatch, mode, facultyId) {
-  if (!mode) return slotLabBatch || undefined;
-  if (mode.batchWise === false) return undefined;
+  // No batch is the default: a lab with no saved setting is No batch too.
+  if (!mode || mode.batchWise === false) return undefined;
   return mode.batchByFaculty?.[facultyId] || slotLabBatch || undefined;
 }
 
