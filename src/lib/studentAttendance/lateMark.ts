@@ -5,7 +5,7 @@
 // here; the server checks are lib/studentAttendance/lateMarkServer.ts.
 
 export const DEFAULT_LATE_MARK_DAYS = 3;
-export const MAX_LATE_MARK_DAYS = 7;
+export const MAX_LATE_MARK_DAYS = 30;
 export const MAX_LATE_REASON = 500;
 
 export function cleanLateMarkDays(v: unknown): number | null {

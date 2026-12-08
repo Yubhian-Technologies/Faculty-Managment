@@ -45,7 +45,7 @@ export interface PeriodLabInfo {
   subjectId: string;
   subjectName: string;
   subjectCode: string;
-  /** The lab's own setting (Lab Batches > edit): true = batch wise, false = no batch, null / absent = as scheduled.
+  /** The lab's own setting (Lab Batches > edit): true = batch wise, false / absent = no batch (the default).
    *  Only a batch-wise lab can be split between its faculty. */
   batchWise?: boolean | null;
   batchByPeriod?: Record<string, string>;

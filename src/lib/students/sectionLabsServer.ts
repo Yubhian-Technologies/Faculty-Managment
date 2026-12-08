@@ -83,7 +83,7 @@ export async function sectionLabPeriods(collegeId: string, section: Section & { 
   return {
     periods: sideBySideLabPeriods(live, labs.map((l) => ({
       ...l,
-      batchWise: settingBySubject.has(l.subjectId) ? settingBySubject.get(l.subjectId)!.batchWise !== false : null,
+      batchWise: settingBySubject.has(l.subjectId) ? settingBySubject.get(l.subjectId)!.batchWise !== false : false,
       batchByPeriod: settingBySubject.get(l.subjectId)?.batchByPeriod,
       batchByPeriodFaculty: settingBySubject.get(l.subjectId)?.batchByPeriodFaculty,
     }))),

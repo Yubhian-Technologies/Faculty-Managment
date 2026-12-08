@@ -4,10 +4,13 @@ import { cleanLateMarkDays, daysBetween, lateMarkBlock, lateMarkDates, parseLate
 const base = { date: "2026-11-24", today: "2026-11-26", nowMinutes: 10 * 60, days: 3, closeTime: "16:30", onLeave: false, permissionCovers: false };
 
 describe("Late Marking", () => {
-  it("days back: 0..7, default kept by the caller", () => {
+  it("days back: 0..30, default kept by the caller", () => {
     expect(cleanLateMarkDays(3)).toBe(3);
     expect(cleanLateMarkDays(0)).toBe(0);
-    expect(cleanLateMarkDays(8)).toBeNull();
+    expect(cleanLateMarkDays(7)).toBe(7);
+    expect(cleanLateMarkDays(30)).toBe(30);
+    expect(cleanLateMarkDays(31)).toBeNull();
+    expect(cleanLateMarkDays(-1)).toBeNull();
     expect(cleanLateMarkDays(1.5)).toBeNull();
   });
 

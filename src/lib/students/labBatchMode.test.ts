@@ -21,14 +21,23 @@ describe("effectiveLabBatch", () => {
     expect(effectiveLabBatch("Batch 1", modes, "s1", "bioLab", "facA")).toBe("Batch 1");
     expect(effectiveLabBatch(undefined, modes, "s1", "bioLab", "facA")).toBeUndefined();
   });
-  it("keeps the period's batch when the lab has no setting (unchanged behaviour)", () => {
-    expect(effectiveLabBatch("Batch 2", modes, "s1", "other", "facA")).toBe("Batch 2");
-    expect(effectiveLabBatch("Batch 2", new Map(), "s1", "physLab", "facA")).toBe("Batch 2");
+  it("a lab with no saved setting is No batch (the default): the period's label is ignored", () => {
+    expect(effectiveLabBatch("Batch 2", modes, "s1", "other", "facA")).toBeUndefined();
+    expect(effectiveLabBatch("Batch 2", new Map(), "s1", "physLab", "facA")).toBeUndefined();
     expect(effectiveLabBatch(undefined, new Map(), "s1", "physLab", "facA")).toBeUndefined();
   });
+  it("a slot whose batch was pinned on purpose still keeps its own label, and a period the in-charge chose still wins", () => {
+    expect(effectiveLabBatch("Batch 2", new Map(), "s1", "physLab", "facA", true)).toBe("Batch 2");
+    expect(effectiveLabBatch("Batch 2", modes, "s1", "physLab", "facA", true)).toBe("Batch 2");
+    const withPeriod: LabBatchModes = new Map([[labBatchSettingId("s1", "physLab"), { batchWise: false, batchByFaculty: {}, batchByPeriod: { MON_2: "Batch 3" } }]]);
+    expect(effectiveLabBatch("Batch 1", withPeriod, "s1", "physLab", "facA", undefined, { day: "MON", periodNumber: 2 })).toBe("Batch 3");
+    expect(effectiveLabBatch("Batch 1", withPeriod, "s1", "physLab", "facA", undefined, { day: "TUE", periodNumber: 2 })).toBeUndefined();
+  });
   it("is scoped to the section", () => {
-    expect(effectiveLabBatch("Batch 1", modes, "s2", "physLab", "facA")).toBe("Batch 1");
-    expect(effectiveLabBatch(undefined, modes, "s2", "chemLab", "facA")).toBeUndefined();
+    // another section's saved batch-wise lab does not leak: s2 has no setting = No batch
+    expect(effectiveLabBatch("Batch 1", modes, "s2", "physLab", "facA")).toBeUndefined();
+    expect(effectiveLabBatch("Batch 1", modes, "s2", "chemLab", "facA")).toBeUndefined();
+    expect(effectiveLabBatch("Batch 1", modes, "s1", "chemLab", "facA")).toBe("Batch 1");
   });
 });
 
@@ -52,13 +61,13 @@ describe("withoutBatch", () => {
 const C = "colleges/c1";
 
 describe("effectiveLabBatch + loadLabBatchModes - split lab roster isolation", () => {
-  it("with no setting at all, each faculty keeps their own slot's batch label", async () => {
+  it("with no setting at all the lab is No batch: both faculty get the whole section", async () => {
     const db = new FakeFirestore();
     const loaded = await loadLabBatchModes(db as unknown as FirebaseFirestore.Firestore, "c1", [
       { sectionId: "sec1", subjectId: "lab1" },
     ]);
-    expect(effectiveLabBatch("A", loaded, "sec1", "lab1", "facA")).toBe("A");
-    expect(effectiveLabBatch("B", loaded, "sec1", "lab1", "facB")).toBe("B");
+    expect(effectiveLabBatch("A", loaded, "sec1", "lab1", "facA")).toBeUndefined();
+    expect(effectiveLabBatch("B", loaded, "sec1", "lab1", "facB")).toBeUndefined();
   });
 
   it("batch-wise setting: two faculty each get their OWN mapped batch, even if the slot's own label disagrees", async () => {

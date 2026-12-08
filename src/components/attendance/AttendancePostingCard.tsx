@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
+import { MAX_LATE_MARK_DAYS } from "@/lib/studentAttendance/lateMark";
 
 // Settings: extra time to post student attendance after college hours (College Admin; others see it read-only).
 export function AttendancePostingCard() {
@@ -86,7 +87,7 @@ export function AttendancePostingCard() {
 
   if (saved === null) return null;
   const ln = Number(lateValue);
-  const lateValid = Number.isInteger(ln) && ln >= 0 && ln <= 7;
+  const lateValid = Number.isInteger(ln) && ln >= 0 && ln <= MAX_LATE_MARK_DAYS;
   const n = Number(value);
   const valid = Number.isInteger(n) && n >= 0 && n <= 240;
   return (
@@ -119,7 +120,7 @@ export function AttendancePostingCard() {
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="late-mark-days">Days Back</Label>
-              <Input id="late-mark-days" type="number" min={0} max={7} className="w-32" value={lateValue} disabled={!canEditLate} onChange={(e) => setLateValue(e.target.value)} />
+              <Input id="late-mark-days" type="number" min={0} max={MAX_LATE_MARK_DAYS} className="w-32" value={lateValue} disabled={!canEditLate} onChange={(e) => setLateValue(e.target.value)} />
             </div>
             {canEditLate ? (
               <Button onClick={() => void saveLate()} loading={lateBusy} disabled={!lateValid || ln === lateSaved}>Save</Button>

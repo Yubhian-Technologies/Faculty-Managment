@@ -69,9 +69,10 @@ export async function PUT(request: Request) {
             else batchByPeriod[c.key] = c.batch;
           }
           if (Object.keys(batchByPeriod).length === 0 && Object.keys(batchByPeriodFaculty).length === 0) return;
-          // No decision for this lab yet: batch-wise with no faculty batches = behaves as scheduled elsewhere.
+          // The lab has no saved setting = it is No batch (the default). A choice for a period wins over the mode, so
+          // choosing a batch here must not turn the whole lab Batch-wise: it is saved as No batch plus the period choice.
           tx.set(refs[i], {
-            collegeId: session.collegeId, sectionId, subjectId: subjectIds[i], batchWise: true,
+            collegeId: session.collegeId, sectionId, subjectId: subjectIds[i], batchWise: false,
             ...(Object.keys(batchByPeriod).length ? { batchByPeriod } : {}),
             ...(Object.keys(batchByPeriodFaculty).length ? { batchByPeriodFaculty } : {}),
             updatedBy: session.uid, updatedAt: now,

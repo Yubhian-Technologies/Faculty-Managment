@@ -10,7 +10,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { bulkUpdatesOf, classifyRowAgainstStudent, summarizeBulkUpdate, type BulkUpdateResult } from "@/lib/students/bulkUpdate";
 import { MAX_BULK_APPLY_ROWS, parseBulkUpdateRequest } from "@/lib/students/bulkUpdateRows";
 import { resolveBulkUpdate } from "@/lib/students/bulkUpdateResolve";
-import { normalizeStudentMobile } from "@/lib/students/studentMobile";
+import { rollKey } from "@/lib/students/rollNumberUniqueness";
 
 const RUN_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -22,7 +22,7 @@ const RUN_ID = /^[A-Za-z0-9_-]{8,64}$/;
 //  - Each student is ONE transaction: re-read, re-classify against what is stored right now, then write ONLY the changed
 //    fields and the backup row (old and new value of every field it changed) together. A crash cannot leave a change
 //    without its backup. A value someone changed since the preview is judged against the current value.
-//  - Only the allow-listed detail fields are ever written - never Student Mobile No, Regd. No, name, department, year,
+//  - Only the allow-listed detail fields are ever written - never Regd. No, Student Mobile No, name, department, year,
 //    section, status, the mobile/roll registries or the login.
 //  - One student failing is reported and the rest continue.
 export async function POST(request: Request) {
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
           const [snap, backup] = await Promise.all([tx.get(studentRef), tx.get(backupRef)]);
           if (!snap.exists) return { kind: "gone" as const };
           const data = snap.data() as Record<string, unknown>;
-          if (normalizeStudentMobile(data.mobileNo) !== result.mobileNormalized) return { kind: "moved" as const };
+          if (rollKey(data.rollNumber) !== result.rollKey) return { kind: "moved" as const };
           const fresh = classifyRowAgainstStudent(row, { id: snap.id, data }, { fields: parsed.fields, fillOnly: parsed.fillOnly });
           if (fresh.outcome !== "WILL_UPDATE") return { kind: "settled" as const, fresh };
 
@@ -78,7 +78,7 @@ export async function POST(request: Request) {
           tx.set(backupRef, {
             studentId: snap.id,
             fileRow: row.rowNumber,
-            mobile: result.mobileNormalized,
+            roll: result.roll,
             studentName: typeof data.name === "string" ? data.name : "",
             rollNumber: typeof data.rollNumber === "string" ? data.rollNumber : "",
             before: { ...before, ...earlier },
@@ -89,7 +89,7 @@ export async function POST(request: Request) {
         });
 
         if (outcome.kind === "gone") { failed.push({ ...result, error: "That student no longer exists" }); continue; }
-        if (outcome.kind === "moved") { failed.push({ ...result, error: "This student's mobile number changed since the check - re-check the file" }); continue; }
+        if (outcome.kind === "moved") { failed.push({ ...result, error: "This student's Regd. No changed since the check - re-check the file" }); continue; }
         if (outcome.kind === "settled") { settled.push({ ...result, ...outcome.fresh }); continue; }
 
         applied.push({ ...result, ...outcome.fresh });
