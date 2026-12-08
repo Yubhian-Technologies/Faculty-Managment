@@ -9,6 +9,7 @@ import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { allAdjustmentsAccepted, deriveSubstituteStatus, notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
 import { loadUnavailability, findSubstituteConflicts, describeSubstituteConflict } from "@/lib/leave/availability";
 import { notify } from "@/lib/notify";
+import { invalidateSubstitutionCache } from "@/lib/leave/periodCoverage";
 import type { LeaveRequest, PeriodSubstitution } from "@/types/leave";
 
 // The named substitute/handover person's own accept/decline on ONE
@@ -196,6 +197,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       await notify(db, session.collegeId, answeringFor, "LEAVE_ADJUSTMENT_ON_BEHALF", "Leave cover answered for you",
         `${adminName} (College Admin) ${what} the ${entry.kind === "SUBSTITUTE" ? "class cover" : "handover"} asked of you for ${req.employeeName}'s leave.`, "/leave/adjustments");
     }
+    // An accepted period is in force at once (even before the leave is approved): today's classes show it now.
+    if (entry.kind === "SUBSTITUTE") invalidateSubstitutionCache(session.collegeId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     const badBody = badBodyResponse(err);

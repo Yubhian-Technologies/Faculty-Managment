@@ -20,12 +20,14 @@ const LABEL: Record<string, { text: string; tone: "good" | "warn" | "crit" | "in
 };
 const inFilter = (m: Msg, f: Filter) => f === "ALL" || (f === "PENDING" ? ["QUEUED", "SUBMITTED", "SENT"].includes(m.status) : m.status === f);
 
-export function RunStatusDetail({ runId, fallback }: { runId: string; fallback: React.ReactNode }) {
+/** `url` = where the run's status comes from (default: the HOD's own classes); `who` names whose messages they are. */
+export function RunStatusDetail({ runId, fallback, url, who = "Your students' messages:" }: { runId: string; fallback: React.ReactNode; url?: string; who?: string }) {
+  const src = url ?? `/api/college/hod/whatsapp/automatic/${encodeURIComponent(runId)}`;
   const [filter, setFilter] = useState<Filter>("ALL");
   const q = useQuery({
-    queryKey: ["hod-wa", "run", runId], staleTime: 30_000, refetchInterval: 60_000,
+    queryKey: ["wa-run", src], staleTime: 30_000, refetchInterval: 60_000,
     queryFn: async () => {
-      const r = await fetch(`/api/college/hod/whatsapp/automatic/${encodeURIComponent(runId)}`);
+      const r = await fetch(src);
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
       return d as Detail;
@@ -43,7 +45,7 @@ export function RunStatusDetail({ runId, fallback }: { runId: string; fallback: 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-xs text-muted-foreground">Your students&apos; messages:</span>
+        <span className="mr-1 text-xs text-muted-foreground">{who}</span>
         {chips.map(([k, l, n]) => (
           <button key={k} type="button" onClick={() => setFilter(k)}
             className={cn("rounded-full border px-3 py-1 text-xs font-medium", filter === k ? "border-foreground bg-foreground text-background" : "bg-card hover:border-primary", k === "FAILED" && n > 0 && filter !== k && "border-red-300 text-red-700 dark:text-red-400")}>

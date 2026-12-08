@@ -639,8 +639,22 @@ export async function getActiveSubstitutionsForDates(
   return value;
 }
 
+/** Leave still being decided: a substitute who has ACCEPTED a period of it already takes that class (marks
+ *  attendance) - the class happens before the HOD / Principal may get to the request. Attendance taken stays even if
+ *  the leave is later rejected. */
+export const UNDECIDED_LEAVE_STATUSES = ["PENDING_ACCEPTANCE", "PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL", "PENDING_MANAGEMENT"] as const;
+
+/** Whether a period substitution of a leave is in force: every one of an APPROVED leave; of a leave still being
+ *  decided, only one its substitute has ACCEPTED (that period, that date). Pure. */
+export function substitutionInForce(r: Pick<LeaveRequest, "status" | "adjustmentRequests">, p: Pick<PeriodSubstitution, "date" | "timetableSlotId" | "substituteFacultyId">): boolean {
+  if (r.status === "APPROVED") return true;
+  if (!(UNDECIDED_LEAVE_STATUSES as readonly string[]).includes(r.status)) return false;
+  return (r.adjustmentRequests ?? []).some((a) => a.kind === "SUBSTITUTE" && a.assigneeFacultyId === p.substituteFacultyId
+    && (a.periods ?? []).some((x) => x.date === p.date && x.timetableSlotId === p.timetableSlotId && x.status === "ACCEPTED"));
+}
+
 async function loadApprovedLeaves(collegeRef: FirebaseFirestore.DocumentReference, dateISOs: string[]) {
-  const leaves = collegeRef.collection("leaveRequests").where("status", "==", "APPROVED");
+  const leaves = collegeRef.collection("leaveRequests").where("status", "in", ["APPROVED", ...UNDECIDED_LEAVE_STATUSES]);
   if (dateISOs.length === 0) return leaves.get();
   const earliest = [...dateISOs].sort()[0];
   // One day of slack either side: leave dates are stored as instants whose IST/UTC
@@ -671,7 +685,8 @@ async function loadActiveSubstitutions(
     collegeRef.collection("staffAdjustments").where("status", "==", "ACTIVE").get(),
   ]);
 
-  // A substitution in force comes either from an APPROVED leave or from an
+  // A substitution in force comes either from a leave (APPROVED, or still being
+  // decided with the substitute's ACCEPTED period - substitutionInForce) or from an
   // ACTIVE manager-assigned adjustment (the Adjustments module) - either way
   // `requester` is whoever's classes are being covered.
   const active: { req: { uid: string; employeeName: string }; sub: PeriodSubstitution }[] = [];
@@ -679,7 +694,7 @@ async function loadActiveSubstitutions(
     const r = doc.data() as LeaveRequest;
     if (!r.periodSubstitutions?.length) continue;
     for (const p of r.periodSubstitutions) {
-      if (dateSet.has(p.date)) active.push({ req: r, sub: p });
+      if (dateSet.has(p.date) && substitutionInForce(r, p)) active.push({ req: r, sub: p });
     }
   }
   for (const doc of adjustmentsSnap.docs) {
