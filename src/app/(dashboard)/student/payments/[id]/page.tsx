@@ -19,6 +19,20 @@ export default function StudentPaymentPage({ params }: { params: Promise<{ id: s
     fetch("/api/college/payments/my").then((r) => r.json() as Promise<{ payments?: Payment[]; canCheck?: boolean }>)
       .then((d) => { setP((d.payments ?? []).find((x) => x.id === id) ?? null); setCanCheck(!!d.canCheck); }).catch(() => setP(null));
   }, [id]);
+  // A UPI app often never brings the browser back with CCAvenue's answer: while the payment is still open, ask again
+  // every 5 seconds (the server confirms it with CCAvenue itself, at most every 15 s) for up to 2 hours.
+  const [openedAt] = useState(() => Date.now());
+  const pending = p?.status === "INITIATED" && openedAt - Date.parse(p.createdAt) < 2 * 3600_000;
+  useEffect(() => {
+    if (!pending) return;
+    const t = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      fetch("/api/college/payments/my").then((r) => (r.ok ? (r.json() as Promise<{ payments?: Payment[] }>) : null))
+        .then((d) => { const x = d?.payments?.find((y) => y.id === id); if (x && x.status !== "INITIATED") setP(x); })
+        .catch(() => { /* offline - try again next time */ });
+    }, 5_000);
+    return () => window.clearInterval(t);
+  }, [pending, id]);
   async function checkAgain() {
     setChecking(true);
     try {
@@ -47,14 +61,15 @@ export default function StudentPaymentPage({ params }: { params: Promise<{ id: s
         <div className="flex items-center gap-3">
           <Icon className={`h-8 w-8 ${ok ? "text-emerald-600" : p.status === "INITIATED" ? "text-muted-foreground" : "text-red-600"}`} />
           <div>
-            <p className="text-lg font-semibold">{ok ? "Payment successful" : p.status === "ABORTED" ? "Payment cancelled" : p.status === "INITIATED" ? "Payment not completed" : "Payment failed"}</p>
+            <p className="text-lg font-semibold">{ok ? "Payment successful" : p.status === "ABORTED" ? "Payment cancelled" : p.status === "INITIATED" ? (pending ? "Confirming your payment" : "Payment not completed") : "Payment failed"}</p>
             <p className="text-sm text-muted-foreground">{PAYMENT_STATUS_LABEL[p.status]}{!ok && p.failureMessage ? ` · ${p.failureMessage}` : ""}</p>
           </div>
         </div>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
           {rows.filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="font-medium break-all">{v}</dd></div>)}
         </dl>
-        {!ok && <p className="text-xs text-muted-foreground">No money is taken for a failed or cancelled payment. If your bank shows a debit, the bank reverses it, or the Accounts office checks it.</p>}
+        {pending && <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Checking with CCAvenue - this page updates by itself. If you paid, do not pay again: the payment is not lost and shows here as soon as CCAvenue confirms it.</p>}
+        {!ok && !pending && <p className="text-xs text-muted-foreground">No money is taken for a failed or cancelled payment. If your bank shows a debit, the bank reverses it, or the Accounts office checks it.</p>}
       </CardContent></Card>
       <div className="flex gap-2">
         {p.purpose.kind === "FEE"

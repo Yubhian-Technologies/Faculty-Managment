@@ -29,6 +29,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/attendance-report",
     "/principal/attendance-reports",
     "/principal/day-report",
+    "/principal/whatsapp",
     "/principal/circulars",
     "/principal/vacancies",
     "/principal/vacancies/general-admin",
@@ -71,6 +72,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/attendance-report",
     "/principal/attendance-reports",
     "/principal/day-report",
+    "/principal/whatsapp",
     "/principal/circulars",
     "/principal/vacancies",
     "/principal/budget",
@@ -85,6 +87,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/leave",
     "/payslips",
     "/principal/audit-logs",
+    "/principal/semester-changeover",
     "/principal/role-assignments",
     "/principal/incident-record",
     "/principal/settings"

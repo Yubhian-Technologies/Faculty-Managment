@@ -34,7 +34,9 @@ export async function PUT(request: Request) {
     // A choice is for a whole lab (unit = subjectId) or for one faculty of a lab two faculty share (subjectId~facultyId).
     interface Change { key: string; facultyId?: string; batch: string | null }
     const bySubject = new Map<string, Change[]>();
-    for (const [key, row] of Object.entries(cleaned.choices)) {
+    const keyOf = new Map(periods.map((p) => [p.id, p.key]));
+    for (const [id, row] of Object.entries(cleaned.choices)) {
+      const key = keyOf.get(id) ?? id;
       for (const [unit, batch] of Object.entries(row)) {
         const { subjectId, facultyId } = splitUnitId(unit);
         bySubject.set(subjectId, [...(bySubject.get(subjectId) ?? []), { key, facultyId, batch }]);
@@ -69,9 +71,10 @@ export async function PUT(request: Request) {
             else batchByPeriod[c.key] = c.batch;
           }
           if (Object.keys(batchByPeriod).length === 0 && Object.keys(batchByPeriodFaculty).length === 0) return;
-          // No decision for this lab yet: batch-wise with no faculty batches = behaves as scheduled elsewhere.
+          // The lab has no saved setting = it is No batch (the default). A choice for a period wins over the mode, so
+          // choosing a batch here must not turn the whole lab Batch-wise: it is saved as No batch plus the period choice.
           tx.set(refs[i], {
-            collegeId: session.collegeId, sectionId, subjectId: subjectIds[i], batchWise: true,
+            collegeId: session.collegeId, sectionId, subjectId: subjectIds[i], batchWise: false,
             ...(Object.keys(batchByPeriod).length ? { batchByPeriod } : {}),
             ...(Object.keys(batchByPeriodFaculty).length ? { batchByPeriodFaculty } : {}),
             updatedBy: session.uid, updatedAt: now,

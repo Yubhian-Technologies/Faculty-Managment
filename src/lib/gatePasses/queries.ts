@@ -2,8 +2,8 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { withLiveApprovers } from "./approvers";
 import { GatePassError } from "./errors";
 import type { ApproverDirectory, GatePassReader } from "./ports";
-import { capacityOf, checkEligibility, holdsDayLock, isExpired, isValidNow, minutesOf, nowMinutes } from "./rules";
-import type { ActingUser, GatePass, GatePassBlocker, GatePassView } from "./types";
+import { canWithdraw, capacityOf, checkEligibility, holdsDayLock, isExpired, isValidNow, minutesOf, nowMinutes } from "./rules";
+import type { ActingUser, GatePass, GatePassBlocker, GatePassPeriodChoice, GatePassView } from "./types";
 
 // Read use-cases. They depend on the read half of the store only.
 
@@ -16,7 +16,7 @@ const newestFirst = (list: GatePass[]) => list.sort((a, b) => (a.createdAt < b.c
 export function toView(pass: GatePass, now: Date): GatePassView {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- these three are internal and are dropped on purpose
   const { approverUids, inchargeUid, mentorUid, ...rest } = pass;
-  return { ...rest, isValidNow: isValidNow(pass, now), isExpired: isExpired(pass, now), serverTime: now.toISOString() };
+  return { ...rest, isValidNow: isValidNow(pass, now), isExpired: isExpired(pass, now), canWithdraw: canWithdraw(pass, now), serverTime: now.toISOString() };
 }
 
 /** Can this login raise a gate pass? Only a Day Scholar can - a hosteller (or anyone who isn't a Regular student) can't. */
@@ -65,30 +65,45 @@ export async function getPass(deps: { store: GatePassReader; directory: Approver
   return pass;
 }
 
+export interface RequestState { blocker: GatePassBlocker | null; periods: GatePassPeriodChoice[] }
+
 /**
- * Why this student can't raise a pass RIGHT NOW (null = they can). The same checks createPass makes, worked out first so the
- * page can say why instead of showing a form that will be refused. The server still re-checks on every request.
+ * Whether this student can raise a pass RIGHT NOW, and if so which of today's periods they may pick (every period of
+ * their class, each flagged when it has already started). Worked out first so the page can say why instead of showing a
+ * form that will be refused; the server still re-checks on every request. The cheap, per-student checks run first, so a
+ * student who already has a pass costs no section / timing / approver reads.
  */
-export async function requestBlocker(deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, now: Date): Promise<GatePassBlocker | null> {
+export async function requestState(deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, now: Date): Promise<RequestState> {
+  const blocked = (blocker: GatePassBlocker): RequestState => ({ blocker, periods: [] });
   const student = await deps.directory.studentByUid(user.collegeId, user.uid);
-  if (!student) return { code: "NOT_LINKED", title: "Your Login Isn't Linked Yet", message: "Your login isn't linked to a student record yet. Contact your College Office." };
+  if (!student) return blocked({ code: "NOT_LINKED", title: "Your Login Isn't Linked Yet", message: "Your login isn't linked to a student record yet. Contact your College Office." });
   const today = istDateKey(now);
   if (!(await deps.directory.isClassDay(user.collegeId, today, student))) {
-    return { code: "NO_CLASS_DAY", title: "No Classes Today", message: "Today is a holiday or a non-class day for your class, so there is nothing to leave. Gate passes can be raised on class days only." };
-  }
-  const endTime = await deps.directory.endTime(user.collegeId);
-  if (endTime && nowMinutes(now) >= minutesOf(endTime)) {
-    return { code: "AFTER_HOURS", title: "College Hours Are Over", message: `College closed at ${endTime}. A gate pass is for leaving during college hours, so it can't be raised now.` };
+    return blocked({ code: "NO_CLASS_DAY", title: "No Classes Today", message: "Today is a holiday or a non-class day for your class, so there is nothing to leave. Gate passes can be raised on class days only." });
   }
   const open = (await deps.store.listByStudent(user.collegeId, user.uid)).find((p) => p.passDate === today && holdsDayLock(p.status));
   if (open) {
-    return { code: "ALREADY_REQUESTED", title: "You Already Have a Pass Today", message: open.status === "PENDING" ? "Your request is waiting for approval. Cancel it first if you want to raise a new one." : "Your gate pass for today is approved. Cancel it first if you want to raise a new one.", passId: open.id };
+    return blocked({ code: "ALREADY_REQUESTED", title: "You Already Have a Pass Today", message: open.status === "PENDING" ? "Your request is waiting for approval. Cancel it first if you want to raise a new one." : "Your gate pass for today is approved. Cancel it first if you want to raise a new one.", passId: open.id });
   }
   const owner = await deps.directory.ownerOfSection(user.collegeId, student);
+  const timings = await deps.directory.periodTimings(user.collegeId, owner.courseId, student.year);
+  if (!timings?.length) {
+    return blocked({ code: "NO_TIMING", title: "Class Timings Not Set", message: "The College Office has not set the period timings for your class yet, so a gate pass can't be raised. Contact your College Office." });
+  }
+  const at = nowMinutes(now);
+  const periods = timings.map((t): GatePassPeriodChoice => ({ ...t, started: minutesOf(t.startTime) <= at }));
+  if (periods.every((p) => p.started)) {
+    return blocked({ code: "AFTER_HOURS", title: "No Periods Left Today", message: "Every period of today has already started, so there is nothing left to take a gate pass for." });
+  }
   const others = (uid?: string) => !!uid && uid !== user.uid;
   const hods = (await deps.directory.hodUidsOf(user.collegeId, owner.department)).filter((u) => u !== user.uid);
   if (!others(owner.inchargeUid) && !others(student.mentorUid) && hods.length === 0) {
-    return { code: "NO_APPROVER", title: "No Approver Available", message: "No HOD, class in-charge or mentor is available to approve a pass for your class. Contact your College Office." };
+    return blocked({ code: "NO_APPROVER", title: "No Approver Available", message: "No HOD, class in-charge or mentor is available to approve a pass for your class. Contact your College Office." });
   }
-  return null;
+  return { blocker: null, periods };
+}
+
+/** The blocker alone (the same checks createPass makes). */
+export async function requestBlocker(deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, now: Date): Promise<GatePassBlocker | null> {
+  return (await requestState(deps, user, now)).blocker;
 }

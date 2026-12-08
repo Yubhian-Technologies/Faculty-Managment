@@ -2,7 +2,7 @@ import type { Firestore, Transaction } from "firebase-admin/firestore";
 import type { Course, StudentRecord } from "@/types";
 import type { FeeBankAccount, FeeCategory, FeeConcession, FeeFunding, FeeHead, FeePaymentMode, FeeReceipt, FeeSettings, FeeStructure, StudentFeeAccount } from "@/types/fees";
 import { PaymentError } from "@/lib/payments/server";
-import { receiptNumber } from "@/lib/payments/settle";
+import { nextReceipt } from "@/lib/payments/settle";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { currentAcademicStartYear, resolveAcademicYearStart } from "@/lib/college/academicSession";
 import { allocationOf, canBeFr, categoryOfType, CATEGORY_LABEL, DATE_RE, fundingError, inFeeBatch, normType, paymentError, recompute, structureCategory, studentFeeBatch, yearOfBatch } from "./rules";
@@ -59,9 +59,8 @@ export const maskAccountNo = (n: string) => (n.length > 4 ? `XXXX${n.slice(-4)}`
 export async function reserveReceiptNo(tx: Transaction, db: Db, c: string) {
   const counterRef = feeRefs(db, c).college.collection("paymentSettings").doc("receiptCounter");
   const [counterSnap, collegeSnap] = await Promise.all([tx.get(counterRef), tx.get(feeRefs(db, c).college)]);
-  const seq = Number((counterSnap.data() as { next?: number } | undefined)?.next ?? 1);
-  const code = String((collegeSnap.data() as { code?: string } | undefined)?.code ?? "").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "") || "FMS";
-  return { receiptNo: receiptNumber(code, new Date(), seq), commit: () => tx.set(counterRef, { next: seq + 1, updatedAt: new Date().toISOString() }, { merge: true }) };
+  const n = nextReceipt(counterSnap.data(), collegeSnap.data(), new Date());
+  return { receiptNo: n.receiptNo, commit: () => tx.set(counterRef, { ...n.counter, updatedAt: new Date().toISOString() }, { merge: true }) };
 }
 
 export interface RaiseRow {

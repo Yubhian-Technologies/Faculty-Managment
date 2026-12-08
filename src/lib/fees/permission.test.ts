@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPermissionInput, currentPermission, defaultAmount, feeStanding, minimumOnlineWith, newPermissionBlocked, overdueWithPermission, permissionState } from "./permission";
+import { checkPermissionInput, currentPermission, paidPartsChangeError, defaultAmount, feeStanding, minimumOnlineWith, newPermissionBlocked, overdueWithPermission, permissionState } from "./permission";
 import type { StudentFeeAccount } from "@/types/fees";
 
 // One head, two instalments: 60,000 due 2026-08-01 and 40,000 due 2027-03-01.
@@ -22,8 +22,11 @@ const perm = (parts: { amount: number; date: string }[], paidAtGrant = 10000, cl
 describe("fee permission", () => {
   it("checks the input", () => {
     const ctx = { today: "2026-11-30", balance: 90000, academicYear: "2026-27" };
+    expect(checkPermissionInput({ kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 50000, date: "2026-12-02" }, { amount: 40000, date: "2026-12-05" }] }, ctx))
+      .toEqual({ input: { kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 50000, date: "2026-12-02" }, { amount: 40000, date: "2026-12-05" }], amount: 90000 } });
+    // A split never lowers the fee: the parts add up to the whole balance.
     expect(checkPermissionInput({ kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 30000, date: "2026-12-02" }, { amount: 20000, date: "2026-12-05" }] }, ctx))
-      .toEqual({ input: { kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 30000, date: "2026-12-02" }, { amount: 20000, date: "2026-12-05" }], amount: 50000 } });
+      .toMatchObject({ error: expect.stringMatching(/add up to the balance/) });
     expect(checkPermissionInput({ kind: "EXTEND", reason: "OTHER", parts: [{ amount: 1, date: "2026-12-02" }] }, ctx)).toEqual({ error: "Enter the reason." });
     expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2026-11-29" }] }, ctx)).toMatchObject({ error: expect.stringMatching(/before today/) });
     expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2027-07-01" }] }, ctx)).toMatchObject({ error: expect.stringMatching(/30\/06\/2027/) });
@@ -84,5 +87,21 @@ describe("fee permission beside other dues", () => {
   it("an instalment the permission does not cover stays overdue", () => {
     const p = { parts: [{ amount: 50000, date: "2027-03-10" }], amount: 50000, paidAtGrant: 10000, closed: null };
     expect(overdueWithPermission(acct(10000), p, "2027-03-05")).toMatchObject({ baseOverdue: 90000, protectedAmount: 50000, overdue: 40000 });
+  });
+
+  it("keeps a paid part as it was", () => {
+    const old = { kind: "SPLIT" as const, parts: [{ amount: 50000, date: "2026-12-02" }, { amount: 40000, date: "2026-12-05" }] };
+    expect(paidPartsChangeError(old, { kind: "SPLIT", parts: [{ amount: 50000, date: "2026-12-02" }, { amount: 40000, date: "2026-12-20" }] }, 50000)).toBeNull();
+    expect(paidPartsChangeError(old, { kind: "SPLIT", parts: [{ amount: 50000, date: "2026-12-10" }, { amount: 40000, date: "2026-12-20" }] }, 50000)).toMatch(/Part 1 is already paid/);
+    expect(paidPartsChangeError(old, { kind: "SPLIT", parts: [{ amount: 45000, date: "2026-12-02" }, { amount: 45000, date: "2026-12-20" }] }, 50000)).toMatch(/Part 1 is already paid/);
+    expect(paidPartsChangeError(old, { kind: "EXTEND", parts: [{ amount: 90000, date: "2026-12-20" }] }, 50000)).toMatch(/type can't change/);
+    expect(paidPartsChangeError(old, { kind: "SPLIT", parts: [{ amount: 45000, date: "2026-12-10" }, { amount: 45000, date: "2026-12-20" }] }, 20000)).toBeNull();
+  });
+
+  it("keeps the Extend Date amount to what is due", () => {
+    const ctx = { today: "2026-11-30", balance: 90000, academicYear: "2026-27", extendAmount: 40000 };
+    expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 40000, date: "2026-12-05" }] }, ctx)).toMatchObject({ input: { amount: 40000 } });
+    expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 30000, date: "2026-12-05" }] }, ctx)).toMatchObject({ error: expect.stringMatching(/can't be changed/) });
+    expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2026-12-05" }] }, { ...ctx, extendAmount: 0 })).toMatchObject({ error: expect.stringMatching(/Nothing is due now/) });
   });
 });

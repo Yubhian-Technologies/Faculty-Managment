@@ -34,11 +34,17 @@ export interface StudentAttendanceEntry {
   name: string;
   status: StudentAttendanceMark | null; // null until marked
   /**
-   * Set only while status is ON_DUTY: what the entry held before the system
+   * Set only while status is ON_DUTY (or the entry is locked): what the entry held before the system
    * overlaid it, so revoking the permission can put it back. `null` = it hadn't
    * been marked yet.
    */
   previousStatus?: "PRESENT" | "ABSENT" | null;
+  /**
+   * An approved Day Scholar gate pass covers this period: the entry is ABSENT (it counts as a missed class) and
+   * nobody can change it. Set only by the on-duty overlay; the pass withdrawn before its first period starts leaves
+   * no session to unlock, because nothing is ever marked for a period that has not started.
+   */
+  locked?: "GATE_PASS";
   /** The student is detained but still in this section until the Class-Work End: marked as usual, shown with a "Detained" tag. */
   detained?: true;
 }

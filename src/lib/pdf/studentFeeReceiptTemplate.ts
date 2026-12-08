@@ -15,10 +15,13 @@ export interface StudentFeeReceiptData {
   receipt: {
     receiptNo: string; academicYear: string; amount: number; mode: string; reference: string; bank?: string; paidOn: string;
     allocation: { no: number; label: string; headName?: string; bankAccountName?: string; amount: number }[]; rollNumber: string; name: string; department: string; section: string; courseName: string;
+    /** "I B.Tech. ECE" from the server (lib/fees/classLine.ts); older answers fall back to course · department · section. */
+    classLine?: string;
     cancelled?: boolean | { reason: string } | null;
     remarks?: string;
   };
   college: { name: string; place?: string; logoUrl?: string };
+  /** A copy label at the top right (none by default). */
   copy?: string;
 }
 
@@ -52,7 +55,7 @@ export function getStudentFeeReceiptHTML(d: StudentFeeReceiptData): string {
   .sign { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; text-align: center; min-height: 34mm; }
   .stamp { margin-top: 3mm; display: inline-block; border: 2px solid #b91c1c; color: #b91c1c; font-weight: bold; padding: 1mm 3mm; transform: rotate(-4deg); }
 </style></head><body><div class="page"><div class="box">
-  <span class="copy">${esc(d.copy ?? "STUDENT")}</span>
+  ${d.copy ? `<span class="copy">${esc(d.copy)}</span>` : ""}
   <div class="head">
     <img src="${esc(logoSrc(d.college.logoUrl))}" alt="College logo" />
     <div class="center">
@@ -74,7 +77,7 @@ export function getStudentFeeReceiptHTML(d: StudentFeeReceiptData): string {
     </div>
   </div>
   <div class="line"><span>Received With Thanks Sum of Rupees :</span><span class="fill">${esc(rupeesInWords(r.amount))}</span></div>
-  <div class="line"><span>From</span><span class="fill">${esc(r.name)} · ${esc(r.rollNumber)} · ${esc([r.courseName, r.department, r.section ? `Section ${r.section}` : ""].filter(Boolean).join(" · "))}</span></div>
+  <div class="line"><span>From</span><span class="fill">${esc(r.name)} · ${esc(r.rollNumber)} · ${esc(r.classLine || [r.courseName, r.department, r.section ? `Section ${r.section}` : ""].filter(Boolean).join(" · "))}</span></div>
   <div class="bottom">
     <div>
       <table>

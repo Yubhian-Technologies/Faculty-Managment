@@ -8,7 +8,9 @@ import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache"
 // invalidateSectionCountCache so their own next list is fresh; elsewhere a count can lag by
 // at most the TTL.
 
-const TTL_MS = 60_000;
+// 10 minutes (was 60 s): the Sections list behind 23 screens re-read every student of the listed departments on each
+// miss (~800 a call, ~330K reads a day). Every route that adds, moves, promotes or deletes students clears it.
+const TTL_MS = 10 * 60_000;
 const MAX_ENTRIES = 40;
 const cache = new Map<string, { at: number; value: Promise<Map<string, number>> }>();
 

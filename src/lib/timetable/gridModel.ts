@@ -469,10 +469,15 @@ export function getHodSignatureLabel(deptNameOrCode?: string): string {
   if (/^[A-Z]{2,6}$/.test(str)) return `HOD-${str}`;
   // Most specific names first - "computer science and business system" must not
   // fall into the plain "computer science" (CSE) entry, nor "electronics and
-  // electrical" into "electronics" (ECE).
+  // electrical" / "electrical and electronics" into "electronics" (ECE). The first
+  // match wins, so BOTH word orders (and the "&" spelling) of EEE sit above the
+  // plain "electronics" entry: "Electrical and Electronics Engineering" contains
+  // "electronics", and used to sign as HOD-ECE.
   const codeMap: Record<string, string> = {
     "computer science and business": "CSBS",
     "electronics and electrical": "EEE",
+    "electrical and electronics": "EEE",
+    "electrical & electronics": "EEE",
     "electronics and communication": "ECE",
     "artificial intelligence and machine": "AIML",
     "artificial intelligence and data": "AIDS",

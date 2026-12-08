@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "@/hooks/useToast";
 import { Input } from "@/components/ui/input";
 
@@ -22,8 +23,8 @@ interface LabRow {
   subjectId: string;
   subjectName: string;
   subjectCode: string;
-  // true = batch by batch, false = no batch (whole section together), null = no decision yet.
-  batchWise: boolean | null;
+  // Two states only: true = batch by batch, false = no batch (whole section together - the default for every lab).
+  batchWise: boolean;
   faculty: LabFaculty[];
 }
 
@@ -32,9 +33,10 @@ const sameBatch = (a: string, b: string) => a.trim().toLowerCase() === b.trim().
 
 // For each lab (PRACTICAL subject) of a section: should its attendance run batch
 // by batch, using the lab batches assigned above, or with no batch (the whole
-// section together)? Batch-wise also lets each faculty of the lab take a batch.
-// The section's faculty incharge presses Edit on a lab, ticks what they want, and
-// Save writes it (Cancel throws the changes away). See SectionLabBatchSetting /
+// section together)? Every lab starts as No batch; Batch-wise also lets each faculty
+// of the lab take a batch. There are only these two states. The section's faculty
+// incharge presses Edit on a lab, picks one, and Save writes it (Cancel throws the
+// changes away). See SectionLabBatchSetting /
 // lib/students/labBatchMode.ts for what it changes.
 export function SectionLabBatchModes({ sectionId, onSaved }: { sectionId: string; onSaved?: () => void }) {
   const [labs, setLabs] = useState<LabRow[]>([]);
@@ -57,7 +59,8 @@ export function SectionLabBatchModes({ sectionId, onSaved }: { sectionId: string
         const json = (await res.json()) as { labs?: LabRow[]; batches?: string[]; error?: string };
         if (!res.ok) throw new Error(json.error ?? "Unable to load labs");
         if (!cancelled) {
-          setLabs(json.labs ?? []);
+          // Two states only: anything that isn't Batch-wise is No batch.
+          setLabs((json.labs ?? []).map((l) => ({ ...l, batchWise: l.batchWise === true })));
           setBatches(json.batches ?? []);
         }
       } catch (err) {
@@ -84,14 +87,14 @@ export function SectionLabBatchModes({ sectionId, onSaved }: { sectionId: string
     setOpenFaculty(null);
   }
 
-  // `next`: the new mode, or null to clear the decision (box unticked). "No batch" also clears the faculty batches.
-  function draftMode(next: boolean | null) {
+  // `next`: Batch-wise (true) or No batch (false). "No batch" also clears the faculty batches (on screen; saved with Save).
+  function draftMode(next: boolean) {
     setDraft((d) => d && ({
       ...d,
       batchWise: next,
       faculty: next === true ? d.faculty : d.faculty.map((f) => ({ ...f, batch: null })),
     }));
-    if (next !== true) setOpenFaculty(null);
+    if (!next) setOpenFaculty(null);
   }
 
   // A faculty's teaching dates: both empty = throughout. Either date can be typed first.
@@ -148,8 +151,8 @@ export function SectionLabBatchModes({ sectionId, onSaved }: { sectionId: string
       <CardHeader className="pb-3">
         <CardTitle className="text-base">Labs of This Section</CardTitle>
         <CardDescription>
-          After assigning lab batches, configure each lab as <strong>Batch-wise</strong>, where faculty assess only their assigned batch, or{" "}
-          <strong>No Batch</strong>, where the entire section attends together. Click <strong>Edit</strong>, select the required mode, and click <strong>Save</strong> to apply the changes.
+          Every lab is <strong>No Batch</strong> by default, where the entire section attends together. After assigning lab batches, set a lab to{" "}
+          <strong>Batch-wise</strong>, where faculty assess only their assigned batch. Click <strong>Edit</strong>, select the required mode, and click <strong>Save</strong> to apply the changes.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -168,25 +171,24 @@ export function SectionLabBatchModes({ sectionId, onSaved }: { sectionId: string
                     <p className="text-sm font-medium">
                       {lab.subjectName}{lab.subjectCode ? <span className="text-muted-foreground"> ({lab.subjectCode})</span> : null}
                     </p>
-                    {lab.batchWise === null && <Badge variant="outline" className="mt-1 text-[10px]">As scheduled</Badge>}
                   </div>
                   <div className="flex flex-wrap items-center gap-4 text-sm">
-                    <label className={`flex items-center gap-2 ${isEditing ? "cursor-pointer" : "opacity-70"}`}>
-                      <Checkbox
-                        checked={lab.batchWise === true}
-                        disabled={!isEditing || saving}
-                        onCheckedChange={(v) => draftMode(v === true ? true : null)}
-                      />
-                      Batch-wise
-                    </label>
-                    <label className={`flex items-center gap-2 ${isEditing ? "cursor-pointer" : "opacity-70"}`}>
-                      <Checkbox
-                        checked={lab.batchWise === false}
-                        disabled={!isEditing || saving}
-                        onCheckedChange={(v) => draftMode(v === true ? false : null)}
-                      />
-                      No batch
-                    </label>
+                    <RadioGroup
+                      className="flex flex-row items-center gap-4"
+                      value={lab.batchWise ? "batch" : "none"}
+                      onValueChange={(v) => draftMode(v === "batch")}
+                      disabled={!isEditing || saving}
+                      aria-label={`${lab.subjectName} mode`}
+                    >
+                      <label className={`flex items-center gap-2 ${isEditing ? "cursor-pointer" : "opacity-70"}`}>
+                        <RadioGroupItem value="batch" />
+                        Batch-wise
+                      </label>
+                      <label className={`flex items-center gap-2 ${isEditing ? "cursor-pointer" : "opacity-70"}`}>
+                        <RadioGroupItem value="none" />
+                        No batch
+                      </label>
+                    </RadioGroup>
                     {isEditing ? (
                       <div className="flex items-center gap-2">
                         <Button size="sm" variant="outline" onClick={cancelEdit} disabled={saving}>Cancel</Button>

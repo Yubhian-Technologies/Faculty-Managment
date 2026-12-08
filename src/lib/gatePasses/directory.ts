@@ -1,17 +1,24 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { classScopeOf } from "@/lib/college/holidayScope";
+import { loadEffectiveTiming } from "@/lib/college/semester";
 import { canHodEditDepartment, editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { getClassDays } from "@/lib/studentAttendance/classDay";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
+import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import type { StudentRecord } from "@/types";
 import type { ApproverDirectory } from "./ports";
-import type { StudentView } from "./types";
+import type { GatePassPeriod, StudentView } from "./types";
 
 // Firestore version of the directory: what this module needs to know about students,
 // sections, mentors and who heads which department. It calls the shared libraries
 // itself and does not import from the Student Permissions module.
+
+// A class's period timings change a few times a year, and every student of the class asks for them on each page poll,
+// so a warm server instance keeps them for a few minutes instead of re-reading the timing document (a miss is never kept).
+const TIMING_TTL_MS = 5 * 60_000;
+const timingCache = new Map<string, { at: number; periods: GatePassPeriod[] }>();
 
 export function createDirectory(db: Firestore): ApproverDirectory {
   const college = (c: string) => db.collection("colleges").doc(c);
@@ -27,6 +34,7 @@ export function createDirectory(db: Firestore): ApproverDirectory {
         ...(s.profilePhotoUrl ? { photoUrl: s.profilePhotoUrl } : {}),
         ...(s.secondaryDepartment ? { secondaryDepartment: s.secondaryDepartment } : {}),
         ...(s.course ? { courseName: s.course } : {}),
+        ...(s.courseId ? { courseId: s.courseId } : {}),
         ...(s.hosteller !== undefined ? { hosteller: s.hosteller } : {}),
         ...(s.mentorUid ? { mentorUid: s.mentorUid } : {}),
       };
@@ -37,9 +45,10 @@ export function createDirectory(db: Firestore): ApproverDirectory {
       const sec = await findCurrentSectionDoc(db, collegeId, {
         department: student.department, secondaryDepartment: student.secondaryDepartment, section: student.section, year: student.year,
       });
-      const data = sec?.data() as { department?: string; facultyInchargeUid?: string } | undefined;
+      const data = sec?.data() as { department?: string; facultyInchargeUid?: string; courseId?: string } | undefined;
       const inchargeUid = data?.facultyInchargeUid ? await resolveLoginUidForFacultyMember(db, collegeId, data.facultyInchargeUid) : undefined;
-      return { department: data?.department || student.department, ...(inchargeUid ? { inchargeUid } : {}) };
+      const courseId = data?.courseId || student.courseId;
+      return { department: data?.department || student.department, ...(inchargeUid ? { inchargeUid } : {}), ...(courseId ? { courseId } : {}) };
     },
 
     async hodUidsOf(collegeId, department) {
@@ -69,10 +78,19 @@ export function createDirectory(db: Firestore): ApproverDirectory {
       return (await getClassDays(db, collegeId, date, date, who)).length > 0;
     },
 
-    async endTime(collegeId) {
-      // The college's End Time (Settings > Attendance Timings), read directly: this module never imports attendance code.
-      const t = (await college(collegeId).collection("settings").doc("attendanceTimings").get()).data() as { endTime?: string } | undefined;
-      return t?.endTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(t.endTime) ? t.endTime : null;
+    async periodTimings(collegeId, courseId, year) {
+      if (!courseId) return null;
+      const key = `${collegeId}/${courseId}/${year}`;
+      const hit = timingCache.get(key);
+      if (hit && Date.now() - hit.at < TIMING_TTL_MS) return hit.periods;
+      // The course-year's own timing, or the managing department's for a shared first year - the same lookup the timetable uses.
+      const timing = await loadEffectiveTiming(db, collegeId, courseId, year);
+      if (!timing) return null;
+      const list = timing.periods?.length ? timing.periods : defaultPeriodTimings(timing);
+      const periods = list.map((p) => ({ period: p.period, startTime: p.startTime, endTime: p.endTime })).sort((a, b) => a.period - b.period);
+      if (periods.length === 0) return null;
+      timingCache.set(key, { at: Date.now(), periods });
+      return periods;
     },
   };
 }

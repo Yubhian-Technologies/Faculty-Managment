@@ -4,7 +4,7 @@ import type { GatePassBlockerCode, GatePassBlocker } from "@/lib/gatePasses/type
 // Illustrations from unDraw (https://undraw.co, free to use), served from its CDN.
 const CDN = "https://cdn.undraw.co/illustrations";
 const PICTURE: Record<GatePassBlockerCode, string> = {
-  NO_CLASS_DAY: "a-moment-to-relax_mrkn", AFTER_HOURS: "back-home_3dun", ALREADY_REQUESTED: "accept-request_489a", NOT_LINKED: "under-construction_c2y1", NO_APPROVER: "under-construction_c2y1",
+  NO_CLASS_DAY: "a-moment-to-relax_mrkn", AFTER_HOURS: "back-home_3dun", ALREADY_REQUESTED: "accept-request_489a", NOT_LINKED: "under-construction_c2y1", NO_APPROVER: "under-construction_c2y1", NO_TIMING: "under-construction_c2y1",
 };
 
 /** Shown in place of the request form when a gate pass can't be raised: the reason, with a picture. */

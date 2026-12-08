@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { createAttendanceLockWriter } from "@/lib/gatePassAttendance/lockWriter";
+import { applyOnDutyToEntries, loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import { createFirestoreStore } from "./firestoreStore";
 import { GatePassError } from "./errors";
 import { runStoreContract } from "./storeContract";
@@ -48,5 +50,52 @@ describe.skipIf(!EMULATOR)("gate pass store (real Firestore)", () => {
     const saved = await store.get(C, "p1");
     expect(saved?.passNumber).toBe("GP-20261207-001");
     expect(saved?.version).toBe(2);
+  });
+
+  describe("attendance lock (one write on the day's on-duty document, in the decision's own transaction)", () => {
+    const entry = (studentId: string) => ({ studentId, rollNumber: studentId, name: studentId, status: null });
+
+    it("commits with the approval, shows up on a roster as a locked ABSENT, and is replaced / removed by later updates", async () => {
+      const store = createFirestoreStore(db(), createAttendanceLockWriter(db()));
+      await store.create(C, base());
+      await store.update(C, "p1", (p) => ({ next: { ...p, status: "APPROVED" }, assignPassNumber: true, lock: [3, 4] }));
+
+      let day = await loadOnDutyDay(db(), C, "2026-12-07");
+      expect(day?.byStudent.s1).toEqual({ "gatepass:p1": [3, 4] });
+      const [locked, other] = applyOnDutyToEntries([entry("s1"), entry("s2")], day, 3);
+      expect(locked).toMatchObject({ status: "ABSENT", locked: "GATE_PASS" });
+      expect(other.status).toBeNull();
+      expect(applyOnDutyToEntries([entry("s1")], day, 5)[0].status).toBeNull(); // period 5 isn't on the pass
+
+      // A later revoke keeps only the periods that had started.
+      await store.update(C, "p1", (p) => ({ next: { ...p, status: "REVOKED" }, lock: [3] }));
+      day = await loadOnDutyDay(db(), C, "2026-12-07");
+      expect(day?.byStudent.s1).toEqual({ "gatepass:p1": [3] });
+
+      // A withdrawal before the first period removes it entirely.
+      await store.create(C, base({ id: "p2" }));
+      await store.update(C, "p2", (p) => ({ next: { ...p, status: "APPROVED" }, lock: [5] }));
+      await store.update(C, "p2", (p) => ({ next: { ...p, status: "CANCELLED" }, lock: [] }));
+      day = await loadOnDutyDay(db(), C, "2026-12-07");
+      expect(Object.keys(day?.byStudent.s1 ?? {})).toEqual(["gatepass:p1"]); // p2's source is gone, p1's is untouched
+    });
+
+    it("writes no lock when the decision is refused", async () => {
+      const store = createFirestoreStore(db(), createAttendanceLockWriter(db()));
+      await store.create(C, base());
+      await store.update(C, "p1", (p) => ({ next: { ...p, status: "APPROVED" }, lock: [3] }));
+      await expect(store.update(C, "p1", (p) => {
+        if (p.status !== "PENDING") throw new GatePassError("CONFLICT", "This request has already been decided.");
+        return { next: { ...p, status: "APPROVED" }, lock: [3, 4, 5] };
+      })).rejects.toBeInstanceOf(GatePassError);
+      expect((await loadOnDutyDay(db(), C, "2026-12-07"))?.byStudent.s1).toEqual({ "gatepass:p1": [3] });
+    });
+
+    it("refuses the whole decision when a lock is asked for but no writer is configured", async () => {
+      const store = createFirestoreStore(db());
+      await store.create(C, base());
+      await expect(store.update(C, "p1", (p) => ({ next: { ...p, status: "APPROVED" }, lock: [3] }))).rejects.toThrow(/lock writer/);
+      expect((await store.get(C, "p1"))?.status).toBe("PENDING");
+    });
   });
 });

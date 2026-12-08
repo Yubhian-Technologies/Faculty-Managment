@@ -124,8 +124,22 @@ export async function loadUnavailability(
   opts: { excludeRequestId?: string; excludeAdjustmentId?: string } = {}
 ): Promise<Unavailability> {
   const collegeRef = db.collection("colleges").doc(collegeId);
+  // Only leaves that can still reach the window: approved leaves stay APPROVED forever, so reading every live one
+  // (~280 a call, ~1.4K calls a day) mostly fetched finished leaves. `toDate >= fromISO - 1 day` (dates are stored as
+  // instants whose IST / UTC midnight can sit a day off) uses the (status, toDate) index leave cover already needs;
+  // without it, the old full read.
+  const live = collegeRef.collection("leaveRequests").where("status", "in", [...LIVE_LEAVE_STATUSES]);
+  const floor = new Date(`${fromISO}T00:00:00Z`);
+  floor.setUTCDate(floor.getUTCDate() - 1);
+  const leavesInWindow = Number.isNaN(floor.getTime()) ? live.get() : live.where("toDate", ">=", floor).get().catch((err: unknown) => {
+    if ((err as { code?: number }).code === 9) {
+      console.warn("[availability] leaveRequests (status,toDate) index missing - falling back to a full read");
+      return live.get();
+    }
+    throw err;
+  });
   const [leaveSnap, adjSnap] = await Promise.all([
-    collegeRef.collection("leaveRequests").where("status", "in", [...LIVE_LEAVE_STATUSES]).get(),
+    leavesInWindow,
     collegeRef.collection("staffAdjustments").where("status", "==", "ACTIVE").get(),
   ]);
 

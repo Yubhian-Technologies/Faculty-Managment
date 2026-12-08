@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyOnDutyToEntries, coversPeriod, mergeMarkUpdates, presentCountOf, releaseEntry } from "./onDuty";
+import { applyOnDutyToEntries, coverOf, coversPeriod, gatePassSourceId, isGatePassSource, liftStaleGatePassLocks, mergeMarkUpdates, presentCountOf, releaseEntry } from "./onDuty";
 import type { StudentAttendanceEntry } from "@/types";
 
 const e = (studentId: string, status: StudentAttendanceEntry["status"], extra: Partial<StudentAttendanceEntry> = {}): StudentAttendanceEntry =>
@@ -65,6 +65,107 @@ describe("releaseEntry", () => {
 describe("presentCountOf", () => {
   it("counts only PRESENT (on-duty is not present)", () => {
     expect(presentCountOf([e("a", "PRESENT"), e("b", "ON_DUTY"), e("c", "ABSENT"), e("d", null)])).toBe(1);
+  });
+});
+
+// A Day Scholar gate pass is one more source, "gatepass:{id}". It does not make a student ON_DUTY (which would leave the
+// period out of their percentage): it locks the entry ABSENT, so it counts as a missed class but can't be marked present.
+describe("gate pass lock", () => {
+  const gp = gatePassSourceId("p1");
+  const day = { byStudent: { a: { [gp]: [3, 4] }, b: { [gp]: [3], "permission:x": [3] }, c: { "permission:y": "ALL" as const } } };
+  const locked = (status: StudentAttendanceEntry["status"], previousStatus: StudentAttendanceEntry["previousStatus"]) => ({ status, locked: "GATE_PASS", previousStatus });
+
+  describe("liftStaleGatePassLocks (the pass was revoked after the sheet was opened)", () => {
+    const entry = (studentId: string, status: StudentAttendanceEntry["status"], extra: Partial<StudentAttendanceEntry> = {}): StudentAttendanceEntry =>
+      ({ studentId, rollNumber: studentId, name: studentId, status, ...extra });
+    // revoked during period 3: the pass now covers only period 3
+    const afterRevoke = { byStudent: { a: { [gp]: [3] } } };
+
+    it("frees the period no pass covers any more, back to unmarked in a draft", () => {
+      const out = liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS", previousStatus: null })], afterRevoke, 4, false);
+      expect(out).toEqual([entry("a", null)]);
+    });
+
+    it("restores the mark it held before the lock, and leaves ABSENT in a submitted sheet that never had one", () => {
+      expect(liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS", previousStatus: "PRESENT" })], afterRevoke, 4, true)?.[0].status).toBe("PRESENT");
+      expect(liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS", previousStatus: null })], afterRevoke, 4, true)?.[0]).toEqual(entry("a", "ABSENT"));
+    });
+
+    it("keeps the period the pass still covers locked, and says nothing changed", () => {
+      expect(liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS" })], afterRevoke, 3, false)).toBeNull();
+    });
+
+    it("never touches an ordinary mark, and an official duty keeps its period", () => {
+      expect(liftStaleGatePassLocks([entry("a", "ABSENT")], afterRevoke, 4, false)).toBeNull();
+      const withDuty = { byStudent: { a: { "permission:x": [4] } } };
+      expect(liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS" })], withDuty, 4, false)).toBeNull();
+    });
+
+    it("limits itself to one student when asked", () => {
+      const out = liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS" }), entry("b", "ABSENT", { locked: "GATE_PASS" })], null, 4, false, "a");
+      expect(out?.[0].locked).toBeUndefined();
+      expect(out?.[1].locked).toBe("GATE_PASS");
+    });
+  });
+
+  it("recognises its own sources", () => {
+    expect(isGatePassSource(gp)).toBe(true);
+    expect(isGatePassSource("permission:x")).toBe(false);
+  });
+
+  it("says what covers a period: an official duty outranks a gate pass, a gate pass alone is its own answer", () => {
+    expect(coverOf({ [gp]: [3] }, 3)).toBe("GATE_PASS");
+    expect(coverOf({ [gp]: [3] }, 5)).toBeNull();
+    expect(coverOf({ [gp]: [3], "permission:x": [3] }, 3)).toBe("ON_DUTY");
+    expect(coverOf({ "permission:x": "ALL" }, 3)).toBe("ON_DUTY");
+    expect(coverOf(undefined, 3)).toBeNull();
+  });
+
+  it("locks the entry ABSENT in a covered period, remembering what it held, and leaves other periods alone", () => {
+    const out = applyOnDutyToEntries([e("a", null), e("x", "PRESENT")], day, 3);
+    expect(out[0]).toMatchObject(locked("ABSENT", null));
+    expect(out[1]).toEqual(e("x", "PRESENT"));
+    expect(applyOnDutyToEntries([e("a", "PRESENT")], day, 5)[0].status).toBe("PRESENT"); // period 5 isn't on the pass
+    expect(applyOnDutyToEntries([e("a", "PRESENT")], day, 4)[0]).toMatchObject(locked("ABSENT", "PRESENT"));
+  });
+
+  it("is idempotent and keeps the first remembered mark", () => {
+    const once = applyOnDutyToEntries([e("a", "PRESENT")], day, 3);
+    const twice = applyOnDutyToEntries(once, day, 3);
+    expect(twice[0]).toEqual(once[0]);
+    expect(twice[0].previousStatus).toBe("PRESENT");
+    // A draft reconcile rebuilds the entry from the stored status but keeps previousStatus: the lock must come back with it.
+    const rebuilt = applyOnDutyToEntries([e("a", "ABSENT", { previousStatus: "PRESENT" })], day, 3);
+    expect(rebuilt[0]).toMatchObject(locked("ABSENT", "PRESENT"));
+  });
+
+  it("makes a student who also has an approved permission ON_DUTY, not ABSENT (and keeps what the lock remembered)", () => {
+    expect(applyOnDutyToEntries([e("b", null)], day, 3)[0]).toMatchObject({ status: "ON_DUTY", previousStatus: null });
+    const lockedFirst = applyOnDutyToEntries([e("b", "PRESENT")], { byStudent: { b: { [gp]: [3] } } }, 3);
+    const then = applyOnDutyToEntries(lockedFirst, day, 3);
+    expect(then[0]).toMatchObject({ status: "ON_DUTY", previousStatus: "PRESENT" });
+    expect("locked" in then[0]).toBe(false);
+  });
+
+  it("counts as absent: it is not present, and not on duty", () => {
+    const out = applyOnDutyToEntries([e("a", null)], day, 3);
+    expect(presentCountOf(out)).toBe(0);
+    expect(out[0].status).toBe("ABSENT");
+  });
+
+  it("is refused a change by faculty and by the Office, either way, with the bookkeeping intact", () => {
+    const [l] = applyOnDutyToEntries([e("a", "PRESENT")], day, 3);
+    for (const status of ["PRESENT", "ABSENT", null] as const) {
+      const [after] = mergeMarkUpdates([l, e("z", null)], new Map([["a", status]]));
+      expect(after).toBe(l);
+    }
+    expect(mergeMarkUpdates([l, e("z", null)], new Map([["z", "PRESENT" as const]]))[1].status).toBe("PRESENT"); // everyone else still markable
+  });
+
+  it("a permission ending while a gate pass still covers the period leaves a locked ABSENT, not a released mark", () => {
+    // covered by the gate pass only now (the permission source is gone from the day document)
+    expect(coverOf({ [gp]: [3] }, 3)).toBe("GATE_PASS");
+    expect(coverOf({ "permission:x": [3] }, 3)).toBe("ON_DUTY");
   });
 });
 

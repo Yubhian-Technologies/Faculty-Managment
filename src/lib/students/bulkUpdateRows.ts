@@ -13,7 +13,7 @@ export interface ParsedBulkRequest {
 
 /**
  * Validates the envelope of what the page posted. Strict about WHICH fields may be touched (only the allow-listed
- * detail fields - never Student Mobile No, Regd. No, name, department, year...), lenient about the cells (a bad cell is
+ * detail fields - never Regd. No, Student Mobile No, name, department, year...), lenient about the cells (a bad cell is
  * the classifier's job to report per row).
  */
 export function parseBulkUpdateRequest(body: { rows?: unknown; fields?: unknown; fillOnly?: unknown }, maxRows: number): ParsedBulkRequest | { error: string } {
@@ -30,7 +30,7 @@ export function parseBulkUpdateRequest(body: { rows?: unknown; fields?: unknown;
 
   const rows: BulkUpdateRow[] = [];
   for (let i = 0; i < body.rows.length; i++) {
-    const r = body.rows[i] as { rowNumber?: unknown; mobile?: unknown; values?: unknown };
+    const r = body.rows[i] as { rowNumber?: unknown; roll?: unknown; values?: unknown };
     if (!r || typeof r !== "object") return { error: `Row ${i + 1} is not readable` };
     const values: Record<string, string> = {};
     if (r.values && typeof r.values === "object" && !Array.isArray(r.values)) {
@@ -42,7 +42,7 @@ export function parseBulkUpdateRequest(body: { rows?: unknown; fields?: unknown;
     }
     rows.push({
       rowNumber: typeof r.rowNumber === "number" && Number.isFinite(r.rowNumber) ? r.rowNumber : i + 2,
-      mobile: r.mobile == null ? "" : String(r.mobile),
+      roll: r.roll == null ? "" : String(r.roll),
       values,
     });
   }

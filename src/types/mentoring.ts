@@ -113,11 +113,18 @@ export type SubjectsSource = "SNAPSHOT" | "LIVE" | "RESULTS" | "ATTENDANCE" | "N
 
 export interface SheetInternalComponent { name: string; maxMarks: number | null; marks: number | null }
 
+/** A Mid exam's marks for one subject (from the Exam Cell's frozen sheet). */
+export interface SheetMidMark { total: number | null; outOf: number; absent: boolean }
+
 export interface SheetSubject {
   subjectId: string;
   code: string;
   name: string;
   credits: number | null;
+  /** A subject outside the teaching load (Library, Counselling, Sports ...): listed apart, after the subjects. */
+  coCurricular: boolean;
+  /** Mid I / Mid II marks, once the Exam Cell has frozen them. null = not available. */
+  mid: { mid1: SheetMidMark | null; mid2: SheetMidMark | null };
   /** Attendance %, cumulative from the semester's start: up to Mid I, up to Mid II, end of semester (so far). null = not available. */
   attendance: { mid1: number | null; mid2: number | null; end: number | null };
   internal: { components: SheetInternalComponent[]; total: number | null; maxTotal: number | null } | null;

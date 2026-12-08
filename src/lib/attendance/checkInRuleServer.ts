@@ -101,6 +101,10 @@ export async function facultyDayPeriods(
   };
   return [
     ...ownSlots
+      // A period of ANOTHER semester's timetable (the section moved on to its next semester, the old slots are still
+      // stored) is not a class today: left out, so it is neither listed as "Upcoming / Not available" on Mark Attendance
+      // nor asked at check-out. A setup problem (no college timings / period not in them) is still listed with its message.
+      .filter((o) => o.unavailableReason !== "OTHER_SEMESTER")
       .filter((o) => !allocatedKeys.has(`${o.slot.assignmentId}_${o.slot.periodNumber}`)
         && (!!o.adjustedFrom || facultyActiveOn(labWindows, o.slot.sectionId, o.slot.subjectId, o.slot.facultyId, date)))
       .map((p) => ({ ...p, allocated: false })),

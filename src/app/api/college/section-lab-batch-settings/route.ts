@@ -12,7 +12,7 @@ import { LAB_FACULTY_WINDOWS, labWindowId, normalizeWindows } from "@/lib/studen
 import type { SectionLabBatchSetting, SectionLabFacultyWindows } from "@/types";
 
 // The labs of one section, and whether each runs batch by batch or with no batch
-// (the whole section together) - see SectionLabBatchSetting. The section's
+// (the whole section together, the default) - see SectionLabBatchSetting. The section's
 // faculty incharge decides it (Students -> Lab Batches), after assigning the lab
 // batches; its HOD may too.
 const ROLES = ["PANEL_MEMBER", "COLLEGE_STAFF", "HOD"] as const;
@@ -49,8 +49,8 @@ export async function GET(request: Request) {
           subjectId: l.subjectId,
           subjectName: l.subjectName,
           subjectCode: l.subjectCode,
-          // null = no decision yet (the lab keeps behaving as scheduled).
-          batchWise: setting ? setting.batchWise : null,
+          // Two states only: true = batch-wise; false = no batch (also a lab with no saved setting - the default).
+          batchWise: setting ? setting.batchWise !== false : false,
           faculty: l.faculty.map((f) => ({
             ...f,
             batch: setting?.batchByFaculty?.[f.facultyId] ?? null,
@@ -73,15 +73,15 @@ export async function PUT(request: Request) {
   try {
     const session = await requireCollegeMember(...ROLES);
     const body = (await readJsonBody(request)) as {
-      sectionId?: string; subjectId?: string; batchWise?: boolean | null; batchByFaculty?: Record<string, string | null>;
+      sectionId?: string; subjectId?: string; batchWise?: boolean; batchByFaculty?: Record<string, string | null>;
       // Each faculty's teaching dates for this lab (empty/absent = throughout). Replaced whole when sent.
       windowByFaculty?: Record<string, { from?: string | null; to?: string | null } | null>;
     };
     const sectionId = body.sectionId?.trim();
     const subjectId = body.subjectId?.trim();
     if (!sectionId || !subjectId) return NextResponse.json({ error: "sectionId and subjectId are required" }, { status: 400 });
-    if (body.batchWise !== undefined && body.batchWise !== null && typeof body.batchWise !== "boolean") {
-      return NextResponse.json({ error: "batchWise must be true, false or null" }, { status: 400 });
+    if (body.batchWise !== undefined && typeof body.batchWise !== "boolean") {
+      return NextResponse.json({ error: "Choose Batch-wise or No batch (batchWise must be true or false). Reload the page if it keeps happening." }, { status: 400 });
     }
     // Only the dates changed: the batch settings are left exactly as they are.
     const windowsOnly = body.batchWise === undefined;
@@ -150,22 +150,28 @@ export async function PUT(request: Request) {
 
     if (windowsOnly) {
       // dates only - the batch decision is untouched
-    } else if (body.batchWise === null) {
-      await ref.delete();
     } else if (typeof body.batchWise === "boolean") {
-      const data = {
-        collegeId: session.collegeId,
-        sectionId,
-        subjectId,
-        batchWise: body.batchWise,
-        ...(batchByFaculty ? { batchByFaculty } : {}),
-        updatedBy: session.uid,
-        updatedAt: new Date(),
-      } satisfies Omit<SectionLabBatchSetting, "id">;
-      // A mapping is replaced whole (a merge would keep a faculty whose batch was just cleared);
-      // without one, only the mode changes and the saved mapping stays.
-      if (batchByFaculty) await ref.set(data);
-      else await ref.set(data, { merge: true });
+      const batchWise = body.batchWise;
+      await db.runTransaction(async (tx) => {
+        const existing = (await tx.get(ref)).data() as SectionLabBatchSetting | undefined;
+        const data = {
+          collegeId: session.collegeId,
+          sectionId,
+          subjectId,
+          batchWise,
+          ...(batchByFaculty ? { batchByFaculty } : {}),
+          // The class in-charge's per-period choices (Labs in the Same Period) belong to the lab, not to this save: a
+          // mode / faculty-batch save never drops them (the document is replaced whole below, so they are carried over).
+          ...(existing?.batchByPeriod ? { batchByPeriod: existing.batchByPeriod } : {}),
+          ...(existing?.batchByPeriodFaculty ? { batchByPeriodFaculty: existing.batchByPeriodFaculty } : {}),
+          updatedBy: session.uid,
+          updatedAt: new Date(),
+        } satisfies Omit<SectionLabBatchSetting, "id">;
+        // A mapping is replaced whole (a merge would keep a faculty whose batch was just cleared);
+        // without one, only the mode changes and the saved mapping stays.
+        if (batchByFaculty) tx.set(ref, data);
+        else tx.set(ref, data, { merge: true });
+      });
     }
     await writeAuditLogSafe(db, session.collegeId, {
       action: "LAB_BATCH_MODE_SET",

@@ -1,26 +1,37 @@
 import { z } from "zod";
 import { getISTParts, istDateKey } from "@/lib/attendance/istTime";
 import { GatePassError } from "./errors";
-import type { GatePass, GatePassAction, GatePassCapacity, GatePassStatus, StudentView } from "./types";
+import type { GatePass, GatePassAction, GatePassCapacity, GatePassPeriod, GatePassStatus, StudentView } from "./types";
 
 // Pure rules: no I/O, no clock calls (the time is always passed in).
 
 export const REASON_MIN = 3;
 export const REASON_MAX = 300;
-/** A start time may be this many minutes in the past (phone and server clocks drift). */
-export const CLOCK_GRACE_MINUTES = 5;
+const MAX_PERIOD_NUMBER = 30;
+/** Most extra minutes a pass may carry past its last period. */
+export const GRACE_MAX = 60;
+const graceSchema = z.number({ message: `Enter grace minutes from 0 to ${GRACE_MAX}.` }).int(`Enter whole minutes from 0 to ${GRACE_MAX}.`)
+  .min(0, `Enter grace minutes from 0 to ${GRACE_MAX}.`).max(GRACE_MAX, `Grace can be at most ${GRACE_MAX} minutes.`).optional();
 
-const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a valid time.");
+/** The first minute the pass lets the student out: the grace minutes BEFORE the first period starts (so he can leave early). */
+export const hhmmMinus = (hhmmValue: string, minutes: number): string => {
+  const total = Math.max(0, minutesOf(hhmmValue) - minutes);
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+};
+export const validFromMinuteOf =(pass: Pick<GatePass, "fromTime"> & { graceMinutes?: number }) => Math.max(0, minutesOf(pass.fromTime) - (pass.graceMinutes ?? 0));
 
 export const gatePassInputSchema = z.object({
   reason: z.string().trim().min(REASON_MIN, `Enter a reason of ${REASON_MIN} to ${REASON_MAX} characters.`).max(REASON_MAX, `Enter a reason of ${REASON_MIN} to ${REASON_MAX} characters.`),
-  fromTime: hhmm,
-  toTime: hhmm,
+  periods: z.array(z.number().int().min(1).max(MAX_PERIOD_NUMBER), { message: "Pick the periods you will be out for." })
+    .min(1, "Pick the periods you will be out for.").max(MAX_PERIOD_NUMBER, "Pick the periods you will be out for."),
+  graceMinutes: graceSchema,
 });
 export type GatePassInput = z.infer<typeof gatePassInputSchema>;
 
 export const gatePassActionSchema = z.object({
   action: z.enum(["APPROVE", "REJECT", "CANCEL", "REVOKE"]),
+  /** Only used by APPROVE: the approver's own grace, replacing the student's request. */
+  graceMinutes: graceSchema,
   remark: z.string().trim().max(REASON_MAX, `Enter a remark of ${REASON_MIN} to ${REASON_MAX} characters.`).optional(),
 });
 
@@ -42,26 +53,73 @@ export function checkEligibility(student: Pick<StudentView, "status" | "hostelle
   if (student.status !== "REGULAR" || student.hosteller === true) throw new GatePassError("NOT_ELIGIBLE", "Gate Pass is for Day Scholars.");
 }
 
-/** The requested window must start about now or later, and end after it starts and after now (same day). */
-export function checkWindow(fromTime: string, toTime: string, now: Date, collegeEndTime?: string | null): void {
-  const from = minutesOf(fromTime), to = minutesOf(toTime), at = nowMinutes(now);
-  if (collegeEndTime && to > minutesOf(collegeEndTime)) throw new GatePassError("INVALID", `Valid Until can't be later than the college end time (${collegeEndTime}).`);
-  if (to <= from) throw new GatePassError("INVALID", "Valid Until must be later than Leave At.");
-  if (from < at - CLOCK_GRACE_MINUTES) throw new GatePassError("INVALID", "Leave At can't be earlier than the current time.");
-  if (to <= at) throw new GatePassError("INVALID", "Valid Until has already passed.");
+/**
+ * The student's pick, checked against the class's real periods: they must exist, follow one another with no gap, and the
+ * first one must not have started yet (a started period can't be given away - and nothing is ever marked for it yet, so
+ * locking it costs no attendance reads or writes). Returns the periods with their clock ranges, in order.
+ */
+export function checkPeriods(chosen: readonly number[], timings: readonly GatePassPeriod[], now: Date): GatePassPeriod[] {
+  const picked = Array.from(new Set(chosen)).sort((a, b) => a - b);
+  for (let i = 1; i < picked.length; i++) {
+    if (picked[i] !== picked[i - 1] + 1) throw new GatePassError("INVALID", "Pick periods that follow one another. A gate pass covers one continuous stretch of the day.");
+  }
+  const byNumber = new Map(timings.map((t) => [t.period, t]));
+  const out = picked.map((n) => {
+    const t = byNumber.get(n);
+    if (!t) throw new GatePassError("INVALID", `Period ${n} is not in your class timings.`);
+    return { period: t.period, startTime: t.startTime, endTime: t.endTime };
+  });
+  if (out.length === 0) throw new GatePassError("INVALID", "Pick the periods you will be out for.");
+  if (minutesOf(out[0].startTime) <= nowMinutes(now)) throw new GatePassError("INVALID", `Period ${out[0].period} has already started. Pick periods that have not started yet.`);
+  return out;
 }
 
-/** The window is over: another day, or past the end minute. Worked out from the time - never stored. */
-export function isExpired(pass: Pick<GatePass, "passDate" | "toTime">, now: Date): boolean {
+/** The pass's first period (or, for a time-only pass, its start time) has been reached. */
+export function hasStarted(pass: Pick<GatePass, "passDate" | "fromTime">, now: Date): boolean {
   const today = istDateKey(now);
-  return pass.passDate < today || (pass.passDate === today && nowMinutes(now) > minutesOf(pass.toTime));
+  return pass.passDate < today || (pass.passDate === today && nowMinutes(now) >= minutesOf(pass.fromTime));
+}
+
+/**
+ * Over and no longer decidable: another day, or past the end minute - or a still-undecided period pass whose first
+ * period has begun (approving it then would lock marks faculty may already have entered). Worked out from the time, never stored.
+ */
+export function isExpired(pass: Pick<GatePass, "passDate" | "toTime"> & Partial<Pick<GatePass, "status" | "fromTime" | "periods">>, now: Date): boolean {
+  const today = istDateKey(now);
+  if (pass.passDate < today || (pass.passDate === today && nowMinutes(now) > minutesOf(pass.toTime))) return true;
+  return pass.status === "PENDING" && !!pass.periods?.length && !!pass.fromTime && hasStarted({ passDate: pass.passDate, fromTime: pass.fromTime }, now);
+}
+
+/**
+ * Can the student withdraw this pass? A waiting request always (it frees their day). An APPROVED pass until it is over:
+ * a withdrawal part-way through ends the pass and releases the periods that have not started, while the periods already
+ * under way or done stay locked Absent (lockedPeriodsAfter).
+ */
+export function canWithdraw(pass: Pick<GatePass, "status" | "passDate" | "fromTime" | "toTime" | "periods">, now: Date): boolean {
+  if (pass.status === "PENDING") return true;
+  return pass.status === "APPROVED" && !isExpired(pass, now);
+}
+
+/**
+ * Which of an approved pass's periods are locked ABSENT after `action`, or undefined when the action doesn't touch the lock.
+ * APPROVE locks every period. CANCEL / REVOKE of an APPROVED pass (by the student, the HOD, the in-charge or the mentor)
+ * release the periods that have not started; a period that has started stays locked (the student has already gone), so a
+ * withdrawal during period 2 of a 4-period pass keeps periods 1 and 2 Absent and frees periods 3 and 4.
+ */
+export function lockedPeriodsAfter(current: Pick<GatePass, "status" | "passDate" | "periods">, action: GatePassAction, now: Date): number[] | undefined {
+  const periods = current.periods;
+  if (!periods?.length) return undefined;
+  if (action === "APPROVE") return periods.map((p) => p.period);
+  if (current.status !== "APPROVED" || (action !== "CANCEL" && action !== "REVOKE")) return undefined;
+  const today = istDateKey(now), at = nowMinutes(now);
+  return periods.filter((p) => current.passDate < today || (current.passDate === today && minutesOf(p.startTime) <= at)).map((p) => p.period);
 }
 
 /** An APPROVED pass inside its window, from the start minute to the end minute inclusive. */
-export function isValidNow(pass: Pick<GatePass, "status" | "passDate" | "fromTime" | "toTime">, now: Date): boolean {
+export function isValidNow(pass: Pick<GatePass, "status" | "passDate" | "fromTime" | "toTime"> & Partial<Pick<GatePass, "graceMinutes">>, now: Date): boolean {
   if (pass.status !== "APPROVED" || pass.passDate !== istDateKey(now)) return false;
   const at = nowMinutes(now);
-  return at >= minutesOf(pass.fromTime) && at <= minutesOf(pass.toTime);
+  return at >= validFromMinuteOf(pass) && at <= minutesOf(pass.toTime);
 }
 
 /** A PENDING or APPROVED pass holds its student's one slot for the day. */
