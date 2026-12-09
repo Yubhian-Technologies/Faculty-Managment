@@ -2,7 +2,7 @@ import { fetchCollegeLogoUrl } from "@/lib/pdf/logo";
 import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { getAcademicCalendarHTML } from "@/lib/pdf/academicCalendarTemplate";
 import { downloadTableXlsx } from "@/lib/attendance/tableExport";
-import { ROMAN, semesterHeading, weeksOf, type AcademicCalendar } from "@/lib/college/academicCalendar";
+import { ROMAN, semesterHeading, durationLabel, type AcademicCalendar } from "@/lib/college/academicCalendar";
 
 type Printable = Pick<AcademicCalendar, "programme" | "academicYear" | "year" | "batch" | "refNo" | "issuedOn" | "semesters">;
 
@@ -26,7 +26,7 @@ export async function downloadAcademicCalendarPdf(calendar: Printable, departmen
 export async function downloadAcademicCalendarXlsx(calendar: Printable, department?: string): Promise<void> {
   const college = await collegeHeader();
   const rows = [...calendar.semesters].sort((a, b) => a.semester - b.semester)
-    .flatMap((s) => s.rows.map((r) => [semesterHeading(calendar, s.semester), r.description, r.from, r.to, weeksOf(r) ? `${weeksOf(r)}W` : ""]));
+    .flatMap((s) => s.rows.map((r) => [semesterHeading(calendar, s.semester), r.description, r.from, r.to, durationLabel(r)]));
   await downloadTableXlsx({
     title: `Academic Calendar for ${ROMAN[calendar.year] ?? calendar.year} ${calendar.programme}${department ? ` - ${department}` : ""}`,
     subtitle: `Academic Year ${calendar.academicYear}${calendar.refNo ? ` | Ref.No. ${calendar.refNo}` : ""}`,
