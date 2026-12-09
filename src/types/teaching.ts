@@ -551,6 +551,8 @@ export interface DraftSlot {
   subjectName: string;
   subjectCode?: string;
   subjectType: SubjectType;
+  /** The subject's curriculum category (OEC / PEC lift the two-subject cap of a cell). Absent on older drafts. */
+  subjectCategory?: string;
   day: DayOfWeek;
   periodNumber: number;
   /** True for the 2nd..Nth period of a lab block - kept together when moved. */

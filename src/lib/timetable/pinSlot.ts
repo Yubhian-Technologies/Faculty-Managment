@@ -3,6 +3,7 @@ import { matchesCurrentSemester } from "@/lib/college/semester";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
 import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 import type { SlotIdentity } from "@/lib/timetable/liveSlots";
+import { splitCapLifted } from "@/lib/openElectives/splitCap";
 
 // Pinning one slot straight into a section's published timetable (POST
 // /api/college/timetable-slots). The daily-cap and cell-taken checks were
@@ -90,9 +91,10 @@ export async function pinSlotWithChecks(input: PinSlotInput): Promise<PinSlotOut
         collegeRef.collection("subjects").doc(input.subjectId),
         ...existingSubjectIds.map((id) => collegeRef.collection("subjects").doc(id))
       );
-      const incomingType = (incomingSubjectDoc.data() as { type?: string } | undefined)?.type;
-      const existingTypes = existingSubjectDocs.map((d) => (d.data() as { type?: string } | undefined)?.type);
-      const involvesNonTeaching = incomingType === "NON_TEACHING" || existingTypes.includes("NON_TEACHING");
+      const involvesNonTeaching = splitCapLifted(
+        (incomingSubjectDoc.data() as { type?: string; category?: string } | undefined) ?? {},
+        existingSubjectDocs.map((d) => (d.data() as { type?: string; category?: string } | undefined) ?? {}),
+      );
       if (!involvesNonTeaching && existingSubjectIdSet.size >= 2 && !existingSubjectIdSet.has(input.subjectId)) {
         return {
           ok: false,

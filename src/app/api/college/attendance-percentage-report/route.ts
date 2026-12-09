@@ -270,7 +270,7 @@ export async function GET(request: Request) {
         let notPostedCount = 0;
         const joinedOn = effectiveJoiningDate(stu);
         const tallies = tallyStudentBySubject(indexed, stu.id, joinedOn);
-        const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, joinedOn });
+        const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, joinedOn, studentId: stu.id });
         for (const subjectId of subjectIds) {
           const t = tallies.get(subjectId);
           const extra = owed?.get(subjectId) ?? 0;

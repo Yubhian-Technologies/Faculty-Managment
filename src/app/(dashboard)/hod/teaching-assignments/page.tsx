@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FacultySearchSelect } from "@/components/timetable/FacultySearchSelect";
+import { OpenElectiveEnrollment } from "@/components/openElectives/OpenElectiveEnrollment";
 import { toast } from "@/hooks/useToast";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
@@ -1051,6 +1052,8 @@ const effectiveSemester = semesterOptions.length === 0
 
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingXlsx, setIsExportingXlsx] = useState(false);
+  // Sub pill tabs under Subject Allocation: the allocation page itself, or the Open / Professional Electives enrolment.
+  const [allocationTab, setAllocationTab] = useState<"allocation" | "electives">("allocation");
 
   async function handleExportPdf() {
     setIsExportingPdf(true);
@@ -1178,6 +1181,35 @@ const effectiveSemester = semesterOptions.length === 0
     }
   }
 
+  const subTabs = (
+    <div role="tablist" className="flex flex-wrap gap-2">
+      {(["allocation", "electives"] as const).map((t) => (
+        <button
+          key={t}
+          type="button"
+          role="tab"
+          aria-selected={allocationTab === t}
+          onClick={() => setAllocationTab(t)}
+          className={`rounded-full border px-4 py-1.5 text-sm transition-colors ${
+            allocationTab === t ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
+          }`}
+        >
+          {t === "allocation" ? "Subject Allocation" : "Electives"}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (allocationTab === "electives") {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Faculty Subject Allocation" description="Enroll students in Open and Professional Elective subjects." />
+        {subTabs}
+        <OpenElectiveEnrollment />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -1199,6 +1231,8 @@ const effectiveSemester = semesterOptions.length === 0
           </div>
         }
       />
+
+      {subTabs}
 
       <Card>
         <CardHeader className="pb-3"><CardTitle className="text-base">Course, Year &amp; Department</CardTitle></CardHeader>
