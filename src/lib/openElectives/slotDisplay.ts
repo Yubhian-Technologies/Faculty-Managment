@@ -4,7 +4,7 @@ import type { Section, TeachingAssignment, TimetableSlot } from "@/types";
 // into display-only timetable entries for one section: one per SUBJECT of the period (its name, the short code, and
 // the faculty of that subject's batches joined by " / "). Never written anywhere - the grids just draw them.
 
-export interface ElectiveMemberSection { id: string; department: string; name: string; courseId: string; year: number }
+export interface ElectiveMemberSection { id: string; department: string; name: string; courseId: string; courseName?: string; year: number }
 
 export interface ElectiveSlotDoc {
   id: string;

@@ -10,6 +10,7 @@ import { cleanTerm } from "@/lib/openElectives/enrollmentRules";
 import { enrollAuthority } from "@/lib/openElectives/enrollAuthority";
 import { batchPlanErrors, batchWarnings, busyFaculty, busyMemberSections, type BusyRow } from "@/lib/openElectives/groupSlotRules";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { memberSectionsLabel } from "@/lib/openElectives/slotDisplay";
 import type { FacultyMember, StudentRecord } from "@/types";
 
 // Open Elective group slot: ONE period for the whole group (students of several sections together), split by hand
@@ -102,12 +103,12 @@ export async function POST(request: Request) {
     const warnings = batchWarnings(counts, unbatched);
     const batchSubjectId = new Map(batches.map((b) => [b.batch, [...(subjectsOfBatch.get(b.batch) ?? [])][0] ?? ""]));
     const subjectDocs = await Promise.all([...new Set(batchSubjectId.values())].map((sid) => collegeRef.collection("subjects").doc(sid).get()));
-    const subjectInfo = new Map(subjectDocs.map((s) => [s.id, { name: String(s.get("name") ?? ""), code: String(s.get("shortCode") || s.get("code") || "") }]));
+    const subjectInfo = new Map(subjectDocs.map((s) => [s.id, { name: String(s.get("name") ?? ""), code: String(s.get("code") ?? ""), shortCode: String(s.get("shortCode") ?? "") }]));
 
     // Member sections = the sections the enrolled students sit in now.
     const memberSectionIds = new Set<string>();
     // Kept on the slot so the faculty views can label it ("IT B + C") and pick the period timings without more reads.
-    const memberSections = new Map<string, { id: string; department: string; name: string; courseId: string; year: number }>();
+    const memberSections = new Map<string, { id: string; department: string; name: string; courseId: string; courseName: string; year: number }>();
     const unresolved = new Set<string>();
     const lookups = new Map<string, Promise<FirebaseFirestore.QuerySnapshot>>();
     for (const s of students) {
@@ -120,7 +121,7 @@ export async function POST(request: Request) {
       const hit = snap.docs.find((d) => [s.department, s.secondaryDepartment].includes(d.get("department"))) ?? snap.docs[0];
       if (hit) {
         memberSectionIds.add(hit.id);
-        memberSections.set(hit.id, { id: hit.id, department: String(hit.get("department") ?? ""), name: String(hit.get("name") ?? ""), courseId: String(hit.get("courseId") ?? ""), year: Number(hit.get("year") ?? 0) });
+        memberSections.set(hit.id, { id: hit.id, department: String(hit.get("department") ?? ""), name: String(hit.get("name") ?? ""), courseId: String(hit.get("courseId") ?? ""), courseName: String(hit.get("courseName") ?? ""), year: Number(hit.get("year") ?? 0) });
       } else unresolved.add(`${s.section} (year ${s.year})`);
     }
     if (unresolved.size > 0) {
@@ -131,12 +132,14 @@ export async function POST(request: Request) {
     const facultyIds = batches.map((b) => b.facultyId);
     const facultySnaps = await Promise.all(facultyIds.map((id) => collegeRef.collection("facultyMembers").doc(id).get()));
     const facultyNames = new Map<string, string>();
+    const facultyDepartments = new Map<string, string>();
     for (const f of facultySnaps) {
       if (!f.exists) return NextResponse.json({ error: "Faculty not found. They may have been removed." }, { status: 404 });
       const data = { ...(f.data() as FacultyMember), id: f.id };
       if (EXITED.has(String((data as { status?: string }).status ?? ""))) return NextResponse.json({ error: `${facultyDisplayName(data)} has left the college.` }, { status: 409 });
       if ((data as { officeOnly?: unknown }).officeOnly) return NextResponse.json({ error: `${facultyDisplayName(data)} is Office-Only Faculty and cannot be given classes.` }, { status: 409 });
       facultyNames.set(f.id, facultyDisplayName(data));
+      facultyDepartments.set(f.id, String((data as { department?: string }).department ?? ""));
     }
 
     // Clash check: the member sections' timetable and the faculty's own timetable at this day + period.
@@ -174,18 +177,39 @@ export async function POST(request: Request) {
 
     const id = slotId(groupId, term.academicYear, term.semester, day, periodNumber);
     try {
-      await collegeRef.collection("openElectiveSlots").doc(id).create({
+      // The slot and each faculty's load record are written together, or not at all.
+      const writer = db.batch();
+      writer.create(collegeRef.collection("openElectiveSlots").doc(id), {
         groupId, groupName: String(group.get("name") ?? ""), academicYear: term.academicYear, semester: term.semester,
         day, periodNumber, memberSectionIds: [...memberSectionIds], memberSections: [...memberSections.values()],
         batches: batches.map((b) => {
           const subjectId = batchSubjectId.get(b.batch) ?? "";
           return {
             batch: b.batch, facultyId: b.facultyId, facultyName: facultyNames.get(b.facultyId) ?? "", studentCount: counts[b.batch],
-            subjectId, subjectName: subjectInfo.get(subjectId)?.name ?? "", subjectCode: subjectInfo.get(subjectId)?.code ?? "",
+            subjectId, subjectName: subjectInfo.get(subjectId)?.name ?? "", subjectCode: subjectInfo.get(subjectId)?.shortCode || subjectInfo.get(subjectId)?.code || "",
           };
         }),
         createdByUid: session.uid, createdByName: session.email, createdAt: new Date().toISOString(),
       });
+      // Teaching load: ONE record per faculty for this period (1 hour a week), in the semester-scoped shape every load
+      // table, resume and load picker already reads - not one per section. Removed with the period.
+      const first = [...memberSections.values()][0];
+      const label = memberSectionsLabel([...memberSections.values()]);
+      const now = new Date();
+      for (const b of batches) {
+        const info = subjectInfo.get(batchSubjectId.get(b.batch) ?? "");
+        writer.set(collegeRef.collection("teachingAssignments").doc(`elective_${id}_${b.facultyId}`), {
+          collegeId: session.collegeId, facultyId: b.facultyId, facultyName: facultyNames.get(b.facultyId) ?? "",
+          subjectId: batchSubjectId.get(b.batch) ?? "", subjectName: info?.name ?? "", subjectCode: info?.code ?? "",
+          ...(info?.shortCode ? { shortCode: info.shortCode } : {}),
+          department: facultyDepartments.get(b.facultyId) ?? "",
+          academicYear: term.academicYear, semester: term.semester, section: label, hoursPerWeek: 1,
+          ...(first?.courseName ? { courseName: first.courseName } : {}), ...(first ? { year: first.year } : {}),
+          electiveSlotId: id, electiveGroupId: groupId, electiveBatch: b.batch,
+          assignedBy: session.uid, assignedByName: session.role, createdAt: now, updatedAt: now,
+        });
+      }
+      await writer.commit();
     } catch (err) {
       if ((err as { code?: number }).code === 6) return NextResponse.json({ error: "This group already has a period at that day and period." }, { status: 409 });
       throw err;
@@ -211,7 +235,12 @@ export async function DELETE(request: Request) {
     if (session.role !== "HOD" && snap.get("createdByUid") !== session.uid) {
       return NextResponse.json({ error: "Only the HOD or the person who placed this period can remove it." }, { status: 403 });
     }
-    await ref.delete();
+    // The period and each faculty's load record for it go together.
+    const cleanup = db.batch();
+    cleanup.delete(ref);
+    const assignments = db.collection("colleges").doc(session.collegeId).collection("teachingAssignments");
+    for (const b of (snap.get("batches") ?? []) as { facultyId: string }[]) cleanup.delete(assignments.doc(`elective_${id}_${b.facultyId}`));
+    await cleanup.commit();
     return NextResponse.json({ removed: true });
   } catch (err) {
     return errorResponse(err, "[open-elective-slots DELETE]");

@@ -906,6 +906,11 @@ export async function DELETE(request: Request) {
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const ref = collegeRef.collection("teachingAssignments").doc(assignmentId);
 
+    // A record made for an elective group period is removed with that period (Elective Period > Remove), never on its own.
+    if ((await ref.get()).get("electiveSlotId")) {
+      return NextResponse.json({ error: "This record belongs to an elective period. Remove the elective period instead." }, { status: 409 });
+    }
+
     if (session.role === "HOD") {
       const assignmentSnap = await ref.get();
       if (!assignmentSnap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
