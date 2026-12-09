@@ -14,7 +14,7 @@ interface Candidate { id: string; name: string; rollNumber: string; department: 
 
 const SELECT_CLASS = "h-9 rounded-md border bg-background px-2 text-sm";
 const YEARS = [1, 2, 3, 4];
-const SEMESTERS = Array.from({ length: 8 }, (_, i) => i + 1);
+type TimingRow = { year: number | string; semesters?: { semester: number }[] };
 
 // HOD / Timetable Incharge: choose a group, semester and year - the students load only once all three are
 // picked. Tiles show who is enrolled in each subject (short code first); the table below picks students.
@@ -33,10 +33,21 @@ export function OpenElectiveEnrollment() {
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [timings, setTimings] = useState<TimingRow[]>([]);
   const group = groups.find((g) => g.id === groupId);
+  // Semesters come from the college's own Course-Year Timings for the picked year (Year 2 = 3, 4), so the
+  // number saved is the one the timetable and attendance use. No timing for the year = the usual two.
+  // ponytail: unions every course's timings for the year; filter by the group's catalog course if two courses ever disagree.
+  const semesterOptions = useMemo(() => {
+    const y = Number(year);
+    if (!y) return [];
+    const fromTimings = [...new Set(timings.filter((t) => Number(t.year) === y).flatMap((t) => (t.semesters ?? []).map((s) => Number(s.semester))))].sort((a, b) => a - b);
+    return fromTimings.length ? fromTimings : [2 * y - 1, 2 * y];
+  }, [timings, year]);
   const ready = !!groupId && !!semester && !!year;
 
   useEffect(() => {
+    void fetch("/api/college/course-year-timings").then((r) => r.json()).then((j) => setTimings(j.timings ?? [])).catch(() => setTimings([]));
     void fetch("/api/college/open-elective-groups").then((r) => r.json()).then((j) => setGroups(j.groups ?? []))
       .catch(() => toast({ variant: "destructive", title: "Unable to load elective groups" }));
   }, []);
@@ -121,18 +132,18 @@ export function OpenElectiveEnrollment() {
               {groups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.regulation}</option>)}
             </select>
           </label>
-          <label className="text-xs">Semester
-            <select className={`${SELECT_CLASS} mt-1 block`} value={semester}
-              onChange={(e) => changeFilter(() => setSemester(e.target.value))}>
-              <option value="">Select semester</option>
-              {SEMESTERS.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </label>
           <label className="text-xs">Year
             <select className={`${SELECT_CLASS} mt-1 block`} value={year}
-              onChange={(e) => changeFilter(() => setYear(e.target.value))}>
+              onChange={(e) => changeFilter(() => { setYear(e.target.value); setSemester(""); })}>
               <option value="">Select year</option>
               {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </label>
+          <label className="text-xs">Semester
+            <select className={`${SELECT_CLASS} mt-1 block`} value={semester} disabled={!year}
+              onChange={(e) => changeFilter(() => setSemester(e.target.value))}>
+              <option value="">{year ? "Select semester" : "Pick a year first"}</option>
+              {semesterOptions.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </label>
           {academicYear && <p className="pb-2 text-xs text-muted-foreground">Academic Year {academicYear}</p>}
