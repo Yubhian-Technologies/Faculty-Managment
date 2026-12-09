@@ -184,6 +184,9 @@ export interface SubstituteCandidate {
   /** Set when they teach this period's section: as a leave substitute they teach this (their own) subject there;
    *  otherwise they mark attendance only (lib/leave/substituteTeaching.ts). */
   ownSubject?: string;
+  /** They teach this very class with the requester in this period (a shared lab: same section + subject) - busy in
+   *  the timetable only because they are already there, so they are offered (first). */
+  coTeaching?: boolean;
 }
 
 export interface PeriodCoverageEntry extends RequiredPeriod {
@@ -415,12 +418,18 @@ export async function buildPeriodCoverage(
   // Only the LIVE timetable counts as "already teaching then" (filterToCurrentSlots above) - a section's earlier
   // semester/session keeps its slot docs as history, and those used to count too, hiding people who are in fact free.
   const busyByDayPeriod = new Map<string, Set<string>>();
+  // What each busy person teaches then - a co-teacher of the requester's own lab (same section + subject) is not
+  // really "busy elsewhere".
+  const busySlots = new Map<string, { sectionId: string; subjectId: string }[]>();
   for (const s of currentSlots) {
     const key = `${s.day}:${s.periodNumber}`;
     let set = busyByDayPeriod.get(key);
     if (!set) { set = new Set(); busyByDayPeriod.set(key, set); }
     set.add(s.facultyId);
+    const k2 = `${key}:${s.facultyId}`;
+    busySlots.set(k2, [...(busySlots.get(k2) ?? []), { sectionId: s.sectionId, subjectId: s.subjectId }]);
   }
+  const slotById = new Map(currentSlots.map((s) => [s.id, s]));
 
   // Who teaches each affected section (current assignments): they'd teach their own subject there as a substitute.
   const ownBySection = new Map<string, Map<string, { subjectName?: string; subjectType?: string }[]>>();
@@ -438,10 +447,15 @@ export async function buildPeriodCoverage(
 
   return required.map((period) => {
     const busyFacultyIds = busyByDayPeriod.get(`${period.day}:${period.periodNumber}`) ?? new Set<string>();
+    const mine = slotById.get(period.timetableSlotId);
+    const coTeaches = (fid: string) => {
+      const theirs = busySlots.get(`${period.day}:${period.periodNumber}:${fid}`) ?? [];
+      return !!mine && theirs.length > 0 && theirs.every((x) => x.sectionId === mine.sectionId && x.subjectId === mine.subjectId);
+    };
     const candidates = eligibleFaculty
       .filter((f) => {
         const at = `${period.date}|${period.periodNumber}|${f.id}`;
-        return !(busyFacultyIds.has(f.id) && !gaveAt.has(at)) && !tookAt.has(at);
+        return !(busyFacultyIds.has(f.id) && !gaveAt.has(at) && !coTeaches(f.id)) && !tookAt.has(at);
       })
       .filter((f) =>
         !(f.userUid && unavailability.isUnavailableOn(f.userUid, period.date)) &&
@@ -449,13 +463,15 @@ export async function buildPeriodCoverage(
       )
       .map((f) => {
         const own = pickOwnAssignment(ownBySection.get(period.sectionId)?.get(f.id) ?? []);
-        return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", ...(own?.subjectName ? { ownSubject: own.subjectName } : {}) };
+        const co = busyFacultyIds.has(f.id) && coTeaches(f.id);
+        return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", ...(own?.subjectName ? { ownSubject: own.subjectName } : {}), ...(co ? { coTeaching: true } : {}) };
       })
       // People who teach the section first (they teach their own subject), then own department - the usual choice
       // stays at the top of a list that now spans the college - then by name within each group.
       .sort((a, b) => {
         const own = (d: string) => (d === department ? 0 : 1);
-        return Number(!a.ownSubject) - Number(!b.ownSubject)
+        return Number(!a.coTeaching) - Number(!b.coTeaching)
+          || Number(!a.ownSubject) - Number(!b.ownSubject)
           || own(a.facultyDepartment) - own(b.facultyDepartment)
           || a.facultyDepartment.localeCompare(b.facultyDepartment)
           || a.facultyName.localeCompare(b.facultyName);
