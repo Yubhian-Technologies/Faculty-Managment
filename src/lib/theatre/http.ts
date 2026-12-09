@@ -16,7 +16,10 @@ export const SERVER_ERROR_MESSAGE = "Unable to complete the request. Try again; 
 export function theatreError(err: unknown, tag: string): NextResponse {
   const bad = badBodyResponse(err);
   if (bad) return bad;
-  if (err instanceof TheatreRefused) return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+  if (err instanceof TheatreRefused) {
+    // "Busy" is a request to try again shortly, not a failure: it carries Retry-After.
+    return NextResponse.json({ error: err.message, code: err.code }, { status: err.status, headers: err.code === "BUSY" ? { "Retry-After": "1" } : undefined });
+  }
   if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
     return NextResponse.json({ error: UNAUTHORIZED_MESSAGE }, { status: 401 });
   }

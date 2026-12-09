@@ -672,10 +672,9 @@ export interface WorkloadSummary {
 }
 
 // Whether one LAB (PRACTICAL subject) of one section runs batch by batch. The
-// section's faculty incharge decides it per lab (Students -> Lab Batches). With no
-// setting, a lab behaves as before: a split period (TimetableSlot.labBatch) uses
-// its batch roster. `batchWise: false` = "no batch" - the whole section attends
-// that lab together, so the lab's periods ignore their batch label.
+// section's faculty incharge decides it per lab (Students -> Lab Batches). Two states only:
+// `batchWise: false` = "no batch" (the default - a lab with no document is treated the same): the whole
+// section attends that lab together, so the lab's periods ignore their batch label; `true` = batch-wise.
 export interface SectionLabBatchSetting {
   id: string; // `${sectionId}_${subjectId}`
   collegeId: string;

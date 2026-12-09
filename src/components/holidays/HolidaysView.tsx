@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { TableSkeleton } from "@/components/shared/SkeletonLoader";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
+import { AcademicCalendarView } from "@/components/semester/AcademicCalendarView";
 import { HolidaySheet, toYmd } from "@/components/holidays/HolidaySheet";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/hooks/useToast";
@@ -21,6 +23,7 @@ export function HolidaysView({ forStaff = false }: { forStaff?: boolean }) {
   const [summer, setSummer] = useState<SummerHoliday[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [year, setYear] = useState(() => istDateKey().slice(0, 4));
+  const [tab, setTab] = useState<"HOLIDAYS" | "CALENDAR">("HOLIDAYS");
 
   useEffect(() => {
     Promise.all([
@@ -44,9 +47,12 @@ export function HolidaysView({ forStaff = false }: { forStaff?: boolean }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Holidays" description="View the official holiday schedule of the year." />
+      <PageHeader title="Holidays" description="View the official holiday schedule and the academic calendar of the year." />
+      <SegmentedTabs value={tab} onChange={(v) => setTab(v as "HOLIDAYS" | "CALENDAR")} options={[{ key: "HOLIDAYS", label: "Holidays" }, { key: "CALENDAR", label: "Academic Calendar" }]} />
 
-      {isLoading ? (
+      {tab === "CALENDAR" ? (
+        <AcademicCalendarView />
+      ) : isLoading ? (
         <TableSkeleton />
       ) : (
         <>
@@ -60,9 +66,6 @@ export function HolidaysView({ forStaff = false }: { forStaff?: boolean }) {
                   <p key={b.id}>
                     <span className="font-medium">{SEM_BREAK_LABELS[b.kind]}</span>: {formatDate(b.fromDate)} to {formatDate(b.toDate)}
                     {forStaff && <span className="text-xs text-muted-foreground"> (students only)</span>}
-                    {b.hostelersOutingAllowed != null && (
-                      <span className="text-xs text-muted-foreground"> - {b.hostelersOutingAllowed ? "outing permitted" : "no outing"}</span>
-                    )}
                   </p>
                 ))}
                 {shownSummer.map((s) => (

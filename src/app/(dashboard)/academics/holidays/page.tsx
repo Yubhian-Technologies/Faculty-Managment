@@ -9,6 +9,7 @@ import { usePathname } from "next/navigation";
 import { holidaysBaseFor } from "@/lib/college/holidaysBase";
 import { Plus, Trash2, CalendarDays, Pencil, Sun, CalendarCheck, Check, Upload } from "lucide-react";
 import { PrincipalHolidaysTabs } from "@/components/holidays/PrincipalHolidaysTabs";
+import { AcademicCalendarView } from "@/components/semester/AcademicCalendarView";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -77,7 +78,7 @@ export default function AcademicsHolidaysPage() {
   const viewOnly = useCollegeViewOnly() && holidaysBase.startsWith("/principal");
   const inPrincipal = holidaysBase.startsWith("/principal");
   // "View" = the printed list everyone else sees; a view-only caller starts there.
-  const [pickedTab, setPickedTab] = useState<"MANAGE" | "VIEW" | null>(null);
+  const [pickedTab, setPickedTab] = useState<"MANAGE" | "VIEW" | "CALENDAR" | null>(null);
   const tab = pickedTab ?? (viewOnly ? "VIEW" : "MANAGE");
   const [sheetYear, setSheetYear] = useState(() => istDateKey().slice(0, 4));
   const [holidays, setHolidays] = useState<Holiday[]>([]);
@@ -390,7 +391,7 @@ export default function AcademicsHolidaysPage() {
     <div className="space-y-6">
       {inPrincipal && <PrincipalHolidaysTabs active="holidays" />}
       <PageHeader
-        title={inPrincipal ? "Academic Calendar" : "List of Holidays"}
+        title={inPrincipal ? "Holidays" : "List of Holidays"}
         description="Holidays included in the Leave History Report."
         actions={viewOnly ? undefined :
           <div className="flex items-center gap-2">
@@ -406,12 +407,14 @@ export default function AcademicsHolidaysPage() {
 
       <SegmentedTabs
         value={tab}
-        onChange={(v) => setPickedTab(v as "MANAGE" | "VIEW")}
-        options={[{ key: "MANAGE", label: viewOnly ? "Details" : "Manage" }, { key: "VIEW", label: "View" }]}
+        onChange={(v) => setPickedTab(v as "MANAGE" | "VIEW" | "CALENDAR")}
+        options={[{ key: "MANAGE", label: viewOnly ? "Details" : "Manage" }, { key: "VIEW", label: "View" }, { key: "CALENDAR", label: "Academic Calendar" }]}
       />
 
-      {tab === "VIEW" ? (
-        <HolidaySheet holidays={holidays} year={sheetYear} onYearChange={setSheetYear} forStaff />
+      {tab === "CALENDAR" ? (
+        <AcademicCalendarView />
+      ) : tab === "VIEW" ? (
+        <HolidaySheet holidays={holidays} year={sheetYear} onYearChange={setSheetYear} forStaff canEditNote={!viewOnly} />
       ) : (
       <>
       <Card>
@@ -438,9 +441,7 @@ export default function AcademicsHolidaysPage() {
                 <div key={s.id} className="flex items-center justify-between gap-3 rounded-lg border p-3 flex-wrap">
                   <div className="text-sm">
                     <span className="font-medium">{SEM_BREAK_LABELS[s.kind]}</span>
-                    <span className="text-muted-foreground"> &middot; {toYmd(s.fromDate).slice(0, 4)} &middot; {formatDate(s.fromDate)} &ndash; {formatDate(s.toDate)}</span>
-                    <span className="text-xs text-muted-foreground"> &middot; {s.hostelersOutingAllowed ? "hostellers: outing permitted" : "hostellers: no outing"}</span>
-                  </div>
+                    <span className="text-muted-foreground"> &middot; {toYmd(s.fromDate).slice(0, 4)} &middot; {formatDate(s.fromDate)} &ndash; {formatDate(s.toDate)}</span>                  </div>
                   {!viewOnly && <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setSemBreakDeleteTarget(s)}>
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>}
@@ -564,11 +565,6 @@ export default function AcademicsHolidaysPage() {
                         <p className="mt-1 text-xs text-muted-foreground">{holidayScopeLabel(h) || "Whole College"}</p>
                       </td>
                       <td className="px-4 py-2.5 text-xs text-muted-foreground space-y-0.5">
-                        <p>
-                          {h.hostelersOutingAllowed == null
-                            ? "Hostellers: not stated"
-                            : h.hostelersOutingAllowed ? "Hostellers: outing permitted" : "Hostellers: no outing"}
-                        </p>
                         {h.category === "BRIDGE" && h.compensatoryDateKey && (
                           <p>
                             Compensated on Sunday {formatDate(h.compensatoryDateKey)} ({DAY_NAMES[h.compensatoryFollowsDay ?? ""] ?? ""} timetable):{" "}

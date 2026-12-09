@@ -10,7 +10,7 @@ import { getNoClassReason } from "@/lib/studentAttendance/classDay";
 import { UNAVAILABLE_MESSAGES } from "@/lib/timetable/currentPeriod";
 import { facultyDayPeriods, todayMarkState } from "@/lib/attendance/checkInRuleServer";
 import { dateInRanges, loadFacultyAllocations } from "@/lib/studentAttendance/labAllocation";
-import { applyOnDutyToEntries, loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
+import { applyOnDutyToEntries, healStaleGatePassLocks, loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
@@ -112,6 +112,9 @@ export async function GET(request: Request) {
       for (const snap of snaps) {
         if (snap.exists) sessionMap.set(snap.id, { ...(snap.data() as StudentAttendanceSession), id: snap.id });
       }
+      // A sheet opened while a gate pass held a period keeps that lock in its rows; if the pass was withdrawn or revoked
+      // since (a continuous lab block opens all its periods together), lift it. No extra read unless a sheet is locked.
+      for (const s of await healStaleGatePassLocks(db, session.collegeId, date, [...sessionMap.values()])) sessionMap.set(s.id, s);
     }
 
     // A lab the section's faculty incharge set to "no batch" shows (and rosters) as the whole section.
@@ -181,7 +184,7 @@ export async function GET(request: Request) {
         const entries: StudentAttendanceEntry[] = applyOnDutyToEntries(
           students.map((st) => ({ studentId: st.id, rollNumber: st.rollNumber, name: st.name, status: null, ...(st.status === "DETAINED" ? { detained: true as const } : {}) })), onDutyDay, p.periodNumber,
         );
-        return { key: `${p.assignmentId}_${p.periodNumber}`, entries: entries.map((e) => ({ studentId: e.studentId, rollNumber: e.rollNumber, name: e.name, status: e.status === "ON_DUTY" ? "ON_DUTY" as const : null, ...(e.detained ? { detained: true as const } : {}) })) };
+        return { key: `${p.assignmentId}_${p.periodNumber}`, entries: entries.map((e) => ({ studentId: e.studentId, rollNumber: e.rollNumber, name: e.name, status: e.status === "ON_DUTY" ? "ON_DUTY" as const : null, ...(e.locked ? { locked: e.locked } : {}), ...(e.detained ? { detained: true as const } : {}) })) };
       }));
       const rosterBy = new Map(rosters.filter((r): r is NonNullable<typeof r> => !!r).map((r) => [r.key, r.entries]));
       const withRosters = periods.map((p) => ({ ...p, roster: rosterBy.get(`${p.assignmentId}_${p.periodNumber}`) ?? null }));

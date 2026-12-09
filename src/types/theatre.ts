@@ -26,6 +26,12 @@ export interface TheatreShow {
   cancelUntilMs?: number;
   /** When food ordering opens (epoch ms); absent on older shows. */
   foodOpensAtMs?: number;
+  /** False when no food is served at this show (absent = served). */
+  foodAvailable?: boolean;
+  /** Total minutes the show was pushed back (absent = on time), the start it was first set for, and the latest reason. */
+  delayedByMin?: number;
+  originalStartsAtMs?: number;
+  delayReason?: string;
   status: ShowStatus;
   /** True when the show closed itself because every seat was taken (it reopens if a seat frees up); false once the admin sets a status. */
   autoClosed?: boolean;

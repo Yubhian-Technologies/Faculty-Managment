@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { AlertTriangle, CalendarCheck, CheckCircle2, Info, Save } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import { MEETINGS_TARGET, SEMESTER_REMARKS_MAX_LENGTH, formatEntryDate } from "@/lib/mentoring/recordSections";
 import { semesterHeading } from "@/lib/mentoring/semesterWindows";
-import type { MentoringSemesterSheet, SheetSubject, SubjectsSource } from "@/types/mentoring";
+import type { MentoringSemesterSheet, SheetMidMark, SheetSubject, SubjectsSource } from "@/types/mentoring";
 import { percentText, sendJson, useLoaded } from "./recordApi";
 
 // One semester page of the Student Mentoring Record: the student's subjects for that semester (kept
@@ -30,6 +30,12 @@ const SOURCE_STYLE: Record<SubjectsSource, { label: string; className: string }>
 function Att({ value }: { value: number | null }) {
   if (value == null) return <span className="text-muted-foreground">—</span>;
   return <span className={value < LOW_ATTENDANCE ? "text-red-600 font-medium" : ""}>{percentText(value)}</span>;
+}
+
+function MidMarks({ mark }: { mark: SheetMidMark | null }) {
+  if (!mark) return <span className="text-muted-foreground">—</span>;
+  if (mark.absent) return <span className="font-medium text-red-600">AB</span>;
+  return <span className="font-medium">{mark.total ?? "—"}<span className="font-normal text-muted-foreground"> / {mark.outOf}</span></span>;
 }
 
 function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "bad" }) {
@@ -101,53 +107,72 @@ function Sheet({ api, sheet, stale, onOpenMeetings, readOnly }: { api: string; s
           {sheet.subjects.length === 0 ? (
             <p className="text-sm text-muted-foreground py-4">{sheet.subjectsNote}</p>
           ) : (
-            <table className="w-full text-sm min-w-[760px]">
+            <table className="w-full text-sm min-w-[960px]">
               <thead>
                 <tr className="text-left text-muted-foreground border-b align-bottom">
-                  <th className="py-2 pr-3 font-medium">Course</th>
+                  <th className="py-2 pr-3 font-medium">Subject</th>
                   <th className="py-2 pr-3 font-medium text-right">Credits</th>
                   <th className="py-2 pr-3 font-medium text-right">
-                    % Att. Mid I
+                    Mid 1 Attendance %
                     {sheet.attendanceTo.mid1 && <span className="block text-[10px] font-normal">till {formatEntryDate(sheet.attendanceTo.mid1)}</span>}
                   </th>
+                  <th className="py-2 pr-3 font-medium text-right">Mid 1 Marks</th>
                   <th className="py-2 pr-3 font-medium text-right">
-                    % Att. Mid II
+                    Mid 2 Attendance %
                     {sheet.attendanceTo.mid2 && <span className="block text-[10px] font-normal">till {formatEntryDate(sheet.attendanceTo.mid2)}</span>}
                   </th>
+                  <th className="py-2 pr-3 font-medium text-right">Mid 2 Marks</th>
+                  <th className="py-2 pr-3 font-medium">Internal Marks</th>
                   <th className="py-2 pr-3 font-medium text-right">
-                    % Att. {sheet.isCurrent ? "so far" : "end of sem."}
-                    {sheet.attendanceTo.end && <span className="block text-[10px] font-normal">till {formatEntryDate(sheet.attendanceTo.end)}</span>}
+                    Final Attendance %
+                    {sheet.attendanceTo.end && <span className="block text-[10px] font-normal">{sheet.isCurrent ? "so far, " : ""}till {formatEntryDate(sheet.attendanceTo.end)}</span>}
                   </th>
-                  <th className="py-2 pr-3 font-medium">Internal marks</th>
-                  <th className="py-2 font-medium">End sem. grade</th>
+                  <th className="py-2 font-medium">End Sem Grade</th>
                 </tr>
               </thead>
               <tbody>
-                {sheet.subjects.map((s) => (
-                  <tr key={s.subjectId || s.code} className="border-b last:border-0 align-top">
-                    <td className="py-2.5 pr-3">
-                      <p className="font-medium leading-tight">{s.name || s.code}</p>
-                      <p className="text-xs text-muted-foreground">{s.code}</p>
-                    </td>
-                    <td className="py-2.5 pr-3 text-right tabular-nums">{s.credits ?? "—"}</td>
-                    <td className="py-2.5 pr-3 text-right tabular-nums"><Att value={s.attendance.mid1} /></td>
-                    <td className="py-2.5 pr-3 text-right tabular-nums"><Att value={s.attendance.mid2} /></td>
-                    <td className="py-2.5 pr-3 text-right tabular-nums"><Att value={s.attendance.end} /></td>
-                    <td className="py-2.5 pr-3"><InternalCell internal={s.internal} /></td>
-                    <td className="py-2.5">
-                      {s.grade
-                        ? <span className={`font-semibold ${s.grade.isPass ? "" : "text-red-600"}`}>{s.grade.grade}</span>
-                        : <span className="text-muted-foreground">—</span>}
-                    </td>
-                  </tr>
-                ))}
+                {[false, true].map((coCurricular) => {
+                  const rows = sheet.subjects.filter((s) => s.coCurricular === coCurricular);
+                  if (rows.length === 0) return null;
+                  return (
+                    <Fragment key={String(coCurricular)}>
+                      {coCurricular && (
+                        <tr className="border-b bg-muted/30">
+                          <td colSpan={9} className="py-1.5 pr-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Co-curricular / Extra-curricular</td>
+                        </tr>
+                      )}
+                      {rows.map((s) => (
+                        <tr key={s.subjectId || s.code} className="border-b last:border-0 align-top">
+                          <td className="py-2.5 pr-3">
+                            <p className="font-medium leading-tight">{s.name || s.code}</p>
+                            <p className="text-xs text-muted-foreground">{s.code}</p>
+                          </td>
+                          <td className="py-2.5 pr-3 text-right tabular-nums">{s.credits ?? "—"}</td>
+                          <td className="py-2.5 pr-3 text-right tabular-nums"><Att value={s.attendance.mid1} /></td>
+                          <td className="py-2.5 pr-3 text-right tabular-nums"><MidMarks mark={s.mid.mid1} /></td>
+                          <td className="py-2.5 pr-3 text-right tabular-nums"><Att value={s.attendance.mid2} /></td>
+                          <td className="py-2.5 pr-3 text-right tabular-nums"><MidMarks mark={s.mid.mid2} /></td>
+                          <td className="py-2.5 pr-3"><InternalCell internal={s.internal} /></td>
+                          <td className="py-2.5 pr-3 text-right tabular-nums"><Att value={s.attendance.end} /></td>
+                          <td className="py-2.5">
+                            {s.grade
+                              ? <span className={`font-semibold ${s.grade.isPass ? "" : "text-red-600"}`}>{s.grade.grade}</span>
+                              : <span className="text-muted-foreground">—</span>}
+                          </td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  );
+                })}
                 <tr className="font-semibold border-t-2">
                   <td className="py-2.5 pr-3">Overall</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{totalCredits || "—"}</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums"><Att value={sheet.attendanceOverall.mid1} /></td>
+                  <td />
                   <td className="py-2.5 pr-3 text-right tabular-nums"><Att value={sheet.attendanceOverall.mid2} /></td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums"><Att value={sheet.attendanceOverall.end} /></td>
                   <td colSpan={2} />
+                  <td className="py-2.5 pr-3 text-right tabular-nums"><Att value={sheet.attendanceOverall.end} /></td>
+                  <td />
                 </tr>
               </tbody>
             </table>
@@ -157,7 +182,7 @@ function Sheet({ api, sheet, stale, onOpenMeetings, readOnly }: { api: string; s
             <span><strong>{src.label}.</strong> <span className="text-muted-foreground">{sheet.subjectsNote}</span></span>
           </p>
           {!sheet.mids.mid1 && !sheet.mids.mid2 && sheet.subjects.length > 0 && (
-            <p className="mt-1 text-xs text-muted-foreground">Mid I and Mid II attendance appear once the Exam Cell publishes the Mid examination dates for this semester.</p>
+            <p className="mt-1 text-xs text-muted-foreground">Mid 1 and Mid 2 attendance appear once the Exam Cell publishes the Mid examination dates for this semester. Mid marks appear once the Exam Cell freezes them; internal marks come from the Exam Cell's internal marks setup.</p>
           )}
         </CardContent>
       </Card>

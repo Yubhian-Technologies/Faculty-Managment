@@ -19,37 +19,36 @@ import {
 } from "@/lib/students/bulkUpdate";
 import { MAX_BULK_APPLY_ROWS, MAX_BULK_UPDATE_ROWS } from "@/lib/students/bulkUpdateRows";
 
-// Updates DETAIL fields on students already on the roster, matched on Student Mobile No - the same key the "Map roll
-// numbers" tab uses, and a sibling of it: Regd. No is deliberately NOT a choice here.
+// Updates DETAIL fields on students already on the roster, matched on Regd. No (compared as the whole app compares a
+// Regd. No: letters and digits, any case). Student Mobile No is not changed here - it is unique across all colleges.
 //
-// The Office picks the fields -> downloads a template with Student Mobile No + those columns -> uploads it -> checks
+// The Office picks the fields -> downloads a template with Regd. No + those columns -> uploads it -> checks
 // the preview (every Fill / Overwrite shown as old -> new) -> applies. A blank cell never changes anything; a value
 // equal to what is stored is left alone; a different value overwrites it (unless "fill blanks only" is ticked). Every
 // changed value's old and new text is saved with the run, and downloadable.
 
-const MOBILE_HEADER = "Student Mobile No";
-const MOBILE_ALIASES = ["Mobile No", "Mobile", "Phone", "Student Mobile", "Mobile Number"];
-// Header matching runs against EVERY roster column so a file with Regd. No / Name / Course gets a pointed message instead of
-// "unknown column".
-const COLUMNS = ROSTER_FIELDS.map((f) => ({ key: f.key, label: f.label, aliases: f.key === "mobileNo" ? MOBILE_ALIASES : f.aliases }));
+const ROLL_HEADER = "Regd. No";
+// Header matching runs against EVERY roster column (the Regd. No column accepts the old headers - Roll No, Reg No ... - as
+// aliases) so a file with Name / Course gets a pointed message instead of "unknown column".
+const COLUMNS = ROSTER_FIELDS.map((f) => ({ key: f.key, label: f.label, aliases: f.aliases }));
 const FIELD_BY_KEY = new Map(ROSTER_FIELDS.map((f) => [f.key, f]));
 
 const HINTS = [
-  "Student Mobile No is how each row finds its student - it must be the number already on their record. It is never changed here.",
+  "Regd. No is how each row finds its student - it must be the Regd. No already on their record. It is never changed here.",
   "Only the columns you pick are in the template. A blank cell never changes or clears anything.",
   "If the student already has the same value it is left alone. If it is different, it is overwritten - the preview shows old -> new first.",
   "The old value of everything changed is saved with the run and can be downloaded after applying.",
-  "Regd. No is not part of this - use the Map Regd. Nos tab for that.",
+  "A student with no Regd. No yet can't be found here - give them one first on the Map Regd. Nos tab. Student Mobile No is not changed here either.",
   "Nothing is written until you press Apply.",
 ];
 
 const OUTCOME_LABELS: { key: BulkUpdateOutcome; label: string; tone: "good" | "warn" | "bad" }[] = [
   { key: "WILL_UPDATE", label: "Will update", tone: "good" },
   { key: "NO_CHANGE", label: "No change", tone: "good" },
-  { key: "NO_MATCH", label: "No student with this mobile", tone: "bad" },
-  { key: "MOBILE_SHARED", label: "Mobile shared by two students", tone: "bad" },
-  { key: "DUPLICATE_IN_FILE", label: "Same mobile twice in the file", tone: "bad" },
-  { key: "BAD_MOBILE", label: "Mobile No unusable", tone: "bad" },
+  { key: "NO_MATCH", label: "No student with this Regd. No", tone: "bad" },
+  { key: "ROLL_SHARED", label: "Regd. No shared by two students", tone: "bad" },
+  { key: "DUPLICATE_IN_FILE", label: "Same Regd. No twice in the file", tone: "bad" },
+  { key: "BAD_ROLL", label: "Regd. No missing or unusable", tone: "bad" },
   { key: "BAD_VALUE", label: "A value is not valid", tone: "bad" },
 ];
 
@@ -130,7 +129,7 @@ export function StudentDataUpdateImport() {
     try {
       const ExcelJS = (await import("exceljs")).default;
       const workbook = new ExcelJS.Workbook();
-      const headers = [MOBILE_HEADER, ...orderedPicked.map(bulkFieldLabel)];
+      const headers = [ROLL_HEADER, ...orderedPicked.map(bulkFieldLabel)];
 
       const template = workbook.addWorksheet("Template");
       template.addRow(headers);
@@ -140,7 +139,7 @@ export function StudentDataUpdateImport() {
       const help = workbook.addWorksheet("Instructions");
       help.addRow(["Column", "What to enter"]);
       help.getRow(1).font = { bold: true };
-      help.addRow([MOBILE_HEADER, "Required. The student's 10-digit mobile number exactly as already on their record - it finds the student and is never changed."]);
+      help.addRow([ROLL_HEADER, "Required. The student's Regd. No exactly as already on their record (capital or small letters do not matter) - it finds the student and is never changed."]);
       for (const k of orderedPicked) help.addRow([bulkFieldLabel(k), FIELD_BY_KEY.get(k)?.sample ?? ""]);
       help.addRow([]);
       help.addRow(["Leave a cell blank to leave that value alone - blanks never clear anything. Fill the Template sheet only."]);
@@ -182,8 +181,8 @@ export function StudentDataUpdateImport() {
 
       const headers = parsed.rows[0].map((h) => h.trim());
       const keyMap = matchHeaders(headers, COLUMNS);
-      const mobileAt = Object.entries(keyMap).find(([, k]) => k === "mobileNo")?.[0];
-      if (mobileAt === undefined) { setParseError(`The file needs a "${MOBILE_HEADER}" column - it is how each row finds its student.`); return; }
+      const rollAt = Object.entries(keyMap).find(([, k]) => k === "rollNumber")?.[0];
+      if (rollAt === undefined) { setParseError(`The file needs a "${ROLL_HEADER}" column - it is how each row finds its student.`); return; }
 
       const used: { at: number; key: string }[] = [];
       const noteList: string[] = [];
@@ -191,8 +190,7 @@ export function StudentDataUpdateImport() {
         if (!h) return;
         const key = keyMap[i];
         if (!key) { noteList.push(`"${h}" is not a column this import knows - ignored`); return; }
-        if (key === "mobileNo") return;
-        if (key === "rollNumber") { noteList.push(`"${h}" ignored - Regd. No is set from the Map Regd. Nos tab`); return; }
+        if (key === "rollNumber") return;
         if (!isBulkUpdateField(key)) { noteList.push(`"${h}" ignored - ${bulkFieldLabel(key)} can't be changed with this import`); return; }
         if (used.some((u) => u.key === key)) { noteList.push(`"${h}" ignored - ${bulkFieldLabel(key)} is already in another column`); return; }
         used.push({ at: i, key });
@@ -205,8 +203,8 @@ export function StudentDataUpdateImport() {
           const v = (cells[u.at] ?? "").trim();
           if (v) values[u.key] = v;
         }
-        return { rowNumber: parsed.rowNumbers[i + 1] ?? i + 2, mobile: (cells[Number(mobileAt)] ?? "").trim(), values };
-      }).filter((r) => r.mobile || Object.keys(r.values).length > 0);
+        return { rowNumber: parsed.rowNumbers[i + 1] ?? i + 2, roll: (cells[Number(rollAt)] ?? "").trim(), values };
+      }).filter((r) => r.roll || Object.keys(r.values).length > 0);
 
       if (parsedRows.length === 0) { setParseError("Every row in that file is empty."); return; }
       if (parsedRows.length > MAX_BULK_UPDATE_ROWS) { setParseError(`That file has ${parsedRows.length} rows - split it into files of ${MAX_BULK_UPDATE_ROWS.toLocaleString()} or fewer.`); return; }
@@ -293,8 +291,8 @@ export function StudentDataUpdateImport() {
     ].sort((a, b) => a.r.rowNumber - b.r.rowNumber);
     downloadCSV(
       toCSV([
-        ["Row", "Student Mobile No", "Student", "Regd. No", "Status", "Outcome", "Reason", "Changes"],
-        ...all.map(({ r, status, error }) => [String(r.rowNumber), r.mobile, r.studentName ?? "", r.rollNumber ?? "", status, r.outcome, error || r.message, changeText(r)]),
+        ["Row", "Regd. No (in file)", "Student", "Regd. No (on record)", "Status", "Outcome", "Reason", "Changes"],
+        ...all.map(({ r, status, error }) => [String(r.rowNumber), r.roll, r.studentName ?? "", r.rollNumber ?? "", status, r.outcome, error || r.message, changeText(r)]),
       ]),
       `update-student-data-results-${stamp}.csv`
     );
@@ -303,9 +301,9 @@ export function StudentDataUpdateImport() {
   function downloadBackup() {
     downloadCSV(
       toCSV([
-        ["Row", "Student Mobile No", "Student", "Regd. No", "Field", "Old value", "New value", "Run"],
+        ["Row", "Regd. No (in file)", "Student", "Regd. No (on record)", "Field", "Old value", "New value", "Run"],
         ...(applyResult?.applied ?? []).flatMap((r) =>
-          r.changes.map((c) => [String(r.rowNumber), r.mobile, r.studentName ?? "", r.rollNumber ?? "", c.label, c.before, c.after, runId])
+          r.changes.map((c) => [String(r.rowNumber), r.roll, r.studentName ?? "", r.rollNumber ?? "", c.label, c.before, c.after, runId])
         ),
       ]),
       `update-student-data-old-values-${new Date().toISOString().slice(0, 10)}.csv`
@@ -321,7 +319,7 @@ export function StudentDataUpdateImport() {
     <div className="max-w-5xl space-y-6">
       <PageHeader
         title="Update Student Data"
-        description="Choose the details to update, then match each row to a student by Student Mobile No. Nothing is saved until you apply."
+        description="Choose the details to update, then match each row to a student by Regd. No. Nothing is saved until you apply."
         actions={
           <Button variant="outline" asChild>
             <Link href="/college-office"><ArrowLeft className="h-4 w-4 mr-1" />Back to Dashboard</Link>
@@ -339,7 +337,7 @@ export function StudentDataUpdateImport() {
           </div>
           <label className="flex items-center gap-2 text-sm font-medium">
             <Checkbox checked disabled />
-            {MOBILE_HEADER} <span className="text-xs text-muted-foreground font-normal">(always included - the key)</span>
+            {ROLL_HEADER} <span className="text-xs text-muted-foreground font-normal">(always included - the key)</span>
           </label>
           <div className="flex flex-wrap items-center gap-3">
             <Button type="button" size="sm" variant="outline" onClick={() => setPicked(new Set(BULK_UPDATE_GROUPS.flatMap((g) => g.keys)))}>
@@ -387,7 +385,7 @@ export function StudentDataUpdateImport() {
           <p className="text-sm text-muted-foreground">
             {orderedPicked.length === 0
               ? "Pick at least one field above, then download a template with just those columns."
-              : `The template will have ${MOBILE_HEADER} plus ${orderedPicked.length} column${orderedPicked.length !== 1 ? "s" : ""}: ${orderedPicked.map(bulkFieldLabel).join(", ")}.`}
+              : `The template will have ${ROLL_HEADER} plus ${orderedPicked.length} column${orderedPicked.length !== 1 ? "s" : ""}: ${orderedPicked.map(bulkFieldLabel).join(", ")}.`}
           </p>
           <Button onClick={() => void downloadTemplate()} loading={isBuildingTemplate} disabled={orderedPicked.length === 0} className="gap-2">
             <Download className="h-4 w-4" />Download Template (Excel)
@@ -407,7 +405,7 @@ export function StudentDataUpdateImport() {
             <FileSpreadsheet className="h-10 w-10 text-muted-foreground" />
             <div className="text-center">
               <p className="font-medium text-sm">Click to select a CSV or Excel file</p>
-              <p className="text-xs text-muted-foreground mt-1">CSV and XLSX files are supported. The file needs a Student Mobile No column and the columns to update.</p>
+              <p className="text-xs text-muted-foreground mt-1">CSV and XLSX files are supported. The file needs a Regd. No column and the columns to update.</p>
             </div>
           </button>
           {parseError && (
@@ -485,7 +483,7 @@ export function StudentDataUpdateImport() {
                 <thead>
                   <tr className="border-b bg-muted/40">
                     <th className="text-left p-2 font-medium text-muted-foreground w-8">#</th>
-                    <th className="text-left p-2 font-medium text-muted-foreground whitespace-nowrap">Student Mobile No</th>
+                    <th className="text-left p-2 font-medium text-muted-foreground whitespace-nowrap">Regd. No (in file)</th>
                     <th className="text-left p-2 font-medium text-muted-foreground whitespace-nowrap">Student</th>
                     <th className="text-left p-2 font-medium text-muted-foreground">What happens</th>
                   </tr>
@@ -494,10 +492,9 @@ export function StudentDataUpdateImport() {
                   {shown.slice(0, 200).map((r) => (
                     <tr key={r.rowNumber} className={`border-b align-top ${r.outcome === "WILL_UPDATE" || r.outcome === "NO_CHANGE" ? "" : "bg-red-50"}`}>
                       <td className="p-2 text-muted-foreground">{r.rowNumber}</td>
-                      <td className="p-2 whitespace-nowrap">{r.mobile || <span className="text-muted-foreground/40">-</span>}</td>
+                      <td className="p-2 whitespace-nowrap">{r.roll || <span className="text-muted-foreground/40">-</span>}</td>
                       <td className="p-2 whitespace-nowrap">
                         {r.studentName ?? <span className="text-muted-foreground/40">-</span>}
-                        {r.rollNumber ? <span className="text-muted-foreground"> ({r.rollNumber})</span> : null}
                       </td>
                       <td className="p-2 space-y-0.5">
                         <p className={r.outcome === "WILL_UPDATE" ? "text-green-700 font-medium" : "text-muted-foreground"}>{r.message}</p>
@@ -571,7 +568,7 @@ export function StudentDataUpdateImport() {
             </div>
             {applyResult.failed.length > 0 && (
               <div className="space-y-1 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {applyResult.failed.slice(0, 10).map((f) => <p key={f.rowNumber}>Row {f.rowNumber} ({f.mobile}): {f.error}</p>)}
+                {applyResult.failed.slice(0, 10).map((f) => <p key={f.rowNumber}>Row {f.rowNumber} ({f.roll}): {f.error}</p>)}
                 {applyResult.failed.length > 10 && <p className="text-xs">...and {applyResult.failed.length - 10} more - download the results.</p>}
               </div>
             )}

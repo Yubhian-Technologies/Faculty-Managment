@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_THEATRE, allSeatIds, noSuchSeatMessage, parseSeatList, unknownSeats, alternatingRowSeats, audienceForGender, bookingClosedReason, canCancelTicket, canStudentSeeShow, cleanFoodItemInput,
-  cleanShowInput, foodWindowOpen, isValidSeat, parseIstLocal, rowSeatCounts, scanVerdict, studentEligibility, totalSeats,
+  cleanShowInput, effectiveShowStatus, foodWindowOpen, parseDelayMinutes, isValidSeat, parseIstLocal, rowSeatCounts, scanVerdict, studentEligibility, totalSeats,
 } from "./rules";
 
 const MIN = 60_000;
@@ -156,5 +156,37 @@ describe("food item form", () => {
     expect(cleanFoodItemInput({ name: "Popcorn", price: 80 })).toEqual({ ok: true, value: { name: "Popcorn", price: 80, available: true } });
     expect(cleanFoodItemInput({ name: "", price: 1 }).ok).toBe(false);
     expect(cleanFoodItemInput({ name: "x", price: -1 }).ok).toBe(false);
+  });
+});
+
+describe("delay amount", () => {
+  it("reads hours:minutes or plain minutes, 1 minute to 12 hours", () => {
+    expect(parseDelayMinutes("1:45")).toBe(105);
+    expect(parseDelayMinutes("30")).toBe(30);
+    expect(parseDelayMinutes(" 12:00 ")).toBe(720);
+    expect(parseDelayMinutes("1d")).toBe(1440);
+    expect(parseDelayMinutes("2d")).toBe(2880);
+    expect(parseDelayMinutes("1d 3:30")).toBe(1440 + 210);
+    for (const bad of ["", "0", "0:00", "1:75", "31d", "abc", "-5", "1.5", "d"]) expect(parseDelayMinutes(bad)).toBeNull();
+  });
+});
+
+describe("no food at a show", () => {
+  it("keeps food closed when the show serves none", () => {
+    const show = { status: "OPEN" as const, startsAtMs: 1_000_000, endsAtMs: 2_000_000 };
+    expect(foodWindowOpen(show, 1_500_000)).toBe(true);
+    expect(foodWindowOpen({ ...show, foodAvailable: false }, 1_500_000)).toBe(false);
+  });
+});
+
+describe("state shown to the admin", () => {
+  const show = { startsAtMs: 1000, endsAtMs: 5000 };
+  it("an open show reads closed once it starts and ended once it is over", () => {
+    expect(effectiveShowStatus({ ...show, status: "OPEN" }, 999)).toBe("OPEN");
+    expect(effectiveShowStatus({ ...show, status: "OPEN" }, 1000)).toBe("CLOSED");
+    expect(effectiveShowStatus({ ...show, status: "OPEN" }, 5000)).toBe("ENDED");
+    expect(effectiveShowStatus({ ...show, status: "DRAFT" }, 999)).toBe("DRAFT");
+    expect(effectiveShowStatus({ ...show, status: "CLOSED" }, 999)).toBe("CLOSED");
+    expect(effectiveShowStatus({ ...show, status: "CANCELLED" }, 6000)).toBe("CANCELLED");
   });
 });

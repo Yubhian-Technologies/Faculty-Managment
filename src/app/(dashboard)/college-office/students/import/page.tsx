@@ -7,6 +7,7 @@ import { AddStudentsImport } from "@/components/students/AddStudentsImport";
 import { RollNumberMappingImport } from "@/components/students/RollNumberMappingImport";
 import { StudentDataUpdateImport } from "@/components/students/StudentDataUpdateImport";
 import { FinalListSync } from "@/components/students/FinalListSync";
+import { HostellerCheckImport } from "@/components/students/HostellerCheckImport";
 import { StudentPhotoUpload } from "@/components/students/StudentPhotoUpload";
 
 // Three import modes on one page:
@@ -23,13 +24,14 @@ import { StudentPhotoUpload } from "@/components/students/StudentPhotoUpload";
 //   Sync with final list - compares the college's final list for a year with the app: adds the new students, moves
 //                       section changes, marks those not in the list Discontinued (all reviewed first).
 //   Upload photos     - a folder of photos named by Regd. No, matched and uploaded to each student (StudentPhotoUpload).
-type Mode = "add" | "map" | "update" | "sync" | "photos";
+type Mode = "add" | "map" | "update" | "sync" | "hosteller" | "photos";
 
 const TABS = [
   { key: "add", label: "Add students" },
   { key: "map", label: "Map Regd. Nos" },
   { key: "update", label: "Update student data" },
   { key: "sync", label: "Sync with final list" },
+  { key: "hosteller", label: "Hosteller Check" },
   { key: "photos", label: "Upload photos" },
 ];
 
@@ -55,7 +57,7 @@ function ImportTabs() {
       {!isSectionLocked && (
         <SegmentedTabs options={TABS} value={active} onChange={(k) => setMode(k as Mode)} />
       )}
-      {active === "add" ? <AddStudentsImport /> : active === "map" ? <RollNumberMappingImport /> : active === "sync" ? <FinalListSync /> : active === "photos" ? <StudentPhotoUpload /> : <StudentDataUpdateImport />}
+      {active === "add" ? <AddStudentsImport /> : active === "map" ? <RollNumberMappingImport /> : active === "sync" ? <FinalListSync /> : active === "hosteller" ? <HostellerCheckImport /> : active === "photos" ? <StudentPhotoUpload /> : <StudentDataUpdateImport />}
     </div>
   );
 }
