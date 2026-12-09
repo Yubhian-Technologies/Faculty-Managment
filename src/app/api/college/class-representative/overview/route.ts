@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { bfTotal, loadSectionBroughtForward } from "@/lib/studentAttendance/broughtForward";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -60,10 +61,14 @@ export async function GET(request: Request) {
         .filter((s) => matchesCurrentSemester(s.semester, semester));
       const indexed = indexSessions(sessions);
       const todays = sessions.filter((s) => s.date === today);
+      // Brought-forward totals (broughtForward.ts): this view counts every session of the section, so all of them.
+      const bf = await loadSectionBroughtForward(db, session.collegeId, section.id);
       const rows = students
         .filter((s) => !(s as { detainedOutAt?: unknown }).detainedOutAt)
         .map((s) => {
-          const t = withPercent(tallyStudent(indexed, s.id, effectiveJoiningDate(s)));
+          const own = tallyStudent(indexed, s.id, effectiveJoiningDate(s));
+          const b = bfTotal(bf.get(s.id) ?? [], {});
+          const t = withPercent({ held: own.held + b.held, attended: own.attended + b.attended });
           const absentPeriods = todays
             .filter((x) => x.entries.some((e) => e.studentId === s.id && e.status === "ABSENT"))
             .map((x) => x.periodNumber ?? 0).filter(Boolean).sort((a, b) => a - b);
