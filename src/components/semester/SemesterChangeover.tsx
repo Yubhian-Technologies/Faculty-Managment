@@ -14,7 +14,7 @@ import { PastSemesters } from "./PastSemesters";
 // Everyone else reads the calendar as a sub-tab of their Holidays page (components/semester/AcademicCalendarView).
 // Plan: ~/.claude/plans/delightful-plotting-volcano.md (Semester Changeover).
 
-const TABS = [{ key: "calendar", label: "Academic Calendar" }, { key: "readiness", label: "Readiness" }, { key: "past", label: "Past Semesters" }] as const;
+const TABS = [{ key: "calendar", label: "Calendar & Semester Dates" }, { key: "readiness", label: "Readiness" }, { key: "past", label: "Past Semesters" }] as const;
 type Tab = (typeof TABS)[number]["key"];
 
 export function SemesterChangeover() {
@@ -24,7 +24,7 @@ export function SemesterChangeover() {
   const canEdit = canSetSemesterDates(user);
   return (
     <div className="space-y-6">
-      <PageHeader title="Semester Changeover" description="The academic calendar and each semester's dates: when attendance posting opens and closes, and when class work starts and ends." />
+      <PageHeader title="Academic Calendar" description="The academic calendar and each semester's dates: when attendance posting opens and closes, and when class work starts and ends." />
       <div className="flex flex-wrap gap-1 border-b">
         {TABS.map((t) => (
           <button key={t.key} type="button" onClick={() => setTab(t.key)}
