@@ -13,10 +13,14 @@ import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { formatDMY, currentWeekDates } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
-import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
+import { renderHtmlToPdf, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
+import { fetchUpcomingSheetHtmls } from "@/lib/timetable/upcomingSheets";
+import { IncludeUpcomingDialog } from "@/components/timetable/IncludeUpcomingDialog";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { buildFacultyTimetablePdfHtml } from "@/lib/timetable/facultyTimetablePdf";
 import { downloadFacultyTimetableXlsx } from "@/lib/timetable/timetableExport";
 import { UpcomingSemesterTimetables } from "@/components/semester/UpcomingSemesterTimetables";
+import { PastSemesterTimetables } from "@/components/semester/PastSemesterTimetables";
 import { WeekNavigator } from "@/components/timetable/WeekNavigator";
 import { TimetableSheetPreview } from "@/components/timetable/TimetableSheetPreview";
 import type { TeachingAssignment, TimetableSlot, DayOfWeek, CourseYearTiming, PeriodTiming, Course, Department } from "@/types";
@@ -164,6 +168,9 @@ export default function HODTeachingPage() {
   const { collegeInfo } = useCollegeInfo();
   const college = collegeInfo ?? undefined;
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  // Current / Upcoming / Past, and the "include upcoming timetable?" question before a PDF download.
+  const [view, setView] = useState<"current" | "upcoming" | "past">("current");
+  const [askDownload, setAskDownload] = useState(false);
   const [isExportingXlsx, setIsExportingXlsx] = useState(false);
 
   // The sheet as it downloads and prints: letterhead, grid, class list and signatures. Also what the page shows.
@@ -192,13 +199,27 @@ export default function HODTeachingPage() {
     });
   }
 
-  async function downloadPdf() {
-    if (periods.length === 0) return;
+  async function downloadPdf(includeUpcoming: boolean) {
     setIsExportingPdf(true);
     try {
-      const html = buildSheetHtml();
-      await renderHtmlToPdf(html, `Faculty-Teaching-Load-${isoDateKey(weekStart)}.pdf`);
-      toast({ title: "Timetable downloaded", description: "Saved as PDF" });
+      const upcoming = includeUpcoming
+        ? await fetchUpcomingSheetHtmls({
+            name: nameFor("individualTimetable", { uid: user?.uid }, user?.name ?? ""),
+            department: user?.department,
+            courses,
+            departments,
+            college,
+          })
+        : [];
+      const htmls = [...(periods.length > 0 && filteredSlots.length > 0 ? [buildSheetHtml()] : []), ...upcoming];
+      if (htmls.length === 0) {
+        toast({ title: "Nothing to download", description: "No classes are running this week and no upcoming semester is placed yet." });
+        return;
+      }
+      const file = `Faculty-Teaching-Load-${isoDateKey(weekStart)}.pdf`;
+      if (htmls.length === 1) await renderHtmlToPdf(htmls[0], file);
+      else await renderMultiHtmlToPdf(htmls, file);
+      toast({ title: "Timetable downloaded", description: `Saved as PDF${upcoming.length ? ` (with ${upcoming.length} upcoming)` : ""}` });
     } catch (err) {
       console.error(err);
       toast({ variant: "destructive", title: "Download failed", description: "Unable to generate PDF" });
@@ -280,9 +301,21 @@ export default function HODTeachingPage() {
         description="Your subject allocations and weekly timetable, period by period."
       />
 
-      {filteredSlots.length === 0 ? (
+      <SegmentedTabs
+        options={[{ key: "current", label: "Current" }, { key: "upcoming", label: "Upcoming" }, { key: "past", label: "Past" }]}
+        value={view}
+        onChange={(k) => setView(k as typeof view)}
+      />
+
+      {view === "current" && (filteredSlots.length === 0 ? (
         <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No timetable slots have been published for you yet.
+          No classes are running for you this week. Semesters that have not started are under Upcoming.
+          <div className="mt-3">
+            <Button size="sm" variant="outline" onClick={() => setAskDownload(true)} disabled={isExportingPdf}>
+              <FileDown className="h-3.5 w-3.5 mr-1.5" />
+              {isExportingPdf ? "Generating PDF..." : "Download PDF (with upcoming)"}
+            </Button>
+          </div>
         </div>
       ) : (
 <>
@@ -298,7 +331,7 @@ export default function HODTeachingPage() {
 
 
              <LoadButton dirty={false} loading={isLoading} onClick={() => setRefreshKey((k) => k + 1)} className="h-9 px-3 text-xs" />
-             <Button size="sm" variant="outline" onClick={downloadPdf} disabled={isExportingPdf}>
+             <Button size="sm" variant="outline" onClick={() => setAskDownload(true)} disabled={isExportingPdf}>
                <FileDown className="h-3.5 w-3.5 mr-1.5" />
                {isExportingPdf ? "Generating PDF..." : "PDF"}
              </Button>
@@ -314,9 +347,13 @@ export default function HODTeachingPage() {
          </div>
         <TimetableSheetPreview html={buildSheetHtml()} title="My Time Table" />
         </>
-      )}
+      ))}
 
-      <UpcomingSemesterTimetables />
+      {view === "upcoming" && <UpcomingSemesterTimetables emptyText="No upcoming semester timetable is placed for you yet. It appears here once the HOD places your periods for a semester that has not started." />}
+
+      {view === "past" && <PastSemesterTimetables displayName={nameFor("individualTimetable", { uid: user?.uid }, user?.name ?? "")} />}
+
+      <IncludeUpcomingDialog open={askDownload} onCancel={() => setAskDownload(false)} onConfirm={(include) => { setAskDownload(false); void downloadPdf(include); }} />
     </div>
   );
 }
