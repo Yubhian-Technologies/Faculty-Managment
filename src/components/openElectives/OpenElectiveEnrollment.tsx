@@ -8,7 +8,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/hooks/useToast";
 import type { Subject } from "@/types";
 import { OpenElectiveAssignedTiles, subjectShortLabel, type ElectiveEnrollment } from "@/components/openElectives/OpenElectiveAssignedTiles";
-import { OpenElectiveSlotPanel } from "@/components/openElectives/OpenElectiveSlotPanel";
 
 interface Group { id: string; name: string; catalogId: string; regulation: string; subjectIds: string[] }
 interface Candidate { id: string; name: string; rollNumber: string; department: string; section: string; year: number }
@@ -94,7 +93,6 @@ export function OpenElectiveEnrollment() {
   const pickOf = useMemo(() => new Map(enrollments.map((e) => [e.studentId, e.subjectId])), [enrollments]);
   const shortOf = useMemo(() => new Map(subjects.map((s) => [s.id, subjectShortLabel(s)])), [subjects]);
   const batchOf = useMemo(() => new Map(enrollments.map((e) => [e.studentId, e.electiveBatch ?? ""])), [enrollments]);
-  const batchLabels = useMemo(() => [...new Set(enrollments.map((e) => e.electiveBatch ?? "").filter(Boolean))].sort(), [enrollments]);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return q ? students.filter((s) => `${s.name} ${s.rollNumber}`.toLowerCase().includes(q)) : students;
@@ -227,8 +225,6 @@ export function OpenElectiveEnrollment() {
               </div>
             </CardContent>
           </Card>
-
-          <OpenElectiveSlotPanel groupId={groupId} semester={semester} batchLabels={batchLabels} />
         </>
       )}
     </div>

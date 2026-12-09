@@ -1,8 +1,8 @@
-import type { Section, TeachingAssignment, TimetableSlot } from "@/types";
+import type { TeachingAssignment, TimetableSlot } from "@/types";
 
-// A group's elective period is stored once (openElectiveSlots) and shown in every section it touches. This turns it
-// into display-only timetable entries for one section: one per SUBJECT of the period (its name, the short code, and
-// the faculty of that subject's batches joined by " / "). Never written anywhere - the grids just draw them.
+// A group's elective period is stored once (openElectiveSlots). Placing it also creates a normal timetable slot and
+// assignment per batch in every section the batch sits in (that is what sections, students and attendance read). This
+// file only builds the FACULTY's own display of it: one entry per period and subject across all those sections.
 
 export interface ElectiveMemberSection { id: string; department: string; name: string; courseId: string; courseName?: string; year: number }
 
@@ -11,26 +11,13 @@ export interface ElectiveSlotDoc {
   groupId?: string;
   groupName?: string;
   memberSections?: ElectiveMemberSection[];
+  /** Per batch: the sections its students sit in (each has a normal slot + assignment). */
+  batchSections?: Record<string, string[]>;
   academicYear?: string;
   semester?: number | null;
   day: string;
   periodNumber: number;
   batches: { batch: string; facultyId: string; facultyName: string; subjectId?: string; subjectName?: string; subjectCode?: string }[];
-}
-
-/** A student sees only the group periods of groups they are enrolled in, and only their own subject (and batch, once set). */
-export function narrowToStudent(
-  slots: ElectiveSlotDoc[],
-  enrolments: { groupId: string; subjectId: string; electiveBatch?: string }[],
-): ElectiveSlotDoc[] {
-  const out: ElectiveSlotDoc[] = [];
-  for (const slot of slots) {
-    const mine = enrolments.find((e) => e.groupId === slot.groupId);
-    if (!mine) continue;
-    const batches = slot.batches.filter((b) => b.subjectId === mine.subjectId && (!mine.electiveBatch || b.batch === mine.electiveBatch));
-    if (batches.length > 0) out.push({ ...slot, batches });
-  }
-  return out;
 }
 
 /** A faculty member sees only the group periods where one of their batches is taught by them. */
@@ -88,41 +75,4 @@ export function electiveFacultyView(slots: ElectiveSlotDoc[]): { slots: Timetabl
     }
   }
   return { slots: outSlots, assignments: outAssignments };
-}
-
-export function electiveDisplaySlots(
-  section: Pick<Section, "id" | "courseId" | "year" | "department">,
-  slots: ElectiveSlotDoc[],
-): TimetableSlot[] {
-  const out: TimetableSlot[] = [];
-  for (const slot of slots) {
-    const bySubject = new Map<string, ElectiveSlotDoc["batches"]>();
-    for (const b of slot.batches) {
-      const key = b.subjectId || b.batch;
-      bySubject.set(key, [...(bySubject.get(key) ?? []), b]);
-    }
-    for (const [key, list] of bySubject) {
-      out.push({
-        id: `elective_${slot.id}_${key}`,
-        collegeId: "",
-        department: section.department,
-        assignmentId: "",
-        facultyId: list[0].facultyId,
-        facultyName: [...new Set(list.map((b) => b.facultyName))].join(" / "),
-        courseId: section.courseId,
-        year: section.year,
-        sectionId: section.id,
-        subjectId: list[0].subjectId ?? "",
-        subjectName: list[0].subjectName || slot.groupName || "Elective",
-        displayCode: list[0].subjectCode || undefined,
-        day: slot.day,
-        periodNumber: slot.periodNumber,
-        source: "MANUAL",
-        isPinned: true,
-        semester: slot.semester ?? null,
-        academicYear: slot.academicYear,
-      } as unknown as TimetableSlot);
-    }
-  }
-  return out;
 }

@@ -84,7 +84,7 @@ export async function ceaSectionContext(db: Db, collegeId: string, assignmentId:
     if (!sec.exists) throw new CeaError("Section not found", 404);
     sectionName = (sec.data() as Section).name; year = (sec.data() as Section).year;
   }
-  const roster = await sectionRoster(college, { department: a.department, sectionName, courseId: a.courseId, year, db, subjectId: a.subjectId, semester: a.timetableSemester });
+  const roster = await sectionRoster(college, { department: a.department, sectionName, courseId: a.courseId, year, db, subjectId: a.subjectId, semester: a.timetableSemester, batch: (a as { electiveBatch?: string }).electiveBatch });
   return { a, ps, sectionName, year, roster };
 }
 

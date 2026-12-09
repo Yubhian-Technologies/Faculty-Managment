@@ -906,9 +906,9 @@ export async function DELETE(request: Request) {
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const ref = collegeRef.collection("teachingAssignments").doc(assignmentId);
 
-    // A record made for an elective group period is removed with that period (Elective Period > Remove), never on its own.
-    if ((await ref.get()).get("electiveSlotId")) {
-      return NextResponse.json({ error: "This record belongs to an elective period. Remove the elective period instead." }, { status: 409 });
+    // An elective batch's records (one per section + the load row) go together: removed with the batch's faculty, never singly.
+    if ((await ref.get()).get("electiveBatch")) {
+      return NextResponse.json({ error: "This record belongs to an elective batch. Remove the batch's faculty assignment instead." }, { status: 409 });
     }
 
     if (session.role === "HOD") {

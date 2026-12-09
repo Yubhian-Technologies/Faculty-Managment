@@ -1,45 +1,33 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/useToast";
-import { istDateKey } from "@/lib/attendance/istTime";
-import { dayCodeOf } from "@/lib/openElectives/groupAttendance";
-import type { ElectiveSlotDoc } from "@/lib/openElectives/slotDisplay";
+import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 
-interface Row { id: string; rollNumber: string; name: string; sectionId: string; status: string | null }
-const DAY_NAMES: Record<string, string> = { MON: "Monday", TUE: "Tuesday", WED: "Wednesday", THU: "Thursday", FRI: "Friday", SAT: "Saturday" };
+interface Row { id: string; rollNumber: string; name: string; sectionId: string; status: string | null; onDuty?: boolean }
 
-// Faculty: mark one elective batch once (students of several sections in one list). Saved per section for the reports.
-export function ElectiveAttendanceMarker() {
-  const [slots, setSlots] = useState<ElectiveSlotDoc[]>([]);
-  const [pick, setPick] = useState("");
-  const [date, setDate] = useState(istDateKey(new Date()));
+const PHASE_LABEL = { UPCOMING: "Not started", OPEN: "Open", ENDED: "Ended" } as const;
+
+// Mark Attendance > Elective Classes: today's elective batches (students of several sections), each with its own period
+// window. Marking one batch is ONE list; it is saved per section so every report and student view counts it like any class.
+export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: ElectivePeriod[]; onSaved?: () => void }) {
+  const [openKey, setOpenKey] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [marks, setMarks] = useState<Record<string, "PRESENT" | "ABSENT">>({});
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
+  // The college's calendar day (IST); the server re-checks it against its own clock.
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
-  // The caller's own batches: this endpoint already narrows each period to the faculty's own batches.
-  useEffect(() => {
-    void fetch("/api/college/teaching-assignments").then((r) => r.json())
-      .then((j) => setSlots((j.electiveSlots ?? []) as ElectiveSlotDoc[]))
-      .catch(() => toast({ variant: "destructive", title: "Unable to load elective periods" }));
-  }, []);
-
-  const options = useMemo(() => slots.flatMap((s) => s.batches.map((b) => ({
-    key: `${s.id}|${b.batch}`, slotId: s.id, batch: b.batch, day: s.day,
-    label: `${b.subjectCode || b.subjectName} · Batch ${b.batch} · ${DAY_NAMES[s.day] ?? s.day} P${s.periodNumber}`,
-  }))), [slots]);
-  const chosen = options.find((o) => o.key === pick);
-  const dayMismatch = !!chosen && !!date && dayCodeOf(date) !== chosen.day;
+  const keyOf = (p: ElectivePeriod) => `${p.groupId}|${p.batch}|${p.periodNumber}`;
+  const active = periods.find((p) => keyOf(p) === openKey);
 
   useEffect(() => {
-    if (!chosen || dayMismatch || !date) return;
+    if (!active) return;
     let live = true;
-    void fetch(`/api/college/open-elective-attendance?${new URLSearchParams({ slotId: chosen.slotId, batch: chosen.batch, date })}`)
+    void fetch(`/api/college/open-elective-attendance?${new URLSearchParams({ groupId: active.groupId, batch: active.batch, periodNumber: String(active.periodNumber), date })}`)
       .then(async (r) => ({ ok: r.ok, j: await r.json() as { students?: Row[]; error?: string } }))
       .then(({ ok, j }) => {
         if (!live) return;
@@ -50,70 +38,82 @@ export function ElectiveAttendanceMarker() {
       })
       .catch(() => { if (live) toast({ variant: "destructive", title: "Unable to load the batch" }); });
     return () => { live = false; };
-  }, [chosen, date, dayMismatch, version]);
+  }, [active, version, date]);
+
+  if (periods.length === 0) return null;
 
   async function submit() {
-    if (!chosen) return;
+    if (!active) return;
     setBusy(true);
     try {
       const res = await fetch("/api/college/open-elective-attendance", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slotId: chosen.slotId, batch: chosen.batch, date, marks }),
+        body: JSON.stringify({ groupId: active.groupId, batch: active.batch, periodNumber: active.periodNumber, date, marks }),
       });
       const j = (await res.json().catch(() => ({}))) as { saved?: number; error?: string };
       if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to save attendance" }); return; }
       toast({ variant: "success", title: `Attendance saved for ${j.saved ?? 0} students.` });
       setVersion((v) => v + 1);
+      onSaved?.();
     } finally { setBusy(false); }
   }
 
-  const markedCount = rows.filter((r) => marks[r.id]).length;
+  const needed = rows.filter((r) => !r.onDuty);
+  const markedCount = needed.filter((r) => marks[r.id]).length;
+  const canSubmit = !!active?.isOpen && !busy && markedCount === needed.length;
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardContent className="flex flex-wrap items-end gap-3 p-4">
-          <label className="text-xs">Elective Batch
-            <select className="mt-1 block h-9 rounded-md border bg-background px-2 text-sm" value={pick} onChange={(e) => { setPick(e.target.value); setRows([]); }}>
-              <option value="">Select batch</option>
-              {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-            </select>
-          </label>
-          <label className="text-xs">Date
-            <Input type="date" className="mt-1 h-9 w-44" value={date} onChange={(e) => { setDate(e.target.value); setRows([]); }} />
-          </label>
-        </CardContent>
-      </Card>
-      {options.length === 0 && <p className="text-sm text-muted-foreground">No elective batch is assigned to you.</p>}
-      {dayMismatch && <p className="text-sm text-destructive">That date is not a {DAY_NAMES[chosen!.day] ?? chosen!.day}. Pick a date this period is held on.</p>}
-      {rows.length > 0 && (
-        <Card>
+    <div className="space-y-3">
+      <p className="text-sm font-semibold">Elective Classes Today</p>
+      {periods.map((p) => (
+        <Card key={keyOf(p)}>
           <CardContent className="space-y-3 p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => setMarks(Object.fromEntries(rows.map((r) => [r.id, "PRESENT" as const])))}>All Present</Button>
-              <span className="text-xs text-muted-foreground">{markedCount} of {rows.length} marked</span>
-              <Button disabled={busy || markedCount !== rows.length} onClick={() => void submit()}>Submit Attendance</Button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold">{p.subjectCode || p.subjectName} · Batch {p.batch}</p>
+                <p className="text-xs text-muted-foreground">
+                  Period {p.periodNumber}{p.startTime ? ` · ${p.startTime}–${p.endTime}` : ""}{p.blocked ? ` · ${p.blocked}` : ""}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium">{p.submitted ? "Submitted" : PHASE_LABEL[p.phase]}</span>
+                <Button size="sm" variant={openKey === keyOf(p) ? "default" : "outline"} onClick={() => { setOpenKey(openKey === keyOf(p) ? "" : keyOf(p)); setRows([]); }}>
+                  {openKey === keyOf(p) ? "Close" : p.submitted ? "View" : "Mark"}
+                </Button>
+              </div>
             </div>
-            <table className="w-full text-sm">
-              <thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="p-2">Regd. No</th><th className="p-2">Name</th><th className="p-2">Mark</th></tr></thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id} className="border-b">
-                    <td className="p-2">{r.rollNumber || "-"}</td><td className="p-2">{r.name}</td>
-                    <td className="space-x-2 p-2">
-                      {(["PRESENT", "ABSENT"] as const).map((m) => (
-                        <Button key={m} size="sm" variant={marks[r.id] === m ? "default" : "outline"} onClick={() => setMarks((x) => ({ ...x, [r.id]: m }))}>
-                          {m === "PRESENT" ? "Present" : "Absent"}
-                        </Button>
-                      ))}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+
+            {openKey === keyOf(p) && rows.length > 0 && (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" disabled={!p.isOpen}
+                    onClick={() => setMarks(Object.fromEntries(needed.map((r) => [r.id, "PRESENT" as const])))}>All Present</Button>
+                  <span className="text-xs text-muted-foreground">{markedCount} of {needed.length} marked</span>
+                  <Button disabled={!canSubmit} onClick={() => void submit()}>Submit Attendance</Button>
+                  {!p.isOpen && <span className="text-xs text-muted-foreground">Marking is open only during the period.</span>}
+                </div>
+                <table className="w-full text-sm">
+                  <thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="p-2">Regd. No</th><th className="p-2">Name</th><th className="p-2">Mark</th></tr></thead>
+                  <tbody>
+                    {rows.map((r) => (
+                      <tr key={r.id} className="border-b">
+                        <td className="p-2">{r.rollNumber || "-"}</td><td className="p-2">{r.name}</td>
+                        <td className="space-x-2 p-2">
+                          {r.onDuty ? <span className="text-xs text-muted-foreground">Permission</span> : (["PRESENT", "ABSENT"] as const).map((m) => (
+                            <Button key={m} size="sm" disabled={!p.isOpen} variant={marks[r.id] === m ? "default" : "outline"} onClick={() => setMarks((x) => ({ ...x, [r.id]: m }))}>
+                              {m === "PRESENT" ? "Present" : "Absent"}
+                            </Button>
+                          ))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
           </CardContent>
         </Card>
-      )}
+      ))}
     </div>
   );
 }

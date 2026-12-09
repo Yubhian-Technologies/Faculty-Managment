@@ -15,7 +15,6 @@ import { InstitutionalTimetableTable } from "@/components/timetable/Institutiona
 import { StudentDayTimetable } from "@/components/timetable/StudentDayTimetable";
 import { ALL_DAYS, ordinalYear } from "@/lib/timetable/gridModel";
 import { formatStudentClass } from "@/lib/academic/format";
-import { electiveDisplaySlots, type ElectiveSlotDoc } from "@/lib/openElectives/slotDisplay";
 import type { Course, Department, Section, CourseYearTiming, TimetableSlot, SubjectType, Subject, TeachingAssignment, DayOfWeek } from "@/types";
 import { semesterInYearLabel } from "@/lib/academic/format";
 
@@ -26,7 +25,6 @@ interface ApiResponse {
   section?: Section | null;
   timing?: CourseYearTiming | null;
   slots?: TimetableSlotRow[];
-  electiveSlots?: ElectiveSlotDoc[];
   assignments?: (TeachingAssignment & { id: string })[];
   subjects?: Subject[];
   resolvedSemester?: number | null;
@@ -54,7 +52,6 @@ export default function StudentTimetablePage() {
   const [section, setSection] = useState<Section | null>(null);
   const [timing, setTiming] = useState<CourseYearTiming | null>(null);
   const [slots, setSlots] = useState<TimetableSlotRow[]>([]);
-  const [electiveDocs, setElectiveDocs] = useState<ElectiveSlotDoc[]>([]);
   const [assignments, setAssignments] = useState<(TeachingAssignment & { id: string })[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -91,7 +88,6 @@ export default function StudentTimetablePage() {
         setSection(d.section ?? null);
         setTiming(d.timing ?? null);
         setSlots(d.slots ?? []);
-        setElectiveDocs(d.electiveSlots ?? []);
         setAssignments(d.assignments ?? []);
         setSubjects(d.subjects ?? []);
         setDepartments(d.departments ?? []);
@@ -126,21 +122,15 @@ export default function StudentTimetablePage() {
     [slots, myLabBatch]
   );
 
-  // The student's own elective period (their subject and batch), shown beside the section's regular periods.
-  const allSlots = useMemo(
-    () => (section ? [...slots, ...(electiveDisplaySlots(section, electiveDocs) as TimetableSlotRow[])] : slots),
-    [slots, electiveDocs, section]
-  );
-
   const filteredSlots = useMemo(
     () =>
-      allSlots.filter((s) => {
+      slots.filter((s) => {
         if (typeFilter === "THEORY" && !isTheorySlot(s)) return false;
         if (typeFilter === "PRACTICAL" && !isPracticalSlot(s)) return false;
         if (batchValue && s.labBatch !== batchValue) return false;
         return true;
       }),
-    [allSlots, typeFilter, batchValue]
+    [slots, typeFilter, batchValue]
   );
 
   const departmentName = useMemo(() => {

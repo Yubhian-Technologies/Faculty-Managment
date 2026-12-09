@@ -6,119 +6,142 @@ import { readJsonBody, badBodyResponse } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { istDateKey } from "@/lib/attendance/istTime";
-import { presentCountOf } from "@/lib/studentAttendance/onDuty";
+import { checkFacultyPeriodWindow, periodWindowMessage } from "@/lib/timetable/currentPeriod";
+import { checkMarkGate } from "@/lib/attendance/checkInRuleServer";
+import { applyOnDutyToEntries, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
 import { applyTallyDeltaInTx } from "@/lib/studentAttendance/dayTally";
-import { dayCodeOf, marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
-import type { StudentAttendanceSession } from "@/types";
+import { joinedBy } from "@/lib/studentAttendance/joiningDate";
+import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
+import { sortStudentsForList } from "@/lib/students/listOrder";
+import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
+import { enrolledStudentIds } from "@/lib/openElectives/rosterFilter";
+import { electiveSessionId } from "@/lib/openElectives/groupPeriods";
+import { marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
+import type { Firestore } from "firebase-admin/firestore";
+import type { StudentAttendanceSession, StudentRecord } from "@/types";
 
-// Attendance for ONE elective batch of a group period, marked once. The batch's students come from several sections;
-// the list is saved as one ordinary SUBMITTED session per section, so reports, percentages and each student's own
-// attendance read it exactly like any class. Re-submitting the same date replaces the earlier marks (tally corrected).
-// ponytail: today and the last 3 days only; the period's own clock window is not checked - add it if early marking is a problem.
-const BACK_DAYS = 3;
+// Attendance for ONE elective batch of a period, marked once - the batch's students come from several sections and are
+// one list for its faculty. The list is saved as one ordinary SUBMITTED session per section, built on that section's own
+// assignment (created when the faculty was assigned the batch), so reports, percentages, late marking, the check-out rule
+// and corrections read it like any other class. Re-submitting replaces the earlier marks (the tally is corrected).
+// ponytail: no Late Marking / offline queue from this combined card - a missed period is marked per section through
+// Missed Classes, which uses the same normal sessions.
 
-const sessionId = (slotId: string, batch: string, date: string, sectionId: string) => `elective_${slotId}_${batch}_${date}_${sectionId}`;
+type SectionAssignment = {
+  id: string; sectionId: string; sectionName: string; department: string; year: number; courseId: string;
+  subjectId: string; subjectName: string; subjectCode: string; facultyName: string; timetableSemester?: number;
+};
 
-function dateError(date: string, slotDay: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "Select a date.";
-  if (dayCodeOf(date) !== slotDay) return "That date is not a day this elective period is held on.";
-  const today = istDateKey(new Date());
-  if (date > today) return "Attendance cannot be marked for a future date.";
-  const oldest = istDateKey(new Date(Date.now() - BACK_DAYS * 86400000));
-  if (date < oldest) return `Attendance can be marked for today and the last ${BACK_DAYS} days only.`;
-  return null;
-}
-
-/** The slot, the caller's own batch of it, and that batch's students with their section. */
-async function load(session: { collegeId: string; uid: string }, slotId: string, batch: string) {
+/** The caller's own assignments of this batch (one per section), the period window, and the batch's students. */
+async function load(
+  session: { collegeId: string; uid: string; role: string }, groupId: string, batch: string, periodNumber: number, date: string,
+) {
   const db = getAdminDb();
   const collegeRef = db.collection("colleges").doc(session.collegeId);
-  const slotSnap = await collegeRef.collection("openElectiveSlots").doc(slotId).get();
-  if (!slotSnap.exists) return { error: "Elective period not found. It may have been deleted.", status: 404 as const };
-  const slot = slotSnap.data() as {
-    groupId: string; academicYear: string; semester: number; day: string; periodNumber: number;
-    memberSections?: { id: string; department: string; name: string; courseId: string; year: number }[];
-    batches: { batch: string; facultyId: string; facultyName: string; subjectId: string; subjectName: string; subjectCode: string }[];
-  };
-  const mine = slot.batches.find((b) => b.batch === batch);
-  const facultyId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
-  if (!mine || !facultyId || mine.facultyId !== facultyId) return { error: "This batch is not yours to mark.", status: 403 as const };
+  if (!groupId || !batch || !Number.isInteger(periodNumber)) return { error: "Select an elective batch.", status: 400 as const };
+  if (date !== istDateKey(new Date())) return { error: "Attendance can only be marked for the current date.", status: 400 as const };
 
-  const enrolled = await collegeRef.collection("openElectiveEnrollments")
-    .where("groupId", "==", slot.groupId).where("academicYear", "==", slot.academicYear).where("semester", "==", slot.semester)
-    .where("electiveBatch", "==", batch).get();
-  const snaps = await Promise.all(enrolled.docs.filter((d) => d.get("subjectId") === mine.subjectId)
-    .map((d) => collegeRef.collection("students").doc(String(d.get("studentId"))).get()));
-  const sections = slot.memberSections ?? [];
+  const facultyId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
+  if (!facultyId) return { error: "This batch is not yours to mark.", status: 403 as const };
+  const mine = await collegeRef.collection("teachingAssignments").where("facultyId", "==", facultyId).where("electiveGroupId", "==", groupId).get();
+  const assignments = mine.docs
+    .filter((d) => d.get("electiveBatch") === batch && !!d.get("sectionId"))
+    .map((d) => ({ id: d.id, ...(d.data() as object) }) as SectionAssignment);
+  if (assignments.length === 0) return { error: "This batch is not yours to mark.", status: 403 as const };
+
+  // The same window check a normal class gets: on the published timetable now, between its start and the posting close.
+  const now = new Date();
+  const win = await checkFacultyPeriodWindow(db, session.collegeId, facultyId, assignments[0].id, date, now, periodNumber);
+  if (!win.ok) return { error: periodWindowMessage(win), status: 403 as const };
+  const gate = await checkMarkGate(db, session.collegeId, { uid: session.uid, role: session.role }, date, "LIVE", { startTime: win.startTime }, now);
+  if (!gate.ok) return { error: gate.message, status: 403 as const, code: gate.code };
+
+  const academicYear = await resolveAcademicYearForDate(db, session.collegeId, date, now);
   const students: BatchStudent[] = [];
-  for (const s of snaps) {
-    if (!s.exists || s.get("status") === "DETAINED" || s.get("status") === "DISCONTINUED") continue;
-    const sec = sections.find((m) => m.name === s.get("section") && m.year === s.get("year") && m.courseId === s.get("courseId"));
-    if (!sec) return { error: `Unable to find the section of ${String(s.get("name") ?? "a student")}. Ask the HOD to check the elective period.`, status: 409 as const };
-    students.push({ id: s.id, rollNumber: String(s.get("rollNumber") ?? ""), name: String(s.get("name") ?? ""), sectionId: sec.id });
+  const assignmentOfSection = new Map<string, SectionAssignment>();
+  for (const a of assignments) {
+    assignmentOfSection.set(a.sectionId, a);
+    const enrolled = await enrolledStudentIds(db, session.collegeId, { subjectId: a.subjectId, academicYear, semester: a.timetableSemester, batch });
+    const roster = sortStudentsForList(await fetchSectionStudentsCached(collegeRef, { department: a.department, sectionName: a.sectionName, year: a.year, courseId: a.courseId }));
+    for (const s of roster as StudentRecord[]) {
+      if (!enrolled?.has(s.id) || !joinedBy(s, date)) continue;
+      students.push({ id: s.id, rollNumber: s.rollNumber ?? "", name: s.name, sectionId: a.sectionId });
+    }
   }
-  return { db, collegeRef, slot, mine, facultyId, students, sections };
+  if (students.length === 0) return { error: `No students are in batch ${batch} for this period.`, status: 400 as const };
+  return { db, collegeRef, assignments, assignmentOfSection, students, now, academicYear, subject: assignments[0] };
 }
 
-// ?slotId&batch&date -> the batch's students and any marks already saved for that date.
+/** Ids of the batch's students on an approved permission (or a gate pass) for this period. */
+async function onDutyIds(db: Firestore, collegeId: string, date: string, periodNumber: number, students: BatchStudent[], day?: Awaited<ReturnType<typeof loadOnDutyDay>>) {
+  const onDutyDay = day === undefined ? await loadOnDutyDay(db, collegeId, date) : day;
+  const probe = students.map((s) => ({ studentId: s.id, rollNumber: s.rollNumber, name: s.name, status: null as null }));
+  return new Set(applyOnDutyToEntries(probe, onDutyDay, periodNumber).filter((e) => e.status === "ON_DUTY").map((e) => e.studentId));
+}
+
+// ?groupId&batch&periodNumber&date -> the batch's students and any marks already saved for that date.
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
     const url = new URL(request.url);
-    const slotId = url.searchParams.get("slotId") ?? "";
+    const groupId = url.searchParams.get("groupId") ?? "";
     const batch = url.searchParams.get("batch") ?? "";
+    const periodNumber = Number(url.searchParams.get("periodNumber"));
     const date = url.searchParams.get("date") ?? "";
-    const ctx = await load(session, slotId, batch);
-    if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
-    const bad = dateError(date, ctx.slot.day);
-    if (bad) return NextResponse.json({ error: bad }, { status: 400 });
+    const ctx = await load(session, groupId, batch, periodNumber, date);
+    if ("error" in ctx) return NextResponse.json({ error: ctx.error, code: "code" in ctx ? ctx.code : undefined }, { status: ctx.status });
+    const onDuty = await onDutyIds(ctx.db, session.collegeId, date, periodNumber, ctx.students);
     const saved = new Map<string, string | null>();
-    const sectionIds = [...new Set(ctx.students.map((s) => s.sectionId))];
-    for (const sid of sectionIds) {
-      const snap = await ctx.collegeRef.collection("studentAttendance").doc(sessionId(slotId, batch, date, sid)).get();
+    for (const a of ctx.assignments) {
+      const snap = await ctx.collegeRef.collection("studentAttendance").doc(electiveSessionId(a.id, date, periodNumber)).get();
       for (const e of ((snap.get("entries") ?? []) as { studentId: string; status: string | null }[])) saved.set(e.studentId, e.status);
     }
     return NextResponse.json({
-      subjectName: ctx.mine.subjectName, subjectCode: ctx.mine.subjectCode, periodNumber: ctx.slot.periodNumber,
+      subjectName: ctx.subject.subjectName, subjectCode: ctx.subject.subjectCode, periodNumber,
       submitted: saved.size > 0,
-      students: ctx.students.map((s) => ({ ...s, status: saved.get(s.id) ?? null })),
+      students: ctx.students.map((s) => ({ ...s, status: onDuty.has(s.id) ? "ON_DUTY" : (saved.get(s.id) ?? null), onDuty: onDuty.has(s.id) })),
     });
   } catch (err) {
     return errorResponse(err, "[open-elective-attendance GET]");
   }
 }
 
-// { slotId, batch, date, marks: { [studentId]: "PRESENT" | "ABSENT" } } - every student of the batch.
+// { groupId, batch, periodNumber, date, marks: { [studentId]: "PRESENT" | "ABSENT" } } - every student of the batch.
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
     const body = (await readJsonBody(request)) as Record<string, unknown>;
-    const slotId = String(body.slotId ?? "");
+    const groupId = String(body.groupId ?? "");
     const batch = String(body.batch ?? "");
+    const periodNumber = Number(body.periodNumber);
     const date = String(body.date ?? "");
-    const marks = (body.marks && typeof body.marks === "object" ? body.marks : {}) as Record<string, unknown>;
-    const ctx = await load(session, slotId, batch);
-    if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
-    const bad = dateError(date, ctx.slot.day) ?? marksError(ctx.students, marks);
+    const rawMarks = (body.marks && typeof body.marks === "object" ? body.marks : {}) as Record<string, unknown>;
+    const ctx = await load(session, groupId, batch, periodNumber, date);
+    if ("error" in ctx) return NextResponse.json({ error: ctx.error, code: "code" in ctx ? ctx.code : undefined }, { status: ctx.status });
+
+    // Students on an approved permission / gate pass this period are set by the system: nobody marks them.
+    const onDutyDay = await loadOnDutyDay(ctx.db, session.collegeId, date);
+    const onDuty = await onDutyIds(ctx.db, session.collegeId, date, periodNumber, ctx.students, onDutyDay);
+    const marks: Record<string, unknown> = Object.fromEntries(Object.entries(rawMarks).filter(([id]) => !onDuty.has(id)));
+    const bad = marksError(ctx.students.filter((s) => !onDuty.has(s.id)), marks);
     if (bad) return NextResponse.json({ error: bad }, { status: 400 });
 
-    const bySection = splitBySection(ctx.students, marks as Record<string, GroupMark>);
-    const now = new Date();
+    const bySection = splitBySection(ctx.students, { ...Object.fromEntries([...onDuty].map((id) => [id, null])), ...marks } as unknown as Record<string, GroupMark>);
     const writer = ctx.db.batch();
-    for (const [sectionId, entries] of bySection) {
-      const section = ctx.sections.find((s) => s.id === sectionId)!;
-      const ref = ctx.collegeRef.collection("studentAttendance").doc(sessionId(slotId, batch, date, sectionId));
+    for (const [sectionId, plain] of bySection) {
+      const a = ctx.assignmentOfSection.get(sectionId)!;
+      const entries = applyOnDutyToEntries(plain, onDutyDay, periodNumber);
+      const ref = ctx.collegeRef.collection("studentAttendance").doc(electiveSessionId(a.id, date, periodNumber));
       const before = await ref.get();
       const doc = {
-        collegeId: session.collegeId, department: section.department,
-        assignmentId: `elective_${slotId}_${ctx.facultyId}`, sectionId, sectionName: section.name, year: section.year,
-        semester: ctx.slot.semester, academicYear: ctx.slot.academicYear,
-        subjectId: ctx.mine.subjectId, subjectName: ctx.mine.subjectName, subjectCode: ctx.mine.subjectCode,
-        facultyId: session.uid, facultyName: ctx.mine.facultyName,
-        date, periodNumber: ctx.slot.periodNumber, labBatch: batch,
-        electiveSlotId: slotId, electiveGroupId: ctx.slot.groupId,
+        collegeId: session.collegeId, department: a.department,
+        assignmentId: a.id, sectionId, sectionName: a.sectionName, year: a.year,
+        ...(a.timetableSemester != null ? { semester: a.timetableSemester } : {}), academicYear: ctx.academicYear,
+        subjectId: a.subjectId, subjectName: a.subjectName, subjectCode: a.subjectCode,
+        facultyId: session.uid, facultyName: a.facultyName,
+        date, periodNumber,
         status: "SUBMITTED" as const, entries, totalStudents: entries.length, presentCount: presentCountOf(entries),
-        classNotes: "", submittedAt: now, createdAt: before.exists ? before.get("createdAt") : now, updatedAt: now,
+        classNotes: "", submittedAt: ctx.now, createdAt: before.exists ? before.get("createdAt") : ctx.now, updatedAt: ctx.now,
       };
       writer.set(ref, doc);
       applyTallyDeltaInTx(writer, ctx.db, session.collegeId, before.exists ? (before.data() as StudentAttendanceSession) : null, doc as unknown as StudentAttendanceSession);
