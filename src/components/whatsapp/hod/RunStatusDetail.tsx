@@ -95,7 +95,7 @@ export function RunStatusDetail({ runId, fallback, url, who = "Your students' me
                       {m.error && <span className="block text-xs text-destructive">{m.error}</span>}</span>
                     <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                       <span className="font-mono">{m.to}</span>
-                      {m.at && <span className="hidden sm:inline">{formatDateTime(new Date(m.at))}</span>}
+                      {m.at && <span className="hidden sm:inline">Sent {formatDateTime(new Date(m.at))}</span>}
                       <Tag tone={lab.tone}>{lab.text}</Tag>
                     </span>
                   </li>
