@@ -6,9 +6,9 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody, badBodyResponse } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
-import { loadHodStudentScope } from "@/lib/mentoring/access";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
-import { cleanTerm, enrollmentId, inchargeCovers, studentBlock } from "@/lib/openElectives/enrollmentRules";
+import { cleanTerm, enrollmentId, studentBlock } from "@/lib/openElectives/enrollmentRules";
+import { enrollAuthority } from "@/lib/openElectives/enrollAuthority";
 import type { StudentRecord } from "@/types";
 
 // Open Elective enrollment. The HOD (own departments, the same scope as mentoring) or a Timetable
@@ -18,22 +18,7 @@ import type { StudentRecord } from "@/types";
 const MAX_STUDENTS_PER_CALL = 300;
 const MAX_CANDIDATES = 3000;
 
-type Cell = { departmentName: string; year: number };
-
-async function inchargeCells(db: Firestore, collegeId: string, uid: string): Promise<Cell[]> {
-  const snap = await db.collection("colleges").doc(collegeId).collection("timetableIncharges").where("uid", "==", uid).get();
-  return snap.docs.map((d) => d.data() as Cell);
-}
-
-/** What this caller may enroll: a per-student check, plus the departments to list candidates from. */
-async function authority(db: Firestore, collegeId: string, uid: string, role: string) {
-  const cells = await inchargeCells(db, collegeId, uid);
-  const hod = role === "HOD" ? await loadHodStudentScope(db, collegeId, uid) : null;
-  const canEnroll = async (s: StudentRecord) =>
-    inchargeCovers(cells, s) || (hod ? await hod.canAssign(s) : false);
-  const departments = [...new Set([...cells.map((c) => c.departmentName), ...(hod?.scope.ownDepartmentNames ?? [])])];
-  return { canEnroll, departments, any: departments.length > 0 };
-}
+const authority = enrollAuthority;
 
 const col = (db: Firestore, collegeId: string, name: string) => db.collection("colleges").doc(collegeId).collection(name);
 
@@ -88,6 +73,9 @@ export async function POST(request: Request) {
     if (!term.ok) return NextResponse.json({ error: term.error }, { status: 400 });
     const groupId = String(body.groupId ?? "");
     const subjectId = typeof body.subjectId === "string" && body.subjectId ? body.subjectId : null;
+    // { setBatch: true, electiveBatch } only labels students already enrolled in the group (blank clears it).
+    const setBatch = body.setBatch === true;
+    const electiveBatch = typeof body.electiveBatch === "string" ? body.electiveBatch.trim().slice(0, 20) : "";
     const studentIds = Array.isArray(body.studentIds) ? [...new Set(body.studentIds.map(String).filter(Boolean))] : [];
     if (studentIds.length === 0) return NextResponse.json({ error: "Select at least one student." }, { status: 400 });
     if (studentIds.length > MAX_STUDENTS_PER_CALL) return NextResponse.json({ error: `Select at most ${MAX_STUDENTS_PER_CALL} students at a time.` }, { status: 400 });
@@ -110,6 +98,12 @@ export async function POST(request: Request) {
       const s = { ...(snap.data() as StudentRecord), id: snap.id };
       if (!(await auth.canEnroll(s))) { skipped.push({ id: s.id, reason: "Outside your department" }); continue; }
       const ref = col(db, session.collegeId, "openElectiveEnrollments").doc(enrollmentId(groupId, term.academicYear, term.semester, s.id));
+      if (setBatch) {
+        if (!(await ref.get()).exists) { skipped.push({ id: s.id, reason: "Not enrolled in this group" }); continue; }
+        writer.update(ref, { electiveBatch });
+        done.push(s.id);
+        continue;
+      }
       if (!subjectId) { writer.delete(ref); done.push(s.id); continue; }
       const block = studentBlock(s.status);
       if (block) { skipped.push({ id: s.id, reason: block }); continue; }

@@ -11,6 +11,7 @@ export interface ElectiveEnrollment {
   section: string;
   department: string;
   year: number;
+  electiveBatch?: string;
 }
 
 /** The short code a subject is shown by (falls back to its full code when none is set). */
@@ -46,7 +47,7 @@ export function OpenElectiveAssignedTiles({
                 <ul className="max-h-48 space-y-1 overflow-y-auto text-xs">
                   {list.map((e) => (
                     <li key={e.studentId} className="flex justify-between gap-2">
-                      <span className="truncate">{e.rollNumber || "-"} · {e.studentName}</span>
+                      <span className="truncate">{e.electiveBatch ? `[${e.electiveBatch}] ` : ""}{e.rollNumber || "-"} · {e.studentName}</span>
                       <span className="shrink-0 text-muted-foreground">{e.department}{e.section ? ` ${e.section}` : ""}</span>
                     </li>
                   ))}

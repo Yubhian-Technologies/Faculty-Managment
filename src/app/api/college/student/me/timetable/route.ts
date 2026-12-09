@@ -8,6 +8,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
 import { getSectionTimetableData } from "@/lib/students/sectionTimetableData";
+import { studentElectiveSlots } from "@/lib/openElectives/slotQueries";
 import { resolveCurrentSemester, matchesCurrentSemester, writableSemester } from "@/lib/college/semester";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import type {
@@ -120,11 +121,15 @@ export async function GET(request: Request) {
         : s;
     });
 
+    // The student's own elective period (their subject and batch only), stored once for the group - an extra key.
+    const electiveSlots = await studentElectiveSlots(db, session.collegeId, student.id, section.id, currentSemester);
+
     return NextResponse.json({
       course,
       section,
       timing,
       slots,
+      electiveSlots,
       assignments,
       subjects: await withCurriculumSerial(collegeRef, Array.from(subjectMap.values()) as { id: string }[], section.department),
       resolvedSemester: writableSemester(currentSemester),

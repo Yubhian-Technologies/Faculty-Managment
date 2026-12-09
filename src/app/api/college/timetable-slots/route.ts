@@ -156,7 +156,13 @@ export async function GET(request: Request) {
     });
 
     const sectionDepartment = (section as { department?: string }).department;
-    return NextResponse.json({ slots, subjects: await withCurriculumSerial(collegeRef, subjectDocs as { id: string }[], sectionDepartment), workingDays: rules.workingDays });
+    // Elective group periods this section's students attend: stored once in openElectiveSlots and returned under their own
+    // key - never mixed into `slots`, so the editor and every existing reader are unchanged. A failed read just omits them.
+    const electiveSlots = await collegeRef.collection("openElectiveSlots").where("memberSectionIds", "array-contains", sectionId).get()
+      .then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }) as { id: string; academicYear?: string; semester?: number | null })
+        .filter((x) => x.academicYear === requestedAcademicYear && matchesCurrentSemester(x.semester, currentSemester)))
+      .catch((err) => { console.error("[college/timetable-slots GET] elective slots", err); return []; });
+    return NextResponse.json({ slots, electiveSlots, subjects: await withCurriculumSerial(collegeRef, subjectDocs as { id: string }[], sectionDepartment), workingDays: rules.workingDays });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

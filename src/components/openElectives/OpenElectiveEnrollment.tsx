@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/hooks/useToast";
 import type { Subject } from "@/types";
 import { OpenElectiveAssignedTiles, subjectShortLabel, type ElectiveEnrollment } from "@/components/openElectives/OpenElectiveAssignedTiles";
+import { OpenElectiveSlotPanel } from "@/components/openElectives/OpenElectiveSlotPanel";
 
 interface Group { id: string; name: string; catalogId: string; regulation: string; subjectIds: string[] }
 interface Candidate { id: string; name: string; rollNumber: string; department: string; section: string; year: number }
@@ -32,6 +33,7 @@ export function OpenElectiveEnrollment() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
+  const [batchLabel, setBatchLabel] = useState("");
 
   const [timings, setTimings] = useState<TimingRow[]>([]);
   const group = groups.find((g) => g.id === groupId);
@@ -91,6 +93,8 @@ export function OpenElectiveEnrollment() {
 
   const pickOf = useMemo(() => new Map(enrollments.map((e) => [e.studentId, e.subjectId])), [enrollments]);
   const shortOf = useMemo(() => new Map(subjects.map((s) => [s.id, subjectShortLabel(s)])), [subjects]);
+  const batchOf = useMemo(() => new Map(enrollments.map((e) => [e.studentId, e.electiveBatch ?? ""])), [enrollments]);
+  const batchLabels = useMemo(() => [...new Set(enrollments.map((e) => e.electiveBatch ?? "").filter(Boolean))].sort(), [enrollments]);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return q ? students.filter((s) => `${s.name} ${s.rollNumber}`.toLowerCase().includes(q)) : students;
@@ -116,6 +120,26 @@ export function OpenElectiveEnrollment() {
       toast({
         variant: skipped.length ? "destructive" : "success",
         title: `${j.enrolled ?? 0} student${j.enrolled === 1 ? "" : "s"} ${target ? "enrolled" : "removed"}.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}.` : ""}`,
+      });
+      setReloadKey((k) => k + 1);
+    } finally { setBusy(false); }
+  }
+
+  // Labels the picked, already-enrolled students with a batch (blank clears it). Students are never moved on their own.
+  async function submitBatch() {
+    if (picked.size === 0) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/college/open-elective-enrollments", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ groupId, setBatch: true, electiveBatch: batchLabel, semester: Number(semester), studentIds: [...picked] }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { enrolled?: number; skipped?: { id: string; reason: string }[]; error?: string };
+      if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to save the batch" }); return; }
+      const skipped = j.skipped ?? [];
+      toast({
+        variant: skipped.length ? "destructive" : "success",
+        title: `${j.enrolled ?? 0} student${j.enrolled === 1 ? "" : "s"} updated.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}.` : ""}`,
       });
       setReloadKey((k) => k + 1);
     } finally { setBusy(false); }
@@ -168,6 +192,8 @@ export function OpenElectiveEnrollment() {
                 </select>
                 <Button disabled={busy || !subjectId || picked.size === 0} onClick={() => void submit(subjectId)}>Enroll {picked.size || ""}</Button>
                 <Button variant="outline" disabled={busy || picked.size === 0} onClick={() => void submit(null)}>Remove Pick</Button>
+                <Input className="h-9 w-32" placeholder="Batch (blank clears)" maxLength={20} value={batchLabel} onChange={(e) => setBatchLabel(e.target.value)} />
+                <Button variant="outline" disabled={busy || picked.size === 0} onClick={() => void submitBatch()}>Set Batch</Button>
                 <span className="text-xs text-muted-foreground">{students.length} students you can enroll</span>
               </div>
 
@@ -182,7 +208,7 @@ export function OpenElectiveEnrollment() {
                         />
                       </th>
                       <th className="p-2">Regd. No</th><th className="p-2">Name</th><th className="p-2">Department</th>
-                      <th className="p-2">Section</th><th className="p-2">Year</th><th className="p-2">Current Pick</th>
+                      <th className="p-2">Section</th><th className="p-2">Year</th><th className="p-2">Current Pick</th><th className="p-2">Batch</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -192,14 +218,17 @@ export function OpenElectiveEnrollment() {
                         <td className="p-2">{s.rollNumber || "-"}</td><td className="p-2">{s.name}</td>
                         <td className="p-2">{s.department}</td><td className="p-2">{s.section || "-"}</td><td className="p-2">{s.year}</td>
                         <td className="p-2">{pickOf.has(s.id) ? shortOf.get(pickOf.get(s.id)!) ?? "?" : <span className="text-muted-foreground">Not chosen</span>}</td>
+                        <td className="p-2">{batchOf.get(s.id) || "-"}</td>
                       </tr>
                     ))}
-                    {shown.length === 0 && <tr><td colSpan={7} className="p-4 text-center text-xs text-muted-foreground">No students to show.</td></tr>}
+                    {shown.length === 0 && <tr><td colSpan={8} className="p-4 text-center text-xs text-muted-foreground">No students to show.</td></tr>}
                   </tbody>
                 </table>
               </div>
             </CardContent>
           </Card>
+
+          <OpenElectiveSlotPanel groupId={groupId} semester={semester} batchLabels={batchLabels} />
         </>
       )}
     </div>
