@@ -2,6 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { issuedCol } from "@/lib/certifications/store";
 import { feeStandingOf } from "@/lib/fees/permissionServer";
+import { releaseState } from "@/lib/fees/rules";
 import { loadMenteeAttendance, loadMenteeInternalMarks, loadMenteeResults, loadStudentSemesterRanges, type MenteeAttendance, type MenteeInternalMarks, type MenteeResults } from "@/lib/mentoring/progress";
 import { ENTRY_SECTIONS, formatEntryDate, formatEntryMonth } from "@/lib/mentoring/recordSections";
 import { entriesCol, toEntry } from "@/lib/mentoring/recordStore";
@@ -37,7 +38,7 @@ export interface StudentProfile {
   mentoring: { mentorName: string | null; meetings: number; sections: { title: string; rows: string[][]; columns: string[] }[] };
   certificates: { number: string; type: string; issuedAt: string; revoked: boolean }[];
   permissions: { total: number; recent: { title: string; category: string; from: string; to: string; status: string }[] };
-  fees: { standing: string; accounts: { academicYear: string; gross: number; concession: number; government: number; studentShare: number; paid: number; balance: number; status: string; funding: string }[] };
+  fees: { standing: string; accounts: { academicYear: string; gross: number; concession: number; government: number; studentShare: number; paid: number; balance: number; status: string; funding: string; fr: { status: string; released: number; pending: number } | null }[] };
   /** Parts that could not be loaded (shown as a line in the PDF). */
   missing: string[];
 }
@@ -139,6 +140,7 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
         accounts: accounts.docs.map((d) => d.data() as StudentFeeAccount).sort((a, b) => a.academicYear.localeCompare(b.academicYear)).map((a) => ({
           academicYear: a.academicYear, gross: a.gross, concession: a.concessionTotal, government: a.govtShare, studentShare: a.studentShare,
           paid: a.paid, balance: a.balance, status: a.status, funding: a.funding,
+          fr: (() => { const r = releaseState(a); return r ? { status: r.status, released: r.released, pending: r.pending } : null; })(),
         })),
       };
     }, { standing: "", accounts: [] }),
