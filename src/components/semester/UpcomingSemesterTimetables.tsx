@@ -31,7 +31,7 @@ async function getJson<T>(url: string): Promise<T> {
 
 interface Group { key: string; courseId: string; year: number; semester: number; from: string; slots: Slot[] }
 
-export function UpcomingSemesterTimetables() {
+export function UpcomingSemesterTimetables({ emptyText }: { emptyText?: string } = {}) {
   const { user } = useAuth();
   const { nameFor } = useFacultyDisplayNames();
   const { collegeInfo } = useCollegeInfo();
@@ -65,7 +65,9 @@ export function UpcomingSemesterTimetables() {
     return Array.from(byKey.values()).sort((a, b) => a.from.localeCompare(b.from) || a.semester - b.semester);
   }, [q.data]);
 
-  if (q.isLoading || q.isError || !q.data || groups.length === 0) return null; // nothing placed for a coming semester: no empty card
+  if (q.isLoading || q.isError || !q.data) return null;
+  // Nothing placed for a coming semester: no empty card, unless the page has an Upcoming tab that needs to say so.
+  if (groups.length === 0) return emptyText ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{emptyText}</p> : null;
 
   const data = q.data;
   const name = nameFor("individualTimetable", { uid: user?.uid }, user?.name ?? "");

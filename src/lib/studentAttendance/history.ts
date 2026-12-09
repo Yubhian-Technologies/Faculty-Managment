@@ -1,3 +1,4 @@
+import { bfSubjectRows, loadStudentBroughtForward, type BfRange } from "./broughtForward";
 import { readStudentTally, tallyMode, tallyReadyFrom } from "./dayTally";
 import type { Firestore } from "firebase-admin/firestore";
 import type { StudentAttendanceSession } from "@/types";
@@ -90,6 +91,9 @@ export async function computeStudentAttendanceHistory(
 ): Promise<StudentAttendanceHistory> {
   // Attendance counts only from the day the student joined (see joiningDate.ts); every
   // path below honours `range.from`, so clamping it here covers all of them.
+  // Brought-forward totals (broughtForward.ts) are judged against the range as asked, before the joining-date clamp
+  // (they already start from the joining date).
+  const asked: BfRange = { ...range };
   if (opts.joinedOn && (!range.from || range.from < opts.joinedOn)) range = { ...range, from: opts.joinedOn };
   // The per-student daily tally (dayTally.ts) answers an explicit from/to range
   // with a handful of document reads instead of a department-wide scan. It is
@@ -102,9 +106,9 @@ export async function computeStudentAttendanceHistory(
       if (readyFrom && range.from >= readyFrom) {
         const rows = await readStudentTally(db, collegeId, studentId, range.from, range.to);
         if (mode === "on") {
-          return assemble(db, collegeId, rows.map((r) => ({ subjectId: r.subjectId, subjectName: r.subjectName, subjectCode: r.subjectCode, held: r.held, attended: r.attended })));
+          return assemble(db, collegeId, rows.map((r) => ({ subjectId: r.subjectId, subjectName: r.subjectName, subjectCode: r.subjectCode, held: r.held, attended: r.attended })), await bfFor(db, collegeId, studentId, asked));
         }
-        const live = await computeLiveHistory(db, collegeId, studentId, departments, range, opts);
+        const live = await computeLiveHistory(db, collegeId, studentId, departments, range, opts, asked);
         const liveBySubject = new Map(live.subjects.map((s) => [s.subjectId, `${s.held}/${s.attend}`]));
         const tallyBySubject = new Map(rows.map((r) => [r.subjectId, `${r.held}/${r.attended}`]));
         const same = liveBySubject.size === tallyBySubject.size && [...liveBySubject].every(([k, v]) => tallyBySubject.get(k) === v);
@@ -115,7 +119,12 @@ export async function computeStudentAttendanceHistory(
       console.error("[studentAttendance/history tally]", err);
     }
   }
-  return computeLiveHistory(db, collegeId, studentId, departments, range, opts);
+  return computeLiveHistory(db, collegeId, studentId, departments, range, opts, asked);
+}
+
+/** The student's brought-forward subject rows that a figure over `range` includes (see broughtForward.ts). */
+async function bfFor(db: Firestore, collegeId: string, studentId: string, range: BfRange) {
+  return bfSubjectRows(await loadStudentBroughtForward(db, collegeId, studentId), range);
 }
 
 /**
@@ -151,6 +160,7 @@ export async function computeStudentAttendanceWindows(
   return Promise.all(windows.map(async (original) => {
     if (!original) return null;
     const w = clamp(original);
+    const bf = await bfFor(db, collegeId, studentId, original);
     const inWindow = sessions.filter((r) => r.date >= w.from && r.date <= w.to);
     const tally = tallyStudentBySubject(indexSessions(inWindow), studentId);
     const names = new Map<string, { subjectName: string; subjectCode: string }>();
@@ -163,7 +173,7 @@ export async function computeStudentAttendanceWindows(
       subjectCode: names.get(subjectId)?.subjectCode ?? "",
       held: v.held,
       attended: v.attended,
-    })));
+    })), bf);
   }));
 }
 
@@ -173,8 +183,10 @@ async function computeLiveHistory(
   studentId: string,
   departments: string | string[],
   range: AttendanceHistoryRange,
-  opts: { cacheMs?: number }
+  opts: { cacheMs?: number },
+  asked: BfRange = range
 ): Promise<StudentAttendanceHistory> {
+  const bf = await bfFor(db, collegeId, studentId, asked);
   const depts = (Array.isArray(departments) ? departments : [departments]).filter(Boolean).slice(0, MAX_DEPARTMENTS);
   if (depts.length === 0) return { subjects: [], total: { held: 0, attend: 0, percent: 0 } };
 
@@ -195,7 +207,8 @@ async function computeLiveHistory(
         subjectCode: agg.names.get(subjectId)?.subjectCode ?? "",
         held: v.held,
         attended: v.attended,
-      }))
+      })),
+      bf
     );
   }
 
@@ -220,7 +233,8 @@ async function computeLiveHistory(
       subjectCode: names.get(subjectId)?.subjectCode ?? "",
       held: v.held,
       attended: v.attended,
-    }))
+    })),
+    bf
   );
 }
 
@@ -326,7 +340,17 @@ function getDepartmentTallies(
 
 // Turns per-subject tallies (from the scan or the rollup - same shape) into the
 // rows every caller gets: short codes joined, % computed, sorted, with a total.
-async function assemble(db: Firestore, collegeId: string, tallies: SubjectTally[]): Promise<StudentAttendanceHistory> {
+async function assemble(db: Firestore, collegeId: string, tallies: SubjectTally[], bf: import("./broughtForward").BfRow[] = []): Promise<StudentAttendanceHistory> {
+  // Brought-forward totals join their subject (matched rows) or stand as their own row (unmatched, by the file's name).
+  if (bf.length) {
+    const byId = new Map(tallies.map((t) => [t.subjectId, { ...t }]));
+    for (const r of bf) {
+      const cur = byId.get(r.key);
+      if (cur) { cur.held += r.held; cur.attended += r.attended; }
+      else byId.set(r.key, { subjectId: r.key, subjectName: r.name, subjectCode: r.code, held: r.held, attended: r.attended });
+    }
+    tallies = [...byId.values()];
+  }
   const meta = await loadSubjectMeta(db, collegeId, tallies.map((t) => t.subjectId));
 
   const subjects: StudentAttendanceSubjectRow[] = tallies

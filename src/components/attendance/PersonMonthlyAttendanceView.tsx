@@ -291,14 +291,14 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
                       )}
                     </div>
 
-                    <div className="text-right shrink-0">
+                    <div className="min-w-0 max-w-[55%] text-right">
                       {record?.checkIn || record?.checkOut ? (
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-xs text-muted-foreground whitespace-nowrap">
                           {record.checkIn ?? "—"} – {record.checkOut ?? "—"}
                         </p>
                       ) : null}
                       {record?.remarks ? (
-                        <p className="text-xs text-muted-foreground italic mt-0.5">{record.remarks}</p>
+                        <p className="text-xs text-muted-foreground italic mt-0.5 break-words">{record.remarks}</p>
                       ) : null}
                       {record?.lateReason ? (
                         <p className="text-xs font-medium text-amber-700 mt-0.5">Late: {record.lateReason}</p>

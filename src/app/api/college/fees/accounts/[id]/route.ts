@@ -11,6 +11,7 @@ import type { FeeReceipt, StudentFeeAccount } from "@/types/fees";
 
 // Accounts > Fees > a student's fee account (?collegeId): the account, its instalments as of today (paid / due /
 // overdue / fine), every receipt (cancelled ones included) and, for FR, the government's releases per instalment.
+import { codeOf, departmentCodes, receiptClassLine } from "@/lib/fees/classLine";
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const db = getAdminDb();
@@ -24,7 +25,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       refs.receipts.where("accountId", "==", id).get(), receiptCollege(db, session.collegeId),
       account.funding === "FR" && account.govtShare > 0 ? govtReleasesFor(db, session.collegeId, account).catch(() => []) : Promise.resolve([]),
     ]);
-    const receipts = rSnap.docs.map((d) => d.data() as FeeReceipt).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const codes = await departmentCodes(db, session.collegeId).catch(() => new Map<string, string>());
+    const receipts = rSnap.docs.map((d) => d.data() as FeeReceipt).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((r) => ({ ...r, classLine: receiptClassLine(account.year ?? null, r.courseName, codeOf(codes, r.department), r.department) }));
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
     return NextResponse.json({ account, instalments: instalmentStates(account, today), govtInstalments: govtInstalments(releases), receipts, college, today, canCancel: session.canCancel, onlinePay: !!(await activeCcavenue(db, session.collegeId).catch(() => null)) });
   } catch (err) {

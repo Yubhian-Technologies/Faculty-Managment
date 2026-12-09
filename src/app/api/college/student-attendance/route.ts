@@ -18,7 +18,8 @@ import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
 import { checkAllocatedAccess } from "@/lib/studentAttendance/labAllocation";
 import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
 import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
-import { applyOnDutyToEntries, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
+import { applyOnDutyToEntries, coverOf, liftStaleGatePassLocks, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
+import { applyTallyDeltaInTx } from "@/lib/studentAttendance/dayTally";
 import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
@@ -231,13 +232,18 @@ export async function POST(request: Request) {
       if (clash.length > 0) {
         return NextResponse.json({ error: labClashMessage(sectionName, clash, inchargeName), code: "LAB_BATCHES_NEEDED" }, { status: 409 });
       }
+    }
+    if (sectionId) {
       const opened = await collegeRef.collection("studentAttendance")
         .where("sectionId", "==", sectionId).where("date", "==", date).where("periodNumber", "==", windowCheck.slot.periodNumber)
         .select("assignmentId", "subjectId", "labBatch", "facultyName", "subjectName").limit(10).get();
-      // The same lab shared by several faculty for the whole section: whoever opened it first marks it.
-      const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId && !d.get("labBatch"));
+      // The same lab shared by several faculty for the whole section - or for the same lab batch - is one class:
+      // whoever opened it first marks it (a second copy would count the period twice for those students).
+      const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
+        && String(d.get("labBatch") ?? "") === (labBatch ?? ""));
       if (other) {
-        return NextResponse.json({ error: sharedSessionMessage(String(other.get("subjectName") ?? ""), sectionName, String(other.get("facultyName") ?? "")), code: "ALREADY_MARKED" }, { status: 409 });
+        const who = labBatch ? `${sectionName} (${labBatch})` : sectionName;
+        return NextResponse.json({ error: sharedSessionMessage(String(other.get("subjectName") ?? ""), who, String(other.get("facultyName") ?? "")), code: "ALREADY_MARKED" }, { status: 409 });
       }
     }
 
@@ -281,6 +287,17 @@ export async function POST(request: Request) {
       if (existingSnap.exists) {
         const existing = existingSnap.data() as StudentAttendanceSession;
         if (existing.status === "SUBMITTED") {
+          // A gate pass lock saved on this sheet that no longer holds (the pass was withdrawn / revoked after it was
+          // submitted): lift it so the row can be corrected. Costs nothing - the on-duty day is already loaded.
+          const lifted = liftStaleGatePassLocks(existing.entries, onDutyDay, periodNumber, true);
+          if (lifted) {
+            const presentNow = presentCountOf(lifted);
+            tx.update(ref, { entries: lifted, presentCount: presentNow, updatedAt: now });
+            applyTallyDeltaInTx(tx, db, session.collegeId, existing, { ...existing, entries: lifted });
+            resultSession = { ...existing, id, entries: lifted, presentCount: presentNow } as StudentAttendanceSession & { id: string };
+            resultStatus = 200;
+            return;
+          }
           resultSession = { ...existing, id } as StudentAttendanceSession & { id: string };
           resultStatus = 200;
           return;
@@ -289,13 +306,17 @@ export async function POST(request: Request) {
         const existingByStudent = new Map(existing.entries.map((e) => [e.studentId, e]));
         const entries: StudentAttendanceEntry[] = applyOnDutyToEntries(students.map((s) => {
           const prior = existingByStudent.get(s.id);
+          // A gate pass lock stored in this draft that no longer holds (the pass was withdrawn / revoked after the draft
+          // was opened - e.g. a continuous lab block opened together): back to what it held before the lock. This also
+          // repairs a draft whose release did not run. Free: the day's on-duty document is already loaded above.
+          const lockLifted = prior?.locked === "GATE_PASS" && coverOf(onDutyDay?.byStudent[s.id], periodNumber) === null;
           return {
             studentId: s.id,
             rollNumber: s.rollNumber,
             name: s.name,
-            status: prior?.status ?? null,
+            status: lockLifted ? (prior?.previousStatus ?? null) : (prior?.status ?? null),
             // Keep what an ON_DUTY entry remembered, so a withdrawal can restore it.
-            ...(prior?.previousStatus !== undefined ? { previousStatus: prior.previousStatus } : {}),
+            ...(!lockLifted && prior?.previousStatus !== undefined ? { previousStatus: prior.previousStatus } : {}),
             ...(s.status === "DETAINED" ? { detained: true as const } : {}),
           };
         }), onDutyDay, periodNumber);

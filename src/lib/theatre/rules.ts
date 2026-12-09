@@ -210,6 +210,17 @@ export function cancelDeadline(show: Pick<TheatreShow, "startsAtMs"> & { cancelU
   return show.cancelUntilMs || show.startsAtMs - CANCEL_CLOSES_BEFORE_MIN * MIN;
 }
 
+/**
+ * The state an admin should see right now. Booking closes by itself when the show starts (the server refuses
+ * a booking from then on), so an OPEN show that has started reads CLOSED, and one that is over reads ENDED.
+ */
+export function effectiveShowStatus(show: Pick<TheatreShow, "status" | "startsAtMs" | "endsAtMs">, now: number): ShowStatus | "ENDED" {
+  if (show.status === "CANCELLED") return "CANCELLED";
+  if (now >= show.endsAtMs) return "ENDED";
+  if (show.status === "OPEN" && now >= show.startsAtMs) return "CLOSED";
+  return show.status;
+}
+
 /** Why booking is closed right now, or null when open. */
 export function bookingClosedReason(show: Pick<TheatreShow, "status" | "startsAtMs">, now: number): string | null {
   if (show.status === "CANCELLED") return "This show was cancelled.";

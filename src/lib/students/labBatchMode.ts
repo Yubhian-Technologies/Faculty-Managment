@@ -1,13 +1,13 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { SectionLabBatchSetting } from "@/types";
 
-// Per section and lab (PRACTICAL subject): batch by batch, or the whole section
-// together - see SectionLabBatchSetting. With no setting at all nothing changes:
-// a split lab period uses its own batch label. Otherwise:
-//   - "no batch" (batchWise false): the lab's periods ignore their batch label -
-//     whole-section roster, visible to every student.
+// Per section and lab (PRACTICAL subject) there are exactly TWO states - see SectionLabBatchSetting:
+//   - "no batch" (batchWise false) - the DEFAULT, and what a lab with no saved setting is: the lab's periods
+//     ignore their batch label - whole-section roster, visible to every student.
 //   - batch-wise (true): each of the lab's faculty can be given one batch
 //     (Faculty A -> Batch 1, Faculty B -> Batch 2); that faculty's periods use it.
+// (There used to be a third "as scheduled" state - no setting = follow the timetable period's own label. It is gone;
+// scripts/set-unset-labs-no-batch.mjs writes the saved No batch for labs that never had a document.)
 
 export const LAB_BATCH_SETTINGS = "sectionLabBatchSettings";
 
@@ -83,14 +83,14 @@ export function effectiveLabBatch(
   const mode = sectionId && subjectId ? modes.get(labBatchSettingId(sectionId, subjectId)) : undefined;
   const periodKey = at ? labPeriodKey(at.day, at.periodNumber) : undefined;
   // One lab shared by two faculty: this faculty's own batch for this very period wins first.
-  // Only while the lab is set to batch wise; switching it to "no batch" / "as scheduled" stops the split.
+  // Only while the lab is set to batch wise; switching it to "no batch" stops the split.
   const byFaculty = periodKey && facultyId && mode?.batchWise ? mode.batchByPeriodFaculty?.[periodKey]?.[facultyId] : undefined;
   if (byFaculty) return byFaculty;
   const chosen = periodKey ? mode?.batchByPeriod?.[periodKey] : undefined;
   if (chosen) return chosen;
   if (pinned && slotLabBatch) return slotLabBatch;
-  if (!mode) return slotLabBatch || undefined;
-  if (!mode.batchWise) return undefined;
+  // No batch: the saved No batch, and equally a lab with no saved setting (the default) - the whole section together.
+  if (!mode || !mode.batchWise) return undefined;
   const mine = facultyId ? mode.batchByFaculty[facultyId] : undefined;
   return mine || slotLabBatch || undefined;
 }

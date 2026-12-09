@@ -639,10 +639,29 @@ export async function POST(request: Request) {
             { status: 400 },
           );
         }
-        if (
-          body.timetableSemester != null &&
-          !instanceDocs.some((d) => (d.data() as { semester?: number }).semester === timetableSemester)
-        ) {
+        const inRequestedSemester = (docs: typeof instanceDocs) =>
+          docs.some((d) => (d.data() as { semester?: number }).semester === timetableSemester);
+        // The fallbacks above only run when NOTHING was found under the first department. A subject that sits in
+        // several semesters / departments (a shared non-teaching one such as Counselling) is often found there
+        // in ANOTHER semester while the requested semester's copy is filed under the section's own department,
+        // a sub-department, or targeted at this branch (secondaryDepartmentNames) - the Subject Allocation page
+        // offers it for that semester, so look across every place such a copy can be filed before refusing.
+        if (body.timetableSemester != null && !inRequestedSemester(instanceDocs)) {
+          const depts = await loadDepts();
+          const deptIds = new Set<string>([course.departmentId]);
+          const sectionDeptId = depts.find((d) => d.name === section.department)?.id;
+          if (sectionDeptId) deptIds.add(sectionDeptId);
+          const inheritedDeptId = inheritedAssignmentDepartmentId(course, section.year, depts);
+          if (inheritedDeptId) deptIds.add(inheritedDeptId);
+          const all = await collegeRef.collection("subjectSemesterAssignments").where("subjectId", "==", subjectId).get();
+          const wider = all.docs.filter((d) => {
+            const x = d.data() as { departmentId?: string; year?: number; secondaryDepartmentNames?: string[] };
+            if (x.year != null && Number(x.year) !== Number(section.year)) return false;
+            return (!!x.departmentId && deptIds.has(x.departmentId)) || (x.secondaryDepartmentNames ?? []).includes(section.department);
+          });
+          if (inRequestedSemester(wider)) instanceDocs = wider;
+        }
+        if (body.timetableSemester != null && !inRequestedSemester(instanceDocs)) {
           return NextResponse.json(
             { error: "This subject is assigned to a different semester for this department - check Assign to Semester." },
             { status: 400 },

@@ -42,7 +42,7 @@ export function defaultAmount(a: Acct, today: string): number {
 export interface PermissionInput { kind: FeePermissionKind; parts: FeePermissionPart[]; reason: FeePermissionReason; reasonText?: string }
 
 /** Checks and cleans what was entered. Returns the error message (form-label words) or the clean input. */
-export function checkPermissionInput(raw: unknown, ctx: { today: string; balance: number; academicYear: string }):
+export function checkPermissionInput(raw: unknown, ctx: { today: string; balance: number; academicYear: string; extendAmount?: number }):
   { error: string } | { input: PermissionInput & { amount: number } } {
   const b = (raw ?? {}) as Record<string, unknown>;
   const kind = b.kind === "SPLIT" ? "SPLIT" : b.kind === "EXTEND" ? "EXTEND" : null;
@@ -72,6 +72,14 @@ export function checkPermissionInput(raw: unknown, ctx: { today: string; balance
   const amount = parts.reduce((n, p) => n + p.amount, 0);
   if (ctx.balance <= 0) return { error: "Nothing is due on this fee." };
   if (amount > ctx.balance) return { error: `That is more than the balance (Rs. ${ctx.balance}).` };
+  // Extend Date moves the date of what is due now - its amount is fixed (`extendAmount`), never typed.
+  if (kind === "EXTEND" && ctx.extendAmount !== undefined) {
+    if (ctx.extendAmount <= 0) return { error: "Nothing is due now to extend. Use Split Payment instead." };
+    if (amount !== ctx.extendAmount) return { error: `For Extend Date the amount is what is due (Rs. ${ctx.extendAmount}). It can't be changed.` };
+  }
+  // A split only divides what the student owes into two payments - it never lowers the fee, so the two parts
+  // must add up to the whole balance (a concession goes through Management).
+  if (kind === "SPLIT" && amount !== ctx.balance) return { error: `The two parts must add up to the balance (Rs. ${ctx.balance}). A split can't reduce the fee.` };
   return { input: { kind, parts, reason, ...(reasonText ? { reasonText } : {}), amount } };
 }
 
@@ -159,4 +167,18 @@ export function newPermissionBlocked(existing: Perm | null, a: Pick<StudentFeeAc
   if (!existing) return null;
   const s = permissionState(existing, a, today).status;
   return s === "ACTIVE" || s === "PART_PAID" ? "This student already has a fee permission running. Change it or cancel it instead." : null;
+}
+
+/** On a change: a part already paid in full stays exactly as it was (amount and date), and a permission with a paid
+ *  part keeps its type. Returns the error message, or null. Pure. */
+export function paidPartsChangeError(old: Pick<FeePermission, "kind" | "parts">, next: Pick<FeePermission, "kind" | "parts">, paidTowards: number): string | null {
+  let cum = 0;
+  for (const [i, part] of old.parts.entries()) {
+    cum += part.amount;
+    if (paidTowards < cum) break;
+    if (next.kind !== old.kind) return "A part is already paid - the permission type can't change.";
+    const n = next.parts[i];
+    if (!n || n.amount !== part.amount || n.date !== part.date) return `Part ${i + 1} is already paid - its amount and date can't change.`;
+  }
+  return null;
 }

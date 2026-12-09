@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeSignatureGroups, parseDesignations, readSignatureGroups, resolveSignatureRows, selectedSignatureRows } from "./signatureAuthority";
+import { getHodSignatureLabel } from "./gridModel";
 
 describe("signature authority", () => {
   it("splits designations on +", () => {
@@ -34,6 +35,27 @@ describe("signature authority", () => {
 });
 
 import { buildSectionTimetablePdfHtml } from "./sectionTimetablePdf";
+
+describe("HOD signature label", () => {
+  it("signs Electrical and Electronics as HOD-EEE, not HOD-ECE (both word orders and the & spelling)", () => {
+    expect(getHodSignatureLabel("Electrical and Electronics Engineering")).toBe("HOD-EEE");
+    expect(getHodSignatureLabel("ELECTRICAL & ELECTRONICS ENGINEERING")).toBe("HOD-EEE");
+    expect(getHodSignatureLabel("Electronics and Electrical Engineering")).toBe("HOD-EEE");
+    expect(getHodSignatureLabel("Electrical Engineering")).toBe("HOD-EEE");
+  });
+  it("keeps the departments that share a word with it unchanged", () => {
+    expect(getHodSignatureLabel("Electronics and Communication Engineering")).toBe("HOD-ECE");
+    expect(getHodSignatureLabel("ELECTRONICS & COMMUNICATION ENGINEERING")).toBe("HOD-ECE");
+    expect(getHodSignatureLabel("Computer Science and Engineering")).toBe("HOD-CSE");
+    expect(getHodSignatureLabel("Computer Science and Business System")).toBe("HOD-CSBS");
+    expect(getHodSignatureLabel("Mechanical Engineering")).toBe("HOD-ME");
+    expect(getHodSignatureLabel("EEE")).toBe("HOD-EEE");
+  });
+  it("a bare HOD in the printed row becomes the section's own HOD-<dept>", () => {
+    expect(resolveSignatureRows([["TimeTable In-Charge", "HOD", "PRINCIPAL"]], "Electrical and Electronics Engineering")[0][1]).toBe("HOD-EEE");
+    expect(resolveSignatureRows(undefined, "Electrical and Electronics Engineering")[0][1]).toBe("HOD-EEE");
+  });
+});
 
 describe("timetable PDF signature row", () => {
   const base = { days: ["MONDAY" as const], periods: [1], periodTimings: [], slots: [], departmentName: "Computer Science" };

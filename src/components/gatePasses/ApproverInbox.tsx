@@ -5,6 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { GRACE_MAX } from "@/lib/gatePasses/rules";
 import { toast } from "@/hooks/useToast";
 import type { GatePassAction, GatePassView } from "@/lib/gatePasses/types";
 import { dmy } from "@/lib/utils";
@@ -23,10 +25,16 @@ export function ApproverInbox({ showDepartment }: { showDepartment: boolean }) {
   const [busy, setBusy] = useState(false);
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ["gate-passes", tab], queryFn: () => fetchPasses(tab), refetchInterval: 60_000 });
 
-  async function run(pass: GatePassView, action: GatePassAction, text?: string) {
+  // The approver's grace per waiting pass: starts at what the student asked, and can be changed before approving.
+  const [graceEdits, setGraceEdits] = useState<Record<string, string>>({});
+  const graceFor = (p: GatePassView) => graceEdits[p.id] ?? String(p.graceMinutes ?? 0);
+  const graceValue = (p: GatePassView) => (graceFor(p).trim() === "" ? 0 : Number(graceFor(p)));
+  const graceInvalid = (p: GatePassView) => { const n = graceValue(p); return !Number.isInteger(n) || n < 0 || n > GRACE_MAX; };
+
+  async function run(pass: GatePassView, action: GatePassAction, text?: string, graceMinutes?: number) {
     setBusy(true);
     try {
-      await actOnPass(pass.id, action, text);
+      await actOnPass(pass.id, action, text, graceMinutes);
       toast({ title: action === "APPROVE" ? "Gate pass approved." : action === "REJECT" ? "Gate pass rejected." : "Gate pass revoked." });
       setPending(null);
       setRemark("");
@@ -68,9 +76,19 @@ export function ApproverInbox({ showDepartment }: { showDepartment: boolean }) {
                 </div>
                 <p className="text-sm">{p.reason}</p>
                 {p.decidedBy && <p className="text-xs text-muted-foreground">{p.status === "REJECTED" ? "Rejected" : p.status === "REVOKED" ? "Revoked" : "Approved"} by {p.decidedBy.name}{p.remark ? `: ${p.remark}` : ""}{p.passNumber ? ` - ${p.passNumber}` : ""}</p>}
+                {(p.graceMinutes ?? 0) > 0 && p.status !== "PENDING" && (
+                  <p className="text-xs text-muted-foreground">
+                    May leave {p.graceMinutes} min before the first period{p.requestedGraceMinutes !== undefined && p.requestedGraceMinutes !== p.graceMinutes ? ` (student asked for ${p.requestedGraceMinutes})` : ""}
+                  </p>
+                )}
                 {!p.isExpired && p.status === "PENDING" && (
-                  <div className="flex gap-2">
-                    <Button size="sm" disabled={busy} onClick={() => run(p, "APPROVE")}>Approve</Button>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="space-y-1">
+                      <label htmlFor={`grace-${p.id}`} className="text-xs text-muted-foreground">Leave early by (min){p.requestedGraceMinutes ? ` - student asked ${p.requestedGraceMinutes}` : ""}</label>
+                      <Input id={`grace-${p.id}`} type="number" inputMode="numeric" min={0} max={GRACE_MAX} step={1} className="h-8 w-24"
+                        value={graceFor(p)} onChange={(e) => setGraceEdits((g) => ({ ...g, [p.id]: e.target.value }))} />
+                    </div>
+                    <Button size="sm" disabled={busy || graceInvalid(p)} onClick={() => run(p, "APPROVE", undefined, graceValue(p))}>Approve</Button>
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => setPending({ pass: p, action: "REJECT" })}>Reject</Button>
                   </div>
                 )}

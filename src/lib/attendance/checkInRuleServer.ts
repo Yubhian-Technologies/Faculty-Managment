@@ -9,6 +9,7 @@ import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { getFacultyPeriodsForDate, UNAVAILABLE_MESSAGES, type FacultyPeriodOnDate } from "@/lib/timetable/currentPeriod";
 import { getAllocatedPeriodsForDate, loadFacultyAllocations } from "@/lib/studentAttendance/labAllocation";
 import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
+import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { lateMarkDays } from "@/lib/studentAttendance/lateMarkServer";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
 import type { UserRole } from "@/types";
@@ -131,29 +132,34 @@ export async function checkOutClasses(
 
   const sessionIds = periods.map((p) => `${p.slot.assignmentId}_${today}_${p.slot.periodNumber}`);
   const sectionIds = [...new Set(periods.map((p) => p.slot.sectionId).filter(Boolean))];
-  const [sessions, sectionSnaps, presence, leavePart, permSnap, days] = await Promise.all([
+  const [sessions, sectionSnaps, presence, leavePart, permSnap, days, labModes] = await Promise.all([
     db.getAll(...sessionIds.map((id) => college.collection("studentAttendance").doc(id))),
     sectionIds.length ? db.getAll(...sectionIds.map((id) => college.collection("sections").doc(id))) : Promise.resolve([]),
     dayPresence(db, collegeId, who.uid, today),
     approvedLeavePartOn(db, collegeId, who.uid, at),
     college.collection("permissionRequests").where("uid", "==", who.uid).get(),
     lateMarkDays(db, collegeId),
+    loadLabBatchModes(db, collegeId, periods.map((p) => ({ sectionId: p.slot.sectionId, subjectId: p.slot.subjectId }))),
   ]);
   const sectionName = new Map(sectionSnaps.map((s) => [s.id, String((s.data() as { name?: string } | undefined)?.name ?? "")]));
 
-  // The same lab shared by several faculty for the whole section is one class: whoever opened it first marks it
+  // The same lab shared by several faculty for the whole section - or for the SAME lab batch (e.g. "Labs in the Same
+  // Period" gives one batch to a lab two faculty teach) - is one class: whoever opened it first marks it
   // (api/college/student-attendance POST refuses the second) - so a colleague's SUBMITTED copy counts as done.
   const sharedDone = async (p: DayPeriod): Promise<boolean> => {
     if (!p.slot.sectionId) return false;
+    const batch = effectiveLabBatch(p.slot.labBatch, labModes, p.slot.sectionId, p.slot.subjectId, p.slot.facultyId, p.slot.batchPinned, p.slot) ?? "";
     const q = await college.collection("studentAttendance")
       .where("sectionId", "==", p.slot.sectionId).where("date", "==", today).where("periodNumber", "==", p.slot.periodNumber)
       .select("assignmentId", "subjectId", "labBatch", "status").limit(10).get();
-    return q.docs.some((d) => d.get("assignmentId") !== p.slot.assignmentId && d.get("subjectId") === p.slot.subjectId && !d.get("labBatch") && d.get("status") === "SUBMITTED");
+    return q.docs.some((d) => d.get("assignmentId") !== p.slot.assignmentId && d.get("subjectId") === p.slot.subjectId
+      && String(d.get("labBatch") ?? "") === batch && d.get("status") === "SUBMITTED");
   };
 
   const classes: DayClass[] = await Promise.all(periods.map(async (p, i) => {
     const s = sessions[i].exists ? (sessions[i].data() as { status?: string }) : null;
-    const done = s?.status === "SUBMITTED" || (!s && !p.unavailableReason && !p.postingClosed && await sharedDone(p));
+    // A draft of their own (opened before seeing the colleague had marked it) doesn't stop the colleague's copy counting.
+    const done = s?.status === "SUBMITTED" || (!p.unavailableReason && !p.postingClosed && await sharedDone(p));
     return {
       slotId: p.slot.id, assignmentId: p.slot.assignmentId, periodNumber: p.slot.periodNumber,
       startTime: p.startTime, endTime: p.endTime, closeTime: p.closeTime,

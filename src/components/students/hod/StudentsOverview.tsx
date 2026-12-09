@@ -1,5 +1,6 @@
 "use client";
 
+import { DownloadProfileButton } from "@/components/studentProfile/DownloadProfileButton";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CalendarX2, Download, FileSpreadsheet, GraduationCap, LayoutGrid, Tags } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -238,7 +239,7 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
 interface SubjectRow { subjectId: string; subjectName: string; subjectCode: string; held: number; attend: number; percent: number }
 
 /** A student at a glance: the overview's figures plus subject-wise attendance, with links to the full pages. */
-export function StudentQuickPanel({ studentId, info, onClose, onOpenProfile, onOpenAttendance, onMove }: {
+export function StudentQuickPanel({ studentId, info, onClose, onOpenProfile, onOpenAttendance, onMove, showDownloadProfile }: {
   studentId: string | null;
   info: OverviewStudent | null;
   onClose: () => void;
@@ -246,6 +247,8 @@ export function StudentQuickPanel({ studentId, info, onClose, onOpenProfile, onO
   onOpenAttendance: (id: string) => void;
   /** Present when the student's row is on the page (Move Section needs the full row). */
   onMove?: () => void;
+  /** The Student Profile PDF (HOD, Principal / VP, College Admin - the server re-checks). */
+  showDownloadProfile?: boolean;
 }) {
   const [subjects, setSubjects] = useState<SubjectRow[] | null>(null);
   const [total, setTotal] = useState<{ held: number; attend: number; percent: number } | null>(null);
@@ -296,6 +299,7 @@ export function StudentQuickPanel({ studentId, info, onClose, onOpenProfile, onO
               <Button size="sm" onClick={() => studentId && onOpenProfile(studentId)}>Open Full Profile</Button>
               <Button size="sm" variant="outline" onClick={() => studentId && onOpenAttendance(studentId)}>Attendance History</Button>
               {onMove && <Button size="sm" variant="outline" onClick={onMove}>Move Section</Button>}
+              {showDownloadProfile && studentId && <DownloadProfileButton studentId={studentId} />}
             </div>
           </div>
         )}

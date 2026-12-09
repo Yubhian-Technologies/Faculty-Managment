@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyOnDutyToEntries, coverOf, coversPeriod, gatePassSourceId, isGatePassSource, mergeMarkUpdates, presentCountOf, releaseEntry } from "./onDuty";
+import { applyOnDutyToEntries, coverOf, coversPeriod, gatePassSourceId, isGatePassSource, liftStaleGatePassLocks, mergeMarkUpdates, presentCountOf, releaseEntry } from "./onDuty";
 import type { StudentAttendanceEntry } from "@/types";
 
 const e = (studentId: string, status: StudentAttendanceEntry["status"], extra: Partial<StudentAttendanceEntry> = {}): StudentAttendanceEntry =>
@@ -74,6 +74,39 @@ describe("gate pass lock", () => {
   const gp = gatePassSourceId("p1");
   const day = { byStudent: { a: { [gp]: [3, 4] }, b: { [gp]: [3], "permission:x": [3] }, c: { "permission:y": "ALL" as const } } };
   const locked = (status: StudentAttendanceEntry["status"], previousStatus: StudentAttendanceEntry["previousStatus"]) => ({ status, locked: "GATE_PASS", previousStatus });
+
+  describe("liftStaleGatePassLocks (the pass was revoked after the sheet was opened)", () => {
+    const entry = (studentId: string, status: StudentAttendanceEntry["status"], extra: Partial<StudentAttendanceEntry> = {}): StudentAttendanceEntry =>
+      ({ studentId, rollNumber: studentId, name: studentId, status, ...extra });
+    // revoked during period 3: the pass now covers only period 3
+    const afterRevoke = { byStudent: { a: { [gp]: [3] } } };
+
+    it("frees the period no pass covers any more, back to unmarked in a draft", () => {
+      const out = liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS", previousStatus: null })], afterRevoke, 4, false);
+      expect(out).toEqual([entry("a", null)]);
+    });
+
+    it("restores the mark it held before the lock, and leaves ABSENT in a submitted sheet that never had one", () => {
+      expect(liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS", previousStatus: "PRESENT" })], afterRevoke, 4, true)?.[0].status).toBe("PRESENT");
+      expect(liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS", previousStatus: null })], afterRevoke, 4, true)?.[0]).toEqual(entry("a", "ABSENT"));
+    });
+
+    it("keeps the period the pass still covers locked, and says nothing changed", () => {
+      expect(liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS" })], afterRevoke, 3, false)).toBeNull();
+    });
+
+    it("never touches an ordinary mark, and an official duty keeps its period", () => {
+      expect(liftStaleGatePassLocks([entry("a", "ABSENT")], afterRevoke, 4, false)).toBeNull();
+      const withDuty = { byStudent: { a: { "permission:x": [4] } } };
+      expect(liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS" })], withDuty, 4, false)).toBeNull();
+    });
+
+    it("limits itself to one student when asked", () => {
+      const out = liftStaleGatePassLocks([entry("a", "ABSENT", { locked: "GATE_PASS" }), entry("b", "ABSENT", { locked: "GATE_PASS" })], null, 4, false, "a");
+      expect(out?.[0].locked).toBeUndefined();
+      expect(out?.[1].locked).toBe("GATE_PASS");
+    });
+  });
 
   it("recognises its own sources", () => {
     expect(isGatePassSource(gp)).toBe(true);

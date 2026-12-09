@@ -3,6 +3,7 @@
 import { use, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { BackButton } from "@/components/theatre/BackButton";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -54,6 +55,7 @@ export default function SelectSeatsPage({ params }: { params: Promise<{ id: stri
   if (!d) return <p className="text-sm text-muted-foreground">Loading seats...</p>;
   return (
     <div className="space-y-6">
+      <div className="-mb-3"><BackButton fallbackHref="/student/shows" /></div>
       <PageHeader title={d.show.movieName} description={`${fmtWhen(d.show.startsAtMs)} - choose up to ${d.show.maxSeatsPerStudent} seat${d.show.maxSeatsPerStudent === 1 ? "" : "s"}${d.mine.length ? ` (you already hold ${d.mine.length})` : ""}`} />
       <Card><CardContent className="p-4 sm:p-6">
         <SeatMap rows={d.show.rows} seatsPerRow={d.show.seatsPerRow} rowSeats={d.show.rowSeats} blocked={d.show.blockedSeats} taken={d.taken} mine={d.mine} selected={picked} onToggle={room > 0 ? toggle : undefined} />

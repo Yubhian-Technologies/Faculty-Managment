@@ -1,3 +1,4 @@
+import { bfSubjectRows, loadSectionBroughtForward, mergeBfTallies } from "@/lib/studentAttendance/broughtForward";
 import { compareRollNumbers } from "@/lib/students/listOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { leavePartOn, partCovers } from "@/lib/leave/leaveDayParts";
@@ -513,8 +514,12 @@ async function computeSemester(db: Db, collegeId: string, who: DashScope) {
       allSessions.push(...list);
       const names = new Map(list.map((r) => [r.subjectId, { code: r.subjectCode || r.subjectName || "", name: r.subjectName || "" }]));
       const indexed = indexSessions(list);
+      // Brought-forward totals (broughtForward.ts) when this semester's window covers their whole period.
+      const bf = await loadSectionBroughtForward(db, collegeId, sec.id);
+      const bfRange = { from: from ?? null, to: istDateKey() };
+      for (const recs of bf.values()) for (const r of bfSubjectRows(recs, bfRange)) if (!names.has(r.key)) names.set(r.key, { code: r.code || r.name, name: r.name });
       for (const stu of roster) {
-        const tallies = tallyStudentBySubject(indexed, stu.id, effectiveJoiningDate(stu));
+        const tallies = mergeBfTallies(tallyStudentBySubject(indexed, stu.id, effectiveJoiningDate(stu)), bf.get(stu.id), bfRange);
         let held = 0, attended = 0;
         const shortIn: string[] = [];
         for (const [sid, t] of tallies) {

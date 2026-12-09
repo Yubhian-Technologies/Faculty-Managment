@@ -77,13 +77,13 @@ describe("FR / NFR and paying", () => {
     const pay = (rev: number, amount: number, mode = "CASH", reference = "") => recordCounterPayment(db, C, { accountId: "2026-27__st1", rev, amount, mode, reference, paidOn: "2026-07-20", byName: "Acc" });
     const first = await pay(1, 30000);
     // Instalment 1 = 60%: Tuition 27,000 (College A/c) + Special 3,000 (Special A/c).
-    expect(first.receipt.receiptNo).toMatch(/^FR-TC\/\d{2}\/\d{1,2}\/1$/);
+    expect(first.receipt.receiptNo).toMatch(/^TC\/FR\/\d{2}\/\d{2}\/0001$/);
     expect(first.receipt.allocation.map((x) => [x.no, x.headName, x.bankAccountName, x.amount])).toEqual([[1, "Tuition", "College A/c", 27000], [1, "Special Fee", "Special A/c", 3000]]);
     await expect(pay(1, 1000)).rejects.toThrow(/changed since you opened it/);
     await expect(pay(2, 20001)).rejects.toThrow(/more than the balance/);
     await expect(pay(2, 100, "UPI")).rejects.toThrow(/reference/);
     const second = await pay(2, 20000, "UPI", "UTR123");
-    expect(second.receipt.receiptNo).toMatch(/\/2$/);
+    expect(second.receipt.receiptNo).toMatch(/\/0002$/);
     expect(second.account).toMatchObject({ balance: 0, status: "CLEARED" });
   });
 
@@ -195,7 +195,7 @@ describe("online fee payment (CCAvenue)", () => {
 
     await order("FMSA", 30000);
     const s1 = await settlePayment(db, C, resp("FMSA", 30000));
-    expect(s1).toMatchObject({ newlyPaid: true, payment: { status: "SUCCESS", receiptNo: expect.stringMatching(/^FR-TC\//) } });
+    expect(s1).toMatchObject({ newlyPaid: true, payment: { status: "SUCCESS", receiptNo: expect.stringMatching(/^TC\/FR\//) } });
     const rc = (await db.doc(P(`feeReceipts/${onlineReceiptId("FMSA")}`)).get()).data() as FeeReceipt;
     expect(rc).toMatchObject({ receiptNo: s1!.payment.receiptNo, source: "ONLINE", mode: "ONLINE", reference: "TFMSA", amount: 30000 });
     expect(rc.allocation.map((x) => [x.headName, x.bankAccountName, x.amount])).toEqual([["Tuition", "College A/c", 27000], ["Special Fee", "Special A/c", 3000]]);

@@ -8,11 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { api, audienceLabel, delayLabel, fmtWhen } from "@/lib/theatre/client";
-import { totalSeats } from "@/lib/theatre/rules";
+import { effectiveShowStatus, totalSeats } from "@/lib/theatre/rules";
 import { ShowPoster } from "@/components/theatre/ShowPoster";
 import type { TheatreShow } from "@/types/theatre";
 
-function ShowCard({ s, past }: { s: TheatreShow; past?: boolean }) {
+function ShowCard({ s, past, now }: { s: TheatreShow; past?: boolean; now: number }) {
+  const eff = effectiveShowStatus(s, now);
   return (
     <Link href={`/theatre-admin/shows/${s.id}`} className="block h-full">
       <Card className={`h-full overflow-hidden transition hover:shadow-md ${past ? "opacity-70" : ""}`}>
@@ -23,7 +24,7 @@ function ShowCard({ s, past }: { s: TheatreShow; past?: boolean }) {
           <div className="flex flex-wrap gap-1">
             <Badge variant="outline">{audienceLabel(s.audience)}</Badge>
             {!!s.delayedByMin && !past && <Badge variant="outline" className="border-amber-500 text-amber-700">Delayed {delayLabel(s.delayedByMin)}</Badge>}
-            <Badge variant={s.status === "OPEN" && !past ? "default" : "secondary"}>{past && s.status !== "CANCELLED" ? "ENDED" : s.status}</Badge>
+            <Badge variant={eff === "OPEN" && !past ? "default" : "secondary"}>{eff}</Badge>
           </div>
           <p className="text-xs text-muted-foreground">{s.bookedCount ?? 0} of {totalSeats(s)} seats booked</p>
         </CardContent>
@@ -49,12 +50,12 @@ export default function ShowsPage() {
         <>
           <h2 className="font-semibold">Upcoming and Running ({current.length})</h2>
           {current.length === 0 ? <p className="text-sm text-muted-foreground">No upcoming shows.</p> : (
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{current.map((s) => <ShowCard key={s.id} s={s} />)}</div>
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{current.map((s) => <ShowCard key={s.id} s={s} now={now} />)}</div>
           )}
           {past.length > 0 && (
             <>
               <h2 className="pt-2 font-semibold">Past Shows ({past.length})</h2>
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{past.map((s) => <ShowCard key={s.id} s={s} past />)}</div>
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{past.map((s) => <ShowCard key={s.id} s={s} past now={now} />)}</div>
             </>
           )}
         </>

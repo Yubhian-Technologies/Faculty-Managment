@@ -88,7 +88,7 @@ export async function sectionLabPeriods(collegeId: string, section: Section & { 
   const settingBySubject = new Map(settings.filter((s) => s.exists).map((s) => [(s.data() as SectionLabBatchSetting).subjectId, s.data() as SectionLabBatchSetting]));
   const periods = sideBySideLabPeriods(live, labs.map((l) => ({
     ...l,
-    batchWise: settingBySubject.has(l.subjectId) ? settingBySubject.get(l.subjectId)!.batchWise !== false : null,
+    batchWise: settingBySubject.has(l.subjectId) ? settingBySubject.get(l.subjectId)!.batchWise !== false : false,
     batchByPeriod: settingBySubject.get(l.subjectId)?.batchByPeriod,
     batchByPeriodFaculty: settingBySubject.get(l.subjectId)?.batchByPeriodFaculty,
   })));
