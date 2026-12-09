@@ -52,13 +52,14 @@ export async function GET(request: Request) {
     if (!auth.any) return NextResponse.json({ error: "You do not have access to enroll students." }, { status: 403 });
 
     const year = Number(url.searchParams.get("year")) || null;
+    if (!year) return NextResponse.json({ error: "Select a year." }, { status: 400 });
     const [enrolled, ...studentSnaps] = await Promise.all([
       col(db, session.collegeId, "openElectiveEnrollments")
-        .where("groupId", "==", groupId).where("academicYear", "==", term.academicYear).where("semester", "==", term.semester).get(),
+        .where("groupId", "==", groupId).where("academicYear", "==", term.academicYear)
+        .where("semester", "==", term.semester).where("year", "==", year).get(),
       ...Array.from({ length: Math.ceil(auth.departments.length / 30) }, (_, i) => {
-        let q = col(db, session.collegeId, "students").where("department", "in", auth.departments.slice(i * 30, i * 30 + 30)).where("status", "==", "REGULAR");
-        if (year) q = q.where("year", "==", year);
-        return q.limit(MAX_CANDIDATES).get();
+        return col(db, session.collegeId, "students").where("department", "in", auth.departments.slice(i * 30, i * 30 + 30))
+          .where("status", "==", "REGULAR").where("year", "==", year).limit(MAX_CANDIDATES).get();
       }),
     ]);
     const students: Record<string, unknown>[] = [];
@@ -68,7 +69,10 @@ export async function GET(request: Request) {
         if (await auth.canEnroll(s)) students.push({ id: s.id, name: s.name, rollNumber: s.rollNumber ?? "", department: s.department, section: s.section, year: s.year });
       }
     }
-    return NextResponse.json({ academicYear, enrollments: enrolled.docs.map((d) => d.data()), students });
+    // Only enrolments of the caller's own departments - the group is college-wide, other departments' names stay hidden.
+    const visible = new Set(auth.departments);
+    const enrollments = enrolled.docs.map((d) => d.data()).filter((e) => visible.has(String(e.department ?? "")));
+    return NextResponse.json({ academicYear, enrollments, students });
   } catch (err) {
     return errorResponse(err, "[open-elective-enrollments GET]");
   }

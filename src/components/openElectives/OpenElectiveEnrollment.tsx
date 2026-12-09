@@ -1,36 +1,40 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/hooks/useToast";
 import type { Subject } from "@/types";
+import { OpenElectiveAssignedTiles, subjectShortLabel, type ElectiveEnrollment } from "@/components/openElectives/OpenElectiveAssignedTiles";
 
 interface Group { id: string; name: string; catalogId: string; regulation: string; subjectIds: string[] }
 interface Candidate { id: string; name: string; rollNumber: string; department: string; section: string; year: number }
-interface Enrollment { studentId: string; subjectId: string }
 
 const SELECT_CLASS = "h-9 rounded-md border bg-background px-2 text-sm";
+const YEARS = [1, 2, 3, 4];
+const SEMESTERS = Array.from({ length: 8 }, (_, i) => i + 1);
 
-// HOD / Timetable Incharge: pick an Open Elective group, then tick the students who take each subject.
-// The list holds every student the caller may enroll - any section, any of their departments.
+// HOD / Timetable Incharge: choose a group, semester and year - the students load only once all three are
+// picked. Tiles show who is enrolled in each subject (short code first); the table below picks students.
 export function OpenElectiveEnrollment() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupId, setGroupId] = useState("");
-  const [academicYear, setAcademicYear] = useState("");
-  const [semester, setSemester] = useState("1");
+  const [semester, setSemester] = useState("");
   const [year, setYear] = useState("");
+  const [academicYear, setAcademicYear] = useState("");
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [students, setStudents] = useState<Candidate[]>([]);
-  const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [enrollments, setEnrollments] = useState<ElectiveEnrollment[]>([]);
+  const [reloadKey, setReloadKey] = useState(0);
   const [subjectId, setSubjectId] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
 
   const group = groups.find((g) => g.id === groupId);
+  const ready = !!groupId && !!semester && !!year;
 
   useEffect(() => {
     void fetch("/api/college/open-elective-groups").then((r) => r.json()).then((j) => setGroups(j.groups ?? []))
@@ -44,30 +48,38 @@ export function OpenElectiveEnrollment() {
       .catch(() => toast({ variant: "destructive", title: "Unable to load subjects" }));
   }, [group]);
 
-  const load = useCallback(async () => {
-    if (!groupId) return;
-    try {
-      const qs = new URLSearchParams({ groupId, semester, ...(year ? { year } : {}) });
-      const res = await fetch(`/api/college/open-elective-enrollments?${qs}`);
-      const j = (await res.json()) as { academicYear?: string; students?: Candidate[]; enrollments?: Enrollment[]; error?: string };
-      if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to load students" }); return; }
-      setAcademicYear(j.academicYear ?? "");
-      setStudents(j.students ?? []);
-      setEnrollments(j.enrollments ?? []);
-      setPicked(new Set());
-    } catch {
-      toast({ variant: "destructive", title: "Unable to load students" });
-    }
-  }, [groupId, semester, year]);
-  useEffect(() => { void load(); }, [load]);
+  // Loads only for a complete filter set; a stale response (filters changed meanwhile) is dropped.
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/college/open-elective-enrollments?${new URLSearchParams({ groupId, semester, year })}`);
+        const j = (await res.json()) as { academicYear?: string; students?: Candidate[]; enrollments?: ElectiveEnrollment[]; error?: string };
+        if (!live) return;
+        if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to load students" }); return; }
+        setAcademicYear(j.academicYear ?? "");
+        setStudents(j.students ?? []);
+        setEnrollments(j.enrollments ?? []);
+        setPicked(new Set());
+      } catch {
+        if (live) toast({ variant: "destructive", title: "Unable to load students" });
+      }
+    })();
+    return () => { live = false; };
+  }, [ready, groupId, semester, year, reloadKey]);
 
-  const codeOf = useMemo(() => new Map(subjects.map((s) => [s.id, s.code])), [subjects]);
+  // Changing any filter drops what was loaded for the old one.
+  function changeFilter(set: () => void) {
+    set();
+    setStudents([]);
+    setEnrollments([]);
+    setPicked(new Set());
+    setSubjectId("");
+  }
+
   const pickOf = useMemo(() => new Map(enrollments.map((e) => [e.studentId, e.subjectId])), [enrollments]);
-  const counts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const e of enrollments) m.set(e.subjectId, (m.get(e.subjectId) ?? 0) + 1);
-    return m;
-  }, [enrollments]);
+  const shortOf = useMemo(() => new Map(subjects.map((s) => [s.id, subjectShortLabel(s)])), [subjects]);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return q ? students.filter((s) => `${s.name} ${s.rollNumber}`.toLowerCase().includes(q)) : students;
@@ -94,7 +106,7 @@ export function OpenElectiveEnrollment() {
         variant: skipped.length ? "destructive" : "success",
         title: `${j.enrolled ?? 0} student${j.enrolled === 1 ? "" : "s"} ${target ? "enrolled" : "removed"}.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}.` : ""}`,
       });
-      await load();
+      setReloadKey((k) => k + 1);
     } finally { setBusy(false); }
   }
 
@@ -103,33 +115,37 @@ export function OpenElectiveEnrollment() {
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 p-4">
           <label className="text-xs">Elective Group
-            <select className={`${SELECT_CLASS} mt-1 block`} value={groupId} onChange={(e) => { setGroupId(e.target.value); setSubjectId(""); }}>
-              <option value="">Select</option>
+            <select className={`${SELECT_CLASS} mt-1 block`} value={groupId}
+              onChange={(e) => changeFilter(() => setGroupId(e.target.value))}>
+              <option value="">Select group</option>
               {groups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.regulation}</option>)}
             </select>
           </label>
-          {academicYear && <p className="pb-2 text-xs text-muted-foreground">Academic Year {academicYear}</p>}
           <label className="text-xs">Semester
-            <select className={`${SELECT_CLASS} mt-1 block`} value={semester} onChange={(e) => setSemester(e.target.value)}>
-              {Array.from({ length: 8 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+            <select className={`${SELECT_CLASS} mt-1 block`} value={semester}
+              onChange={(e) => changeFilter(() => setSemester(e.target.value))}>
+              <option value="">Select semester</option>
+              {SEMESTERS.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </label>
           <label className="text-xs">Year
-            <select className={`${SELECT_CLASS} mt-1 block`} value={year} onChange={(e) => setYear(e.target.value)}>
-              <option value="">All</option>
-              {[1, 2, 3, 4].map((y) => <option key={y} value={y}>{y}</option>)}
+            <select className={`${SELECT_CLASS} mt-1 block`} value={year}
+              onChange={(e) => changeFilter(() => setYear(e.target.value))}>
+              <option value="">Select year</option>
+              {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
             </select>
           </label>
+          {academicYear && <p className="pb-2 text-xs text-muted-foreground">Academic Year {academicYear}</p>}
         </CardContent>
       </Card>
 
-      {group && (
+      {!ready && (
+        <p className="text-sm text-muted-foreground">Select the elective group, semester and year to load the students.</p>
+      )}
+
+      {ready && group && (
         <>
-          <div className="flex flex-wrap gap-2 text-xs">
-            {subjects.map((s) => (
-              <span key={s.id} className="rounded-md border px-2 py-1">{s.code} · {s.name}: <b>{counts.get(s.id) ?? 0}</b> enrolled</span>
-            ))}
-          </div>
+          <OpenElectiveAssignedTiles subjects={subjects} enrollments={enrollments} studentCount={students.length} />
 
           <Card>
             <CardContent className="space-y-3 p-4">
@@ -137,7 +153,7 @@ export function OpenElectiveEnrollment() {
                 <Input className="h-9 w-56" placeholder="Search name or Regd. No" value={search} onChange={(e) => setSearch(e.target.value)} />
                 <select className={SELECT_CLASS} value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
                   <option value="">Enroll selected in...</option>
-                  {subjects.map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}
+                  {subjects.map((s) => <option key={s.id} value={s.id}>{subjectShortLabel(s)} · {s.name}</option>)}
                 </select>
                 <Button disabled={busy || !subjectId || picked.size === 0} onClick={() => void submit(subjectId)}>Enroll {picked.size || ""}</Button>
                 <Button variant="outline" disabled={busy || picked.size === 0} onClick={() => void submit(null)}>Remove Pick</Button>
@@ -164,7 +180,7 @@ export function OpenElectiveEnrollment() {
                         <td className="p-2"><Checkbox checked={picked.has(s.id)} onCheckedChange={(on) => toggle(s.id, !!on)} /></td>
                         <td className="p-2">{s.rollNumber || "-"}</td><td className="p-2">{s.name}</td>
                         <td className="p-2">{s.department}</td><td className="p-2">{s.section || "-"}</td><td className="p-2">{s.year}</td>
-                        <td className="p-2">{pickOf.has(s.id) ? codeOf.get(pickOf.get(s.id)!) ?? "?" : <span className="text-muted-foreground">Not chosen</span>}</td>
+                        <td className="p-2">{pickOf.has(s.id) ? shortOf.get(pickOf.get(s.id)!) ?? "?" : <span className="text-muted-foreground">Not chosen</span>}</td>
                       </tr>
                     ))}
                     {shown.length === 0 && <tr><td colSpan={7} className="p-4 text-center text-xs text-muted-foreground">No students to show.</td></tr>}
