@@ -504,6 +504,7 @@ function PrincipalStudentsContent() {
           )}
 
           <StudentQuickPanel
+          showDownloadProfile
             studentId={panelId}
             info={panelId ? overviewRows?.[panelId] ?? null : null}
             onClose={() => setPanelId(null)}

@@ -24,6 +24,8 @@ const PUBLIC_PATHS = [
   "/faculty-public",
   // The QR check printed on every issued certificate - opened by whoever holds the certificate.
   "/verify-certificate",
+  // The QR on a downloaded Student Profile (lib/studentProfile/verify.ts).
+  "/verify-profile",
   // The fee counter's QR (lib/fees/counterPay.ts): the student's phone opens one payment by its random token.
   "/pay",
   // A visitor's own pass (lib/visitorPasses): opened from the link sent to them by its random code.
