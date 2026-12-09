@@ -83,6 +83,16 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
   const college = db.collection("colleges").doc(collegeId);
   const today = istDateKey(new Date());
 
+  // Batch / regulation: the student's own, else their section's (many records were placed without them stamped).
+  const needSection = !student.batch || !student.regulation;
+  const sectionDoc = needSection && student.section
+    ? (await college.collection("sections").where("name", "==", student.section).get().catch(() => null))?.docs
+      .map((d) => d.data() as { department?: string; year?: number; courseId?: string; batch?: string; regulation?: string })
+      .find((x) => x.department === student.department && Number(x.year) === Number(student.year) && (!student.courseId || !x.courseId || x.courseId === student.courseId))
+    : undefined;
+  const batch = student.batch || sectionDoc?.batch || "";
+  const regulation = student.regulation || sectionDoc?.regulation || "";
+
   const [results, internal, cie, current, semesterAttendance, lifecycle, mentoring, certificates, permissions, fees] = await Promise.all([
     safe("Results", () => loadMenteeResults(db, collegeId, student.id), null),
     safe("Internal and Mid marks", () => loadMenteeInternalMarks(db, collegeId, student), null),
@@ -138,8 +148,8 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
     generatedAt: new Date().toISOString(),
     student: {
       id: student.id, name: student.name, rollNumber: student.rollNumber ?? "", course: student.course ?? "", department: student.department,
-      secondaryDepartment: student.secondaryDepartment ?? null, year: student.year ?? null, section: student.section ?? "", batch: student.batch ?? "",
-      regulation: student.regulation ?? "", status: student.status ?? "REGULAR", photoUrl: student.profilePhotoUrl ?? null, mentorName: student.mentorName ?? null,
+      secondaryDepartment: student.secondaryDepartment ?? null, year: student.year ?? null, section: student.section ?? "", batch,
+      regulation, status: student.status ?? "REGULAR", photoUrl: student.profilePhotoUrl ?? null, mentorName: student.mentorName ?? null,
     },
     // Aadhar, ration card and bank details are never printed (the profile goes to Placement / T&P too).
     personal: buildOwnProfileGroups(student, { includeEmpty: false }).filter((g) => g.title !== "Bank & Documents"),
