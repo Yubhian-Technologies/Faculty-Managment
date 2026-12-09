@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoWeeks, cleanCalendar, compareWithStored, resolveSemester, suggestMap, templateRows, weeksOf, type CalendarRow } from "./academicCalendar";
+import { autoWeeks, durationLabel, cleanCalendar, compareWithStored, resolveSemester, suggestMap, templateRows, weeksOf, type CalendarRow } from "./academicCalendar";
 
 const r = (id: string, kind: CalendarRow["kind"], description: string, from: string, to = "", weeks?: number): CalendarRow => ({ id, kind, description, from, to, ...(weeks ? { weeks } : {}) });
 
@@ -37,6 +37,24 @@ describe("duration from the dates", () => {
     expect(weeksOf(r("x", "OTHER", "x", "2026-07-20", "2026-09-12", 9))).toBe(9);
     expect(weeksOf(r("x", "OTHER", "x", "2026-07-20", "", 9))).toBeNull();
   });
+  it("writes weeks and days like the printed calendar", () => {
+    const l = (f: string, t: string) => durationLabel(r("x", "OTHER", "x", f, t));
+    expect(l("2027-02-01", "2027-03-27")).toBe("8W");
+    expect(l("2027-03-29", "2027-03-31")).toBe("3D");
+    expect(l("2027-04-01", "2027-05-15")).toBe("6W,3D");
+    expect(l("2027-05-17", "2027-06-05")).toBe("3W");
+    expect(l("2027-06-07", "2027-06-16")).toBe("1W,3D");
+    expect(l("2027-06-21", "2027-06-26")).toBe("1W");
+    expect(l("2027-06-28", "2027-07-10")).toBe("2W");
+  });
+  it("shows days for a span under a week, weeks otherwise", () => {
+    expect(durationLabel(r("x", "OTHER", "x", "2026-07-01", "2026-07-04"))).toBe("4D");
+    expect(durationLabel(r("x", "OTHER", "x", "2026-07-01", "2026-07-01"))).toBe("1D");
+    expect(durationLabel(r("x", "OTHER", "x", "2026-07-01", "2026-07-07"))).toBe("1W");
+    expect(durationLabel(r("x", "OTHER", "x", "2026-07-20", "2026-09-12"))).toBe("8W");
+    expect(durationLabel(r("x", "OTHER", "x", "2026-07-01", "2026-07-04", 2))).toBe("2W");
+    expect(durationLabel(r("x", "OTHER", "x", "2026-07-01", ""))).toBe("");
+  });
 });
 
 describe("mapping to the four semester dates", () => {
@@ -59,10 +77,10 @@ describe("mapping to the four semester dates", () => {
 
 describe("checking a posted calendar", () => {
   it("accepts the printed calendar", () => { expect(cleanCalendar(body()).ok).toBe(true); });
-  it("sorts the rows by From date and drops a typed duration equal to the worked-out one", () => {
+  it("keeps the arranged row order and drops a typed duration equal to the worked-out one", () => {
     const c = cleanCalendar(body({ semesters: [{ semester: 3, rows: [{ ...s3[1], weeks: 1 }, s3[0]], map: {} }, { semester: 4, rows: s4, map: {} }] }));
-    expect(c.ok && c.calendar.semesters[0].rows.map((x) => x.id)).toEqual(["a", "b"]);
-    expect(c.ok && c.calendar.semesters[0].rows[1].weeks).toBeUndefined();
+    expect(c.ok && c.calendar.semesters[0].rows.map((x) => x.id)).toEqual(["b", "a"]);
+    expect(c.ok && c.calendar.semesters[0].rows[0].weeks).toBeUndefined();
   });
   it("refuses a To before From, a missing From, a missing description, a bad date", () => {
     const withRow = (x: Record<string, unknown>) => body({ semesters: [{ semester: 3, rows: [{ ...s3[0], ...x }], map: {} }, { semester: 4, rows: s4, map: {} }] });
