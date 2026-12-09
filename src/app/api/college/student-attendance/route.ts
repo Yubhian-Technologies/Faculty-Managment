@@ -20,6 +20,7 @@ import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow
 import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 import { applyOnDutyToEntries, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
 import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
+import { enrolledStudentIds, onlyEnrolled, NO_ENROLLED_MESSAGE } from "@/lib/openElectives/rosterFilter";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
@@ -256,7 +257,14 @@ export async function POST(request: Request) {
       loadOnDutyDay(db, session.collegeId, date),
     ]);
     // A student whose Date of Joining is later than this class's date is not on its list (attendance counts from DOJ).
-    const students = sortStudentsForList(rosterDocs).filter((st) => joinedBy(st, date));
+    // An elective period (Open / Professional) lists only the students enrolled in this subject.
+    const enrolled = await enrolledStudentIds(db, session.collegeId, {
+      subjectId: assignment.subjectId, academicYear, semester: assignment.sectionId ? assignment.timetableSemester : assignment.semester,
+    });
+    const students = onlyEnrolled(sortStudentsForList(rosterDocs), enrolled).filter((st) => joinedBy(st, date));
+    if (students.length === 0 && enrolled) {
+      return NextResponse.json({ error: NO_ENROLLED_MESSAGE, code: "NO_ENROLLED_STUDENTS" }, { status: 400 });
+    }
     if (students.length === 0) {
       return NextResponse.json({ error: "No students are on this class's roster (check the section and, for a lab, the lab batch). Contact your HOD." }, { status: 400 });
     }

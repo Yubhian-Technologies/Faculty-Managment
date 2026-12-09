@@ -2,6 +2,7 @@ import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
 import { pinnedCells, type TimetableContext } from "@/lib/timetable/loadContext";
 import { isContiguousBlockAvailable, periodsFollowedByBreak } from "@/lib/timetable/buildGrid";
 import type { DayOfWeek, DraftSlot } from "@/types";
+import { splitCapLifted } from "@/lib/openElectives/splitCap";
 
 // Only `slots` is ever read below, so any in-progress placement list - a real
 // TimetableDraft, or a lightweight accumulator built while matching an
@@ -110,8 +111,8 @@ export function validatePlacement(
       // ...) is on either side, which splits freely with anything, uncapped.
       const others = existing.filter((s) => s.subjectId !== opts.subjectId);
       if (others.length > 0) {
-        const typeOf = (id: string) => ctx.subjectsById.get(id)?.type;
-        const involvesNonTeaching = typeOf(opts.subjectId) === "NON_TEACHING" || others.some((s) => typeOf(s.subjectId) === "NON_TEACHING");
+        const capOf = (id: string) => ctx.subjectsById.get(id) ?? {};
+        const involvesNonTeaching = splitCapLifted(capOf(opts.subjectId), others.map((s) => capOf(s.subjectId)));
         if (!involvesNonTeaching && new Set([...existing.map((s) => s.subjectId), opts.subjectId]).size > 2) {
           return `Period ${p} on ${day} already has 2 subjects sharing it - a period can only be split between two subjects.`;
         }
@@ -134,9 +135,10 @@ export function validatePlacement(
       // non-teaching subject (Counselling, Mentoring, NSS, ...) is on either
       // side the cap is lifted: it splits freely with anything.
       const existing = draft.slots.filter((s) => s.day === day && s.periodNumber === p);
-      const existingTypes = existing.map((s) => ctx.subjectsById.get(s.subjectId)?.type);
-      const incomingType = ctx.subjectsById.get(opts.subjectId)?.type;
-      const involvesNonTeaching = incomingType === "NON_TEACHING" || existingTypes.includes("NON_TEACHING");
+      const involvesNonTeaching = splitCapLifted(
+        ctx.subjectsById.get(opts.subjectId) ?? {},
+        existing.map((s) => ctx.subjectsById.get(s.subjectId) ?? {}),
+      );
       if (!involvesNonTeaching) {
         const existingSubjectIds = new Set(existing.map((s) => s.subjectId));
         if (existingSubjectIds.size >= 2 && !existingSubjectIds.has(opts.subjectId)) {
