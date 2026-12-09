@@ -58,8 +58,8 @@ export default function NewPublicationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ uid, details }),
       });
+      const json = await res.json().catch(() => ({})) as { error?: string };
       if (!res.ok) {
-        const json = await res.json().catch(() => ({})) as { error?: string };
         toast({ variant: "destructive", title: "Unable to add publication", description: json.error });
         return;
       }

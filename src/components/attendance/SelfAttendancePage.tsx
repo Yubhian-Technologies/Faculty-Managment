@@ -283,12 +283,12 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
                       )}
                     </div>
 
-                    <div className="text-right shrink-0">
+                    <div className="min-w-0 max-w-[55%] text-right">
                       {rec.checkIn || rec.checkOut ? (
-                        <p className="text-xs text-muted-foreground">{rec.checkIn ?? "—"} – {rec.checkOut ?? "—"}</p>
+                        <p className="text-xs text-muted-foreground whitespace-nowrap">{rec.checkIn ?? "—"} – {rec.checkOut ?? "—"}</p>
                       ) : null}
                       {rec.remarks ? (
-                        <p className="text-xs text-muted-foreground italic mt-0.5">{rec.remarks}</p>
+                        <p className="text-xs text-muted-foreground italic mt-0.5 break-words">{rec.remarks}</p>
                       ) : null}
                     </div>
                   </div>

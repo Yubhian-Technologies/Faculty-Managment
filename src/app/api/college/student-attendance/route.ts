@@ -21,6 +21,7 @@ import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDa
 import { applyOnDutyToEntries, coverOf, liftStaleGatePassLocks, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
 import { applyTallyDeltaInTx } from "@/lib/studentAttendance/dayTally";
 import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
+import { enrolledStudentIds, onlyEnrolled, NO_ENROLLED_MESSAGE } from "@/lib/openElectives/rosterFilter";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
@@ -232,13 +233,18 @@ export async function POST(request: Request) {
       if (clash.length > 0) {
         return NextResponse.json({ error: labClashMessage(sectionName, clash, inchargeName), code: "LAB_BATCHES_NEEDED" }, { status: 409 });
       }
+    }
+    if (sectionId) {
       const opened = await collegeRef.collection("studentAttendance")
         .where("sectionId", "==", sectionId).where("date", "==", date).where("periodNumber", "==", windowCheck.slot.periodNumber)
         .select("assignmentId", "subjectId", "labBatch", "facultyName", "subjectName").limit(10).get();
-      // The same lab shared by several faculty for the whole section: whoever opened it first marks it.
-      const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId && !d.get("labBatch"));
+      // The same lab shared by several faculty for the whole section - or for the same lab batch - is one class:
+      // whoever opened it first marks it (a second copy would count the period twice for those students).
+      const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
+        && String(d.get("labBatch") ?? "") === (labBatch ?? ""));
       if (other) {
-        return NextResponse.json({ error: sharedSessionMessage(String(other.get("subjectName") ?? ""), sectionName, String(other.get("facultyName") ?? "")), code: "ALREADY_MARKED" }, { status: 409 });
+        const who = labBatch ? `${sectionName} (${labBatch})` : sectionName;
+        return NextResponse.json({ error: sharedSessionMessage(String(other.get("subjectName") ?? ""), who, String(other.get("facultyName") ?? "")), code: "ALREADY_MARKED" }, { status: 409 });
       }
     }
 
@@ -257,7 +263,14 @@ export async function POST(request: Request) {
       loadOnDutyDay(db, session.collegeId, date),
     ]);
     // A student whose Date of Joining is later than this class's date is not on its list (attendance counts from DOJ).
-    const students = sortStudentsForList(rosterDocs).filter((st) => joinedBy(st, date));
+    // An elective period (Open / Professional) lists only the students enrolled in this subject.
+    const enrolled = await enrolledStudentIds(db, session.collegeId, {
+      subjectId: assignment.subjectId, academicYear, semester: assignment.sectionId ? assignment.timetableSemester : assignment.semester,
+    });
+    const students = onlyEnrolled(sortStudentsForList(rosterDocs), enrolled).filter((st) => joinedBy(st, date));
+    if (students.length === 0 && enrolled) {
+      return NextResponse.json({ error: NO_ENROLLED_MESSAGE, code: "NO_ENROLLED_STUDENTS" }, { status: 400 });
+    }
     if (students.length === 0) {
       return NextResponse.json({ error: "No students are on this class's roster (check the section and, for a lab, the lab batch). Contact your HOD." }, { status: 400 });
     }

@@ -137,6 +137,67 @@ describe("SubjectMasterService.importMany", () => {
   });
 });
 
+describe("SubjectMasterService - non-teaching subjects may share a code", () => {
+  const nt = (over: Record<string, unknown> = {}) => row({ code: "CNS", name: "Counselling", excludeFromTeachingLoad: true, ...over });
+  const save = (records: Record<string, unknown>[]) => svc.importMany({ collegeId: "c1", courseId: "c-cse", regulation: "R20", records });
+
+  it("saves the same non-teaching code twice (in one file and again later) with no code lock", async () => {
+    const r = await save([nt(), nt()]);
+    expect(r.failed).toEqual([]);
+    expect(r.created).toBe(2);
+    expect((await save([nt({ type: "NON_TEACHING", excludeFromTeachingLoad: false })])).created).toBe(1);
+    expect(subjects()).toHaveLength(3);
+    expect(keys()).toHaveLength(0);
+  });
+
+  it("still refuses a teaching subject on that code, and a non-teaching one on a teaching code", async () => {
+    await save([nt()]);
+    const teaching = await save([row({ code: "CNS", name: "Something Else" })]);
+    expect(teaching.failed[0].error).toMatch(/already used/);
+    await save([row({ code: "CS201" })]);
+    const clash = await save([nt({ code: "CS201" })]);
+    expect(clash.failed[0].error).toMatch(/already used/);
+    const inFile = await save([nt({ code: "ZZ1" }), row({ code: "ZZ1", name: "Teaching ZZ1" })]);
+    expect(inFile.failed[0].error).toMatch(/repeated/);
+  });
+
+  it("two teaching rows with one code are still refused", async () => {
+    const r = await save([row({ code: "T1" }), row({ code: "T1", name: "Other" })]);
+    expect(r.created).toBe(0);
+    expect(r.failed[0].error).toMatch(/repeated/);
+  });
+
+  it("turning a teaching subject non-teaching releases the lock it owned; deleting a sharer is harmless", async () => {
+    const first = (await save([row({ code: "CNS", name: "Counselling" })])).createdRows[0].subjectId;
+    expect(keys()).toHaveLength(1);
+    await svc.update({ collegeId: "c1", id: first, patch: { excludeFromTeachingLoad: true } });
+    expect(keys()).toHaveLength(0);
+    const second = (await save([nt()])).createdRows[0].subjectId;
+    await svc.remove({ collegeId: "c1", id: second });
+    expect(subjects()).toHaveLength(1);
+  });
+
+  it("turning a non-teaching subject back into a teaching one needs a free code and takes the lock", async () => {
+    const a = (await save([nt()])).createdRows[0].subjectId;
+    await save([nt()]);
+    await expect(svc.update({ collegeId: "c1", id: a, patch: { excludeFromTeachingLoad: false } })).rejects.toMatchObject({ status: 409 });
+    expect(fake.read(`${C}/subjects/${a}`)!.isNonTeachingLoad).toBe(true);
+    await svc.update({ collegeId: "c1", id: a, patch: { code: "CNS1" } });
+    await svc.update({ collegeId: "c1", id: a, patch: { excludeFromTeachingLoad: false } });
+    expect(fake.read(`${C}/subjects/${a}`)!.isNonTeachingLoad).toBeUndefined();
+    expect(keys()).toHaveLength(1);
+  });
+
+  it("a non-teaching subject can be edited onto another non-teaching code, not onto a teaching one", async () => {
+    await save([nt()]);
+    const other = (await save([nt({ code: "SPT", name: "Sports" })])).createdRows[0].subjectId;
+    await svc.update({ collegeId: "c1", id: other, patch: { code: "CNS" } });
+    expect(fake.read(`${C}/subjects/${other}`)!.code).toBe("CNS");
+    await save([row({ code: "CS201" })]);
+    await expect(svc.update({ collegeId: "c1", id: other, patch: { code: "CS201" } })).rejects.toMatchObject({ status: 409 });
+  });
+});
+
 describe("SubjectMasterService.update", () => {
   async function make(code = "CS201", name = "Data Structures") {
     const r = await svc.importMany({ collegeId: "c1", courseId: "c-cse", regulation: "R20", records: [row({ code, name })] });

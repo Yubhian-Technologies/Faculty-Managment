@@ -17,6 +17,8 @@ import { isoDateKey } from "@/lib/leave/dayCounter";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { renderHtmlToPdf, renderHtmlToPdfBlob, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { buildFacultyTimetablePdfHtml } from "@/lib/timetable/facultyTimetablePdf";
+import { fetchUpcomingSheetHtmls } from "@/lib/timetable/upcomingSheets";
+import { IncludeUpcomingDialog } from "@/components/timetable/IncludeUpcomingDialog";
 import type { Course, CourseYearTiming, DayOfWeek, Department, FacultyMember, PeriodTiming, TeachingAssignment, TimetableSlot } from "@/types";
 
 const DAYS: DayOfWeek[] = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
@@ -60,6 +62,8 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
   const [pastOf, setPastOf] = useState<FacultyRow | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [bulk, setBulk] = useState<{ kind: "pdf" | "zip"; step: string; done: number; total: number } | null>(null);
+  // The download waiting for the "include upcoming timetable?" answer.
+  const [ask, setAsk] = useState<{ kind: "single"; f: FacultyRow } | { kind: "pdf" | "zip" } | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -169,16 +173,34 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
     });
   }
 
-  async function download(f: FacultyRow) {
+  /** The person's sheets: this week's timetable (null when no classes) and, when asked, one per upcoming semester. */
+  async function sheetsFor(f: FacultyRow, shared: SharedData, weekStart: Date, includeUpcoming: boolean) {
+    const current = await buildSheetHtml(f, shared, weekStart);
+    const upcoming = includeUpcoming
+      ? await fetchUpcomingSheetHtmls({
+          facultyId: f.id as string,
+          name: displayNameFor(f, readDisplayNameSettings({ surfaces: collegeInfo?.displayNameSurfaces }), "individualTimetable", facultyDisplayName(f)),
+          department: f.department as string | undefined,
+          courses: shared.courses,
+          departments: shared.departments,
+          college: collegeInfo ?? undefined,
+        })
+      : [];
+    return { current, upcoming };
+  }
+
+  async function download(f: FacultyRow, includeUpcoming: boolean) {
     setBusyId(f.id as string);
     try {
-      const html = await buildSheetHtml(f, await loadShared(), currentWeekDates()[0]);
-      if (!html) {
-        toast({ title: "No classes this week", description: `${facultyDisplayName(f)} has no classes this week - no periods are placed, or class work has ended for their semesters.` });
+      const { current, upcoming } = await sheetsFor(f, await loadShared(), currentWeekDates()[0], includeUpcoming);
+      const htmls = [...(current ? [current] : []), ...upcoming];
+      if (htmls.length === 0) {
+        toast({ title: "No classes this week", description: `${facultyDisplayName(f)} has no classes this week - no periods are placed, or class work has ended for their semesters.${includeUpcoming ? " No upcoming semester is placed either." : ""}` });
         return;
       }
-      await renderHtmlToPdf(html, `Timetable-${safeFileName(f)}.pdf`, { fitOnePage: true });
-      toast({ title: "Timetable downloaded", description: `${facultyDisplayName(f)} - saved as PDF` });
+      if (htmls.length === 1) await renderHtmlToPdf(htmls[0], `Timetable-${safeFileName(f)}.pdf`, { fitOnePage: true });
+      else await renderMultiHtmlToPdf(htmls, `Timetable-${safeFileName(f)}.pdf`, { fitOnePage: true });
+      toast({ title: "Timetable downloaded", description: `${facultyDisplayName(f)} - saved as PDF${upcoming.length ? ` (with ${upcoming.length} upcoming)` : ""}` });
     } catch (err) {
       console.error(err);
       toast({ variant: "destructive", title: "Download failed", description: err instanceof Error ? err.message : "Unable to generate PDF" });
@@ -190,7 +212,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
   // Everyone currently listed, one sheet each: a single combined PDF (one page per person) or a ZIP of separate PDFs.
   // A person with no classes this week gets no sheet (named in the summary); one whose data can't be read is named
   // too and never stops the others.
-  async function downloadAll(kind: "pdf" | "zip") {
+  async function downloadAll(kind: "pdf" | "zip", includeUpcoming: boolean) {
     const list = rows;
     if (list.length === 0) return;
     setBulk({ kind, step: "Reading timetables", done: 0, total: list.length });
@@ -198,16 +220,19 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
       const shared = await loadShared();
       const weekStart = currentWeekDates()[0];
       let read = 0;
-      const sheets = await mapPool(list, FETCH_AT_ONCE, async (f): Promise<{ f: FacultyRow; html: string | null; failed: boolean }> => {
-        let html: string | null = null;
+      const sheets = await mapPool(list, FETCH_AT_ONCE, async (f): Promise<{ f: FacultyRow; htmls: string[]; failed: boolean }> => {
+        let htmls: string[] = [];
         let failed = false;
-        try { html = await buildSheetHtml(f, shared, weekStart); } catch (err) { console.error(err); failed = true; }
+        try {
+          const { current, upcoming } = await sheetsFor(f, shared, weekStart, includeUpcoming);
+          htmls = [...(current ? [current] : []), ...upcoming];
+        } catch (err) { console.error(err); failed = true; }
         read += 1;
         setBulk((b) => (b ? { ...b, done: read } : b));
-        return { f, html, failed };
+        return { f, htmls, failed };
       });
-      const ready = sheets.filter((s): s is { f: FacultyRow; html: string; failed: boolean } => !!s.html);
-      const noClasses = sheets.filter((s) => !s.failed && !s.html).map((s) => facultyDisplayName(s.f));
+      const ready = sheets.filter((s) => s.htmls.length > 0);
+      const noClasses = sheets.filter((s) => !s.failed && s.htmls.length === 0).map((s) => facultyDisplayName(s.f));
       const failed = sheets.filter((s) => s.failed).map((s) => facultyDisplayName(s.f));
       if (ready.length === 0) {
         toast({
@@ -222,18 +247,21 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
       const scope = (filters && department ? department : "College").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "College";
       if (kind === "pdf") {
         setBulk({ kind, step: "Building the PDF", done: 0, total: ready.length });
-        await renderMultiHtmlToPdf(ready.map((s) => s.html), `Faculty-Timetables-${scope}-${stamp}.pdf`, { fitOnePage: true });
+        await renderMultiHtmlToPdf(ready.flatMap((s) => s.htmls), `Faculty-Timetables-${scope}-${stamp}.pdf`, { fitOnePage: true });
       } else {
         const JSZip = (await import("jszip")).default;
         const zip = new JSZip();
         const used = new Set<string>();
         for (let i = 0; i < ready.length; i++) {
           setBulk({ kind, step: "Building the PDFs", done: i, total: ready.length });
-          const { f, html } = ready[i];
+          const { f, htmls } = ready[i];
           let name = `Timetable-${safeFileName(f)}`;
           if (used.has(name)) name = `${name}-${String(f.employeeId ?? f.id).replace(/[^A-Za-z0-9]+/g, "")}`;
           used.add(name);
-          zip.file(`${name}.pdf`, await renderHtmlToPdfBlob(html, { fitOnePage: true }));
+          // One PDF per sheet: the current week first, then each upcoming semester as its own file.
+          for (let k = 0; k < htmls.length; k++) {
+            zip.file(`${k === 0 ? name : `${name}-${k + 1}`}.pdf`, await renderHtmlToPdfBlob(htmls[k], { fitOnePage: true }));
+          }
         }
         const blob = await zip.generateAsync({ type: "blob" });
         const url = URL.createObjectURL(blob);
@@ -296,11 +324,11 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
         </div>
         {!isLoading && rows.length > 0 && (
           <div className="flex flex-wrap items-center gap-3">
-            <Button disabled={working} onClick={() => void downloadAll("pdf")}>
+            <Button disabled={working} onClick={() => setAsk({ kind: "pdf" })}>
               {bulk?.kind === "pdf" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
               Download all ({rows.length}) - one PDF
             </Button>
-            <Button variant="outline" disabled={working} onClick={() => void downloadAll("zip")}>
+            <Button variant="outline" disabled={working} onClick={() => setAsk({ kind: "zip" })}>
               {bulk?.kind === "zip" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileSpreadsheet className="mr-2 h-4 w-4" />}
               Download all ({rows.length}) - ZIP of PDFs
             </Button>
@@ -324,7 +352,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
                   <button
                     type="button"
                     disabled={working}
-                    onClick={() => void download(f)}
+                    onClick={() => setAsk({ kind: "single", f })}
                     className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50 disabled:opacity-60"
                   >
                     <span className="min-w-0">
@@ -343,6 +371,17 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
           </ul>
         )}
       </CardContent>
+      <IncludeUpcomingDialog
+        open={!!ask}
+        onCancel={() => setAsk(null)}
+        onConfirm={(include) => {
+          const a = ask;
+          setAsk(null);
+          if (!a) return;
+          if (a.kind === "single") void download(a.f, include);
+          else void downloadAll(a.kind, include);
+        }}
+      />
       <Dialog open={!!pastOf} onOpenChange={(o) => !o && setPastOf(null)}>
         <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
           <DialogHeader>

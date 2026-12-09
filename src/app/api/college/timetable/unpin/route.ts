@@ -71,6 +71,7 @@ export async function POST(request: Request) {
         subjectId: s.subjectId,
         subjectName: s.subjectName,
         subjectType: ctx.subjectsById.get(s.subjectId)?.type ?? "THEORY",
+        ...(ctx.subjectsById.get(s.subjectId)?.category ? { subjectCategory: ctx.subjectsById.get(s.subjectId)!.category } : {}),
         day: s.day,
         periodNumber: s.periodNumber,
         isBlockContinuation: periodsByKey.get(`${s.assignmentId}|${s.day}`)?.has(s.periodNumber - 1) ?? false,

@@ -1,3 +1,4 @@
+import { mapLimit } from "@/lib/firestore/sharedReads";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { getFacultyPeriodsForDate, type FacultyPeriodOnDate, type TimingCache } from "@/lib/timetable/currentPeriod";
@@ -114,11 +115,12 @@ export async function missedPeriods(
   const college = db.collection("colleges").doc(collegeId);
   const cache: TimingCache = new Map();
   const permDocs = (await college.collection("permissionRequests").where("uid", "==", who.uid).get()).docs;
-  const out: MissedPeriod[] = [];
-  for (const date of lateMarkDates(today, days)) {
+  // The days are looked at several at a time (they don't depend on each other) - one after another, 30 days of
+  // timetable / leave / check-in / session reads took ~10 s. The list keeps the days' order.
+  const perDay = await mapLimit(lateMarkDates(today, days), 6, async (date): Promise<MissedPeriod[]> => {
     const periods = (await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, date, cache, { semesterOnDate: date !== today, now }))
       .filter((p) => !p.unavailableReason && (date !== today || nowMinutes >= toMin(p.closeTime)));
-    if (periods.length === 0) continue;
+    if (periods.length === 0) return [];
     const [ctx, sessions] = await Promise.all([
       dayContext(db, collegeId, who.uid, date, permDocs),
       db.getAll(...periods.map((p) => college.collection("studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`))),
@@ -131,17 +133,20 @@ export async function missedPeriods(
       const gate = await checkMarkGate(db, collegeId, { uid: who.uid, role: who.role }, date, "LATE", null, now);
       if (!gate.ok) dayBlock = gate.message;
     }
+    const mine: MissedPeriod[] = [];
     periods.forEach((p, i) => {
       const s = sessions[i].exists ? (sessions[i].data() as StudentAttendanceSession) : null;
       if (s?.status === "SUBMITTED") return;
       const blocked = blockFor(p, date, today, nowMinutes, days, ctx) ?? dayBlock;
-      out.push({
+      mine.push({
         date, assignmentId: p.slot.assignmentId, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
         subjectName: p.slot.subjectName ?? "", sectionId: p.slot.sectionId ?? "", department: p.slot.department ?? "", year: p.slot.year,
         draft: !!s, ...(blocked ? { blocked } : {}),
       });
     });
-  }
+    return mine;
+  });
+  const out = perDay.flat();
   return { days, periods: out };
 }
 

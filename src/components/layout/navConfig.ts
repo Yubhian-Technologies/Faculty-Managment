@@ -132,6 +132,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   // Placement Department
   { label: "Dashboard", href: "/placement-dept", iconName: "LayoutDashboard", roles: ["PLACEMENT_DEPT"] },
+  { label: "Student Profiles", href: "/placement-dept/student-profiles", iconName: "GraduationCap", roles: ["PLACEMENT_DEPT"] },
   { label: "My Profile", href: "/placement-dept/profile", iconName: "UserCircle", roles: ["PLACEMENT_DEPT"], section: "Personal" },
   { label: "My Leave", href: "/placement-dept/leave", iconName: "CalendarClock", roles: ["PLACEMENT_DEPT"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PLACEMENT_DEPT"] },
@@ -264,9 +265,10 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Leave Register", href: "/principal/leave-history", iconName: "History", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Academics", legacyModule: "Academic Management" },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
-  { label: "Academic Calendar", href: "/principal/holiday-calendar", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
-  // Semester Start / Class-Work Start / Class-Work End / Semester End per course-year (Principal and College Admin set them).
-  { label: "Semester Changeover", href: "/principal/semester-changeover", iconName: "CalendarRange", roles: ["PRINCIPAL"], legacyModule: "Academic Management" },
+  { label: "Holidays", href: "/principal/holiday-calendar", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
+  // The academic calendar and, taken from it, each semester's Semester Start / Class-Work Start / Class-Work End / Semester End
+  // per course-year (Principal and College Admin set them).
+  { label: "Academic Calendar", href: "/principal/semester-changeover", iconName: "CalendarRange", roles: ["PRINCIPAL"], legacyModule: "Academic Management" },
   { label: "Mid Timetable", href: "/principal/mid-timetable", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   { label: "Internal Marks", href: "/principal/internal-marks", iconName: "ClipboardCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   { label: "Results Analysis", href: "/principal/results-analysis", iconName: "BarChart3", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
@@ -300,6 +302,7 @@ export const NAV_ITEMS: NavItem[] = [
   // The Principal is never named as anyone's substitute/handover, so only the Vice Principal has requests here.
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["VICE_PRINCIPAL"], movedFrom: ["Personal"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Personal"] },
+  { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "My Profile", href: "/principal/profile", iconName: "UserCircle", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Personal"] },
 
   // HOD
@@ -371,6 +374,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Holidays", href: "/hod/holidays", iconName: "CalendarDays", roles: ["HOD"] },
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["HOD"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["HOD"] },
+  { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["HOD"] },
   { label: "My Profile", href: "/hod/profile", iconName: "UserCircle", roles: ["HOD"], section: "Personal" },
 
   // College Office
@@ -419,7 +423,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Profile Completion", href: "/principal/faculty/profile-completion", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
-  { label: "Academic Calendar", href: "/principal/holiday-calendar", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Mentoring", href: "/principal/mentoring", iconName: "UserCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Student Permissions", href: "/principal/student-permissions", iconName: "ShieldCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Mid Timetable", href: "/principal/mid-timetable", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
@@ -434,6 +437,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Profile", href: "/college-office/profile", iconName: "UserCircle", roles: ["COLLEGE_OFFICE"], section: "Personal", hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "My Leave", href: "/college-office/leave", iconName: "CalendarClock", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   // Same reasoning as the Principal-side omission of this item ("The
   // Principal is never named as anyone's substitute/handover" - see the
   // comment near PRINCIPAL's own nav block): College Admin normalizes to
@@ -479,6 +483,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   // T&P
   { label: "Dashboard", href: "/t-and-p", iconName: "LayoutDashboard", roles: ["T_AND_P"] },
+  { label: "Student Profiles", href: "/t-and-p/student-profiles", iconName: "GraduationCap", roles: ["T_AND_P"] },
   { label: "Staff Attendance", href: "/t-and-p/staff-attendance", iconName: "ClipboardCheck", roles: ["T_AND_P"] },
   { label: "Import Attendance", href: "/t-and-p/attendance-import", iconName: "Upload", roles: ["T_AND_P"] },
   { label: "My Profile", href: "/t-and-p/profile", iconName: "UserCircle", roles: ["T_AND_P"], section: "Personal" },
@@ -498,6 +503,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Discovery & Innovation", href: "/r-and-d/discovery-innovation", iconName: "Lightbulb", roles: ["R_AND_D"] },
   { label: "Ph.D. Supervision", href: "/r-and-d/phd-supervision", iconName: "GraduationCap", roles: ["R_AND_D"] },
   { label: "Research Services", href: "/r-and-d/research-services", iconName: "Presentation", roles: ["R_AND_D"] },
+  { label: "R&D Coordinators", href: "/r-and-d/coordinators", iconName: "UserCog", roles: ["R_AND_D"] },
   { label: "Hackathons", href: "/r-and-d/hackathons", iconName: "Trophy", roles: ["R_AND_D"] },
   { label: "Innovations", href: "/r-and-d/innovations", iconName: "Sparkles", roles: ["R_AND_D"] },
   { label: "My Profile", href: "/r-and-d/profile", iconName: "UserCircle", roles: ["R_AND_D"], section: "Personal" },
@@ -576,6 +582,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Holidays", href: "/panel/holidays", iconName: "CalendarDays", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "My Profile", href: "/panel/profile", iconName: "UserCircle", roles: ["PANEL_MEMBER"], section: "Personal" },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PANEL_MEMBER"] },
+  { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["PANEL_MEMBER"] },
 
   // Accounts
   { label: "Dashboard", href: "/accounts", iconName: "LayoutDashboard", roles: ["ACCOUNTS"] },
@@ -663,6 +670,13 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Leave", href: "/theatre-admin/leave", iconName: "CalendarClock", roles: ["THEATRE_ADMIN"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["THEATRE_ADMIN"] },
   { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["THEATRE_ADMIN"] },
+  // Visitor Pass Admin: the gate desk (lib/visitorPasses).
+  { label: "Dashboard", href: "/visitor-desk", iconName: "LayoutDashboard", roles: ["VISITOR_PASS_ADMIN"] },
+  { label: "Scan Pass", href: "/visitor-desk/scan", iconName: "QrCode", roles: ["VISITOR_PASS_ADMIN"], section: "Gate" },
+  { label: "New Walk-in", href: "/visitor-desk/walk-in", iconName: "UserPlus", roles: ["VISITOR_PASS_ADMIN"] },
+  { label: "Inside Now", href: "/visitor-desk/inside", iconName: "Users", roles: ["VISITOR_PASS_ADMIN"] },
+  { label: "Today's Register", href: "/visitor-desk/register", iconName: "ClipboardList", roles: ["VISITOR_PASS_ADMIN"] },
+  { label: "My Profile", href: "/visitor-desk/profile", iconName: "UserCircle", roles: ["VISITOR_PASS_ADMIN"], section: "Personal" },
   // Scholarship Cell (location, lib/fees): Category A students' FR / NFR and the government's fee reimbursement money.
   { label: "FR / NFR Students", href: "/scholarship", iconName: "GraduationCap", roles: ["SCHOLARSHIP_CELL"], section: "Scholarship" },
   { label: "Government Receipts", href: "/scholarship/receipts", iconName: "IndianRupee", roles: ["SCHOLARSHIP_CELL"] },
@@ -1320,7 +1334,14 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: "Requests", href: "/hr/vacancies", iconName: "ClipboardList", roles: ["HR"] },
     { label: "Profile", href: "/hr/profile", iconName: "UserCircle", roles: ["HR"] },
   ],
+  VISITOR_PASS_ADMIN: [
+    { label: "Home", href: "/visitor-desk", iconName: "LayoutDashboard", roles: ["VISITOR_PASS_ADMIN"] },
+    { label: "Scan", href: "/visitor-desk/scan", iconName: "QrCode", roles: ["VISITOR_PASS_ADMIN"] },
+    { label: "Walk-in", href: "/visitor-desk/walk-in", iconName: "UserPlus", roles: ["VISITOR_PASS_ADMIN"] },
+    { label: "Inside", href: "/visitor-desk/inside", iconName: "Users", roles: ["VISITOR_PASS_ADMIN"] },
+  ],
   THEATRE_ADMIN: [
+
     { label: "Home", href: "/theatre-admin", iconName: "LayoutDashboard", roles: ["THEATRE_ADMIN"] },
     { label: "Shows", href: "/theatre-admin/shows", iconName: "CalendarCheck", roles: ["THEATRE_ADMIN"] },
     { label: "Scan", href: "/theatre-admin/scan", iconName: "QrCode", roles: ["THEATRE_ADMIN"] },

@@ -280,14 +280,14 @@ export default function FacultyAttendancePage() {
                       )}
                     </div>
 
-                    <div className="text-right shrink-0">
+                    <div className="min-w-0 max-w-[55%] text-right">
                       {rec.checkIn || rec.checkOut ? (
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-xs text-muted-foreground whitespace-nowrap">
                           {rec.checkIn ?? "—"} – {rec.checkOut ?? "—"}
                         </p>
                       ) : null}
                       {rec.remarks ? (
-                        <p className="text-xs text-muted-foreground italic mt-0.5">
+                        <p className="text-xs text-muted-foreground italic mt-0.5 break-words">
                           {rec.remarks}
                         </p>
                       ) : null}

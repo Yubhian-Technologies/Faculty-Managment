@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import type { Location } from "@/types";
+import { LocationVisitorGatesCard } from "@/components/visitorPasses/SettingsCards";
 
 export default function AdministrationSettingsPage() {
   const [location, setLocation] = useState<Location | null>(null);
@@ -103,6 +104,7 @@ export default function AdministrationSettingsPage() {
           </CardContent>
         )}
       </Card>
+      <LocationVisitorGatesCard />
     </div>
   );
 }

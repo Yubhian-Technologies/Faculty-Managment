@@ -1,3 +1,4 @@
+import { loadSectionBroughtForward, withBfTotals, type BfRecord } from "@/lib/studentAttendance/broughtForward";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istDayOfWeek, istTimeHHMM } from "@/lib/attendance/istTime";
 import { scopedSections, type ScopedSection } from "@/lib/dashboard/hodDashboardServer";
@@ -174,6 +175,8 @@ async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: Coll
 type SectionDay = {
   sec: ScopedSection; indexed: ReturnType<typeof indexDashSessions>; list: DashSession[];
   roster: (StudentRecord & { id: string })[]; semesterFrom: string; current: number | null;
+  /** Brought-forward attendance of the section's students (lib/studentAttendance/broughtForward.ts). */
+  bf: Map<string, BfRecord[]>;
 };
 
 /**
@@ -211,7 +214,8 @@ async function eachSection(db: Db, collegeId: string, w: { onDate: string; to: s
         .filter((r) => (!w.semesterOnly || current == null || matchesCurrentSemester(r.semester, current)) && sessionInAcademicYear(r, window ?? null))
         .map((r) => ({ sectionId: sec.id, date: r.date, periodNumber: r.periodNumber, subjectId: r.subjectId, subjectName: r.subjectName, entries: (r.entries ?? []).map((e) => ({ studentId: e.studentId, status: e.status ?? null })), semester: r.semester ?? null } as DashSession & { semester: number | null }));
       if (!list.length) return;
-      fn({ sec, indexed: indexDashSessions(list), list, roster: roster as (StudentRecord & { id: string })[], semesterFrom, current });
+      const bf = await loadSectionBroughtForward(db, collegeId, sec.id);
+      fn({ sec, indexed: indexDashSessions(list), list, roster: roster as (StudentRecord & { id: string })[], semesterFrom, current, bf });
     }));
   }
 }
@@ -224,10 +228,10 @@ async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: College
   const planned: Planned[] = [];
   let noNumber = 0, students = 0;
   const work: Promise<void>[] = [];
-  await eachSection(db, collegeId, { onDate: today, to: today, semesterOnly: true, audience: s.LOW_ATTENDANCE.audience }, ({ sec, indexed, roster, semesterFrom }) => {
+  await eachSection(db, collegeId, { onDate: today, to: today, semesterOnly: true, audience: s.LOW_ATTENDANCE.audience }, ({ sec, indexed, roster, semesterFrom, bf }) => {
     for (const stu of roster) {
       if (SKIP_STATUS.has(String(stu.status))) continue;
-      const f = studentFigures(indexed, stu.id, semesterFrom, today, effectiveJoiningDate(stu));
+      const f = withBfTotals(studentFigures(indexed, stu.id, semesterFrom, today, effectiveJoiningDate(stu)), bf.get(stu.id), { from: semesterFrom, to: today });
       if (f.pct == null || f.pct >= threshold) continue;
       students += 1;
       const to = recipientNumbers(stu as ContactFields, s.recipients);
@@ -302,15 +306,15 @@ async function planMonthly(db: Db, collegeId: string, t: TemplateSetting, s: Col
   const planned: Planned[] = [];
   let noNumber = 0, students = 0;
   const work: Promise<void>[] = [];
-  await eachSection(db, collegeId, { onDate: month.to, to: month.to, from: (semFrom) => (semFrom < month.from ? semFrom : month.from), audience: s.MONTHLY_STATEMENT.audience }, ({ sec, list, roster, semesterFrom, current }) => {
+  await eachSection(db, collegeId, { onDate: month.to, to: month.to, from: (semFrom) => (semFrom < month.from ? semFrom : month.from), audience: s.MONTHLY_STATEMENT.audience }, ({ sec, list, roster, semesterFrom, current, bf }) => {
     const all = indexDashSessions(list);
     const semOnly = indexDashSessions(list.filter((x) => current == null || matchesCurrentSemester((x as DashSession & { semester?: number | null }).semester ?? null, current)));
     for (const stu of roster) {
       if (SKIP_STATUS.has(String(stu.status))) continue;
       const doj = effectiveJoiningDate(stu);
-      const m = studentFigures(all, stu.id, month.from, month.to, doj);
+      const m = withBfTotals(studentFigures(all, stu.id, month.from, month.to, doj), bf.get(stu.id), month);
       if (!m.held) continue;
-      const sem = studentFigures(semOnly, stu.id, semesterFrom, month.to, doj);
+      const sem = withBfTotals(studentFigures(semOnly, stu.id, semesterFrom, month.to, doj), bf.get(stu.id), { from: semesterFrom, to: month.to });
       students += 1;
       const to = recipientNumbers(stu as ContactFields, s.recipients);
       if (!to.length) { noNumber += 1; continue; }

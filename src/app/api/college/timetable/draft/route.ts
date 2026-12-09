@@ -382,6 +382,7 @@ export async function PATCH(request: Request) {
               ...(e.midScope != null ? { midScope: e.midScope } : {}),
               assignmentId: a!.id, facultyId: a!.facultyId, facultyName: a!.facultyName,
               subjectId: a!.subjectId, subjectName: a!.subjectName || orig.subjectName, subjectType: orig.subjectType,
+              ...(orig.subjectCategory ? { subjectCategory: orig.subjectCategory } : {}),
               day: c.day as DayOfWeek, periodNumber: c.period, isBlockContinuation: Boolean(orig.isBlockContinuation),
             }];
           }
@@ -472,6 +473,7 @@ export async function PATCH(request: Request) {
           subjectId: assignment.subjectId,
           subjectName: assignment.subjectName || subject?.name || "",
           subjectType,
+          ...(subject?.category ? { subjectCategory: subject.category } : {}),
           day: toDay as DayOfWeek,
           periodNumber: placeAt + i,
           isBlockContinuation: i > 0,
