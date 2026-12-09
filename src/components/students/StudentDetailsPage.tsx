@@ -1,5 +1,6 @@
 "use client";
 
+import { DownloadProfileButton } from "@/components/studentProfile/DownloadProfileButton";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, GraduationCap, Pencil, UserX, AlertCircle } from "lucide-react";
@@ -14,7 +15,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { StudentFormDialog } from "@/components/students/StudentFormDialog";
 import { StudentLifecycleActions } from "@/components/students/StudentLifecycleActions";
 import { DETAIL_ROSTER_FIELDS, ROSTER_DETAIL_GROUPS, rosterFieldDisplay, type RosterField } from "@/lib/students/rosterFields";
-import { formatDate } from "@/lib/utils";
+import { formatDate, dmy } from "@/lib/utils";
 import { toast } from "@/hooks/useToast";
 import type { StudentRecord } from "@/types";
 import { FACT_GRID_COLS_3, FACT_GRID_COLS_4 } from "@/components/shared/factGrid";
@@ -37,6 +38,8 @@ interface StudentDetailsPageProps {
   // Shows the Detain / Discontinue actions (HOD, College Office, Principal); `canReinstate` adds Reinstate (Principal).
   lifecycle?: boolean;
   canReinstate?: boolean;
+  /** The Student Profile PDF button (HOD, Principal / VP, College Admin - the server re-checks). */
+  downloadProfile?: boolean;
 }
 
 const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive"> = {
@@ -73,12 +76,15 @@ function ordinalYear(year: number) {
 // "N/A", no blank label). A real "No" (yesno fields already resolve to the
 // string "No" via rosterFieldDisplay) or "0" is a non-empty string, so it's
 // shown like any other real value.
+// Dates read DD/MM/YYYY: a stored "2026-08-30" is shown as 30/08/2026, and the form's "(YYYY-MM-DD)" hint is dropped
+// from the label.
 function Fact({ label, value }: { label: string; value: string | undefined }) {
   if (!value) return null;
+  const shown = /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? dmy(value.trim()) : value;
   return (
     <div className="min-w-0">
-      <p className="text-xs text-muted-foreground break-words">{label}</p>
-      <p className="text-sm font-medium break-words">{value}</p>
+      <p className="text-xs text-muted-foreground break-words">{label.replace(/\s*\((YYYY-MM-DD|DD\/MM\/YYYY)\)\s*$/i, "")}</p>
+      <p className="text-sm font-medium break-words">{shown}</p>
     </div>
   );
 }
@@ -149,7 +155,7 @@ function GraduationCard({ student }: { student: StudentRecord }) {
 // canonical read-only student profile: every role's students list, section
 // roster, and graduated-students view routes here instead of its own dialog,
 // so there's exactly one place this layout is defined.
-export function StudentDetailsPage({ studentId, backHref, editable = false, lifecycle = false, canReinstate = false }: StudentDetailsPageProps) {
+export function StudentDetailsPage({ studentId, backHref, editable = false, lifecycle = false, canReinstate = false, downloadProfile = false }: StudentDetailsPageProps) {
   const router = useRouter();
   const [student, setStudent] = useState<StudentRecord | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -240,6 +246,7 @@ export function StudentDetailsPage({ studentId, backHref, editable = false, life
   const headerActions = (
     <div className="flex items-center gap-2">
       {backButton}
+      {downloadProfile && <DownloadProfileButton studentId={student.id} size="default" />}
       {editable && (
         <Button onClick={() => setEditOpen(true)}>
           <Pencil className="h-4 w-4 mr-2" />Edit
@@ -262,9 +269,10 @@ export function StudentDetailsPage({ studentId, backHref, editable = false, life
                 targetId={student.id}
                 onUploaded={(url) => void savePhoto(url)}
                 onDeleted={() => void savePhoto("")}
+                shape="portrait"
               />
             ) : (
-              <Avatar name={student.name} photoUrl={student.profilePhotoUrl} size="lg" />
+              <Avatar name={student.name} photoUrl={student.profilePhotoUrl} size="lg" shape="portrait" />
             )}
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={STATUS_VARIANT[student.status] ?? "secondary"}>{STATUS_LABEL[student.status] ?? student.status}</Badge>
