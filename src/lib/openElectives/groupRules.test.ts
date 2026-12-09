@@ -21,6 +21,12 @@ describe("groupSubjectsError", () => {
     expect(groupSubjectsError([oec("a")], ["a"], pec)).toMatch(/Professional Elective/);
     expect(groupSubjectsError([oec("a", { category: "PEC" })], ["a"], scope)).toMatch(/Open Elective/);
   });
+  it("matches the Subjects list: a subject filed through the course's Course doc, with no catalogId or regulation of its own", () => {
+    const legacy = { id: "a", courseId: "crs1", category: "OEC" };
+    expect(groupSubjectsError([legacy], ["a"], { ...scope, courseIds: ["crs1", "crs2"] })).toBeNull();
+    expect(groupSubjectsError([legacy], ["a"], { ...scope, courseIds: ["other"] })).toMatch(/course and regulation/);
+    expect(groupSubjectsError([legacy], ["a"], scope)).toMatch(/course and regulation/);
+  });
   it("allows a subject already in this same group", () => {
     expect(groupSubjectsError([oec("a", { openElectiveGroupId: "g1" })], ["a"], scope, "g1")).toBeNull();
   });

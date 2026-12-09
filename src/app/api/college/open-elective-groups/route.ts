@@ -19,6 +19,12 @@ async function loadSubjects(collegeId: string, ids: string[]): Promise<GroupSubj
   return snaps.filter((s) => s.exists).map((s) => ({ id: s.id, ...(s.data() as Omit<GroupSubject, "id">) }));
 }
 
+/** Every department's Course doc of a catalog course - the same set the Subjects list reads subjects through. */
+async function courseIdsOf(collegeId: string, catalogId: string): Promise<string[]> {
+  const snap = await getAdminDb().collection("colleges").doc(collegeId).collection("courses").where("catalogId", "==", catalogId).get();
+  return snap.docs.map((d) => d.id);
+}
+
 /** subjectId -> group id for every group of the college (so "already in another group" needs no subject write). */
 async function groupOfSubject(collegeId: string): Promise<Map<string, string>> {
   const snap = await groups(collegeId).get();
@@ -50,11 +56,11 @@ export async function POST(request: Request) {
     if (!catalogId || !regulation) return NextResponse.json({ error: "Select a course and regulation." }, { status: 400 });
     const subjectIds = Array.isArray(body.subjectIds) ? body.subjectIds.map(String) : [];
 
-    const [subjects, taken] = await Promise.all([loadSubjects(session.collegeId, subjectIds), groupOfSubject(session.collegeId)]);
+    const [subjects, taken, courseIds] = await Promise.all([loadSubjects(session.collegeId, subjectIds), groupOfSubject(session.collegeId), courseIdsOf(session.collegeId, catalogId)]);
     const error = groupSubjectsError(
       subjects.map((s) => ({ ...s, openElectiveGroupId: taken.get(s.id) })),
       subjectIds,
-      { catalogId, regulation, category },
+      { catalogId, regulation, category, courseIds },
     );
     if (error) return NextResponse.json({ error }, { status: 400 });
 
@@ -85,11 +91,11 @@ export async function PATCH(request: Request) {
     }
     if (body.subjectIds !== undefined) {
       const subjectIds = Array.isArray(body.subjectIds) ? body.subjectIds.map(String) : [];
-      const [subjects, taken] = await Promise.all([loadSubjects(session.collegeId, subjectIds), groupOfSubject(session.collegeId)]);
+      const [subjects, taken, courseIds] = await Promise.all([loadSubjects(session.collegeId, subjectIds), groupOfSubject(session.collegeId), courseIdsOf(session.collegeId, group.catalogId)]);
       const error = groupSubjectsError(
         subjects.map((s) => ({ ...s, openElectiveGroupId: taken.get(s.id) })),
         subjectIds,
-        group,
+        { ...group, courseIds },
         snap.id,
       );
       if (error) return NextResponse.json({ error }, { status: 400 });

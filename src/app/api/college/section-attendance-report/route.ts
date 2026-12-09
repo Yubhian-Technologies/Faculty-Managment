@@ -380,7 +380,7 @@ export async function GET(request: Request) {
           const bySubject: Record<string, Cell & { alt?: Cell & { mode: HeldDenominatorMode } }> = {};
           const joinedOn = effectiveJoiningDate(stu);
           const tallies = tallyStudentBySubject(indexedInRange, stu.id, joinedOn);
-          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, joinedOn });
+          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, joinedOn, studentId: stu.id });
           let aHeld = 0, aAttend = 0;
           for (const sub of subjects) {
             const { main, alt } = denominatorNumbers(tallies.get(sub.subjectId), owed?.get(sub.subjectId) ?? 0, denominator);
@@ -521,7 +521,7 @@ export async function GET(request: Request) {
           const bySubject: Record<string, Cell & { alt?: Cell & { mode: HeldDenominatorMode } }> = {};
           const joinedOn = effectiveJoiningDate(stu);
           const tallies = tallyStudentBySubject(indexedRange, stu.id, joinedOn);
-          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, joinedOn });
+          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, joinedOn, studentId: stu.id });
           for (const s of subjects) {
             const { main, alt } = denominatorNumbers(tallies.get(s.subjectId), owed?.get(s.subjectId) ?? 0, denominator);
             bySubject[s.subjectId] = { ...main, ...(compare ? { alt } : {}) };

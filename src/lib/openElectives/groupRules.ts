@@ -14,6 +14,7 @@ export function groupCategory(value: unknown): ElectiveCategory {
 export interface GroupSubject {
   id: string;
   catalogId?: string;
+  courseId?: string;
   regulation?: string;
   category?: string;
   /** Group this subject already belongs to, if any. */
@@ -24,7 +25,7 @@ export interface GroupSubject {
 export function groupSubjectsError(
   subjects: GroupSubject[],
   wantedIds: string[],
-  scope: { catalogId: string; regulation: string; category?: ElectiveCategory },
+  scope: { catalogId: string; regulation: string; category?: ElectiveCategory; courseIds?: string[] },
   groupId?: string,
 ): string | null {
   if (wantedIds.length === 0) return "Select at least one subject.";
@@ -34,7 +35,10 @@ export function groupSubjectsError(
     if (!s) return "Subject not found. It may have been deleted.";
     const cat = groupCategory(scope.category);
     if (s.category !== cat) return `Only subjects with the ${ELECTIVE_LABELS[cat]} (${cat}) category can be added.`;
-    if (s.catalogId !== scope.catalogId || s.regulation !== scope.regulation)
+    // Same reading as the Subjects list: a subject belongs to the course through its own catalogId or through any
+    // department's Course doc of that catalog entry, and one with no regulation set matches any regulation.
+    const inCourse = s.catalogId === scope.catalogId || (!!s.courseId && !!scope.courseIds?.includes(s.courseId));
+    if (!inCourse || (!!s.regulation && s.regulation !== scope.regulation))
       return "Every subject must belong to the group's course and regulation.";
     if (s.openElectiveGroupId && s.openElectiveGroupId !== groupId)
       return "A subject is already in another elective group.";

@@ -33,6 +33,25 @@ export async function enrolledStudentIds(
   return new Set(snap.docs.map((d) => d.get("studentId") as string));
 }
 
+/** Electives among `subjectIds`, with who is enrolled in each this academic year (null when none is an elective). */
+export async function loadElectiveEnrollments(
+  db: Firestore, collegeId: string, q: { subjectIds: string[]; academicYear: string },
+): Promise<{ subjects: Set<string>; enrolled: Map<string, Set<string>> } | null> {
+  const groups = await groupOfSubject(db, collegeId);
+  const electives = [...new Set(q.subjectIds)].filter((id) => groups.has(id));
+  if (electives.length === 0) return null;
+  const col = db.collection("colleges").doc(collegeId).collection("openElectiveEnrollments");
+  const enrolled = new Map<string, Set<string>>();
+  for (let i = 0; i < electives.length; i += 30) {
+    const snap = await col.where("academicYear", "==", q.academicYear).where("subjectId", "in", electives.slice(i, i + 30)).get();
+    for (const d of snap.docs) {
+      const studentId = d.get("studentId") as string;
+      enrolled.set(studentId, (enrolled.get(studentId) ?? new Set()).add(d.get("subjectId") as string));
+    }
+  }
+  return { subjects: new Set(electives), enrolled };
+}
+
 /** Keeps the enrolled students; `enrolled` null (not an elective) keeps everyone. */
 export function onlyEnrolled<T extends { id: string }>(students: T[], enrolled: Set<string> | null): T[] {
   return enrolled ? students.filter((s) => enrolled.has(s.id)) : students;
