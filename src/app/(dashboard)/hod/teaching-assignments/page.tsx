@@ -657,9 +657,13 @@ const effectiveSemester = semesterOptions.length === 0
   // college/faculty-assignment-requests/route.ts POST).
   const pendingRequestKeys = useMemo(
     () => new Set(
-      assignmentRequests.filter((r) => r.status === "PENDING").map((r) => `${r.sectionId}_${r.subjectId}`)
+      // Only this semester's requests: the same subject asked of another department for a different semester
+      // of this department is a separate matter (a request made before semesters were recorded counts for all).
+      assignmentRequests
+        .filter((r) => r.status === "PENDING" && matchesCurrentSemester(r.timetableSemester, effectiveSemester))
+        .map((r) => `${r.sectionId}_${r.subjectId}`)
     ),
-    [assignmentRequests]
+    [assignmentRequests, effectiveSemester]
   );
 
   // Which department(s) a subject was actually mapped to for this semester
@@ -905,6 +909,7 @@ const effectiveSemester = semesterOptions.length === 0
           sectionId: assignForm.sectionId,
           subjectId: assignForm.subjectId,
           targetDepartmentIds: requestTargetIds,
+          ...(effectiveSemester != null ? { timetableSemester: effectiveSemester } : {}),
         }),
       });
       const json = await res.json() as { error?: string; created?: { departmentName: string }[]; skipped?: { departmentName: string; reason: string }[] };
@@ -937,7 +942,7 @@ const effectiveSemester = semesterOptions.length === 0
   // Takes back one request sent to another department, so its "requested"
   // badge goes back to "unstaffed" and the subject can be assigned directly.
   async function handleCancelRequest(sectionId: string, subjectId: string) {
-    const req = assignmentRequests.find((r) => r.sectionId === sectionId && r.subjectId === subjectId && r.status === "PENDING");
+    const req = assignmentRequests.find((r) => r.sectionId === sectionId && r.subjectId === subjectId && r.status === "PENDING" && matchesCurrentSemester(r.timetableSemester, effectiveSemester));
     if (!req) return;
     try {
       const res = await fetch(`/api/college/faculty-assignment-requests?id=${encodeURIComponent(req.id)}`, { method: "DELETE" });
@@ -1463,7 +1468,8 @@ const effectiveSemester = semesterOptions.length === 0
                       ) : requestableDepartments.map((d) => {
                         const parentName = d.parentDepartmentId ? departments.find((p) => p.id === d.parentDepartmentId)?.name : null;
                         const alreadyAsked = assignmentRequests.some((r) =>
-                          r.status === "PENDING" && r.sectionId === assignForm.sectionId && r.subjectId === assignForm.subjectId && r.targetDepartmentId === d.id);
+                          r.status === "PENDING" && r.sectionId === assignForm.sectionId && r.subjectId === assignForm.subjectId && r.targetDepartmentId === d.id
+                          && matchesCurrentSemester(r.timetableSemester, effectiveSemester));
                         return (
                           <label key={d.id} className={`flex items-center gap-2 rounded px-1 py-0.5 text-sm ${alreadyAsked ? "opacity-60" : "cursor-pointer hover:bg-muted/50"}`}>
                             <Checkbox
