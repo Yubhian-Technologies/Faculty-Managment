@@ -503,6 +503,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Discovery & Innovation", href: "/r-and-d/discovery-innovation", iconName: "Lightbulb", roles: ["R_AND_D"] },
   { label: "Ph.D. Supervision", href: "/r-and-d/phd-supervision", iconName: "GraduationCap", roles: ["R_AND_D"] },
   { label: "Research Services", href: "/r-and-d/research-services", iconName: "Presentation", roles: ["R_AND_D"] },
+  { label: "R&D Coordinators", href: "/r-and-d/coordinators", iconName: "UserCog", roles: ["R_AND_D"] },
   { label: "Hackathons", href: "/r-and-d/hackathons", iconName: "Trophy", roles: ["R_AND_D"] },
   { label: "Innovations", href: "/r-and-d/innovations", iconName: "Sparkles", roles: ["R_AND_D"] },
   { label: "My Profile", href: "/r-and-d/profile", iconName: "UserCircle", roles: ["R_AND_D"], section: "Personal" },

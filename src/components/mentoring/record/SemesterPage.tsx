@@ -182,7 +182,7 @@ function Sheet({ api, sheet, stale, onOpenMeetings, readOnly }: { api: string; s
             <span><strong>{src.label}.</strong> <span className="text-muted-foreground">{sheet.subjectsNote}</span></span>
           </p>
           {!sheet.mids.mid1 && !sheet.mids.mid2 && sheet.subjects.length > 0 && (
-            <p className="mt-1 text-xs text-muted-foreground">Mid 1 and Mid 2 attendance appear once the Exam Cell publishes the Mid examination dates for this semester. Mid marks appear once the Exam Cell freezes them; internal marks come from the Exam Cell's internal marks setup.</p>
+            <p className="mt-1 text-xs text-muted-foreground">Mid 1 and Mid 2 attendance appear once the Exam Cell publishes the Mid examination dates for this semester. Mid marks appear once the Exam Cell freezes them; internal marks come from the Exam Cell&apos;s internal marks setup.</p>
           )}
         </CardContent>
       </Card>

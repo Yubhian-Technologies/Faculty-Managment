@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, FlaskConical, Plus, Pencil, Trash2, Upload, Check, X } from "lucide-react";
+import { AlertTriangle, Eye, FlaskConical, Plus, Pencil, Trash2, Upload, Check, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { researchRecordHref } from "@/lib/research/modules";
@@ -80,6 +80,27 @@ export default function RAndDPublicationsPage() {
     () => publications.filter((p) => !p.status || p.status === "APPROVED"),
     [publications],
   );
+  // A DOI / ISBN / ISSN repeated on the same profile, or the same paper on
+  // another profile in the college - added by the API to every listed record,
+  // old ones included. Shown, never acted on.
+  const titleColumn: Column<PublicationRow> = {
+    key: "title",
+    header: "Title",
+    render: (row) => {
+      const warnings = row.repeatWarnings;
+      return (
+        <div className="space-y-1">
+          <p>{row.title}</p>
+          {warnings && (
+            <div className="flex items-start gap-1 text-xs text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+              <div>{warnings.map((w) => <p key={w}>{w}</p>)}</div>
+            </div>
+          )}
+        </div>
+      );
+    },
+  };
 
   async function handleDelete(pub: PublicationRow) {
     setDeleting(true);
@@ -158,7 +179,7 @@ export default function RAndDPublicationsPage() {
         </div>
       ),
     },
-    { key: "title", header: "Title" },
+    titleColumn,
     { key: "journalOrConference", header: "Journal / Conference", hideOnMobile: true },
     { key: "publicationYear", header: "Year" },
     {
@@ -206,7 +227,7 @@ export default function RAndDPublicationsPage() {
         </div>
       ),
     },
-    { key: "title", header: "Title" },
+    titleColumn,
     { key: "journalOrConference", header: "Journal / Conference", hideOnMobile: true },
     { key: "publicationYear", header: "Year" },
     {
