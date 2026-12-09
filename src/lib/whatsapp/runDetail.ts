@@ -34,11 +34,11 @@ export async function messagesByStudent(runRef: DocumentReference, studentIds: s
   const out = new Map<string, StudentMessage[]>();
   const add = (m: RunMessage) => {
     const list = out.get(m.studentId) ?? [];
-    list.push({ to: maskNumber(m.to), status: m.status, error: m.status === "FAILED" ? m.errorMessage ?? m.errorCode ?? null : null, at: m.updatedAt ?? null });
+    list.push({ to: maskNumber(m.to), status: m.status, error: m.status === "FAILED" ? m.errorMessage ?? m.errorCode ?? null : null, at: m.sentAt ?? null });
     out.set(m.studentId, list);
   };
   if (studentIds === null) {
-    const snap = await messagesCol(runRef).select("studentId", "to", "status", "errorMessage", "errorCode", "updatedAt").get();
+    const snap = await messagesCol(runRef).select("studentId", "to", "status", "errorMessage", "errorCode", "sentAt").get();
     for (const d of snap.docs) add(d.data() as RunMessage);
     return out;
   }
