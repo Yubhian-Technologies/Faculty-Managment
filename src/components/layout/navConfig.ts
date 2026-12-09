@@ -262,9 +262,10 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Leave Register", href: "/principal/leave-history", iconName: "History", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Academics", legacyModule: "Academic Management" },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
-  { label: "Academic Calendar", href: "/principal/holiday-calendar", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
-  // Semester Start / Class-Work Start / Class-Work End / Semester End per course-year (Principal and College Admin set them).
-  { label: "Semester Changeover", href: "/principal/semester-changeover", iconName: "CalendarRange", roles: ["PRINCIPAL"], legacyModule: "Academic Management" },
+  { label: "Holidays", href: "/principal/holiday-calendar", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
+  // The academic calendar and, taken from it, each semester's Semester Start / Class-Work Start / Class-Work End / Semester End
+  // per course-year (Principal and College Admin set them).
+  { label: "Academic Calendar", href: "/principal/semester-changeover", iconName: "CalendarRange", roles: ["PRINCIPAL"], legacyModule: "Academic Management" },
   { label: "Mid Timetable", href: "/principal/mid-timetable", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   { label: "Internal Marks", href: "/principal/internal-marks", iconName: "ClipboardCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   { label: "Results Analysis", href: "/principal/results-analysis", iconName: "BarChart3", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
@@ -417,7 +418,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Profile Completion", href: "/principal/faculty/profile-completion", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
-  { label: "Academic Calendar", href: "/principal/holiday-calendar", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Mentoring", href: "/principal/mentoring", iconName: "UserCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Student Permissions", href: "/principal/student-permissions", iconName: "ShieldCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Mid Timetable", href: "/principal/mid-timetable", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
