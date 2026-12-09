@@ -1,4 +1,5 @@
 import { normalizeSubjectCode, normalizeSubjectName } from "./subjectIdentity";
+import { isNonTeachingSubject } from "./nonTeaching";
 
 // The Academics data-health check: problems in the curriculum that nobody has noticed yet. Pure, so
 // the route that reads Firestore and the tests share one rulebook.
@@ -20,7 +21,7 @@ export interface HealthInput {
   courses: { id: string; name: string; departmentName?: string; catalogId?: string; durationYears?: number; isActive?: boolean }[];
   /** courseId -> years that have at least one semester configured. */
   yearsWithSemesters: Map<string, Set<number>>;
-  subjects: { id: string; code?: string; name?: string; courseId?: string; catalogId?: string; regulation?: string; isActive?: boolean }[];
+  subjects: { id: string; code?: string; name?: string; courseId?: string; catalogId?: string; regulation?: string; isActive?: boolean; type?: string; isNonTeachingLoad?: boolean }[];
   instances: { id: string; subjectId: string; subjectCode?: string; subjectName?: string; regulation?: string; isActive?: boolean }[];
 }
 
@@ -62,7 +63,14 @@ export function computeAcademicsHealth(input: HealthInput): HealthIssue[] {
     const regulation = key.slice(key.indexOf("|") + 1);
     const scan = (code: keyof typeof dupes, value: (s: (typeof list)[number]) => string, label: (v: string) => string) => {
       const seen = new Map<string, string[]>();
-      for (const s of list) { const v = value(s); if (v) seen.set(v, [...(seen.get(v) ?? []), s.code ?? s.id]); }
+      // Non-teaching subjects may share a code (and so a name) with each other (nonTeaching.ts): a repeat only
+      // counts when at least one of the subjects holding it is a teaching subject.
+      const holders = new Map<string, { code: string; nonTeaching: boolean }[]>();
+      for (const s of list) { const v = value(s); if (v) holders.set(v, [...(holders.get(v) ?? []), { code: s.code ?? s.id, nonTeaching: isNonTeachingSubject(s) }]); }
+      for (const [v, hs] of holders) {
+        if (hs.every((h) => h.nonTeaching)) continue;
+        seen.set(v, hs.map((h) => h.code));
+      }
       for (const [v, codes] of seen) if (codes.length > 1) dupes[code].push(`${label(v)} · ${regulation}: ${codes.join(", ")}`);
     };
     scan("DUPLICATE_CODE", (s) => normalizeSubjectCode(s.code), (v) => `Code ${v}`);

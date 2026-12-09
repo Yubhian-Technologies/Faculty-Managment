@@ -40,6 +40,9 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
   const [today] = useState(() => toIstLocalInput(Date.now()).slice(0, 10));
   const minStart = initialStart && initialStart.slice(0, 10) < today ? initialStart.slice(0, 10) : today;
   const overnight = !!startTime && !!endTime && endTime <= startTime;
+  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const durationMin = startTime && endTime ? (toMin(endTime) - toMin(startTime) + 1440) % 1440 : 0;
+  const tooLong = durationMin > 8 * 60;
   const startsAt = date && startTime ? `${date}T${startTime}` : "";
   const endsAt = date && endTime && startTime ? `${overnight ? nextDay(date) : date}T${endTime}` : "";
   // Entry and cancellation are set as hours and minutes BEFORE the show starts (e.g. 1 hr 45 min).
@@ -54,7 +57,7 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
   const [entryM, setEntryM] = useState(entry0.m);
   const [cancelH, setCancelH] = useState(cancel0.h);
   const [cancelM, setCancelM] = useState(cancel0.m);
-  const food0 = splitBefore(show?.foodOpensAtMs);
+  const food0 = show?.foodAvailable === false ? { h: "", m: "" } : splitBefore(show?.foodOpensAtMs);
   const [foodH, setFoodH] = useState(food0.h);
   const [foodM, setFoodM] = useState(food0.m);
   const beforeMins = (h: string, m: string) => (h === "" && m === "" ? null : Number(h || 0) * 60 + Number(m || 0));
@@ -96,6 +99,7 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
     if (wrongSeats.length > 0) { toast({ variant: "destructive", title: noSuchSeatMessage(wrongSeats) }); return; }
     // The server checks these again; this just answers before the round trip.
     const changed = !show || startsAt !== initialStart || endsAt !== initialEnd;
+    if (tooLong) { toast({ variant: "destructive", title: "A show can run for 8 hours at most. Check the AM or PM of the end time." }); return; }
     if (!startsAt || !endsAt) { toast({ variant: "destructive", title: "Enter the show start and end date and time." }); return; }
     if (changed && startsAt <= istNow()) { toast({ variant: "destructive", title: "The show must start in the future. Past dates and times cannot be used." }); return; }
     if (!movieName.trim()) { toast({ variant: "destructive", title: "Enter the movie name." }); return; }
@@ -105,14 +109,15 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
     const bad = (n: number | null) => n == null || !Number.isInteger(n) || n < 0 || n > MAX_BEFORE_MIN;
     if (bad(entryMins) || Number(entryM || 0) > 59) { toast({ variant: "destructive", title: "Enter how long before the show starts entry opens (up to 48 hours, minutes 0 to 59)." }); return; }
     if (bad(cancelMins) || Number(cancelM || 0) > 59) { toast({ variant: "destructive", title: "Enter how long before the show starts cancellation closes (up to 48 hours, minutes 0 to 59)." }); return; }
+    // Left blank = no food at this show.
     const foodMins = beforeMins(foodH, foodM);
-    if (bad(foodMins) || Number(foodM || 0) > 59) { toast({ variant: "destructive", title: "Enter how long before the show starts food ordering opens (up to 48 hours, minutes 0 to 59)." }); return; }
+    if (foodMins !== null && (bad(foodMins) || Number(foodM || 0) > 59)) { toast({ variant: "destructive", title: "Enter how long before the show starts food ordering opens (up to 48 hours, minutes 0 to 59), or leave it blank for no food." }); return; }
     const startMs = parseIstLocal(startsAt) as number;
     setBusy(true);
     try {
       const body = {
         movieName, posterUrl, audience, startsAt, endsAt,
-        entryOpensAtMs: startMs - (entryMins as number) * 60000, cancelUntilMs: startMs - (cancelMins as number) * 60000, foodOpensAtMs: startMs - (foodMins as number) * 60000,
+        entryOpensAtMs: startMs - (entryMins as number) * 60000, cancelUntilMs: startMs - (cancelMins as number) * 60000, foodAvailable: foodMins !== null, foodOpensAtMs: foodMins !== null ? startMs - foodMins * 60000 : 0,
         ...layout, maxSeatsPerStudent: Number(max), blockedSeats: parseSeatList(blocked),
       };
       if (show) {
@@ -144,7 +149,7 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
           {posterUrl && <img src={posterUrl} alt="Poster" className="h-24 w-16 rounded object-cover" />}
           <Input id="poster" type="file" accept="image/png,image/jpeg" disabled={uploading} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
         </div>
-        <p className="text-xs text-muted-foreground">PNG or JPEG, 2 MB or smaller. Students see it on the show card.</p>
+        <p className="text-xs text-muted-foreground">PNG or JPEG, 10 MB or smaller. Students see it on the show card.</p>
       </div>
       <div className="space-y-1.5">
         <Label>Show Is For <span className="text-destructive">*</span></Label>
@@ -173,7 +178,9 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
           </div>
           <div className="space-y-1">
             <Input id="end-time" aria-label="End time" type="time" value={endTime} disabled={locked} onChange={(e) => setEndTime(e.target.value)} />
-            <p className="text-xs text-muted-foreground">{overnight ? "Ends the next day" : "Ends"}</p>
+            {tooLong
+              ? <p role="alert" className="text-xs text-destructive">This show would run {Math.floor(durationMin / 60)} hr {durationMin % 60} min, ending the next day. A show can run for 8 hours at most. Check the AM or PM of the end time.</p>
+              : <p className="text-xs text-muted-foreground">{overnight ? "Ends the next day (past midnight)" : "Ends"}{durationMin > 0 ? ` - ${Math.floor(durationMin / 60)} hr ${durationMin % 60} min long` : ""}</p>}
           </div>
         </div>
       </div>
@@ -198,14 +205,14 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
         <p className="text-xs text-muted-foreground">Students can cancel their tickets until this long before the show starts. Use 0 and 0 to allow it until the show starts.</p>
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="food-h">Food Ordering Opens <span className="text-destructive">*</span></Label>
+        <Label htmlFor="food-h">Food Ordering Opens (optional)</Label>
         <div className="flex items-center gap-2">
           <Input id="food-h" aria-label="Food ordering opens hours" type="number" min={0} max={48} value={foodH} onChange={(e) => setFoodH(e.target.value)} className="w-24" />
           <span className="text-sm text-muted-foreground">hr</span>
           <Input aria-label="Food ordering opens minutes" type="number" min={0} max={59} value={foodM} onChange={(e) => setFoodM(e.target.value)} className="w-24" />
           <span className="text-sm text-muted-foreground">min before the show starts</span>
         </div>
-        <p className="text-xs text-muted-foreground">Students with a ticket can order food from this time until the show ends.</p>
+        <p className="text-xs text-muted-foreground">Students with a ticket can order food from this time until the show ends. Leave both boxes blank if no food is served at this show.</p>
       </div>
       <div className="space-y-1.5 md:col-span-2">
         <Label htmlFor="blocked">Blocked Seats (optional)</Label>

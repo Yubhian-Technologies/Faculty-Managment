@@ -137,6 +137,8 @@ export interface ShowInput {
   cancelUntilMs: number;
   /** When food ordering opens; 0 = not set (the old rule applies). */
   foodOpensAtMs: number;
+  /** False = no food at this show. */
+  foodAvailable: boolean;
 }
 
 /** Validates the admin's show form. Returns the cleaned input or the first problem. */
@@ -175,13 +177,14 @@ export function cleanShowInput(body: Record<string, unknown>): { ok: true; value
   if (posterUrl && !/^https:\/\//.test(posterUrl)) return { ok: false, error: "Poster must be an uploaded image." };
   const entryOpensAtMs = typeof body.entryOpensAtMs === "number" ? body.entryOpensAtMs : body.entryOpensAt ? parseIstLocal(body.entryOpensAt) : 0;
   const cancelUntilMs = typeof body.cancelUntilMs === "number" ? body.cancelUntilMs : body.cancelUntil ? parseIstLocal(body.cancelUntil) : 0;
-  const foodOpensAtMs = typeof body.foodOpensAtMs === "number" ? body.foodOpensAtMs : 0;
+  const foodAvailable = body.foodAvailable !== false;
+  const foodOpensAtMs = foodAvailable && typeof body.foodOpensAtMs === "number" ? body.foodOpensAtMs : 0;
   if (foodOpensAtMs > endsAtMs) return { ok: false, error: "Food ordering must open before the show ends." };
   if (entryOpensAtMs == null) return { ok: false, error: "Enter a valid time for entry to open." };
   if (cancelUntilMs == null) return { ok: false, error: "Enter a valid time for cancellation to close." };
   if (entryOpensAtMs && entryOpensAtMs > startsAtMs) return { ok: false, error: "Entry must open before the show starts." };
   if (cancelUntilMs && cancelUntilMs > startsAtMs) return { ok: false, error: "Cancellation must close at or before the show starts." };
-  return { ok: true, value: { movieName, posterUrl, audience, startsAtMs, endsAtMs, rows, seatsPerRow, rowSeats, blockedSeats: [...new Set(blockedRaw)], maxSeatsPerStudent: max, entryOpensAtMs, cancelUntilMs, foodOpensAtMs } };
+  return { ok: true, value: { movieName, posterUrl, audience, startsAtMs, endsAtMs, rows, seatsPerRow, rowSeats, blockedSeats: [...new Set(blockedRaw)], maxSeatsPerStudent: max, entryOpensAtMs, cancelUntilMs, foodOpensAtMs, foodAvailable } };
 }
 
 /** What is still missing before a show can be released for booking (blocked seats are optional). */
@@ -194,7 +197,6 @@ export function releaseProblems(show: Pick<TheatreShow, "movieName" | "posterUrl
   if (!show.maxSeatsPerStudent) out.push("seats per student");
   if (!show.entryOpensAtMs) out.push("entry opens time");
   if (!show.cancelUntilMs) out.push("cancel until time");
-  if (!show.foodOpensAtMs) out.push("food ordering opens time");
   return out;
 }
 
@@ -206,6 +208,17 @@ export function entryOpensAt(show: Pick<TheatreShow, "startsAtMs"> & { entryOpen
 /** The last moment a student may cancel: the admin's time, else the old 30 minutes before the show. */
 export function cancelDeadline(show: Pick<TheatreShow, "startsAtMs"> & { cancelUntilMs?: number }): number {
   return show.cancelUntilMs || show.startsAtMs - CANCEL_CLOSES_BEFORE_MIN * MIN;
+}
+
+/**
+ * The state an admin should see right now. Booking closes by itself when the show starts (the server refuses
+ * a booking from then on), so an OPEN show that has started reads CLOSED, and one that is over reads ENDED.
+ */
+export function effectiveShowStatus(show: Pick<TheatreShow, "status" | "startsAtMs" | "endsAtMs">, now: number): ShowStatus | "ENDED" {
+  if (show.status === "CANCELLED") return "CANCELLED";
+  if (now >= show.endsAtMs) return "ENDED";
+  if (show.status === "OPEN" && now >= show.startsAtMs) return "CLOSED";
+  return show.status;
 }
 
 /** Why booking is closed right now, or null when open. */
@@ -220,13 +233,41 @@ export function canCancelTicket(show: Pick<TheatreShow, "startsAtMs"> & { cancel
   return now < cancelDeadline(show);
 }
 
+/** A client-made id for one booking / order intent. Retrying with the same id never books twice. */
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,80}$/;
+export function cleanIdempotencyKey(v: unknown): string | null {
+  if (v == null || v === "") return null;
+  const s = String(v).trim();
+  if (!IDEMPOTENCY_KEY.test(s)) throw new TheatreRefused("BAD_KEY", "The request id is not valid. Reload the page and try again.", 400);
+  return s;
+}
+
+export const MAX_DELAY_MIN = 30 * 24 * 60;
+
+/** "1:45" = 1 h 45 min, "90" = 90 min, "2d" = 2 days, "1d 3:30" = 1 day 3 h 30 min. Null unless 1 minute to 30 days. */
+export function parseDelayMinutes(text: string): number | null {
+  const t = String(text ?? "").trim().toLowerCase();
+  const m = /^(?:(\d{1,2})\s*d(?:ays?)?)?\s*(?:(\d{1,3}):(\d{1,2})|(\d{1,5}))?$/.exec(t);
+  if (!m || t === "") return null;
+  const [, d, h, mi, plain] = m;
+  if (mi !== undefined && Number(mi) > 59) return null;
+  const n = Number(d ?? 0) * 1440 + Number(h ?? 0) * 60 + Number(mi ?? 0) + Number(plain ?? 0);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_DELAY_MIN ? n : null;
+}
+
+/** 45 -> "45 min", 105 -> "1 hr 45 min", 1440 -> "1 day", 3000 -> "2 days 2 hr" */
+export function delayLabel(min: number): string {
+  const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
+  return [d ? `${d} day${d === 1 ? "" : "s"}` : "", h ? `${h} hr` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+}
+
 /** When food ordering opens: the admin's time, else the old 30 minutes before the show. */
 export function foodOpensAt(show: Pick<TheatreShow, "startsAtMs"> & { foodOpensAtMs?: number }): number {
   return show.foodOpensAtMs || show.startsAtMs - FOOD_OPENS_BEFORE_MIN * MIN;
 }
 
-export function foodWindowOpen(show: Pick<TheatreShow, "startsAtMs" | "endsAtMs" | "status"> & { foodOpensAtMs?: number }, now: number): boolean {
-  if (show.status === "CANCELLED") return false;
+export function foodWindowOpen(show: Pick<TheatreShow, "startsAtMs" | "endsAtMs" | "status"> & { foodOpensAtMs?: number; foodAvailable?: boolean }, now: number): boolean {
+  if (show.status === "CANCELLED" || show.foodAvailable === false) return false;
   return now >= foodOpensAt(show) && now <= show.endsAtMs;
 }
 

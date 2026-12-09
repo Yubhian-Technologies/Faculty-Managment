@@ -22,6 +22,7 @@ import { isSeatRole } from "@/lib/roles/seatRoles";
 import Link from "next/link";
 import { WhatsappTemplatesCard } from "@/components/whatsapp/WhatsappTemplatesCard";
 import { MidReportSettingsCard } from "@/components/whatsapp/MidReportSettingsCard";
+import { VisitorPassWhatsappCard } from "@/components/visitorPasses/SettingsCards";
 
 const REGULATORY_BODIES: { value: RegulatoryBody; label: string }[] = [
   { value: "UGC", label: "UGC - University Grants Commission" },
@@ -360,6 +361,7 @@ export default function SuperAdminSettingsPage() {
 
       <WhatsappTemplatesCard />
       <MidReportSettingsCard />
+      <VisitorPassWhatsappCard />
 
       <Card>
         <CardHeader>

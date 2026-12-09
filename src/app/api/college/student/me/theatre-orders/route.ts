@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
-import { placeFoodOrder, theatreCol } from "@/lib/theatre/server";
+import { placeFoodOrderOnce, theatreCol } from "@/lib/theatre/server";
 import { loadOwnTheatreStudent, theatreError } from "@/lib/theatre/http";
 
 export async function GET() {
@@ -31,8 +31,10 @@ export async function POST(request: Request) {
     const db = getAdminDb();
     const own = await loadOwnTheatreStudent(db, session.collegeId, session.uid);
     if (!own.ok) return own.response;
-    const order = await placeFoodOrder(db, session.collegeId, own.student, body.ticketId, body.lines, Date.now());
-    return NextResponse.json({ order }, { status: 201 });
+    const { order, replayed } = await placeFoodOrderOnce(db, session.collegeId, own.student, body.ticketId, body.lines, Date.now(), {
+      idempotencyKey: request.headers.get("idempotency-key"),
+    });
+    return NextResponse.json({ order, replayed }, { status: replayed ? 200 : 201 });
   } catch (err) {
     return theatreError(err, "college/student/me/theatre-orders POST");
   }

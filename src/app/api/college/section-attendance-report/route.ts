@@ -10,6 +10,7 @@ import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
 import { countsFromJoining, effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { countFullyAbsentDays, indexSessions, isOnDutyMark, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
+import { bfSubjectRows, loadSectionBroughtForward, mergeBfTallies, type BfRange, type BfRecord } from "@/lib/studentAttendance/broughtForward";
 import { isShortageByPercent } from "@/lib/studentAttendance/shortage";
 import { matchesCurrentSemester } from "@/lib/college/semester";
 import { compareStudentsForList } from "@/lib/students/listOrder";
@@ -35,6 +36,17 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // subjects assigned to that Section/Year by Academics", not a separate
 // query - and it's the stable, date-independent column set for every
 // report mode (Monthly, Period, Till Now alike).
+// Brought-forward totals (lib/studentAttendance/broughtForward.ts): added to each student's subject tallies when the
+// report's dates cover the whole brought-forward period; a subject that matches no app subject gets its own column.
+const withBroughtForward = mergeBfTallies;
+function broughtForwardColumns(bf: Map<string, BfRecord[]>, range: BfRange, have: Set<string>) {
+  const cols = new Map<string, { subjectId: string; subjectName: string; subjectCode: string }>();
+  for (const recs of bf.values()) for (const r of bfSubjectRows(recs, range)) {
+    if (!have.has(r.key) && !cols.has(r.key)) cols.set(r.key, { subjectId: r.key, subjectName: r.name, subjectCode: r.code });
+  }
+  return [...cols.values()];
+}
+
 async function currentSectionSubjects(
   collegeRef: FirebaseFirestore.DocumentReference,
   sectionId: string,
@@ -359,6 +371,11 @@ export async function GET(request: Request) {
           if (!subjectsMap.has(p.subjectId)) subjectsMap.set(p.subjectId, { subjectName: meta?.subjectName ?? "", subjectCode: meta?.subjectCode ?? "" });
         }
       }
+      const bfRange: BfRange = { from: fromParam, to: toParam };
+      const bfSection = await loadSectionBroughtForward(collegeRef.firestore, collegeRef.id, sectionId);
+      for (const recs of bfSection.values()) for (const r of bfSubjectRows(recs, bfRange)) {
+        if (!subjectsMap.has(r.key)) subjectsMap.set(r.key, { subjectName: r.name, subjectCode: r.code });
+      }
       const subjects = Array.from(subjectsMap.entries())
         .map(([subjectId, v]) => ({ subjectId, subjectName: v.subjectName, subjectCode: v.subjectCode }))
         .sort((a, b) => a.subjectName.localeCompare(b.subjectName));
@@ -379,7 +396,7 @@ export async function GET(request: Request) {
           type Cell = { held: number; attend: number; percent: number | null };
           const bySubject: Record<string, Cell & { alt?: Cell & { mode: HeldDenominatorMode } }> = {};
           const joinedOn = effectiveJoiningDate(stu);
-          const tallies = tallyStudentBySubject(indexedInRange, stu.id, joinedOn);
+          const tallies = withBroughtForward(tallyStudentBySubject(indexedInRange, stu.id, joinedOn), bfSection.get(stu.id), bfRange);
           const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, joinedOn, studentId: stu.id });
           let aHeld = 0, aAttend = 0;
           for (const sub of subjects) {
@@ -492,7 +509,10 @@ export async function GET(request: Request) {
 
       const currentSubjects = await currentSectionSubjects(collegeRef, sectionId, requestedSemester);
       // ATTENDANCE_REPORT_ALL_SUBJECTS=1: also count subjects that have sessions but no current assignment (as the student's own view does).
-      const subjects = reportCountsAllSubjects() ? withSessionSubjects(currentSubjects, rangeSessions) : currentSubjects;
+      const subjectsBase = reportCountsAllSubjects() ? withSessionSubjects(currentSubjects, rangeSessions) : currentSubjects;
+      const bfRangeB: BfRange = tillNow ? {} : { from: fromParam, to: toParam };
+      const bfSectionB = await loadSectionBroughtForward(collegeRef.firestore, collegeRef.id, sectionId);
+      const subjects = [...subjectsBase, ...broughtForwardColumns(bfSectionB, bfRangeB, new Set(subjectsBase.map((x) => x.subjectId)))] as typeof subjectsBase;
       const sessionsBySubject = new Map<string, StudentAttendanceSession[]>();
       for (const r of rangeSessions) {
         if (!sessionsBySubject.has(r.subjectId)) sessionsBySubject.set(r.subjectId, []);
@@ -520,7 +540,7 @@ export async function GET(request: Request) {
           type Cell = { held: number; attended: number; percentage: number | null };
           const bySubject: Record<string, Cell & { alt?: Cell & { mode: HeldDenominatorMode } }> = {};
           const joinedOn = effectiveJoiningDate(stu);
-          const tallies = tallyStudentBySubject(indexedRange, stu.id, joinedOn);
+          const tallies = withBroughtForward(tallyStudentBySubject(indexedRange, stu.id, joinedOn), bfSectionB.get(stu.id), bfRangeB);
           const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, joinedOn, studentId: stu.id });
           for (const s of subjects) {
             const { main, alt } = denominatorNumbers(tallies.get(s.subjectId), owed?.get(s.subjectId) ?? 0, denominator);

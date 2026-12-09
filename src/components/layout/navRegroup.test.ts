@@ -29,6 +29,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/attendance-report",
     "/principal/attendance-reports",
     "/principal/day-report",
+    "/principal/whatsapp",
     "/principal/circulars",
     "/principal/vacancies",
     "/principal/vacancies/general-admin",
@@ -43,6 +44,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/attendance",
     "/principal/leave",
     "/payslips",
+    "/visitor-passes",
     "/leave/adjustments",
     "/principal/audit-logs",
     "/principal/role-assignments",
@@ -71,6 +73,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/attendance-report",
     "/principal/attendance-reports",
     "/principal/day-report",
+    "/principal/whatsapp",
     "/principal/circulars",
     "/principal/vacancies",
     "/principal/budget",
@@ -84,6 +87,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/attendance",
     "/principal/leave",
     "/payslips",
+    "/visitor-passes",
     "/principal/audit-logs",
     "/principal/semester-changeover",
     "/principal/role-assignments",
@@ -133,6 +137,7 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/leave",
     "/hod/holidays",
     "/payslips",
+    "/visitor-passes",
     "/leave/adjustments",
     "/hod/teaching",
     "/hod/profile"
@@ -168,7 +173,8 @@ const EXPECTED: Record<string, string[]> = {
     "/panel/attendance",
     "/panel/holidays",
     "/panel/profile",
-    "/payslips"
+    "/payslips",
+    "/visitor-passes"
   ],
   "STUDENT": [
     "/student",

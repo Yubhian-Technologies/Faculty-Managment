@@ -7,7 +7,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import { nextPick } from "@/lib/gatePasses/pick";
-import { REASON_MAX } from "@/lib/gatePasses/rules";
+import { GRACE_MAX, REASON_MAX } from "@/lib/gatePasses/rules";
+import { Input } from "@/components/ui/input";
 import type { GatePassPeriodChoice } from "@/lib/gatePasses/types";
 import { raisePass } from "./api";
 
@@ -15,7 +16,10 @@ export function RequestForm({ periods, onRaised }: { periods: GatePassPeriodChoi
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
   const [picked, setPicked] = useState<number[]>([]);
+  const [grace, setGrace] = useState("");
   const [busy, setBusy] = useState(false);
+  const graceNumber = grace.trim() === "" ? 0 : Number(grace);
+  const graceBad = !Number.isInteger(graceNumber) || graceNumber < 0 || graceNumber > GRACE_MAX;
 
   // A period that has started since the page loaded can no longer be given away, so it drops out of the pick.
   const started = new Set(periods.filter((p) => p.started).map((p) => p.period));
@@ -27,9 +31,10 @@ export function RequestForm({ periods, onRaised }: { periods: GatePassPeriodChoi
     e.preventDefault();
     setBusy(true);
     try {
-      const pass = await raisePass({ reason, periods: chosen });
+      const pass = await raisePass({ reason, periods: chosen, ...(graceNumber > 0 ? { graceMinutes: graceNumber } : {}) });
       toast({ title: "Gate pass requested." });
       setReason("");
+      setGrace("");
       setPicked([]);
       await queryClient.invalidateQueries({ queryKey: ["gate-passes"] });
       onRaised?.(pass.id);
@@ -79,7 +84,15 @@ export function RequestForm({ periods, onRaised }: { periods: GatePassPeriodChoi
             : <span className="text-muted-foreground">No period picked yet.</span>}
         </p>
       </fieldset>
-      <Button type="submit" disabled={busy || reason.trim().length < 3 || chosen.length === 0}>{busy ? "Requesting..." : "Request Gate Pass"}</Button>
+      <div className="space-y-1.5">
+        <Label htmlFor="gp-grace">Grace period - leave early by (minutes, optional)</Label>
+        <Input id="gp-grace" type="number" inputMode="numeric" min={0} max={GRACE_MAX} step={1} value={grace} onChange={(e) => setGrace(e.target.value)} className="w-32" placeholder="0" />
+        <p className="text-xs text-muted-foreground">
+          How many minutes before your first period starts you may leave (up to {GRACE_MAX}). For example, 20 lets you go out 20 minutes early. Your approver sees it and may keep or change it.
+          {graceBad && <span className="text-red-600"> Enter whole minutes from 0 to {GRACE_MAX}.</span>}
+        </p>
+      </div>
+      <Button type="submit" disabled={busy || graceBad || reason.trim().length < 3 || chosen.length === 0}>{busy ? "Requesting..." : "Request Gate Pass"}</Button>
     </form>
   );
 }

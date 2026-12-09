@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, Plus, Trash2, Wand2 } from "lucide-react";
+import { Download, GripVertical, Plus, Trash2, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,8 +9,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { toast } from "@/hooks/useToast";
 import { cn, dmy } from "@/lib/utils";
 import {
-  CALENDAR_KINDS, KIND_LABEL, ROMAN, autoWeeks, cleanCalendar, refDate, resolveSemester, semesterHeading, semestersOfYear, suggestMap, templateRows, weeksOf,
-  type AcademicCalendar, type CalendarKind, type CalendarRow, type CalendarSemester, type DateRef, type MapKey,
+  ROMAN, autoWeeks, durationLabel, cleanCalendar, refDate, resolveSemester, semesterHeading, semestersOfYear, suggestMap, templateRows, weeksOf,
+  type AcademicCalendar, type CalendarRow, type CalendarSemester, type DateRef, type MapKey,
 } from "@/lib/college/academicCalendar";
 import { parseAcademicYearStart } from "@/lib/college/academicSession";
 import type { SemesterDates } from "@/lib/college/semesterDates";
@@ -82,6 +82,18 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
 
   const setSem = (n: number, f: (s: CalendarSemester) => CalendarSemester) => setSems((all) => all.map((s) => (s.semester === n ? f(s) : s)));
   const setRow = (n: number, id: string, patch: Partial<CalendarRow>) => setSem(n, (s) => ({ ...s, rows: s.rows.map((r) => (r.id === id ? { ...r, ...patch } : r)) }));
+  // Drag and drop: the grip of a row is dragged onto another row of the same semester; it takes that row's place.
+  const [drag, setDrag] = useState<{ sem: number; id: string } | null>(null);
+  const [dragOver, setDragOver] = useState<string | null>(null);
+  const moveRow = (n: number, fromId: string, toId: string) => setSem(n, (s) => {
+    const from = s.rows.findIndex((r) => r.id === fromId);
+    const to = s.rows.findIndex((r) => r.id === toId);
+    if (from < 0 || to < 0 || from === to) return s;
+    const rows = [...s.rows];
+    const [moved] = rows.splice(from, 1);
+    rows.splice(to, 0, moved);
+    return { ...s, rows };
+  });
   const addRow = (n: number) => setSem(n, (s) => ({ ...s, rows: [...s.rows, { id: newId(), kind: "OTHER", description: "", from: "", to: "" }] }));
   const delRow = (n: number, id: string) => setSem(n, (s) => ({
     ...s, rows: s.rows.filter((r) => r.id !== id),
@@ -192,21 +204,30 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
-                <tr><th className="px-2 py-2 font-medium">Type</th><th className="px-2 py-2 font-medium">Description</th><th className="px-2 py-2 font-medium">From</th><th className="px-2 py-2 font-medium">To</th><th className="px-2 py-2 font-medium">Duration (Weeks)</th>{canEdit && <th className="w-10" />}</tr>
+                <tr>{canEdit && <th className="w-6" aria-label="Drag to reorder" />}<th className="px-2 py-2 font-medium">Description</th><th className="px-2 py-2 font-medium">From</th><th className="px-2 py-2 font-medium">To</th><th className="px-2 py-2 font-medium">Duration (Weeks)</th>{canEdit && <th className="w-10" />}</tr>
               </thead>
               <tbody className="divide-y">
                 {s.rows.map((r) => {
                   const auto = autoWeeks(r.from, r.to);
                   const bad = !!r.to && !!r.from && r.to < r.from;
                   return (
-                    <tr key={r.id}>
-                      <td className="px-2 py-1.5"><select className={cn(selectClass, "w-36")} disabled={!canEdit} value={r.kind} onChange={(e) => setRow(s.semester, r.id, { kind: e.target.value as CalendarKind })}>{CALENDAR_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></td>
+                    <tr key={r.id}
+                      className={cn(drag?.id === r.id && "opacity-40", dragOver === r.id && drag?.id !== r.id && "bg-primary/5 outline outline-1 -outline-offset-1 outline-primary")}
+                      onDragOver={(e) => { if (drag && drag.sem === s.semester) { e.preventDefault(); setDragOver(r.id); } }}
+                      onDrop={(e) => { e.preventDefault(); if (drag && drag.sem === s.semester) moveRow(s.semester, drag.id, r.id); setDrag(null); setDragOver(null); }}>
+                      {canEdit && (
+                        <td className="w-6 cursor-grab px-1 text-muted-foreground active:cursor-grabbing" title="Drag to reorder" draggable
+                          onDragStart={(e) => { setDrag({ sem: s.semester, id: r.id }); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", r.id); const tr = e.currentTarget.closest("tr"); if (tr) e.dataTransfer.setDragImage(tr, 10, 10); }}
+                          onDragEnd={() => { setDrag(null); setDragOver(null); }}>
+                          <GripVertical className="h-4 w-4" aria-hidden />
+                        </td>
+                      )}
                       <td className="px-2 py-1.5"><Input value={r.description} disabled={!canEdit} maxLength={120} onChange={(e) => setRow(s.semester, r.id, { description: e.target.value })} /></td>
                       <td className="px-2 py-1.5"><Input type="date" value={r.from} disabled={!canEdit} onChange={(e) => setRow(s.semester, r.id, { from: e.target.value })} /></td>
                       <td className="px-2 py-1.5"><Input type="date" value={r.to} disabled={!canEdit} aria-invalid={bad} className={bad ? "border-destructive" : ""} onChange={(e) => setRow(s.semester, r.id, { to: e.target.value })} /></td>
                       <td className="px-2 py-1.5">
                         <div className="flex items-center gap-1">
-                          <Input type="number" min={1} max={104} className="w-20" disabled={!canEdit || !r.to} value={r.weeks ?? ""} placeholder={auto ? String(auto) : "-"}
+                          <Input type="number" min={1} max={104} className="w-20" disabled={!canEdit || !r.to} value={r.weeks ?? ""} placeholder={auto ? durationLabel(r) : "-"}
                             onChange={(e) => setRow(s.semester, r.id, { weeks: e.target.value === "" ? undefined : Number(e.target.value) })} />
                           <span className="text-[11px] text-muted-foreground">{r.weeks ? "edited" : weeksOf(r) ? "auto" : ""}</span>
                         </div>
@@ -215,7 +236,7 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
                     </tr>
                   );
                 })}
-                {s.rows.length === 0 && <tr><td colSpan={6} className="px-3 py-3 text-sm text-muted-foreground">No rows yet.</td></tr>}
+                {s.rows.length === 0 && <tr><td colSpan={7}className="px-3 py-3 text-sm text-muted-foreground">No rows yet.</td></tr>}
               </tbody>
             </table>
           </div>

@@ -22,7 +22,18 @@ export function MyPasses() {
 
   return (
     <ul className="space-y-2">
-      {data.map((p) => (
+      {data.map((p) => p.status === "CANCELLED" ? (
+        // A withdrawn pass has nothing to show or use, so it does not open.
+        <li key={p.id}>
+          <div className="flex items-center justify-between gap-3 rounded-xl border bg-card p-4 opacity-80">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{p.reason}</p>
+              <p className="text-xs text-muted-foreground">Gate pass cancelled - {dmy(p.passDate)}, {p.fromTime} to {p.toTime}</p>
+            </div>
+            <GatePassStatusBadge status={p.status} expired={p.isExpired} />
+          </div>
+        </li>
+      ) : (
         <li key={p.id}>
           <Link href={`/student/gate-pass/${p.id}`} className="flex items-center justify-between gap-3 rounded-xl border bg-card p-4 hover:bg-muted/40">
             <div className="min-w-0">

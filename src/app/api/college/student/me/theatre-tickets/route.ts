@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { cancelDeadline, canCancelTicket, foodWindowOpen } from "@/lib/theatre/rules";
+import { cancelDeadline, canCancelTicket, foodOpensAt, foodWindowOpen } from "@/lib/theatre/rules";
 import { theatreCol } from "@/lib/theatre/server";
 import { loadOwnTheatreStudent, theatreError } from "@/lib/theatre/http";
 import type { TheatreShow, TheatreTicket } from "@/types/theatre";
@@ -29,10 +29,11 @@ export async function GET() {
       if (!show) continue;
       tickets.push({
         id: t.id, code: t.code, seatId: t.seatId, status: t.status, showId: t.showId,
-        movieName: show.movieName, posterUrl: show.posterUrl, startsAtMs: show.startsAtMs, endsAtMs: show.endsAtMs, cancelUntilMs: cancelDeadline(show),
+        movieName: show.movieName, posterUrl: show.posterUrl, startsAtMs: show.startsAtMs, endsAtMs: show.endsAtMs, cancelUntilMs: cancelDeadline(show), delayedByMin: show.delayedByMin ?? 0,
         showCancelled: show.status === "CANCELLED",
         canCancel: t.status === "ACTIVE" && show.status !== "CANCELLED" && canCancelTicket(show, now),
         canOrderFood: t.status !== "CANCELLED" && foodWindowOpen(show, now),
+        foodOpensAtMs: foodOpensAt(show), foodAvailable: show.foodAvailable !== false,
         studentName: t.studentName, rollNumber: t.rollNumber,
       });
     }

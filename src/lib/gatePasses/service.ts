@@ -50,6 +50,7 @@ export async function createPass(deps: GatePassDeps, user: ActingUser, raw: unkn
     department: owner.department, ...(student.courseName ? { courseName: student.courseName } : {}),
     year: student.year, section: student.section,
     reason: input.reason, passDate, fromTime: periods[0].startTime, toTime: periods[periods.length - 1].endTime, periods,
+    ...(input.graceMinutes ? { graceMinutes: input.graceMinutes, requestedGraceMinutes: input.graceMinutes } : {}),
     status: "PENDING",
     approverUids: Array.from(new Set([inchargeUid, mentorUid].filter((u): u is string => !!u))),
     ...(inchargeUid ? { inchargeUid } : {}), ...(mentorUid ? { mentorUid } : {}),
@@ -70,7 +71,7 @@ export async function createPass(deps: GatePassDeps, user: ActingUser, raw: unkn
 
 /** Approve, reject, cancel or revoke. The stored pass is re-checked inside the store's transaction, so a second decision loses. */
 export async function decide(deps: GatePassDeps, user: ActingUser, id: string, raw: unknown): Promise<GatePass> {
-  const { action, remark } = parseOrThrow(gatePassActionSchema, raw);
+  const { action, remark, graceMinutes } = parseOrThrow(gatePassActionSchema, raw);
   const stored = await deps.store.get(user.collegeId, id);
   // The same answer for "doesn't exist" and "not yours", so ids can't be probed.
   if (!stored) throw new GatePassError("NOT_FOUND", "Gate pass not found. It may have been deleted.");
@@ -101,8 +102,13 @@ export async function decide(deps: GatePassDeps, user: ActingUser, id: string, r
       assignPassNumber: action === "APPROVE",
       ...(lock ? { lock } : {}),
       next: {
-        ...current, status, ...decided, ...(remark ? { remark } : {}), updatedAt: at,
-        history: [...current.history, { action, at, actorUid: user.uid, actorName: user.name, ...(remark ? { remark } : {}) }],
+        // The approver accepts the student's grace as asked, or sets their own (0 removes it; no key is ever stored as undefined).
+        ...(action === "APPROVE" && graceMinutes !== undefined ? withGrace(current, graceMinutes) : current),
+        status, ...decided, ...(remark ? { remark } : {}), updatedAt: at,
+        history: [...current.history, {
+          action, at, actorUid: user.uid, actorName: user.name, ...(remark ? { remark } : {}),
+          ...(action === "APPROVE" && graceMinutes !== undefined && graceMinutes !== (current.graceMinutes ?? 0) ? { remark: `Grace changed from ${current.graceMinutes ?? 0} to ${graceMinutes} min` } : {}),
+        }],
       },
     };
   });
@@ -110,6 +116,12 @@ export async function decide(deps: GatePassDeps, user: ActingUser, id: string, r
   await afterCommit(deps, user, saved, action);
   await swallow(() => deps.notifier.passDecided(saved, action));
   return saved;
+}
+
+function withGrace(pass: GatePass, minutes: number): GatePass {
+  const next = { ...pass };
+  if (minutes > 0) next.graceMinutes = minutes; else delete next.graceMinutes;
+  return next;
 }
 
 function afterCommit(deps: GatePassDeps, user: ActingUser, pass: GatePass, action: GatePassAction | "CREATE") {

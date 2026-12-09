@@ -1,3 +1,4 @@
+import { bfTotal, loadSectionBroughtForward } from "@/lib/studentAttendance/broughtForward";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { toDate } from "@/lib/utils";
@@ -54,8 +55,12 @@ export async function overviewAttendance(db: Db, collegeId: string, sections: Ov
     todaySessions.push(...list.filter((r) => r.date === today));
     const indexed = indexSessions(list);
     let held = 0, attended = 0, below = 0, below65 = 0;
+    // Brought-forward totals (broughtForward.ts) when this semester's window covers their whole period.
+    const bf = await loadSectionBroughtForward(college.firestore, college.id, sec.id);
     for (const stu of bySection.get(sec.id) ?? []) {
-      const tally = tallyStudent(indexed, stu.id, effectiveJoiningDate(stu));
+      const own = tallyStudent(indexed, stu.id, effectiveJoiningDate(stu));
+      const b = bfTotal(bf.get(stu.id) ?? [], { from: from ?? null, to: today });
+      const tally = { held: own.held + b.held, attended: own.attended + b.attended };
       const p = calcPercent(tally.attended, tally.held);
       if (p == null) continue;
       out.pct[stu.id] = p;

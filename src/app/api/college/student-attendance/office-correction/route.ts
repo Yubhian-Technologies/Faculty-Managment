@@ -177,6 +177,15 @@ export async function POST(request: Request) {
       matchedPeriod.slot.labBatch, await loadLabBatchModes(db, session.collegeId, [{ sectionId, subjectId: assignment.subjectId }]),
       sectionId, assignment.subjectId, assignment.facultyId, matchedPeriod.slot.batchPinned, matchedPeriod.slot,
     );
+    // The same lab shared by several faculty (whole section, or the same lab batch) is one class: a colleague already
+    // holds it, so that session is handed back to correct - a second copy would count the period twice.
+    if (sectionId) {
+      const opened = await collegeRef.collection("studentAttendance")
+        .where("sectionId", "==", sectionId).where("date", "==", date).where("periodNumber", "==", periodNumber).limit(10).get();
+      const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
+        && String(d.get("labBatch") ?? "") === (labBatch ?? ""));
+      if (other) return NextResponse.json({ session: { ...(other.data() as StudentAttendanceSession), id: other.id } });
+    }
     // Correcting an earlier day: a student who joined after it (Date of Joining) is not on that day's list.
     // An elective period lists only the students enrolled in it (same as the faculty's own session).
     const enrolled = await enrolledStudentIds(db, session.collegeId, {

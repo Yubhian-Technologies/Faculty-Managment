@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { bfTotal, loadSectionBroughtForward } from "@/lib/studentAttendance/broughtForward";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -259,10 +260,13 @@ export async function GET(request: Request) {
         if (notPosted.unavailable) unavailable = notPosted.unavailable;
       }
 
+      // Brought-forward totals (broughtForward.ts) when the report covers the whole period.
+      const bf = await loadSectionBroughtForward(collegeRef.firestore, collegeRef.id, section.id);
       for (const stu of roster) {
-        let held = 0;
-        let attended = 0;
-        let heldTimetable = 0;
+        const b = bfTotal(bf.get(stu.id) ?? [], { from: rangeFrom, to: rangeTo });
+        let held = b.held;
+        let attended = b.attended;
+        let heldTimetable = b.held;
         let notPostedCount = 0;
         const joinedOn = effectiveJoiningDate(stu);
         const tallies = tallyStudentBySubject(indexed, stu.id, joinedOn);

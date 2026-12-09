@@ -74,6 +74,23 @@ export function autoWeeks(from: string, to: string): number | null {
 /** The duration shown: the typed one, else the worked-out one. */
 export const weeksOf = (r: Pick<CalendarRow, "from" | "to" | "weeks">): number | null => (r.weeks && r.to ? r.weeks : autoWeeks(r.from, r.to));
 
+/** Inclusive days between From and To (4 for 01/07 - 04/07). null with no / bad To. */
+export function autoDays(from: string, to: string): number | null {
+  if (!isDate(from) || !isDate(to) || to < from) return null;
+  return (ms(to) - ms(from)) / 86400000 + 1;
+}
+/** Text for a duration, as the printed calendar writes it: whole weeks and the days left over ("6W,3D", "1W,3D", "3D", "3W").
+ *  A remainder of 6 days counts as one more week (55 days = 8W, 20 days = 3W). A typed duration is shown in weeks only. */
+export function durationLabel(r: Pick<CalendarRow, "from" | "to" | "weeks">): string {
+  if (r.weeks && r.to) return `${r.weeks}W`;
+  const days = autoDays(r.from, r.to);
+  if (days === null) return "";
+  let weeks = Math.floor(days / 7);
+  let rest = days % 7;
+  if (rest === 6) { weeks += 1; rest = 0; }
+  return [weeks > 0 ? `${weeks}W` : "", rest > 0 ? `${rest}D` : ""].filter(Boolean).join(",");
+}
+
 /** Dates a calendar for an academic year may hold: the year it starts in through the end of the next (a semester ends
  *  in May and a project runs into June, past the April-March year). */
 export function calendarWindow(academicYear: string): { min: string; max: string } | null {
@@ -150,7 +167,7 @@ function cleanRef(v: unknown, rows: CalendarRow[], label: string, n: string): { 
 
 export type CalendarBody = Omit<AcademicCalendar, "id" | "courseIds" | "rev" | "updatedByName" | "updatedAt">;
 
-/** Reads and checks a posted calendar. Rows are sorted by From (stable). Nothing is trusted: ids, dates, mapping. */
+/** Reads and checks a posted calendar. Rows keep their posted order. Nothing is trusted: ids, dates, mapping. */
 export function cleanCalendar(input: unknown): { ok: true; calendar: CalendarBody } | { ok: false; error: string } {
   const b = (input ?? {}) as Record<string, unknown>;
   const catalogId = text(b.catalogId, 120);
@@ -198,7 +215,7 @@ export function cleanCalendar(input: unknown): { ok: true; calendar: CalendarBod
       const keep = wk !== undefined && !!to && wk !== autoWeeks(from, to);
       rows.push({ id, kind, description, from, to, ...(keep ? { weeks: wk } : {}) });
     }
-    rows.sort((a, b) => a.from.localeCompare(b.from)); // stable: rows on one day keep their order
+    // Rows keep the order they were arranged in (drag and drop in the editor); nothing is re-sorted by date.
     total += rows.length;
     const m = (s.map ?? {}) as Record<string, unknown>;
     const map: SemesterMap = {};

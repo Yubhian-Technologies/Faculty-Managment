@@ -48,6 +48,7 @@
     "firebase-admin": "^14.0.0",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
+    "jsqr": "^1.4.0",
     "jszip": "^3.10.2",
     "katex": "^0.16.47",
     "leaflet": "^1.9.4",
@@ -64,6 +65,7 @@
     "react-dom": "19.2.4",
     "react-hook-form": "^7.79.0",
     "react-qr-code": "^2.2.0",
+    "sharp": "^0.35.5",
     "tailwind-merge": "^3.6.0",
     "zod": "^4.4.3",
     "zustand": "^5.0.14"

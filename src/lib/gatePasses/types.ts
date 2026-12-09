@@ -48,6 +48,11 @@ export interface GatePass {
   toTime: string; // HH:MM
   /** The continuous periods the pass covers (absent on an older, time-only pass - those never touch attendance). */
   periods?: GatePassPeriod[];
+  /** Minutes BEFORE `fromTime` (the first period's start) from which the pass already lets the student out (0 or absent = none).
+   *  Asked by the student, kept or changed by whoever approves. Never touches attendance - the periods are fixed. */
+  graceMinutes?: number;
+  /** What the student first asked for, kept when the approver changes `graceMinutes`. */
+  requestedGraceMinutes?: number;
   status: GatePassStatus;
   /** Login uids of the class in-charge and the mentor (whichever exist) - the inbox query reads this. */
   approverUids: string[];

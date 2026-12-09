@@ -23,7 +23,7 @@ vi.mock("@/lib/auth/verifySession", () => ({
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- loose JSON of a route response in a test
 const C = "c1";
-const row = (rowNumber: number, mobile: string, values: Record<string, string>) => ({ rowNumber, mobile, values });
+const row = (rowNumber: number, roll: string, values: Record<string, string>) => ({ rowNumber, roll, values });
 
 describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
   const db = () => getFirestore(getApps().length ? getApp() : initializeApp({ projectId: "demo-bu" }));
@@ -66,13 +66,15 @@ describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
       loginEmail: "24a001@students.test", physicallyHandicapped: true, handicappedType: "H",
     });
     await col("students").doc("s2").set({ collegeId: C, uid: "stu2", name: "OTHER", rollNumber: "24A002", mobileNo: "9876500002", department: "CSE", section: "A", year: 2, status: "REGULAR", fatherName: "OTHER DAD", bankName: "SBI" });
-    await col("students").doc("s3").set({ collegeId: C, name: "NO ROLL", rollNumber: "", mobileNo: "+91 98765 00003", department: "CSE", section: "", year: 1, status: "REGULAR" }); // legacy-format mobile
-    await col("students").doc("s4").set({ collegeId: C, name: "TWIN A", rollNumber: "", mobileNo: "9876500009", department: "CSE", section: "", year: 1, status: "REGULAR" });
-    await col("students").doc("s5").set({ collegeId: C, name: "TWIN B", rollNumber: "", mobileNo: "9876500009", department: "CSE", section: "", year: 1, status: "REGULAR" });
+    await col("students").doc("s3").set({ collegeId: C, name: "OLD FORMAT", rollNumber: "24-pa1a0503", mobileNo: "+91 98765 00003", department: "CSE", section: "", year: 1, status: "REGULAR" }); // legacy record: no rollNumberUpper, roll stored with a dash and lower-case
+    await col("students").doc("s6").set({ collegeId: C, name: "NO ROLL YET", rollNumber: "", mobileNo: "9876500006", department: "CSE", section: "", year: 1, status: "REGULAR" });
+    await col("students").doc("s4").set({ collegeId: C, name: "TWIN A", rollNumber: "24T001", mobileNo: "9876500009", department: "CSE", section: "", year: 1, status: "REGULAR" });
+    await col("students").doc("s5").set({ collegeId: C, name: "TWIN B", rollNumber: "24T001", mobileNo: "9876500010", department: "CSE", section: "", year: 1, status: "REGULAR" });
     await col("students", "c2").doc("z1").set({ collegeId: "c2", name: "ELSEWHERE", rollNumber: "Z1", mobileNo: "9123400001", department: "ECE", section: "", year: 1, status: "REGULAR", fatherName: "FAR" });
     await col("users").doc("stu1").set({ uid: "stu1", collegeId: C, name: "ASHA KUMARI", role: "STUDENT", email: "24a001@students.test", isActive: true });
     await db().collection("systemUsers").doc("stu1").set({ uid: "stu1", collegeId: C, role: "STUDENT", name: "ASHA KUMARI" });
     await db().collection("studentUsernames").doc("24A001").set({ studentDocId: "s1", collegeId: C, active: true, name: "ASHA KUMARI" });
+    await db().collection("studentUsernames").doc("Z1").set({ studentDocId: "z1", collegeId: "c2", active: true, name: "ELSEWHERE" });
     await db().collection("studentMobileKeys").doc("9876500001").set({ studentId: "s1", collegeId: C, reservedAt: new Date() });
     await db().collection("studentMobileKeys").doc("9876500002").set({ studentId: "s2", collegeId: C, reservedAt: new Date() });
     await db().collection("studentMobileKeys").doc("9123400001").set({ studentId: "z1", collegeId: "c2", reservedAt: new Date() });
@@ -80,7 +82,7 @@ describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
 
   it("only College Office may preview or apply", async () => {
     who.role = "HOD";
-    const body = { fields: ["fatherName"], rows: [row(2, "9876500001", { fatherName: "X" })], runId: RUN };
+    const body = { fields: ["fatherName"], rows: [row(2, "24A001", { fatherName: "X" })], runId: RUN };
     expect((await call("preview", body)).status).toBe(401);
     expect((await call("apply", body)).status).toBe(401);
     expect((await stu("s1")).fatherName).toBe("RAMU");
@@ -90,7 +92,7 @@ describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
     const before = await everything();
     const r = await call("preview", {
       fields: ["fatherName", "motherName", "email"],
-      rows: [row(2, "9876500001", { fatherName: "RAMAIAH", motherName: "SITA", email: "asha@x.test" }), row(3, "9876500002", { motherName: "GEETA" })],
+      rows: [row(2, "24A001", { fatherName: "RAMAIAH", motherName: "SITA", email: "asha@x.test" }), row(3, "24A002", { motherName: "GEETA" })],
     });
     expect(r.status).toBe(200);
     const [a, b] = r.json.results;
@@ -106,7 +108,7 @@ describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
     const before = await everything();
     const r = await call("apply", {
       runId: RUN, fileName: "f.xlsx", fields: ["fatherName", "motherName", "email"],
-      rows: [row(2, "9876500001", { fatherName: "RAMAIAH", motherName: "SITA", email: "asha@x.test" }), row(3, "9876500002", { motherName: "GEETA" })],
+      rows: [row(2, "24A001", { fatherName: "RAMAIAH", motherName: "SITA", email: "asha@x.test" }), row(3, "24A002", { motherName: "GEETA" })],
     });
     expect(r.status).toBe(200);
     expect(r.json).toMatchObject({ appliedCount: 2, failedCount: 0 });
@@ -133,7 +135,7 @@ describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
     const bk = (await col("studentBulkUpdates").doc(RUN).collection("rows").doc("s1").get()).data() as Json;
     expect(bk.before).toEqual({ fatherName: "RAMU", motherName: null });
     expect(bk.after).toEqual({ fatherName: "RAMAIAH", motherName: "SITA" });
-    expect(bk).toMatchObject({ mobile: "9876500001", fileRow: 2, rollNumber: "24A001" });
+    expect(bk).toMatchObject({ roll: "24A001", fileRow: 2, rollNumber: "24A001" });
 
     const audits = (await col("auditLogs").get()).docs.map((d) => d.data() as Json);
     expect(audits).toHaveLength(2);
@@ -141,7 +143,7 @@ describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
   });
 
   it("a re-run of the same file changes nothing and writes no second backup", async () => {
-    const body = { runId: RUN, fields: ["fatherName"], rows: [row(2, "9876500001", { fatherName: "RAMAIAH" })] };
+    const body = { runId: RUN, fields: ["fatherName"], rows: [row(2, "24A001", { fatherName: "RAMAIAH" })] };
     expect((await call("apply", body)).json.appliedCount).toBe(1);
     const mid = await everything();
     const again = await call("apply", { ...body, runId: "run00000000000000000000000002" });
@@ -150,8 +152,14 @@ describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
     expect((await col("studentBulkUpdates").doc("run00000000000000000000000002").collection("rows").get()).size).toBe(0);
   });
 
+  it("the Regd. No in the file may be typed in any case; a student's mobile number no longer finds anyone", async () => {
+    const r = await call("preview", { fields: ["fatherName"], rows: [row(2, "24a001", { fatherName: "X" }), row(3, "9876500006", { fatherName: "Y" }), row(4, "9876500001", { fatherName: "Z" })] });
+    expect(r.json.results.map((x: Json) => x.outcome)).toEqual(["WILL_UPDATE", "NO_MATCH", "NO_MATCH"]);
+    expect(r.json.results[0].studentId).toBe("s1");
+  });
+
   it("a blank cell never clears a stored value", async () => {
-    const r = await call("apply", { runId: RUN, fields: ["fatherName", "email"], rows: [row(2, "9876500001", { fatherName: "", email: "" })] });
+    const r = await call("apply", { runId: RUN, fields: ["fatherName", "email"], rows: [row(2, "24A001", { fatherName: "", email: "" })] });
     expect(r.json.appliedCount).toBe(0);
     const s = await stu("s1");
     expect(s.fatherName).toBe("RAMU");
@@ -159,7 +167,7 @@ describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
   });
 
   it("fill blanks only keeps existing values and still fills blanks", async () => {
-    const r = await call("apply", { runId: RUN, fillOnly: true, fields: ["fatherName", "motherName"], rows: [row(2, "9876500001", { fatherName: "RAMAIAH", motherName: "SITA" })] });
+    const r = await call("apply", { runId: RUN, fillOnly: true, fields: ["fatherName", "motherName"], rows: [row(2, "24A001", { fatherName: "RAMAIAH", motherName: "SITA" })] });
     expect(r.json.appliedCount).toBe(1);
     const s = await stu("s1");
     expect(s.fatherName).toBe("RAMU");
@@ -167,7 +175,7 @@ describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
   });
 
   it("apply judges fresh data: a value that already became equal after the preview is not rewritten", async () => {
-    const body = { fields: ["fatherName"], rows: [row(2, "9876500001", { fatherName: "RAMAIAH" })] };
+    const body = { fields: ["fatherName"], rows: [row(2, "24A001", { fatherName: "RAMAIAH" })] };
     expect((await call("preview", body)).json.results[0].outcome).toBe("WILL_UPDATE");
     await col("students").doc("s1").update({ fatherName: "RAMAIAH" }); // the student edited it meanwhile
     const r = await call("apply", { ...body, runId: RUN });
@@ -178,45 +186,47 @@ describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
   it("one bad cell skips that student only; the others in the file are applied", async () => {
     const r = await call("apply", {
       runId: RUN, fields: ["email", "fatherName"],
-      rows: [row(2, "9876500001", { email: "not-an-email", fatherName: "SHOULD NOT LAND" }), row(3, "9876500002", { fatherName: "NEW DAD" })],
+      rows: [row(2, "24A001", { email: "not-an-email", fatherName: "SHOULD NOT LAND" }), row(3, "24A002", { fatherName: "NEW DAD" })],
     });
     expect(r.json).toMatchObject({ appliedCount: 1, skippedCount: 1 });
     expect((await stu("s1")).fatherName).toBe("RAMU");
     expect((await stu("s2")).fatherName).toBe("NEW DAD");
   });
 
-  it("never touches another college's student, shared-mobile twins, or unknown numbers", async () => {
+  it("never touches another college's student, shared-Regd.-No twins, unknown or missing Regd. Nos", async () => {
     const before = await everything();
     const r = await call("apply", {
       runId: RUN, fields: ["fatherName"],
-      rows: [row(2, "9123400001", { fatherName: "HACK" }), row(3, "9876500009", { fatherName: "HACK" }), row(4, "9000000000", { fatherName: "HACK" }), row(5, "123", { fatherName: "HACK" })],
+      rows: [row(2, "Z1", { fatherName: "HACK" }), row(3, "24T001", { fatherName: "HACK" }), row(4, "NOSUCH1", { fatherName: "HACK" }), row(5, "", { fatherName: "HACK" })],
     });
     expect(r.json).toMatchObject({ appliedCount: 0, failedCount: 0, skippedCount: 4 });
     const outcomes = Object.fromEntries(r.json.skipped.map((s: Json) => [s.rowNumber, s]));
     expect(outcomes[2].outcome).toBe("NO_MATCH");
     expect(outcomes[2].message).toContain("another college");
-    expect(outcomes[3].outcome).toBe("MOBILE_SHARED");
+    expect(outcomes[3].outcome).toBe("ROLL_SHARED");
     expect(outcomes[4].outcome).toBe("NO_MATCH");
-    expect(outcomes[5].outcome).toBe("BAD_MOBILE");
+    expect(outcomes[5].outcome).toBe("BAD_ROLL");
     expect(await everything()).toEqual(before);
   });
 
-  it("finds a student saved with a legacy-format mobile (+91 spaces) and leaves the mobile as it was", async () => {
-    const r = await call("apply", { runId: RUN, fields: ["fatherName"], rows: [row(2, "9876500003", { fatherName: "LEGACY DAD" })] });
+  it("finds a legacy record (roll stored lower-case with a dash, no upper-case key) and leaves its Regd. No and mobile as they were", async () => {
+    const r = await call("apply", { runId: RUN, fields: ["fatherName"], rows: [row(2, "24PA1A0503", { fatherName: "LEGACY DAD" })] });
     expect(r.json.appliedCount).toBe(1);
     const s = await stu("s3");
     expect(s.fatherName).toBe("LEGACY DAD");
     expect(s.mobileNo).toBe("+91 98765 00003");
+    expect(s.rollNumber).toBe("24-pa1a0503");
+    expect(s.rollNumberUpper).toBeUndefined();
   });
 
-  it("the same mobile twice in a file applies neither row", async () => {
-    const r = await call("preview", { fields: ["fatherName"], rows: [row(2, "9876500001", { fatherName: "A" }), row(3, "9876500001", { fatherName: "B" })] });
+  it("the same Regd. No twice in a file (even typed differently) applies neither row", async () => {
+    const r = await call("preview", { fields: ["fatherName"], rows: [row(2, "24A001", { fatherName: "A" }), row(3, "24a-001", { fatherName: "B" })] });
     expect(r.json.results.map((x: Json) => x.outcome)).toEqual(["DUPLICATE_IN_FILE", "DUPLICATE_IN_FILE"]);
   });
 
   it("the same run applied in two chunks keeps the ORIGINAL old value in the backup", async () => {
-    await call("apply", { runId: RUN, fields: ["fatherName"], rows: [row(2, "9876500001", { fatherName: "FIRST" })] });
-    await call("apply", { runId: RUN, fields: ["fatherName"], rows: [row(2, "9876500001", { fatherName: "SECOND" })] });
+    await call("apply", { runId: RUN, fields: ["fatherName"], rows: [row(2, "24A001", { fatherName: "FIRST" })] });
+    await call("apply", { runId: RUN, fields: ["fatherName"], rows: [row(2, "24A001", { fatherName: "SECOND" })] });
     const bk = (await col("studentBulkUpdates").doc(RUN).collection("rows").doc("s1").get()).data() as Json;
     expect(bk.before).toEqual({ fatherName: "RAMU" });
     expect(bk.after).toEqual({ fatherName: "SECOND" });
@@ -226,19 +236,19 @@ describe.skipIf(!EMULATOR)("Update student data (real Firestore)", () => {
   it("refuses fields outside the allow-list, a bad run id, and an oversized apply chunk", async () => {
     const before = await everything();
     for (const field of ["mobileNo", "rollNumber", "name", "department", "year", "status"]) {
-      const r = await call("apply", { runId: RUN, fields: [field], rows: [row(2, "9876500001", { [field]: "X" })] });
+      const r = await call("apply", { runId: RUN, fields: [field], rows: [row(2, "24A001", { [field]: "X" })] });
       expect(r.status, field).toBe(400);
     }
-    expect((await call("apply", { runId: "x", fields: ["fatherName"], rows: [row(2, "9876500001", { fatherName: "X" })] })).status).toBe(400);
-    const many = Array.from({ length: 101 }, (_, i) => row(i + 2, "9876500001", { fatherName: "X" }));
+    expect((await call("apply", { runId: "x", fields: ["fatherName"], rows: [row(2, "24A001", { fatherName: "X" })] })).status).toBe(400);
+    const many = Array.from({ length: 101 }, (_, i) => row(i + 2, "24A001", { fatherName: "X" }));
     expect((await call("apply", { runId: RUN, fields: ["fatherName"], rows: many })).status).toBe(400);
     expect(await everything()).toEqual(before);
   });
 
   it("dependent answers are not erased: Physically Handicapped = No keeps the type and warns", async () => {
-    const pv = await call("preview", { fields: ["physicallyHandicapped"], rows: [row(2, "9876500001", { physicallyHandicapped: "No" })] });
+    const pv = await call("preview", { fields: ["physicallyHandicapped"], rows: [row(2, "24A001", { physicallyHandicapped: "No" })] });
     expect(pv.json.results[0].warnings.join(" ")).toContain("Handicapped Type");
-    await call("apply", { runId: RUN, fields: ["physicallyHandicapped"], rows: [row(2, "9876500001", { physicallyHandicapped: "No" })] });
+    await call("apply", { runId: RUN, fields: ["physicallyHandicapped"], rows: [row(2, "24A001", { physicallyHandicapped: "No" })] });
     const s = await stu("s1");
     expect(s.physicallyHandicapped).toBe(false);
     expect(s.handicappedType).toBe("H");

@@ -138,3 +138,30 @@ export async function retryFailed(collegeId: string, run: DocumentReference, opt
   }
   return { retried, requeued, skipped };
 }
+
+/** Refresh Status (a viewer's button): reads Treeex's status for the run's messages still on their way now, instead
+ *  of waiting for the 15-minute tick - read only, never sends. One refresh per run at a time (`manualRefreshUntil`,
+ *  claimed in a transaction; a second press within it just reads what is stored), at most `ms` of Treeex calls
+ *  (oldest check first; pressing again continues), then the run's counts. */
+export async function refreshRunNow(run: DocumentReference, ms = 40_000): Promise<{ checked: number; busy: boolean }> {
+  const db = run.firestore;
+  const now = Date.now();
+  const claimed = await db.runTransaction(async (tx) => {
+    const r = (await tx.get(run)).data() as { mode?: string; manualRefreshUntil?: number } | undefined;
+    if (!r || r.mode !== "SINGLE") return false;
+    if ((r.manualRefreshUntil ?? 0) > now) return false;
+    tx.update(run, { manualRefreshUntil: now + ms + 5_000 });
+    return true;
+  });
+  if (!claimed) return { checked: 0, busy: true };
+  try {
+    const checked = await refreshRun(run, makeBudget(ms));
+    const r = (await run.get()).data() as { startedAt: string };
+    const sum = await summarizeRun(run, r.startedAt);
+    await run.update({ counts: sum.counts, batchStatus: sum.batchStatus, open: sum.open, polledAt: new Date().toISOString(), manualRefreshUntil: 0 });
+    return { checked, busy: false };
+  } catch (err) {
+    await run.update({ manualRefreshUntil: 0 }).catch(() => undefined);
+    throw err;
+  }
+}

@@ -12,6 +12,7 @@ import {
 import type { DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { matchesCurrentSemester } from "@/lib/college/semester";
 import { isFacultyAvailable } from "@/types";
 import type { Department, TeachingAssignment } from "@/types";
 
@@ -313,9 +314,13 @@ export async function POST(request: Request) {
       replaceAssignmentId?: string;
       proposedFacultyId?: string;
       reason?: string;
+      // The semester being staffed. The same subject in another semester of the department has its own faculty and
+      // its own requests, so neither the faculty cap nor "already asked" looks past this semester.
+      timetableSemester?: number | null;
     };
     if (body.replaceAssignmentId) return await createReplaceRequest(session, body);
     const { courseId, sectionId, subjectId } = body;
+    const semester = Number.isInteger(body.timetableSemester) && Number(body.timetableSemester) > 0 ? Number(body.timetableSemester) : null;
     const targetDepartmentIds = Array.from(new Set(
       [...(body.targetDepartmentIds ?? []), ...(body.targetDepartmentId ? [body.targetDepartmentId] : [])].filter(Boolean),
     ));
@@ -359,7 +364,11 @@ export async function POST(request: Request) {
     // up to the most faculty one subject can have in a section.
     const existingSnap = await collegeRef.collection("teachingAssignments")
       .where("sectionId", "==", sectionId).where("subjectId", "==", subjectId).get();
-    const assignedCount = existingSnap.docs.filter((d) => !(d.data() as { isPast?: boolean }).isPast).length;
+    // Counted per semester (an assignment with no semester recorded counts for every one, as everywhere else).
+    const assignedCount = existingSnap.docs.filter((d) => {
+      const a = d.data() as { isPast?: boolean; timetableSemester?: number | null };
+      return !a.isPast && matchesCurrentSemester(a.timetableSemester, semester);
+    }).length;
     if (assignedCount >= MAX_FACULTY_PER_SUBJECT) {
       return NextResponse.json({ error: `This subject already has ${MAX_FACULTY_PER_SUBJECT} faculty for this section - the most allowed` }, { status: 409 });
     }
@@ -372,8 +381,9 @@ export async function POST(request: Request) {
       .where("status", "==", "PENDING")
       .get();
     const alreadyAsked = new Set(openSnap.docs
-      .map((d) => d.data() as { targetDepartmentId?: string; replaceAssignmentId?: string })
+      .map((d) => d.data() as { targetDepartmentId?: string; replaceAssignmentId?: string; timetableSemester?: number | null })
       .filter((r) => !r.replaceAssignmentId) // a pending Replace Faculty request is a different ask
+      .filter((r) => matchesCurrentSemester(r.timetableSemester, semester)) // another semester's request is a different ask
       .map((r) => r.targetDepartmentId));
 
     const requesterSnap = await collegeRef.collection("users").doc(session.uid).get();
@@ -402,6 +412,7 @@ export async function POST(request: Request) {
         subjectName: subject.name,
         subjectCode: subject.code,
         hoursPerWeek: subject.hoursPerWeek,
+        ...(semester != null ? { timetableSemester: semester } : {}),
         targetDepartmentId,
         targetDepartmentName: targetDept.name,
         requestedBy: session.uid,

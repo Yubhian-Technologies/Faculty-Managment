@@ -5,6 +5,9 @@ import type { StudentFeeAccount } from "@/types/fees";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { CCAVENUE_CHECKOUT_URL, ccavEncrypt, ccavRequestString, ccavUrlOk } from "@/lib/payments/ccavenue";
 import { activeCcavenue, PaymentError, paymentRefs } from "@/lib/payments/server";
+import { paymentProxyConfigured } from "@/lib/payments/proxyPost";
+import { checkPaymentStatus } from "@/lib/payments/statusCheck";
+import { needsLiveCheck } from "@/lib/payments/liveCheck";
 import { onlineReceiptId } from "./online";
 import { paymentError } from "./rules";
 import { feeRefs } from "./server";
@@ -70,14 +73,45 @@ export async function startCounterPayment(db: Firestore, c: string, q: { account
   return { orderId, payUrl: counterPayUrl(q.base, c, orderId, token), expiresAt, amount: q.amount };
 }
 
-/** A counter payment as the counter screen polls it. */
+/** How long after the QR expires the counter screen keeps asking CCAvenue (a payment finished at the last moment
+ *  still settles). */
+export const COUNTER_CHECK_AFTER_EXPIRY_MS = 30 * 60_000;
+
+/** Whether the counter screen's poll should ask CCAvenue now: still unpaid (not cancelled), at least 10 s old, not
+ *  asked in the last 15 s, and no later than 30 minutes after the QR expired (lib/payments/liveCheck.ts). Pure. */
+export function counterNeedsLiveCheck(p: Pick<Payment, "status" | "counter" | "createdAt" | "lastCheckedAt">, now: Date = new Date()): boolean {
+  if (!p.counter || p.counter.cancelledAt) return false;
+  return needsLiveCheck(p, Date.parse(p.counter.expiresAt) + COUNTER_CHECK_AFTER_EXPIRY_MS, now);
+}
+
+/** A counter payment as the counter screen polls it. While it is unpaid, the poll also asks CCAvenue directly
+ *  (Order Status API through the static-IP proxy, at most every 15 s): a student who pays in a UPI app often never
+ *  comes back to the browser, so CCAvenue's redirect - the only other way the payment is recorded at once - never
+ *  arrives. Recording goes through the same settlePayment (one transaction, never twice, receipt made). */
 export async function counterStatus(db: Firestore, c: string, orderId: string) {
-  const snap = await paymentRefs(db, c).payments.doc(orderId).get();
-  const p = snap.exists ? ({ ...(snap.data() as Omit<Payment, "id">), id: snap.id } as Payment) : null;
+  let snap = await paymentRefs(db, c).payments.doc(orderId).get();
+  let p = snap.exists ? ({ ...(snap.data() as Omit<Payment, "id">), id: snap.id } as Payment) : null;
   if (!p?.counter) throw new PaymentError("Payment not found. It may have been deleted.", 404);
+  let checkError: string | null = null;
+  if (paymentProxyConfigured() && counterNeedsLiveCheck(p)) {
+    try {
+      await checkPaymentStatus(db, c, orderId, { uid: "system", name: "Counter payment check" });
+    } catch (err) {
+      // Never fails the poll: the screen keeps waiting and the next poll (or the 15-minute sweep) asks again.
+      checkError = err instanceof Error ? err.message : "Unable to reach CCAvenue";
+      console.warn("[counterPay live check]", c, orderId, checkError);
+    }
+    snap = await paymentRefs(db, c).payments.doc(orderId).get();
+    p = { ...(snap.data() as Omit<Payment, "id">), id: snap.id } as Payment;
+  }
   const state = counterState(p);
   const receipt = state === "PAID" ? (await feeRefs(db, c).receipts.doc(onlineReceiptId(p.id)).get()).data() : undefined;
-  return { orderId: p.id, state, amount: p.amount, paymentMode: p.paymentMode ?? null, trackingId: p.trackingId ?? null, failureMessage: p.failureMessage ?? p.statusMessage ?? null, receipt: receipt ?? null, needsRefund: !!p.needsRefund };
+  return {
+    orderId: p.id, state, amount: p.amount, paymentMode: p.paymentMode ?? null, trackingId: p.trackingId ?? null, failureMessage: p.failureMessage ?? p.statusMessage ?? null,
+    receipt: receipt ?? null, needsRefund: !!p.needsRefund,
+    // When CCAvenue was last asked directly (shown under the QR), and why the last ask did not get through.
+    lastCheckedAt: p.lastCheckedAt ?? null, checkError,
+  };
 }
 
 /** Stops the QR link working (a payment already made still settles as usual). */
