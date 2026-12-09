@@ -158,7 +158,8 @@ function ReasonCell({ row }: { row: RosterEntry }) {
   const early = earlyOutOf(row);
   if (!row.remarks && !lateReason && !early) return <>—</>;
   return (
-    <span className="block space-y-0.5">
+    // Wraps inside its own width: the table cells are no-wrap, so a long remark would otherwise run off the page.
+    <span className="block min-w-[14rem] max-w-sm space-y-0.5 whitespace-normal break-words">
       {row.remarks && <span className="block text-xs text-muted-foreground italic">{row.remarks}</span>}
       {lateReason && <span className="block text-xs font-medium text-amber-700">Late: {lateReason}</span>}
       {early && <span className="block text-xs font-medium text-amber-700">{earlyOutText(early)}</span>}

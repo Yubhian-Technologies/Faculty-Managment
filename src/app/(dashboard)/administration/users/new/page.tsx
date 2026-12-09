@@ -21,6 +21,7 @@ const CREATABLE_ROLES = [
   { value: "ADMIN_OFFICE", label: "Admin Office" },
   { value: "ACCOUNTS", label: "Accounts" },
   { value: "SCHOLARSHIP_CELL", label: "Scholarship Cell (FR / NFR, government fee reimbursement)" },
+  { value: "VISITOR_PASS_ADMIN", label: "Visitor Pass Admin (gate desk - one per gate, every college here)" },
   { value: "LOCATION_DEPT_HEAD", label: "Department Head" },
 ] as const;
 

@@ -61,6 +61,10 @@ export type UserRole =
   // A college seat like Exam Cell / Webmaster; the Principal / VP still approve requests and make the final selection.
   | "HR"
   | "THEATRE_ADMIN"
+  // Visitor Pass Admin - the desk at a campus gate: scans visitor passes in / out, creates walk-in passes, sees who
+  // is inside (lib/visitorPasses), for EVERY college of its location. LOCATION-scoped like SCHOLARSHIP_CELL: profile in
+  // locations/{id}/locationUsers, several per location (one per gate), created by the location Administration.
+  | "VISITOR_PASS_ADMIN"
   // Scholarship Cell - marks Category A students FR / NFR (fee reimbursement) and records the government money
   // received (lib/fees). LOCATION-scoped like ACCOUNTS: one login per location, picks the college on each screen.
   | "SCHOLARSHIP_CELL"
@@ -101,6 +105,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   WEBMASTER: "Webmaster",
   HR: "HR",
   THEATRE_ADMIN: "Theatre Admin",
+  VISITOR_PASS_ADMIN: "Visitor Pass Admin",
   SCHOLARSHIP_CELL: "Scholarship Cell",
   COLLEGE_ACCOUNTS: "College Accounts",
   PANEL_MEMBER: "Faculty",
@@ -155,6 +160,7 @@ export const ROLE_DASHBOARD_PATHS: Record<UserRole, string> = {
   WEBMASTER: "/webmaster",
   HR: "/hr",
   THEATRE_ADMIN: "/theatre-admin",
+  VISITOR_PASS_ADMIN: "/visitor-desk",
   SCHOLARSHIP_CELL: "/scholarship",
   COLLEGE_ACCOUNTS: "/college-accounts",
   PANEL_MEMBER: "/panel",
@@ -204,6 +210,7 @@ export const ROLE_LEVEL: Record<UserRole, 0 | 1 | 2 | 3 | 4 | 5 | 6> = {
   WEBMASTER: 4,
   HR: 4,
   THEATRE_ADMIN: 4,
+  VISITOR_PASS_ADMIN: 2,
   SCHOLARSHIP_CELL: 2,
   COLLEGE_ACCOUNTS: 4,
   PANEL_MEMBER: 5,
@@ -260,6 +267,7 @@ export const ROLE_SCOPE: Record<UserRole, RoleScope> = {
   WEBMASTER: "COLLEGE",
   HR: "COLLEGE",
   THEATRE_ADMIN: "COLLEGE",
+  VISITOR_PASS_ADMIN: "LOCATION",
   COLLEGE_ACCOUNTS: "COLLEGE",
   PANEL_MEMBER: "COLLEGE",
   STUDENT: "COLLEGE",
@@ -3265,6 +3273,12 @@ export type NotificationType =
   | "GATE_PASS_REJECTED"
   | "GATE_PASS_CANCELLED"
   | "GATE_PASS_REVOKED"
+  | "VISITOR_PASS_PENDING"
+  | "VISITOR_PASS_APPROVED"
+  | "VISITOR_PASS_REJECTED"
+  | "VISITOR_PASS_CANCELLED"
+  | "VISITOR_PASS_REVOKED"
+  | "VISITOR_PASS_VISITOR"
   // Monthly Department Report (types/monthlyReport.ts)
   | "MONTHLY_REPORT_SUBMITTED"
   | "MONTHLY_REPORT_REOPENED"
@@ -3448,6 +3462,14 @@ export type AuditAction =
   | "GATE_PASS_REJECTED"
   | "GATE_PASS_CANCELLED"
   | "GATE_PASS_REVOKED"
+  | "VISITOR_PASS_REQUESTED"
+  | "VISITOR_PASS_ISSUED"
+  | "VISITOR_PASS_APPROVED"
+  | "VISITOR_PASS_REJECTED"
+  | "VISITOR_PASS_CANCELLED"
+  | "VISITOR_PASS_REVOKED"
+  | "VISITOR_PASS_SCANNED"
+  | "VISITOR_PASS_SETTINGS_CHANGED"
   // Recruitment module. CANDIDATE_SHORTLISTED/CANDIDATE_ARRIVED/CANDIDATE_STAGE_ADVANCED/
   // HIRING_DECISION_MADE/DOCUMENTS_VERIFIED/JOINING_LETTER_UPLOADED all log targetId as
   // the CandidateApplication id (not the Candidate id) since that's where this state lives.
