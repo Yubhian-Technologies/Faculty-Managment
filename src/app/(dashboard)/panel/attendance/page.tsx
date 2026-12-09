@@ -261,7 +261,7 @@ export default function FacultyAttendancePage() {
                   : "";
 
                 return (
-                  <div key={rec.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div key={rec.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3">
                     <div className="w-32 shrink-0">
                       <p className="text-sm font-medium">{formatDate(rec.date)}</p>
                       <p className="text-xs text-muted-foreground">{dayName}</p>
@@ -280,14 +280,14 @@ export default function FacultyAttendancePage() {
                       )}
                     </div>
 
-                    <div className="min-w-0 max-w-[55%] text-right">
+                    <div className="min-w-0 w-full text-left sm:w-auto sm:max-w-[55%] sm:text-right">
                       {rec.checkIn || rec.checkOut ? (
                         <p className="text-xs text-muted-foreground whitespace-nowrap">
                           {rec.checkIn ?? "—"} – {rec.checkOut ?? "—"}
                         </p>
                       ) : null}
                       {rec.remarks ? (
-                        <p className="text-xs text-muted-foreground italic mt-0.5 break-words">
+                        <p className="text-xs text-muted-foreground italic mt-0.5 break-words [overflow-wrap:anywhere]">
                           {rec.remarks}
                         </p>
                       ) : null}
