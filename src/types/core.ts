@@ -3470,6 +3470,7 @@ export type AuditAction =
   | "VISITOR_PASS_REVOKED"
   | "VISITOR_PASS_SCANNED"
   | "VISITOR_PASS_SETTINGS_CHANGED"
+  | "STUDENT_PROFILE_DOWNLOADED"
   // Recruitment module. CANDIDATE_SHORTLISTED/CANDIDATE_ARRIVED/CANDIDATE_STAGE_ADVANCED/
   // HIRING_DECISION_MADE/DOCUMENTS_VERIFIED/JOINING_LETTER_UPLOADED all log targetId as
   // the CandidateApplication id (not the Candidate id) since that's where this state lives.

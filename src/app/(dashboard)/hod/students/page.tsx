@@ -1706,6 +1706,7 @@ function HodStudentsContent() {
         )}
 
         <StudentQuickPanel
+          showDownloadProfile
           key={panelId ?? "none"}
           studentId={panelId}
           info={panelId ? overviewRows?.[panelId] ?? null : null}

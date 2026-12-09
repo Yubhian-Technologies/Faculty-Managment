@@ -132,6 +132,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   // Placement Department
   { label: "Dashboard", href: "/placement-dept", iconName: "LayoutDashboard", roles: ["PLACEMENT_DEPT"] },
+  { label: "Student Profiles", href: "/placement-dept/student-profiles", iconName: "GraduationCap", roles: ["PLACEMENT_DEPT"] },
   { label: "My Profile", href: "/placement-dept/profile", iconName: "UserCircle", roles: ["PLACEMENT_DEPT"], section: "Personal" },
   { label: "My Leave", href: "/placement-dept/leave", iconName: "CalendarClock", roles: ["PLACEMENT_DEPT"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PLACEMENT_DEPT"] },
@@ -480,6 +481,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   // T&P
   { label: "Dashboard", href: "/t-and-p", iconName: "LayoutDashboard", roles: ["T_AND_P"] },
+  { label: "Student Profiles", href: "/t-and-p/student-profiles", iconName: "GraduationCap", roles: ["T_AND_P"] },
   { label: "Staff Attendance", href: "/t-and-p/staff-attendance", iconName: "ClipboardCheck", roles: ["T_AND_P"] },
   { label: "Import Attendance", href: "/t-and-p/attendance-import", iconName: "Upload", roles: ["T_AND_P"] },
   { label: "My Profile", href: "/t-and-p/profile", iconName: "UserCircle", roles: ["T_AND_P"], section: "Personal" },
