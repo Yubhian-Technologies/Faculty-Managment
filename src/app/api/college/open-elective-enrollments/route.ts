@@ -9,7 +9,10 @@ import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { loadHodStudentScope } from "@/lib/mentoring/access";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { cleanTerm, enrollmentId, inchargeCovers, studentBlock } from "@/lib/openElectives/enrollmentRules";
+import { compareStudentsForList } from "@/lib/students/listOrder";
 import type { StudentRecord } from "@/types";
+
+const SECTION_ORDER = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
 // Open Elective enrollment. The HOD (own departments, the same scope as mentoring) or a Timetable
 // Incharge (their department + year) picks which students take which subject of a group. Every student
@@ -62,13 +65,21 @@ export async function GET(request: Request) {
           .where("status", "==", "REGULAR").where("year", "==", year).limit(MAX_CANDIDATES).get();
       }),
     ]);
-    const students: Record<string, unknown>[] = [];
+    const students: { id: string; name: string; rollNumber: string; department: string; section: string; year: number }[] = [];
     for (const snap of studentSnaps) {
       for (const d of snap.docs) {
         const s = { ...(d.data() as StudentRecord), id: d.id };
         if (await auth.canEnroll(s)) students.push({ id: s.id, name: s.name, rollNumber: s.rollNumber ?? "", department: s.department, section: s.section, year: s.year });
       }
     }
+    // Section by section (CSE-A, CSE-B, ...; no section last), then the Students lists' order inside
+    // each: Regd. No, then name for students without one.
+    students.sort((a, b) => {
+      const sa = (a.section ?? "").trim(), sb = (b.section ?? "").trim();
+      if (sa && !sb) return -1;
+      if (!sa && sb) return 1;
+      return SECTION_ORDER.compare(sa, sb) || compareStudentsForList(a, b);
+    });
     // Only enrolments of the caller's own departments - the group is college-wide, other departments' names stay hidden.
     const visible = new Set(auth.departments);
     const enrollments = enrolled.docs.map((d) => d.data()).filter((e) => visible.has(String(e.department ?? "")));
