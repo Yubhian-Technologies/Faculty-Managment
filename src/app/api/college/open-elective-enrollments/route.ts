@@ -10,7 +10,10 @@ import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { cleanTerm, enrollmentId, studentBlock } from "@/lib/openElectives/enrollmentRules";
 import { enrollAuthority } from "@/lib/openElectives/enrollAuthority";
 import { groupMatchesTerm, groupTermLabel, type GroupTerm } from "@/lib/openElectives/groupRules";
+import { compareStudentsForList } from "@/lib/students/listOrder";
 import type { StudentRecord } from "@/types";
+
+const SECTION_ORDER = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
 // Open Elective enrollment. The HOD (own departments, the same scope as mentoring) or a Timetable
 // Incharge (their department + year) picks which students take which subject of a group. Every student
@@ -70,7 +73,7 @@ export async function GET(request: Request) {
           .where("status", "==", "REGULAR").where("year", "==", year).limit(MAX_CANDIDATES).get();
       }),
     ]);
-    const students: Record<string, unknown>[] = [];
+    const students: { id: string; name: string; rollNumber: string; department: string; section: string; year: number }[] = [];
     const alreadyChosen = new Set(enrolled.docs.map((d) => String(d.data().studentId ?? "")));
     for (const snap of studentSnaps) {
       for (const d of snap.docs) {
@@ -79,6 +82,14 @@ export async function GET(request: Request) {
         if (await auth.canEnroll(s)) students.push({ id: s.id, name: s.name, rollNumber: s.rollNumber ?? "", department: s.department, section: s.section, year: s.year });
       }
     }
+    // Section by section (CSE-A, CSE-B, ...; no section last), then the Students lists' order inside
+    // each: Regd. No, then name for students without one.
+    students.sort((a, b) => {
+      const sa = (a.section ?? "").trim(), sb = (b.section ?? "").trim();
+      if (sa && !sb) return -1;
+      if (!sa && sb) return 1;
+      return SECTION_ORDER.compare(sa, sb) || compareStudentsForList(a, b);
+    });
     // Only enrolments of the caller's own departments - the group is college-wide, other departments' names stay hidden.
     const visible = new Set(auth.departments);
     // An enrolment keeps the section the student had when they enrolled; show the section they are in now (the student
