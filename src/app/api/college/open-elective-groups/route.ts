@@ -5,7 +5,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { CURRICULUM_ROLES, subjectErrorResponse } from "@/lib/subjects/http";
-import { cleanGroupName, groupCategory, groupSubjectsError, type GroupSubject } from "@/lib/openElectives/groupRules";
+import { cleanGroupName, cleanGroupTerm, groupCategory, groupSubjectsError, type GroupSubject } from "@/lib/openElectives/groupRules";
 
 // Open Elective groups. Dean Academics (Principal / VP / Super Admin too) creates a group of OEC
 // master subjects of one course + regulation. Membership lives ONLY on the group doc (subjects are
@@ -43,7 +43,8 @@ export async function GET() {
   }
 }
 
-// { name, catalogId, regulation, category: "OEC" | "PEC" (default OEC), subjectIds } creates.
+// { name, catalogId, regulation, year, semester, category: "OEC" | "PEC" (default OEC), subjectIds } creates. A group is
+// for one year and semester of the course.
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember(...CURRICULUM_ROLES);
@@ -54,6 +55,8 @@ export async function POST(request: Request) {
     const regulation = String(body.regulation ?? "");
     const category = groupCategory(body.category);
     if (!catalogId || !regulation) return NextResponse.json({ error: "Select a course and regulation." }, { status: 400 });
+    const term = cleanGroupTerm(body.year, body.semester);
+    if (!term.ok) return NextResponse.json({ error: term.error }, { status: 400 });
     const subjectIds = Array.isArray(body.subjectIds) ? body.subjectIds.map(String) : [];
 
     const [subjects, taken, courseIds] = await Promise.all([loadSubjects(session.collegeId, subjectIds), groupOfSubject(session.collegeId), courseIdsOf(session.collegeId, catalogId)]);
@@ -65,14 +68,15 @@ export async function POST(request: Request) {
     if (error) return NextResponse.json({ error }, { status: 400 });
 
     const ref = groups(session.collegeId).doc();
-    await ref.set({ name: name.name, catalogId, regulation, category, subjectIds, createdAt: new Date().toISOString(), createdByName: session.email });
+    await ref.set({ name: name.name, catalogId, regulation, category, year: term.year, semester: term.semester, subjectIds, createdAt: new Date().toISOString(), createdByName: session.email });
     return NextResponse.json({ id: ref.id }, { status: 201 });
   } catch (err) {
     return subjectErrorResponse(err, "[open-elective-groups POST]");
   }
 }
 
-// { id, name?, subjectIds? } edits a group.
+// { id, name?, year?, semester?, subjectIds? } edits a group. Year and semester go together and cannot move once students
+// are enrolled in the group (their enrolments belong to that term).
 export async function PATCH(request: Request) {
   try {
     const session = await requireCollegeMember(...CURRICULUM_ROLES);
@@ -80,7 +84,7 @@ export async function PATCH(request: Request) {
     const ref = groups(session.collegeId).doc(String(body.id ?? "_"));
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: "Group not found. It may have been deleted." }, { status: 404 });
-    const data = snap.data() as { catalogId: string; regulation: string; category?: string };
+    const data = snap.data() as { catalogId: string; regulation: string; category?: string; year?: number; semester?: number };
     const group = { ...data, category: groupCategory(data.category) };
     const patch: Record<string, unknown> = {};
 
@@ -88,6 +92,16 @@ export async function PATCH(request: Request) {
       const name = cleanGroupName(body.name);
       if (!name.ok) return NextResponse.json({ error: name.error }, { status: 400 });
       patch.name = name.name;
+    }
+    if (body.year !== undefined || body.semester !== undefined) {
+      const term = cleanGroupTerm(body.year, body.semester);
+      if (!term.ok) return NextResponse.json({ error: term.error }, { status: 400 });
+      if (term.year !== data.year || term.semester !== data.semester) {
+        const used = await getAdminDb().collection("colleges").doc(session.collegeId).collection("openElectiveEnrollments").where("groupId", "==", snap.id).limit(1).get();
+        if (!used.empty) return NextResponse.json({ error: "Unable to change the year or semester. Students are already enrolled in this group." }, { status: 409 });
+      }
+      patch.year = term.year;
+      patch.semester = term.semester;
     }
     if (body.subjectIds !== undefined) {
       const subjectIds = Array.isArray(body.subjectIds) ? body.subjectIds.map(String) : [];

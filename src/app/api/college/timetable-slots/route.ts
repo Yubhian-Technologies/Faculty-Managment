@@ -276,32 +276,58 @@ export async function POST(request: Request) {
     // and the faculty member's guard documents (lib/timetable/pinSlot.ts), so
     // two pins landing together can't both pass the checks.
     const deptIndex = await loadDepartmentIndex(db, session.collegeId);
-    const { lookup: timingLookup } = await loadTimingLookup(db, session.collegeId, [{ courseId: assignment.courseId, year: assignment.year }]);
-    const pinned = await pinSlotWithChecks({
-      db,
-      collegeId: session.collegeId,
-      assignmentId,
-      facultyId: assignment.facultyId,
-      facultyName: assignment.facultyName,
-      courseId: assignment.courseId,
-      year: assignment.year,
-      sectionId: assignment.sectionId,
-      subjectId: assignment.subjectId,
-      subjectName: assignment.subjectName,
-      department: assignment.department,
-      day,
-      periodNumber: Number(periodNumber),
-      classroom: body.classroom ?? null,
-      labBatch: body.labBatch,
-      allowSplit: body.allowSplit,
-      semester: assignmentSemester,
-      currentAcademicYear,
-      isLiveSlot: makeLiveSlotPredicate(timingLookup, currentAcademicYear),
-      stamp: (data) => stampDepartmentIds(data, deptIndex),
-      writer: session.uid,
-    });
+    // An elective batch (students of several sections, one faculty) is placed in EVERY section its students sit in, in
+    // one go - and a batch shares its cell with the other batches of the subject (split period).
+    const elective = (assignmentData as { electiveGroupId?: string; electiveBatch?: string });
+    const tag = elective.electiveGroupId && elective.electiveBatch ? { electiveGroupId: elective.electiveGroupId, electiveBatch: elective.electiveBatch } : null;
+    const siblingAssignments = tag
+      ? (await collegeRef.collection("teachingAssignments").where("electiveGroupId", "==", tag.electiveGroupId).get()).docs
+          .filter((d) => d.id !== assignmentId && d.get("electiveBatch") === tag.electiveBatch && !!d.get("sectionId")
+            && (d.get("timetableSemester") ?? null) === (assignmentData.timetableSemester ?? null))
+      : [];
+    const { lookup: timingLookup } = await loadTimingLookup(db, session.collegeId, [
+      { courseId: assignment.courseId, year: assignment.year },
+      ...siblingAssignments.map((d) => ({ courseId: String(d.get("courseId")), year: Number(d.get("year")) })),
+    ]);
+    const pinOne = (a: { id: string; facultyId: string; facultyName: string; courseId: string; year: number; sectionId: string; subjectId: string; subjectName: string; department: string }) =>
+      pinSlotWithChecks({
+        db,
+        collegeId: session.collegeId,
+        assignmentId: a.id,
+        facultyId: a.facultyId,
+        facultyName: a.facultyName,
+        courseId: a.courseId,
+        year: a.year,
+        sectionId: a.sectionId,
+        subjectId: a.subjectId,
+        subjectName: a.subjectName,
+        department: a.department,
+        day,
+        periodNumber: Number(periodNumber),
+        classroom: body.classroom ?? null,
+        labBatch: body.labBatch,
+        allowSplit: tag ? true : body.allowSplit,
+        semester: assignmentSemester,
+        currentAcademicYear,
+        isLiveSlot: makeLiveSlotPredicate(timingLookup, currentAcademicYear),
+        stamp: (data) => (tag ? { ...stampDepartmentIds(data, deptIndex), ...tag } : stampDepartmentIds(data, deptIndex)),
+        writer: session.uid,
+      });
+    const pinned = await pinOne({ id: assignmentId, ...assignment });
     if (!pinned.ok) {
       return NextResponse.json({ error: pinned.error }, { status: 409 });
+    }
+    const placed = [pinned.id];
+    for (const sib of siblingAssignments) {
+      const a = sib.data() as { facultyId: string; facultyName: string; courseId: string; year: number; sectionId: string; subjectId: string; subjectName: string; department: string; sectionName?: string };
+      const res = await pinOne({ id: sib.id, ...a });
+      if (!res.ok) {
+        // All or nothing: take back what was placed so no section is left with half the batch.
+        await Promise.all(placed.map((slotId) => collegeRef.collection("timetableSlots").doc(slotId).delete()));
+        return NextResponse.json({ error: `${a.department} ${a.sectionName ?? ""}: ${res.error}`.replace("  ", " ") }, { status: 409 });
+      }
+      placed.push(res.id);
+      await stampTimetableAdminUpdate(db, session.collegeId, a.sectionId, session);
     }
 
     await stampTimetableAdminUpdate(db, session.collegeId, assignment.sectionId, session);

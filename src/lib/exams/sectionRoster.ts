@@ -13,7 +13,7 @@ import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 
 export async function sectionRoster(
   collegeRef: FirebaseFirestore.DocumentReference,
-  q: { department: string; sectionName: string; courseId: string; year?: number | null; db?: Firestore; subjectId?: string; semester?: number | null },
+  q: { department: string; sectionName: string; courseId: string; year?: number | null; db?: Firestore; subjectId?: string; semester?: number | null; batch?: string | null },
 ): Promise<StudentRecord[]> {
   let primary = collegeRef.collection("students").where("department", "==", q.department).where("section", "==", q.sectionName).where("courseId", "==", q.courseId);
   let secondary = collegeRef.collection("students").where("secondaryDepartment", "==", q.department).where("section", "==", q.sectionName).where("courseId", "==", q.courseId);
@@ -33,7 +33,7 @@ export async function sectionRoster(
   }
   const enrolled = q.subjectId && q.db
     ? await enrolledStudentIds(q.db, collegeRef.id, {
-        subjectId: q.subjectId, academicYear: await resolveCollegeAcademicYear(q.db, collegeRef.id), semester: q.semester,
+        subjectId: q.subjectId, academicYear: await resolveCollegeAcademicYear(q.db, collegeRef.id), semester: q.semester, batch: q.batch,
       })
     : null;
   return onlyEnrolled(students, enrolled).sort((x, y) => compareStudentsForList({ id: x.id, rollNumber: x.rollNumber, name: x.name }, { id: y.id, rollNumber: y.rollNumber, name: y.name }));

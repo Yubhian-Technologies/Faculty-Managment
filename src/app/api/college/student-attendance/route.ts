@@ -240,7 +240,8 @@ export async function POST(request: Request) {
         .select("assignmentId", "subjectId", "labBatch", "facultyName", "subjectName").limit(10).get();
       // The same lab shared by several faculty for the whole section - or for the same lab batch - is one class:
       // whoever opened it first marks it (a second copy would count the period twice for those students).
-      const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
+      // Batches of one elective are separate classes (each has its own students and faculty), never "the same class".
+      const other = (assignment as { electiveBatch?: string }).electiveBatch ? undefined : opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
         && String(d.get("labBatch") ?? "") === (labBatch ?? ""));
       if (other) {
         const who = labBatch ? `${sectionName} (${labBatch})` : sectionName;
@@ -266,6 +267,7 @@ export async function POST(request: Request) {
     // An elective period (Open / Professional) lists only the students enrolled in this subject.
     const enrolled = await enrolledStudentIds(db, session.collegeId, {
       subjectId: assignment.subjectId, academicYear, semester: assignment.sectionId ? assignment.timetableSemester : assignment.semester,
+      batch: (assignment as { electiveBatch?: string }).electiveBatch,
     });
     const students = onlyEnrolled(sortStudentsForList(rosterDocs), enrolled).filter((st) => joinedBy(st, date));
     if (students.length === 0 && enrolled) {

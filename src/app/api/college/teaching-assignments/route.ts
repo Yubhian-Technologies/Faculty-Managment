@@ -28,6 +28,8 @@ import { countStudentsOfDepartment } from "@/lib/students/countStudents";
 import { assignmentSemesterClassifier, loadSemester } from "@/lib/teaching/assignmentSemester";
 import { classRunsOn } from "@/lib/college/semesterPhase";
 import { fromStored, istDay } from "@/lib/college/semesterDates";
+import { facultyElectiveSlots } from "@/lib/openElectives/slotQueries";
+import type { ElectiveSlotDoc } from "@/lib/openElectives/slotDisplay";
 
 export async function GET(request: Request) {
   try {
@@ -90,6 +92,8 @@ export async function GET(request: Request) {
     // True for the "my own teaching load" view (a faculty looking at themselves, or an HOD/Principal
     // looking up one faculty) - the only view a lab's per-faculty teaching dates apply to.
     let isFacultyView = false;
+    // The faculty whose timetable this is (faculty view only) - their elective group periods are added below.
+    let electiveFacultyId = "";
     // The faculty view's course-year timings (keyed `${courseId} ${year}`), for the week's class-day check below.
     const timingByCourseYear = new Map<string, CourseYearTiming | null>();
     // Populated only for the deptView HOD branch below - needed to year-gate
@@ -188,6 +192,7 @@ export async function GET(request: Request) {
         : ownFacultyId;
 
       assignmentQuery = assignmentQuery.where("facultyId", "==", facultyId);
+      electiveFacultyId = facultyId ?? "";
 
       const slotsSnap = await collegeRef
         .collection("timetableSlots")
@@ -391,7 +396,18 @@ export async function GET(request: Request) {
     assignments = assignments.map((a, i) => ({ ...a, subjectType: a.subjectId ? subjectTypeById.get(a.subjectId) : undefined, ...(ended[i] ? { semesterEnded: true } : {}) })) as typeof assignments;
     timetableSlots = timetableSlots.map((s) => ({ ...s, subjectType: s.subjectId ? subjectTypeById.get(s.subjectId) : undefined }));
 
-    return NextResponse.json({ assignments, timetableSlots });
+    // The faculty's own elective group periods (their batches only) - an extra key; `assignments` / `timetableSlots`
+    // are untouched, so teaching load never counts them. Only for periods of a semester still running.
+    const electiveSlots: ElectiveSlotDoc[] = [];
+    if (isFacultyView && electiveFacultyId) {
+      for (const s of await facultyElectiveSlots(db, session.collegeId, electiveFacultyId, null)) {
+        const m = s.memberSections?.[0];
+        const running = m ? loadSemester(await loadEffectiveTiming(db, session.collegeId, m.courseId, m.year)) : null;
+        if (matchesCurrentSemester(s.semester, running)) electiveSlots.push(s);
+      }
+    }
+
+    return NextResponse.json({ assignments, timetableSlots, electiveSlots });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
@@ -889,6 +905,11 @@ export async function DELETE(request: Request) {
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const ref = collegeRef.collection("teachingAssignments").doc(assignmentId);
+
+    // An elective batch's records (one per section + the load row) go together: removed with the batch's faculty, never singly.
+    if ((await ref.get()).get("electiveBatch")) {
+      return NextResponse.json({ error: "This record belongs to an elective batch. Remove the batch's faculty assignment instead." }, { status: 409 });
+    }
 
     if (session.role === "HOD") {
       const assignmentSnap = await ref.get();

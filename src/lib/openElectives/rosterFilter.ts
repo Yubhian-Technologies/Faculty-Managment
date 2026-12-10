@@ -8,7 +8,7 @@ const TTL_MS = 60_000;
 const groupCache = new Map<string, { at: number; byGroup: Map<string, string> }>();
 
 /** subjectId -> elective group id for the college (60 s cache; groups change rarely). */
-async function groupOfSubject(db: Firestore, collegeId: string): Promise<Map<string, string>> {
+export async function groupOfSubject(db: Firestore, collegeId: string): Promise<Map<string, string>> {
   const hit = groupCache.get(collegeId);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.byGroup;
   const snap = await db.collection("colleges").doc(collegeId).collection("openElectiveGroups").get();
@@ -22,13 +22,15 @@ async function groupOfSubject(db: Firestore, collegeId: string): Promise<Map<str
 export async function enrolledStudentIds(
   db: Firestore,
   collegeId: string,
-  q: { subjectId: string; academicYear: string; semester?: number | null },
+  q: { subjectId: string; academicYear: string; semester?: number | null; batch?: string | null },
 ): Promise<Set<string> | null> {
   const groupId = (await groupOfSubject(db, collegeId)).get(q.subjectId);
   if (!groupId) return null;
   let query = db.collection("colleges").doc(collegeId).collection("openElectiveEnrollments")
     .where("groupId", "==", groupId).where("subjectId", "==", q.subjectId).where("academicYear", "==", q.academicYear);
   if (q.semester != null) query = query.where("semester", "==", q.semester);
+  // A batch of the elective (taught by one faculty): only the students given that batch.
+  if (q.batch) query = query.where("electiveBatch", "==", q.batch);
   const snap = await query.get();
   return new Set(snap.docs.map((d) => d.get("studentId") as string));
 }

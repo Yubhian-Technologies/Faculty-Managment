@@ -182,7 +182,8 @@ export async function POST(request: Request) {
     if (sectionId) {
       const opened = await collegeRef.collection("studentAttendance")
         .where("sectionId", "==", sectionId).where("date", "==", date).where("periodNumber", "==", periodNumber).limit(10).get();
-      const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
+      // Batches of one elective are separate classes (each has its own students and faculty), never "the same class".
+      const other = (assignment as { electiveBatch?: string }).electiveBatch ? undefined : opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
         && String(d.get("labBatch") ?? "") === (labBatch ?? ""));
       if (other) return NextResponse.json({ session: { ...(other.data() as StudentAttendanceSession), id: other.id } });
     }
@@ -190,6 +191,7 @@ export async function POST(request: Request) {
     // An elective period lists only the students enrolled in it (same as the faculty's own session).
     const enrolled = await enrolledStudentIds(db, session.collegeId, {
       subjectId: assignment.subjectId, academicYear: await resolveAcademicYearForDate(db, session.collegeId, date), semester,
+      batch: (assignment as { electiveBatch?: string }).electiveBatch,
     });
     const students = onlyEnrolled(sortStudentsForList(await fetchSectionStudentsOn(collegeRef, { department, sectionName, year, courseId, labBatch }, date)), enrolled)
       .filter((st) => joinedBy(st, date));

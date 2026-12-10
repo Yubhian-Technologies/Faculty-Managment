@@ -1,6 +1,8 @@
 "use client";
 
 import { MissedClassesCard } from "@/components/attendance/MissedClassesCard";
+import { ElectiveAttendanceMarker } from "@/components/openElectives/ElectiveAttendanceMarker";
+import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -286,6 +288,8 @@ export default function MarkAttendancePage() {
   const periodsRef = useRef<TodayPeriod[]>([]);
   useEffect(() => { periodsRef.current = periods; }, [periods]);
   const [noClassReason, setNoClassReason] = useState<string | null>(null);
+  // Today's elective batches (one list across sections), each with its own period window.
+  const [electivePeriods, setElectivePeriods] = useState<ElectivePeriod[]>([]);
   const [checkInGate, setCheckInGate] = useState<TodayPeriodsResponse["checkIn"] | null>(null);
   const [dateStr, setDateStr] = useState<string>(todayStr());
   const [viewDate, setViewDate] = useState<string | null>(null);
@@ -373,8 +377,9 @@ export default function MarkAttendancePage() {
       const query = viewDateRef.current ? `?date=${encodeURIComponent(viewDateRef.current)}` : "?withRosters=1";
       const res = await fetch(`/api/college/student-attendance/today-periods${query}`);
       if (!res.ok) throw new Error("Unable to load periods");
-      const json = (await res.json()) as TodayPeriodsResponse & { noClassReason?: string };
+      const json = (await res.json()) as TodayPeriodsResponse & { noClassReason?: string; electivePeriods?: ElectivePeriod[] };
       setNoClassReason(json.noClassReason ?? null);
+      setElectivePeriods(viewDateRef.current ? [] : json.electivePeriods ?? []);
       setCheckInGate(viewDateRef.current ? null : json.checkIn ?? null);
       const fetched = json.periods ?? [];
       setPeriods(fetched);
@@ -804,6 +809,9 @@ export default function MarkAttendancePage() {
       )}
 
       {!viewDate && <MissedClassesCard />}
+
+      {/* Elective batch classes of today (students of several sections, one list) - marked here like any class. */}
+      {!viewDate && <ElectiveAttendanceMarker periods={electivePeriods} onSaved={() => void fetchTodayPeriods()} />}
 
       <div className="flex items-center gap-2">
         <Button variant="outline" size="sm" onClick={() => void fetchTodayPeriods()} disabled={isLoadingPeriods}>

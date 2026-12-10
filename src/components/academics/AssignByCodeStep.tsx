@@ -17,6 +17,8 @@ import { offeredYears } from "@/lib/college/departmentYears";
 import { courseYearNumbers, semesterLabel } from "@/lib/college/courseYears";
 import { useCourseSemesterPlan } from "@/hooks/useCourseSemesterPlan";
 import { managedCoreCandidates } from "@/lib/departments/departmentTree";
+import { OpenElectiveGroupsCard, type ElectiveGroup } from "@/components/academics/OpenElectiveGroupsCard";
+import { groupCategory, type ElectiveCategory } from "@/lib/openElectives/groupRules";
 import { ASSIGN_MAX_CODES } from "@/lib/subjects/limits";
 import type { AssignByCodeResult, AssignCodeResult } from "@/lib/subjects/services/SubjectAssignService";
 
@@ -62,6 +64,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
   const [showTarget, setShowTarget] = useState(false);
   const [targetIds, setTargetIds] = useState<Set<string>>(new Set());
   const [targeting, setTargeting] = useState(false);
+  const [wrapIds, setWrapIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     void (async () => {
@@ -157,6 +160,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
       const body = (await res.json()) as { assignments?: (SlotRow & { regulation?: string; isActive?: boolean })[]; error?: string };
       if (!res.ok) throw new Error(body.error ?? "Unable to load");
       setSelected(new Set());
+      setWrapIds(new Set());
       setSlot((body.assignments ?? [])
         .filter((a) => a.isActive !== false && a.departmentId === activeDeptId && (!a.regulation || a.regulation === regulation))
         .sort((a, b) => (a.serialNumber ?? Infinity) - (b.serialNumber ?? Infinity) || a.subjectCode.localeCompare(b.subjectCode)));
@@ -290,6 +294,53 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
     }
   }
 
+  // Wrapping elective subjects together: tick the OEC / PEC subjects assigned to this semester and group them,
+  // so a student takes one of them (the existing elective flow). A subject sits in one group only.
+  const [groups, setGroups] = useState<ElectiveGroup[]>([]);
+  const [groupsKey, setGroupsKey] = useState(0);
+  const [showWrap, setShowWrap] = useState(false);
+  const [wrapName, setWrapName] = useState("");
+  const [wrapping, setWrapping] = useState(false);
+  const [wrapError, setWrapError] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/college/open-elective-groups").then((r) => r.json()).then((j: { groups?: ElectiveGroup[] }) => {
+      if (live) setGroups((j.groups ?? []).filter((g) => g.catalogId === catalogId && g.regulation === regulation));
+    }).catch(() => { if (live) setGroups([]); });
+    return () => { live = false; };
+  }, [catalogId, regulation, groupsKey]);
+
+  const groupOfSubject = useMemo(() => new Map(groups.flatMap((g) => g.subjectIds.map((id) => [id, g] as const))), [groups]);
+  const isElective = (r: SlotRow) => r.category === "OEC" || r.category === "PEC";
+  const hasElectives = slot.some(isElective);
+  const wrapRows = slot.filter((r) => wrapIds.has(r.id));
+  const wrapCategory: ElectiveCategory | null = wrapRows.length > 0 && wrapRows.every((r) => r.category === wrapRows[0].category) ? groupCategory(wrapRows[0].category) : null;
+
+  async function wrapAsGroup() {
+    if (!wrapCategory || wrapRows.length === 0) return;
+    setWrapping(true);
+    setWrapError("");
+    try {
+      const res = await fetch("/api/college/open-elective-groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: wrapName, category: wrapCategory, catalogId, regulation, year: Number(yearValue), semester: Number(semesterValue), subjectIds: wrapRows.map((r) => r.subjectId) }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) { setWrapError(j.error ?? "Unable to save the group."); return; }
+      toast({ variant: "success", title: "Elective group saved." });
+      setShowWrap(false);
+      setWrapName("");
+      setWrapIds(new Set());
+      setGroupsKey((k) => k + 1);
+    } catch {
+      setWrapError("Network error. Nothing was saved.");
+    } finally {
+      setWrapping(false);
+    }
+  }
+
   const fresh = !!check && check.forKey === checkKey;
   const canAssign = fresh && check!.result.ok && check!.result.counts.toAssign > 0 && !assigning;
 
@@ -393,6 +444,17 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
         </CardContent>
       </Card>
 
+      {!!activeDeptId && !!yearValue && semesterOptions.length > 0 && (
+        <OpenElectiveGroupsCard
+          key={`${yearValue}-${groupsKey}`}
+          catalogId={catalogId}
+          regulation={regulation}
+          year={Number(yearValue)}
+          semesterName={(sem) => semesterLabel(plan, sem)}
+          onChanged={() => setGroupsKey((k) => k + 1)}
+        />
+      )}
+
       {ready && (
         <Card>
           <CardContent className="space-y-3 p-4">
@@ -405,13 +467,19 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
                 <span className="text-xs text-muted-foreground">Tick subjects to narrow them to specific core departments.</span>
               </div>
             )}
+            {hasElectives && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" disabled={wrapIds.size === 0} onClick={() => { setWrapError(""); setShowWrap(true); }}>Group as Elective ({wrapIds.size})</Button>
+                <span className="text-xs text-muted-foreground">Tick the Open or Professional Elective subjects a student chooses one from, then group them.</span>
+              </div>
+            )}
             {!slotLoading && slot.length === 0 ? (
               <p className="py-4 text-center text-sm text-muted-foreground">No subjects assigned to this semester yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    <tr>{coreDepartments.length > 0 && <th className="py-1.5 pr-2 w-6" />}<th className="py-1.5 pr-3">#</th><th className="py-1.5 pr-3">Code</th><th className="py-1.5 pr-3">Subject</th><th className="py-1.5 pr-3">L-T-P</th><th className="py-1.5 pr-3">Credits</th><th className="py-1.5" /></tr>
+                    <tr>{coreDepartments.length > 0 && <th className="py-1.5 pr-2 w-6" />}{hasElectives && <th className="py-1.5 pr-2 w-6" />}<th className="py-1.5 pr-3">#</th><th className="py-1.5 pr-3">Code</th><th className="py-1.5 pr-3">Subject</th><th className="py-1.5 pr-3">L-T-P</th><th className="py-1.5 pr-3">Credits</th><th className="py-1.5" /></tr>
                   </thead>
                   <tbody className="divide-y">
                     {slot.map((r, i) => (
@@ -425,11 +493,23 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
                             />
                           </td>
                         )}
+                        {hasElectives && (
+                          <td className="py-1.5 pr-2">
+                            {isElective(r) && !groupOfSubject.has(r.subjectId) && (
+                              <Checkbox
+                                aria-label={`Group ${r.subjectCode} as an elective`}
+                                checked={wrapIds.has(r.id)}
+                                onCheckedChange={(v) => setWrapIds((prev) => { const n = new Set(prev); if (v === true) n.add(r.id); else n.delete(r.id); return n; })}
+                              />
+                            )}
+                          </td>
+                        )}
                         <td className="py-1.5 pr-3 tabular-nums text-muted-foreground">{i + 1}</td>
                         <td className="py-1.5 pr-3 font-mono">{r.subjectCode}</td>
                         <td className="py-1.5 pr-3">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium">{r.subjectName}</span>
+                            {groupOfSubject.has(r.subjectId) && <span className="rounded border border-emerald-200 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">Elective: {groupOfSubject.get(r.subjectId)!.name}</span>}
                             {r.isNonTeachingLoad && <span className="rounded border border-purple-200 bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-purple-800 dark:border-purple-800 dark:bg-purple-950/70 dark:text-purple-300">Not in teaching load</span>}
                             {(r.secondaryDepartmentNames ?? []).length > 0 && <span className="text-[10px] text-muted-foreground">Targets:</span>}
                             {(r.secondaryDepartmentNames ?? []).map((name) => (
@@ -473,6 +553,30 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
             <Button onClick={() => void saveEdit()} loading={savingEdit}>Save</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showWrap} onOpenChange={(o) => !wrapping && setShowWrap(o)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Group as Elective</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              A student takes one of these subjects. The group is for Year {yearValue}, {semesterValue ? semesterLabel(plan, Number(semesterValue)) : ""}.
+            </p>
+            <div className="space-y-1.5">
+              <Label>Group Name</Label>
+              <Input placeholder="For example OE-I or PE-I" value={wrapName} onChange={(e) => setWrapName(e.target.value)} />
+            </div>
+            <ul className="space-y-0.5 text-sm">
+              {wrapRows.map((r) => <li key={r.id}><span className="font-mono">{r.subjectCode}</span> · {r.subjectName}</li>)}
+            </ul>
+            {!wrapCategory && wrapRows.length > 0 && <p className="text-sm text-red-600">Pick subjects of one kind only: Open Electives or Professional Electives.</p>}
+            {wrapError && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700 dark:border-destructive/20 dark:bg-destructive/10 dark:text-red-400">{wrapError}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowWrap(false)} disabled={wrapping}>Cancel</Button>
+            <Button onClick={() => void wrapAsGroup()} loading={wrapping} disabled={!wrapCategory || !wrapName.trim()}>Save Group</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

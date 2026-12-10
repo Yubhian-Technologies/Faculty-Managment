@@ -9,7 +9,6 @@ import type { useRegulationCourseDepartmentPicker } from "@/lib/subjects/hooks/u
 import { MasterSubjectImportDialog } from "@/components/academics/MasterSubjectImportDialog";
 import { AddSubjectDialog } from "@/components/academics/AddSubjectDialog";
 import { SubjectsMasterTable } from "@/components/academics/SubjectsMasterTable";
-import { OpenElectiveGroupsCard } from "@/components/academics/OpenElectiveGroupsCard";
 
 // Curriculum > Subjects: the master list of one Course + Regulation. Subjects get here by bulk
 // import or one at a time - and only here. Putting them into a department's semester is the next tab.
@@ -63,7 +62,6 @@ export function MasterSubjectsStep({ picker }: { picker: ReturnType<typeof useRe
         regulation={regulation}
         onAdded={() => setRefreshKey((k) => k + 1)}
       />
-      {course.catalogId && <OpenElectiveGroupsCard key={`oe${refreshKey}`} catalogId={course.catalogId} regulation={regulation} />}
       <SubjectsMasterTable key={refreshKey} courseId={course.id} catalogId={course.catalogId} courseName={courseName} regulation={regulation} />
     </div>
   );
