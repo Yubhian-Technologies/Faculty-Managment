@@ -81,7 +81,13 @@ export async function GET(request: Request) {
     }
     // Only enrolments of the caller's own departments - the group is college-wide, other departments' names stay hidden.
     const visible = new Set(auth.departments);
-    const enrollments = enrolled.docs.map((d) => d.data()).filter((e) => visible.has(String(e.department ?? "")));
+    // An enrolment keeps the section the student had when they enrolled; show the section they are in now (the student
+    // records were just read above, so this costs nothing extra).
+    const now = new Map<string, { section: string; department: string }>();
+    for (const snap of studentSnaps) for (const d of snap.docs) { const st = d.data() as StudentRecord; now.set(d.id, { section: st.section ?? "", department: st.department }); }
+    const enrollments = enrolled.docs.map((d) => d.data())
+      .map((e) => { const cur = now.get(String(e.studentId ?? "")); return cur ? { ...e, section: cur.section, department: cur.department } : e; })
+      .filter((e) => visible.has(String(e.department ?? "")));
     return NextResponse.json({ academicYear, enrollments, students });
   } catch (err) {
     return errorResponse(err, "[open-elective-enrollments GET]");

@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FacultySearchSelect } from "@/components/timetable/FacultySearchSelect";
-import { OpenElectiveEnrollment } from "@/components/openElectives/OpenElectiveEnrollment";
+import { OpenElectiveEnrollment, RETURN_TO_ELECTIVES_KEY } from "@/components/openElectives/OpenElectiveEnrollment";
 import { toast } from "@/hooks/useToast";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
@@ -1099,6 +1099,12 @@ const effectiveSemester = semesterOptions.length === 0
   const [isExportingXlsx, setIsExportingXlsx] = useState(false);
   // Sub pill tabs under Subject Allocation: the allocation page itself, or the Open / Professional Electives enrolment.
   const [allocationTab, setAllocationTab] = useState<"allocation" | "electives">("allocation");
+  // Coming back from a subject's student page on the Electives tab reopens that tab (the filters are restored by the tab itself).
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(RETURN_TO_ELECTIVES_KEY)) { sessionStorage.removeItem(RETURN_TO_ELECTIVES_KEY); setAllocationTab("electives"); }
+    } catch { /* storage unavailable */ }
+  }, []);
 
   async function handleExportPdf() {
     setIsExportingPdf(true);

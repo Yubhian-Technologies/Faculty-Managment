@@ -3,10 +3,11 @@
 // each sit in a different subject of the group in the same period.
 // ponytail: category-based, so an OEC and a PEC subject may share a cell; tighten with group ids if that bites.
 
+import { electiveKindOf } from "@/lib/openElectives/groupRules";
+
 export interface CapSubject { type?: string; category?: string }
 
-const ELECTIVE = new Set(["OEC", "PEC"]);
-export const isElectiveCategory = (c: string | undefined): boolean => ELECTIVE.has(c ?? "");
+export const isElectiveCategory = (c: string | undefined): boolean => electiveKindOf(c) !== null;
 
 /** True when the two-subject cap does not apply to `incoming` joining a cell that already holds `existing`. */
 export function splitCapLifted(incoming: CapSubject, existing: CapSubject[]): boolean {
