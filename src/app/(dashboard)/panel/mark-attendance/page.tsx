@@ -477,6 +477,11 @@ export default function MarkAttendancePage() {
     setExpandedGroupId(g.groupId);
     setIsLoadingStudents(true);
     setLoadError(null);
+    // Forget the class opened before this one. If this class is refused (e.g. "divide into lab batches"), the page
+    // would otherwise keep showing the PREVIOUS class's students under this class's periods.
+    setStudentRoster([]);
+    setGroupSessions({});
+    setDraft({});
 
     try {
       const fetchedSessions: Record<number, StudentAttendanceSession> = {};
