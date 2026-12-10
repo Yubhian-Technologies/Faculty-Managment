@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { toast } from "@/hooks/useToast";
 import type { Subject } from "@/types";
 import { subjectShortLabel, type ElectiveEnrollment } from "@/components/openElectives/OpenElectiveAssignedTiles";
+import { inSection, sectionOptions } from "@/lib/openElectives/sectionFilter";
 
 // The students enrolled in one subject of an elective group: its own page because the list is long. Remove a
 // student's pick (they go back to the waiting list on the Electives page) or label students with a batch.
@@ -35,6 +36,7 @@ export function OpenElectiveSubjectStudents() {
   const [reloadKey, setReloadKey] = useState(0);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
+  const [sectionPick, setSectionPick] = useState(query.get("section") ?? "");
   const [batchLabel, setBatchLabel] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -69,11 +71,13 @@ export function OpenElectiveSubjectStudents() {
     return () => { live = false; };
   }, [groupId, subjectId, semester, year, reloadKey]);
 
+  const sections = useMemo(() => sectionOptions(enrollments), [enrollments]);
+  const sectionValue = sections.some((o) => o.value === sectionPick) ? sectionPick : "";
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const rows = [...enrollments].sort((a, b) => (a.rollNumber || "").localeCompare(b.rollNumber || ""));
+    const rows = [...inSection(enrollments, sectionValue)].sort((a, b) => (a.rollNumber || "").localeCompare(b.rollNumber || ""));
     return q ? rows.filter((s) => `${s.studentName} ${s.rollNumber}`.toLowerCase().includes(q)) : rows;
-  }, [enrollments, search]);
+  }, [enrollments, search, sectionValue]);
 
   async function post(body: Record<string, unknown>, failTitle: string, done: (n: number) => string) {
     if (picked.size === 0) return;
@@ -106,6 +110,10 @@ export function OpenElectiveSubjectStudents() {
       <Card>
         <CardContent className="space-y-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
+            <select className="h-9 rounded-md border bg-background px-2 text-sm" value={sectionValue} onChange={(e) => { setSectionPick(e.target.value); setPicked(new Set()); }}>
+              <option value="">All sections</option>
+              {sections.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
             <Input className="h-9 w-56" placeholder="Search name or Regd. No" value={search} onChange={(e) => setSearch(e.target.value)} />
             <select className="h-9 rounded-md border bg-background px-2 text-sm" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
               <option value="">Move selected to...</option>
@@ -115,7 +123,7 @@ export function OpenElectiveSubjectStudents() {
             <Button variant="outline" disabled={busy || picked.size === 0} onClick={() => void post({ subjectId: null }, "Unable to remove the pick.", (n) => `${n} student${n === 1 ? "" : "s"} removed.`)}>Remove</Button>
             <Input className="h-9 w-32" placeholder="Batch (blank clears)" maxLength={20} value={batchLabel} onChange={(e) => setBatchLabel(e.target.value)} />
             <Button variant="outline" disabled={busy || picked.size === 0} onClick={() => void post({ setBatch: true, electiveBatch: batchLabel }, "Unable to save the batch.", (n) => `${n} student${n === 1 ? "" : "s"} updated.`)}>Set Batch</Button>
-            <span className="text-xs text-muted-foreground">{enrollments.length} enrolled</span>
+            <span className="text-xs text-muted-foreground">{shown.length}{sectionValue || search.trim() ? ` of ${enrollments.length}` : ""} enrolled</span>
           </div>
 
           <div className="overflow-x-auto">

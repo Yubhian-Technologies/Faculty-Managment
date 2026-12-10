@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/hooks/useToast";
 import { Pencil } from "lucide-react";
 import type { Subject } from "@/types";
-import { ELECTIVE_LABELS, groupCategory, groupTermLabel, hasGroupTerm, type ElectiveCategory } from "@/lib/openElectives/groupRules";
+import { ELECTIVE_LABELS, groupCategory, electiveKindOf, groupTermLabel, hasGroupTerm, type ElectiveCategory } from "@/lib/openElectives/groupRules";
 
 export interface ElectiveGroup { id: string; name: string; catalogId: string; regulation: string; category?: ElectiveCategory; year?: number; semester?: number; subjectIds: string[] }
 interface Editing { id: string; name: string; category: ElectiveCategory; ids: Set<string> }
@@ -37,7 +37,7 @@ export function OpenElectiveGroupsCard({
         fetch(`/api/college/subjects?${new URLSearchParams({ catalogId, regulation })}`).then((r) => r.json()),
       ]);
       setGroups(((g.groups ?? []) as ElectiveGroup[]).filter((x) => x.catalogId === catalogId && x.regulation === regulation));
-      setSubjects(((s.subjects ?? []) as Subject[]).filter((x) => x.category === "OEC" || x.category === "PEC"));
+      setSubjects(((s.subjects ?? []) as Subject[]).filter((x) => electiveKindOf(x.category) !== null));
     } catch {
       toast({ variant: "destructive", title: "Unable to load elective groups." });
     }
@@ -49,7 +49,7 @@ export function OpenElectiveGroupsCard({
   const taken = useMemo(() => new Map(groups.flatMap((g) => g.subjectIds.map((id) => [id, g.id] as const))), [groups]);
   const byId = useMemo(() => new Map(subjects.map((s) => [s.id, s])), [subjects]);
   // A subject can be picked if it is free or already in the group being edited.
-  const pickable = subjects.filter((s) => s.category === editing?.category && (!taken.has(s.id) || taken.get(s.id) === editing?.id));
+  const pickable = subjects.filter((s) => electiveKindOf(s.category) === editing?.category && (!taken.has(s.id) || taken.get(s.id) === editing?.id));
 
   async function save() {
     if (!editing) return;

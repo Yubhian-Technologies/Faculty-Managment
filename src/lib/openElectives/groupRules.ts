@@ -6,6 +6,19 @@ export const GROUP_NAME_MAX = 60;
 export type ElectiveCategory = "OEC" | "PEC";
 export const ELECTIVE_LABELS: Record<ElectiveCategory, string> = { OEC: "Open Elective", PEC: "Professional Elective" };
 
+/**
+ * Which kind of elective a subject category is: OEC / OE / Open Elective = Open, PEC / PE / Professional Elective =
+ * Professional. A college may define its own codes under Academics > Categories, often numbered (PE-I, OE II,
+ * PEC-3), so a trailing number or roman numeral is ignored. Anything else = not an elective.
+ */
+export function electiveKindOf(category: unknown): ElectiveCategory | null {
+  const raw = typeof category === "string" ? category.toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim() : "";
+  const base = raw.replace(/(?: (?:[IVX]+|\d+))+$/, "").replace(/^(OE|OEC|PE|PEC)(?:\d+|[IVX]+)$/, "$1");
+  if (["OEC", "OE", "OPEN ELECTIVE", "OPEN ELECTIVES"].includes(base)) return "OEC";
+  if (["PEC", "PE", "PROFESSIONAL ELECTIVE", "PROFESSIONAL ELECTIVES"].includes(base)) return "PEC";
+  return null;
+}
+
 /** A stored group with no category (saved before PEC existed) is an Open Elective group. */
 export function groupCategory(value: unknown): ElectiveCategory {
   return value === "PEC" ? "PEC" : "OEC";
@@ -34,7 +47,7 @@ export function groupSubjectsError(
     const s = byId.get(id);
     if (!s) return "Subject not found. It may have been deleted.";
     const cat = groupCategory(scope.category);
-    if (s.category !== cat) return `Only subjects with the ${ELECTIVE_LABELS[cat]} (${cat}) category can be added.`;
+    if (electiveKindOf(s.category) !== cat) return `Only subjects with the ${ELECTIVE_LABELS[cat]} (${cat}) category can be added.`;
     // Same reading as the Subjects list: a subject belongs to the course through its own catalogId or through any
     // department's Course doc of that catalog entry, and one with no regulation set matches any regulation.
     const inCourse = s.catalogId === scope.catalogId || (!!s.courseId && !!scope.courseIds?.includes(s.courseId));

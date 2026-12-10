@@ -11,9 +11,15 @@ import type { Subject } from "@/types";
 import { OpenElectiveAssignedTiles, subjectShortLabel, type ElectiveEnrollment } from "@/components/openElectives/OpenElectiveAssignedTiles";
 
 import { groupMatchesTerm } from "@/lib/openElectives/groupRules";
+import { inSection, sectionOptions } from "@/lib/openElectives/sectionFilter";
 
 interface Group { id: string; name: string; catalogId: string; regulation: string; year?: number; semester?: number; subjectIds: string[] }
 interface Candidate { id: string; name: string; rollNumber: string; department: string; section: string; year: number }
+
+// The picked filters are kept for the tab, so coming back from a subject's student page finds them as they were.
+const FILTER_KEY = "fms-elective-filters";
+/** Set when a subject's student page is opened, so the Subject Allocation page reopens on its Electives tab on the way back. */
+export const RETURN_TO_ELECTIVES_KEY = "fms-return-to-electives";
 
 const SELECT_CLASS = "h-9 rounded-md border bg-background px-2 text-sm";
 type TimingRow = { year: number | string; semesters?: { semester: number }[] };
@@ -39,6 +45,8 @@ export function OpenElectiveEnrollment() {
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [years, setYears] = useState<number[]>([]);
+  const [filtersRestored, setFiltersRestored] = useState(false);
+  const [sectionPick, setSectionPick] = useState("");
 
   const [timings, setTimings] = useState<TimingRow[]>([]);
   const group = groups.find((g) => g.id === groupId);
@@ -65,9 +73,23 @@ export function OpenElectiveEnrollment() {
   useEffect(() => {
     void fetch("/api/college/open-elective-enrollments?options=1").then((r) => r.json()).then((j) => setYears(j.years ?? [])).catch(() => setYears([]));
     void fetch("/api/college/course-year-timings").then((r) => r.json()).then((j) => setTimings(j.timings ?? [])).catch(() => setTimings([]));
-    void fetch("/api/college/open-elective-groups").then((r) => r.json()).then((j) => setGroups(j.groups ?? []))
-      .catch(() => toast({ variant: "destructive", title: "Unable to load elective groups" }));
+    void fetch("/api/college/open-elective-groups").then((r) => r.json()).then((j) => {
+      const all = (j.groups ?? []) as Group[];
+      setGroups(all);
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(FILTER_KEY) ?? "null") as { year?: string; semester?: string; groupId?: string; section?: string } | null;
+        if (saved?.year && saved.semester && saved.groupId && all.some((g) => g.id === saved.groupId)) {
+          setYear(saved.year); setSemester(saved.semester); setGroupId(saved.groupId); setSectionPick(saved.section ?? "");
+        }
+      } catch { /* nothing kept, or unreadable: start empty */ }
+      setFiltersRestored(true);
+    }).catch(() => { setFiltersRestored(true); toast({ variant: "destructive", title: "Unable to load elective groups" }); });
   }, []);
+
+  useEffect(() => {
+    if (!filtersRestored) return;
+    try { sessionStorage.setItem(FILTER_KEY, JSON.stringify({ year, semester, groupId, section: sectionPick })); } catch { /* storage unavailable */ }
+  }, [filtersRestored, year, semester, groupId, sectionPick]);
 
   useEffect(() => {
     if (!group) return;
@@ -100,16 +122,22 @@ export function OpenElectiveEnrollment() {
   // Changing any filter drops what was loaded for the old one.
   function changeFilter(set: () => void) {
     set();
+    setSectionPick("");
     setStudents([]);
     setEnrollments([]);
     setPicked(new Set());
     setSubjectId("");
   }
 
+  // Sections that really hold students of this group (waiting or enrolled); the picked one narrows the tiles and the table.
+  const sections = useMemo(() => sectionOptions([...students, ...enrollments]), [students, enrollments]);
+  const sectionValue = sections.some((o) => o.value === sectionPick) ? sectionPick : "";
+  const sectionStudents = useMemo(() => inSection(students, sectionValue), [students, sectionValue]);
+  const sectionEnrollments = useMemo(() => inSection(enrollments, sectionValue), [enrollments, sectionValue]);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q ? students.filter((s) => `${s.name} ${s.rollNumber}`.toLowerCase().includes(q)) : students;
-  }, [students, search]);
+    return q ? sectionStudents.filter((s) => `${s.name} ${s.rollNumber}`.toLowerCase().includes(q)) : sectionStudents;
+  }, [sectionStudents, search]);
 
   function toggle(id: string, on: boolean) {
     const next = new Set(picked);
@@ -161,6 +189,14 @@ export function OpenElectiveEnrollment() {
               {termGroups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.regulation}</option>)}
             </select>
           </label>
+          {ready && group && (
+            <label className="text-xs">Section
+              <select className={`${SELECT_CLASS} mt-1 block`} value={sectionValue} onChange={(e) => setSectionPick(e.target.value)}>
+                <option value="">All sections</option>
+                {sections.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
+          )}
           {academicYear && <p className="pb-2 text-xs text-muted-foreground">Academic Year {academicYear}</p>}
         </CardContent>
       </Card>
@@ -173,9 +209,10 @@ export function OpenElectiveEnrollment() {
         <>
           <OpenElectiveAssignedTiles
             subjects={subjects}
-            enrollments={enrollments}
-            notChosen={students.length}
-            hrefFor={(sid) => `${basePath}/${groupId}/${sid}?${new URLSearchParams({ year, semester })}`}
+            enrollments={sectionEnrollments}
+            notChosen={sectionStudents.length}
+            hrefFor={(sid) => `${basePath}/${groupId}/${sid}?${new URLSearchParams({ year, semester, ...(sectionValue ? { section: sectionValue } : {}) })}`}
+            onOpen={() => { try { sessionStorage.setItem(RETURN_TO_ELECTIVES_KEY, "1"); } catch { /* storage unavailable */ } }}
           />
 
           <Card>
@@ -187,7 +224,7 @@ export function OpenElectiveEnrollment() {
                   {subjects.map((s) => <option key={s.id} value={s.id}>{subjectShortLabel(s)} · {s.name}</option>)}
                 </select>
                 <Button disabled={busy || !subjectId || picked.size === 0} onClick={() => void submit(subjectId)}>Enroll {picked.size || ""}</Button>
-                <span className="text-xs text-muted-foreground">{students.length} student{students.length === 1 ? "" : "s"} yet to choose</span>
+                <span className="text-xs text-muted-foreground">{sectionStudents.length} student{sectionStudents.length === 1 ? "" : "s"} yet to choose</span>
               </div>
 
               <div className="overflow-x-auto">

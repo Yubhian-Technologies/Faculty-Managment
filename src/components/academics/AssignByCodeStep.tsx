@@ -18,7 +18,7 @@ import { courseYearNumbers, semesterLabel } from "@/lib/college/courseYears";
 import { useCourseSemesterPlan } from "@/hooks/useCourseSemesterPlan";
 import { managedCoreCandidates } from "@/lib/departments/departmentTree";
 import { OpenElectiveGroupsCard, type ElectiveGroup } from "@/components/academics/OpenElectiveGroupsCard";
-import { groupCategory, type ElectiveCategory } from "@/lib/openElectives/groupRules";
+import { electiveKindOf, type ElectiveCategory } from "@/lib/openElectives/groupRules";
 import { ASSIGN_MAX_CODES } from "@/lib/subjects/limits";
 import type { AssignByCodeResult, AssignCodeResult } from "@/lib/subjects/services/SubjectAssignService";
 
@@ -312,10 +312,10 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
   }, [catalogId, regulation, groupsKey]);
 
   const groupOfSubject = useMemo(() => new Map(groups.flatMap((g) => g.subjectIds.map((id) => [id, g] as const))), [groups]);
-  const isElective = (r: SlotRow) => r.category === "OEC" || r.category === "PEC";
+  const isElective = (r: SlotRow) => electiveKindOf(r.category) !== null;
   const hasElectives = slot.some(isElective);
   const wrapRows = slot.filter((r) => wrapIds.has(r.id));
-  const wrapCategory: ElectiveCategory | null = wrapRows.length > 0 && wrapRows.every((r) => r.category === wrapRows[0].category) ? groupCategory(wrapRows[0].category) : null;
+  const wrapCategory: ElectiveCategory | null = wrapRows.length > 0 && wrapRows.every((r) => electiveKindOf(r.category) === electiveKindOf(wrapRows[0].category)) ? electiveKindOf(wrapRows[0].category) : null;
 
   async function wrapAsGroup() {
     if (!wrapCategory || wrapRows.length === 0) return;
@@ -479,7 +479,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    <tr>{coreDepartments.length > 0 && <th className="py-1.5 pr-2 w-6" />}{hasElectives && <th className="py-1.5 pr-2 w-6" />}<th className="py-1.5 pr-3">#</th><th className="py-1.5 pr-3">Code</th><th className="py-1.5 pr-3">Subject</th><th className="py-1.5 pr-3">L-T-P</th><th className="py-1.5 pr-3">Credits</th><th className="py-1.5" /></tr>
+                    <tr>{coreDepartments.length > 0 && <th className="py-1.5 pr-2 w-6" />}{hasElectives && <th className="py-1.5 pr-2 w-6" />}<th className="py-1.5 pr-3">#</th><th className="py-1.5 pr-3">Code</th><th className="py-1.5 pr-3">Subject</th><th className="py-1.5 pr-3">Category</th><th className="py-1.5 pr-3">L-T-P</th><th className="py-1.5 pr-3">Credits</th><th className="py-1.5" /></tr>
                   </thead>
                   <tbody className="divide-y">
                     {slot.map((r, i) => (
@@ -520,6 +520,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
                             ))}
                           </div>
                         </td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-xs text-muted-foreground">{r.category || "-"}</td>
                         <td className="py-1.5 pr-3 whitespace-nowrap tabular-nums">{r.lectureHours ?? 0}-{r.tutorialHours ?? 0}-{r.practicalHours ?? 0}</td>
                         <td className="py-1.5 pr-3 tabular-nums">{r.credits ?? 0}</td>
                         <td className="py-1.5 text-right whitespace-nowrap">
