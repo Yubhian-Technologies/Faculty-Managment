@@ -30,6 +30,8 @@ export interface SectionTimetablePdfOptions {
   email?: string;
   logoUrl?: string;
   departmentName?: string;
+  /** Names the MAIN department in the "DEPARTMENT OF ..." heading when the section belongs to a sub-department; the BRANCH line keeps `departmentName`. */
+  headingDepartmentName?: string;
   academicYear?: string;
   semesterLabel?: string;
   regulation?: string;
@@ -82,6 +84,7 @@ export function buildSectionTimetablePdfHtml(opts: SectionTimetablePdfOptions): 
     city = "",
     logoUrl,
     departmentName,
+    headingDepartmentName,
     semesterLabel,
     section,
     courseName,
@@ -133,7 +136,7 @@ export function buildSectionTimetablePdfHtml(opts: SectionTimetablePdfOptions): 
   // ── Letterhead: college, affiliation, department, "Time Table <year>" ────
   const nameLine = collegeName ? `<div class="inst-name">${escapeHtml(collegeHeading(collegeName, city))}</div>` : "";
   const affiliationLine = affiliation ? `<div class="identity-line">${escapeHtml(affiliation)}</div>` : "";
-  const deptHeading = departmentHeading(resolvedDepartment);
+  const deptHeading = departmentHeading(headingDepartmentName || resolvedDepartment);
   const deptLine = deptHeading ? `<div class="dept-line">${escapeHtml(deptHeading)}</div>` : "";
 
   const resolvedRoom = opts.classroom || section?.classroomNumber || (section as { classroom?: string })?.classroom;

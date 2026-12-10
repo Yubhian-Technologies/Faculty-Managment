@@ -24,6 +24,25 @@ import type { Course, CourseYearTiming, Department, Section, Subject, TimetableR
 //                            read for those sections only, and only the subjects those slots use.
 const MAX_IDS = 150;
 
+// The timing a course-year runs on, with the shared-first-year fallback loadEffectiveTiming uses,
+// resolved locally in one pass rather than one Firestore round-trip per section.
+function timingResolver(
+  courses: (Course & { id: string })[],
+  departments: (Department & { id: string })[],
+  timingsSnap: FirebaseFirestore.QuerySnapshot
+) {
+  const courseById = new Map(courses.map((c) => [c.id, c]));
+  const timingsByDocId = new Map(timingsSnap.docs.map((d) => [d.id, d.data() as CourseYearTiming]));
+  return function effectiveTiming(courseId: string, year: number): CourseYearTiming | null {
+    const direct = timingsByDocId.get(`${courseId}_year${year}`);
+    if (direct) return direct;
+    const ownCourse = courseById.get(courseId);
+    if (!ownCourse) return null;
+    const inheritedId = inheritedTimingCourseId(ownCourse, year, departments, courses);
+    return inheritedId ? (timingsByDocId.get(`${inheritedId}_year${year}`) ?? null) : null;
+  };
+}
+
 export async function GET(request: Request) {
   try {
     // EXAM_CELL: its Timetable View (exam-cell/timetable-view) is this same read-only college-wide view.
@@ -33,15 +52,31 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
 
     if (searchParams.get("optionsOnly") === "1") {
-      const snap = await collegeRef.collection("sections").get();
+      const [snap, optCoursesSnap, optDeptsSnap, optTimingsSnap] = await Promise.all([
+        collegeRef.collection("sections").get(),
+        collegeRef.collection("courses").get(),
+        collegeRef.collection("departments").get(),
+        collegeRef.collection("courseYearTimings").get(),
+      ]);
+      const timingOf = timingResolver(
+        optCoursesSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as (Course & { id: string })[],
+        optDeptsSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as (Department & { id: string })[],
+        optTimingsSnap
+      );
       const sections = snap.docs
         .map((d) => {
           const x = d.data() as Section;
-          return { id: d.id, name: x.name, department: x.department, year: x.year, courseId: x.courseId, courseName: x.courseName ?? "", batch: x.batch };
+          // The semesters this section's course-year runs - what the Semester picker is built from.
+          const semesters = (timingOf(x.courseId, x.year)?.semesters ?? []).map((s) => s.semester).sort((a, b) => a - b);
+          return { id: d.id, name: x.name, department: x.department, year: x.year, courseId: x.courseId, courseName: x.courseName ?? "", batch: x.batch, semesters };
         })
         .sort((a, b) => a.department.localeCompare(b.department) || a.year - b.year || a.name.localeCompare(b.name));
       return NextResponse.json({ sections });
     }
+
+    // A semester picked on the page: that semester's timetable instead of the one running now.
+    const semesterParam = Number(searchParams.get("semester"));
+    const pickedSemester = Number.isInteger(semesterParam) && semesterParam > 0 ? semesterParam : null;
 
     const ids = Array.from(new Set((searchParams.get("sectionIds") ?? "").split(",").map((x) => x.trim()).filter(Boolean)));
     if (ids.length === 0) return NextResponse.json({ error: "sectionIds is required" }, { status: 400 });
@@ -70,19 +105,7 @@ export async function GET(request: Request) {
     const courses = coursesSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as (Course & { id: string })[];
     const departments = deptsSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as (Department & { id: string })[];
     const courseById = new Map(courses.map((c) => [c.id, c]));
-    const timingsByDocId = new Map(timingsSnap.docs.map((d) => [d.id, d.data() as CourseYearTiming]));
-
-    // Same shared-first-year fallback loadEffectiveTiming uses, inlined here
-    // since every course-year is resolved locally in one pass rather than
-    // one Firestore round-trip per section.
-    function effectiveTiming(courseId: string, year: number): CourseYearTiming | null {
-      const direct = timingsByDocId.get(`${courseId}_year${year}`);
-      if (direct) return direct;
-      const ownCourse = courseById.get(courseId);
-      if (!ownCourse) return null;
-      const inheritedId = inheritedTimingCourseId(ownCourse, year, departments, courses);
-      return inheritedId ? (timingsByDocId.get(`${inheritedId}_year${year}`) ?? null) : null;
-    }
+    const effectiveTiming = timingResolver(courses, departments, timingsSnap);
 
     const colorByAssignment = new Map<string, string | undefined>();
     for (const snap of assignmentSnaps) {
@@ -125,7 +148,9 @@ export async function GET(request: Request) {
     for (const section of sections) {
       const timing = effectiveTiming(section.courseId, section.year);
       if (!timing) continue; // not configured - nothing to publish against anyway
-      const currentSemester = resolveCurrentSemester(timing, new Date());
+      // A picked semester applies only to course-years that run it.
+      if (pickedSemester !== null && !(timing.semesters ?? []).some((s) => s.semester === pickedSemester)) continue;
+      const currentSemester = pickedSemester ?? resolveCurrentSemester(timing, new Date());
       const all = slotsBySection.get(section.id) ?? [];
       const slots = all.filter(
         (s) => matchesCurrentSemester(s.semester, currentSemester) && matchesCurrentAcademicYear(s.academicYear, currentAcademicYear)
