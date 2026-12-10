@@ -6,7 +6,7 @@ import { ROMAN, semesterHeading, durationLabel, type AcademicCalendar, type Cale
 // then Description | From | To | Duration (Weeks) - and a Principal line. No "Copy To" block.
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-const dmy = (d: string) => (d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : "");
+const dmy = (d: string) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "");
 // As on the printed sheet: the commencement rows, holidays and vacations are bold. Decided by the row's wording only -
 // the editor no longer asks for a type, so the stored one can't be relied on.
 const BOLD_WORDS = /commencement|holiday|vacation/i;
