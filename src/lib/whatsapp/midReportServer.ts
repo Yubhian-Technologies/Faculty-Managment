@@ -1,3 +1,4 @@
+import { loadSectionBroughtForward, withBfTotals } from "@/lib/studentAttendance/broughtForward";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { scopedSections, type ScopedSection } from "@/lib/dashboard/hodDashboardServer";
@@ -146,9 +147,10 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
       const recs = held.length ? await db.getAll(...held.map((d) => campaignsCol(db, collegeId).doc(String(d.get("campaignId"))).collection("recipients").doc(String(d.get("studentId"))))) : [];
       for (const r of recs) if (r.exists && failedForGood(r.data() as Recipient)) claimed.delete(r.id);
 
+      const bfSec = await loadSectionBroughtForward(db, collegeId, sec.id);
       for (const st of roster as (StudentRecord & { id: string })[]) {
         if (SKIP_STATUS.has(String(st.status))) continue;
-        const fig = studentFigures(indexed, st.id, from, to, effectiveJoiningDate(st));
+        const fig = withBfTotals(studentFigures(indexed, st.id, from, to, effectiveJoiningDate(st)), bfSec.get(st.id), { from, to });
         const marks: SubjectMark[] = frozen
           .map((s): SubjectMark | null => { const e = s.entries.find((x) => x.studentId === st.id); return e ? { name: s.subjectName, code: s.subjectCode, total: e.absent ? null : e.total ?? null, outOf: s.sheet.paperMax, absent: !!e.absent } : null; })
           .filter((m): m is SubjectMark => !!m)

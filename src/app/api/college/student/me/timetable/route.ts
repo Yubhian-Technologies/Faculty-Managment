@@ -8,6 +8,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
 import { getSectionTimetableData } from "@/lib/students/sectionTimetableData";
+import { studentSlotFilter } from "@/lib/openElectives/slotQueries";
 import { resolveCurrentSemester, matchesCurrentSemester, writableSemester } from "@/lib/college/semester";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import type {
@@ -82,8 +83,11 @@ export async function GET(request: Request) {
 
     // The HOD's per-subject cell colour lives on the assignment; shown on screen only.
     const colorByAssignment = new Map(sectionAssignments.map((a) => [a.id, a.cellColor]));
+    // An elective period shows only the student's own batch (its slot is per batch, per section).
+    const seesSlot = await studentSlotFilter(db, session.collegeId, student.id, currentSemester);
     const rawSlots = sectionSlots
       .filter((s) => matchesCurrentSemester(s.semester, currentSemester))
+      .filter((s) => seesSlot(s as typeof s & { electiveGroupId?: string; electiveBatch?: string }))
       .map((s) => {
         const sub = s.subjectId ? subjectMap.get(s.subjectId) : undefined;
         return { ...s, subjectCode: sub?.code, shortCode: sub?.shortCode, subjectType: sub?.type, cellColor: colorByAssignment.get(s.assignmentId) };

@@ -137,6 +137,7 @@ export async function buildSeededDraft(
     subjectId: s.subjectId,
     subjectName: s.subjectName,
     subjectType: ctx.subjectsById.get(s.subjectId)?.type ?? "THEORY",
+    ...(ctx.subjectsById.get(s.subjectId)?.category ? { subjectCategory: ctx.subjectsById.get(s.subjectId)!.category } : {}),
     day: s.day,
     periodNumber: s.periodNumber,
     isBlockContinuation: continuationKeys.has(`${s.assignmentId}|${s.day}|${s.periodNumber}`),

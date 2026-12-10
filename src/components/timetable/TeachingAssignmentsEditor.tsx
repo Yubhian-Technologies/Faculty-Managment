@@ -423,6 +423,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
           sectionId: assignForm.sectionId,
           subjectId: assignForm.subjectId,
           targetDepartmentIds: requestTargetIds,
+          ...(effectiveSemester != null ? { timetableSemester: effectiveSemester } : {}),
         }),
       });
       const json = await res.json() as { error?: string; created?: { departmentName: string }[]; skipped?: { departmentName: string }[] };

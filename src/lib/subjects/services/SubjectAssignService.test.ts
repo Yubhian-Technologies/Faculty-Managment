@@ -79,6 +79,34 @@ describe("SubjectAssignService validate", () => {
   });
 });
 
+describe("SubjectAssignService - non-teaching subjects sharing a code", () => {
+  const sameCode = () => {
+    subject("n1", "CNS", { name: "Counselling", isNonTeachingLoad: true });
+    subject("n2", "CNS", { name: "Counselling", type: "NON_TEACHING" });
+  };
+
+  it("takes the copy this semester doesn't hold yet, and reports the semester full once every copy is in it", async () => {
+    sameCode();
+    expect((await svc.run(req({ codes: ["CNS"] }), "commit")).plan[0]).toMatchObject({ status: "ASSIGN", subjectId: "n1" });
+    expect((await svc.run(req({ codes: ["CNS"] }), "commit")).plan[0]).toMatchObject({ status: "ASSIGN", subjectId: "n2" });
+    expect((await svc.run(req({ codes: ["CNS"] }), "validate")).plan[0].status).toBe("ALREADY_ASSIGNED");
+    expect(instances().filter((k) => k.endsWith("_it_3"))).toHaveLength(2);
+  });
+
+  it("another semester starts again from the first copy", async () => {
+    sameCode();
+    await svc.run(req({ codes: ["CNS"] }), "commit");
+    const r = await svc.run(req({ semester: 4, codes: ["CNS"] }), "validate");
+    expect(r.plan[0]).toMatchObject({ status: "ASSIGN", subjectId: "n1" });
+  });
+
+  it("a code shared with a teaching subject is still ambiguous", async () => {
+    subject("n1", "CNS", { isNonTeachingLoad: true });
+    subject("t1", "CNS");
+    expect((await svc.run(req({ codes: ["CNS"] }), "validate")).plan[0].status).toBe("AMBIGUOUS");
+  });
+});
+
 describe("SubjectAssignService commit", () => {
   it("assigns all typed codes, in the typed order, with the server's own department name", async () => {
     const r = await svc.run(req({ codes: ["CS203", "CS201", "CS202"] }), "commit");

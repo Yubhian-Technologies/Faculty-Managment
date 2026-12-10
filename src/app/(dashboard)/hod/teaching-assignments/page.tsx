@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FacultySearchSelect } from "@/components/timetable/FacultySearchSelect";
+import { OpenElectiveEnrollment, RETURN_TO_ELECTIVES_KEY } from "@/components/openElectives/OpenElectiveEnrollment";
 import { toast } from "@/hooks/useToast";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
@@ -657,9 +658,13 @@ const effectiveSemester = semesterOptions.length === 0
   // college/faculty-assignment-requests/route.ts POST).
   const pendingRequestKeys = useMemo(
     () => new Set(
-      assignmentRequests.filter((r) => r.status === "PENDING").map((r) => `${r.sectionId}_${r.subjectId}`)
+      // Only this semester's requests: the same subject asked of another department for a different semester
+      // of this department is a separate matter (a request made before semesters were recorded counts for all).
+      assignmentRequests
+        .filter((r) => r.status === "PENDING" && matchesCurrentSemester(r.timetableSemester, effectiveSemester))
+        .map((r) => `${r.sectionId}_${r.subjectId}`)
     ),
-    [assignmentRequests]
+    [assignmentRequests, effectiveSemester]
   );
 
   // Which department(s) a subject was actually mapped to for this semester
@@ -843,8 +848,49 @@ const effectiveSemester = semesterOptions.length === 0
     [departments, directlyStaffableNames]
   );
 
+  // An Open / Professional Elective subject is given to a BATCH (students of several sections), not to one section: the
+  // batches come from the Electives tab. Picking such a subject shows a Batch dropdown; Assign then gives that batch its faculty.
+  const [electiveInfo, setElectiveInfo] = useState<{ subjectId: string; batches: { batch: string; students: number; faculty: { facultyId: string; facultyName: string } | null }[]; unbatched: number } | null>(null);
+  const [batchPick, setBatchPick] = useState("");
+  const [electiveVersion, setElectiveVersion] = useState(0);
+  useEffect(() => {
+    const subjectId = assignForm.subjectId;
+    if (!subjectId || effectiveSemester == null) return;
+    let live = true;
+    void fetch(`/api/college/open-elective-batches?${new URLSearchParams({ subjectId, semester: String(effectiveSemester) })}`)
+      .then((r) => r.json() as Promise<{ isElective?: boolean; batches?: { batch: string; students: number; faculty: { facultyId: string; facultyName: string } | null }[]; unbatched?: number }>)
+      .then((j) => { if (live) setElectiveInfo(j.isElective ? { subjectId, batches: j.batches ?? [], unbatched: j.unbatched ?? 0 } : null); })
+      .catch(() => { if (live) setElectiveInfo(null); });
+    return () => { live = false; };
+  }, [assignForm.subjectId, effectiveSemester, electiveVersion]);
+  // Only meaningful for the subject it was loaded for (a stale answer for the previous subject is ignored).
+  const elective = electiveInfo && electiveInfo.subjectId === assignForm.subjectId ? electiveInfo : null;
+
+  async function handleAssignElective() {
+    if (!assignForm.subjectId || !batchPick || !assignForm.facultyId || effectiveSemester == null) return;
+    setSavingAssignment(true);
+    try {
+      const res = await fetch("/api/college/open-elective-batches", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subjectId: assignForm.subjectId, batch: batchPick, facultyId: assignForm.facultyId, semester: effectiveSemester }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string; assigned?: number; students?: number };
+      if (!res.ok) { toast({ variant: "destructive", title: "Unable to assign faculty to the batch", description: json.error }); return; }
+      toast({ variant: "success", title: `Batch ${batchPick} assigned`, description: `${json.students ?? 0} students in ${json.assigned ?? 0} section${json.assigned === 1 ? "" : "s"}.` });
+      setAssignForm((f) => ({ ...f, facultyId: "" }));
+      setBatchPick("");
+      setElectiveVersion((v) => v + 1);
+      load();
+    } catch {
+      toast({ variant: "destructive", title: "Network error" });
+    } finally {
+      setSavingAssignment(false);
+    }
+  }
+
   async function handleAssign(e: React.FormEvent) {
     e.preventDefault();
+    if (elective) { await handleAssignElective(); return; }
     if (!courseKey || !year || !assignForm.sectionId || !assignForm.subjectId || !assignForm.facultyId) return;
     setSavingAssignment(true);
     try {
@@ -905,6 +951,7 @@ const effectiveSemester = semesterOptions.length === 0
           sectionId: assignForm.sectionId,
           subjectId: assignForm.subjectId,
           targetDepartmentIds: requestTargetIds,
+          ...(effectiveSemester != null ? { timetableSemester: effectiveSemester } : {}),
         }),
       });
       const json = await res.json() as { error?: string; created?: { departmentName: string }[]; skipped?: { departmentName: string; reason: string }[] };
@@ -937,7 +984,7 @@ const effectiveSemester = semesterOptions.length === 0
   // Takes back one request sent to another department, so its "requested"
   // badge goes back to "unstaffed" and the subject can be assigned directly.
   async function handleCancelRequest(sectionId: string, subjectId: string) {
-    const req = assignmentRequests.find((r) => r.sectionId === sectionId && r.subjectId === subjectId && r.status === "PENDING");
+    const req = assignmentRequests.find((r) => r.sectionId === sectionId && r.subjectId === subjectId && r.status === "PENDING" && matchesCurrentSemester(r.timetableSemester, effectiveSemester));
     if (!req) return;
     try {
       const res = await fetch(`/api/college/faculty-assignment-requests?id=${encodeURIComponent(req.id)}`, { method: "DELETE" });
@@ -976,7 +1023,11 @@ const effectiveSemester = semesterOptions.length === 0
   async function handleRemove(id: string) {
     setRemoving(true);
     try {
-      const res = await fetch(`/api/college/teaching-assignments?id=${id}`, { method: "DELETE" });
+      // An elective assignment belongs to a batch: removing it removes the batch's faculty from every section.
+      const target = assignments.find((a) => a.id === id) as (AssignmentRow & { electiveBatch?: string; timetableSemester?: number }) | undefined;
+      const res = target?.electiveBatch
+        ? await fetch(`/api/college/open-elective-batches?${new URLSearchParams({ subjectId: target.subjectId, batch: target.electiveBatch, semester: String(target.timetableSemester ?? target.semester ?? effectiveSemester ?? "") })}`, { method: "DELETE" })
+        : await fetch(`/api/college/teaching-assignments?id=${id}`, { method: "DELETE" });
       if (!res.ok) {
         const json = await res.json().catch(() => ({})) as { error?: string };
         toast({ variant: "destructive", title: "Unable to remove assignment", description: json.error ?? `Server answered ${res.status}` });
@@ -1046,6 +1097,14 @@ const effectiveSemester = semesterOptions.length === 0
 
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingXlsx, setIsExportingXlsx] = useState(false);
+  // Sub pill tabs under Subject Allocation: the allocation page itself, or the Open / Professional Electives enrolment.
+  const [allocationTab, setAllocationTab] = useState<"allocation" | "electives">("allocation");
+  // Coming back from a subject's student page on the Electives tab reopens that tab (the filters are restored by the tab itself).
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(RETURN_TO_ELECTIVES_KEY)) { sessionStorage.removeItem(RETURN_TO_ELECTIVES_KEY); setAllocationTab("electives"); }
+    } catch { /* storage unavailable */ }
+  }, []);
 
   async function handleExportPdf() {
     setIsExportingPdf(true);
@@ -1173,6 +1232,35 @@ const effectiveSemester = semesterOptions.length === 0
     }
   }
 
+  const subTabs = (
+    <div role="tablist" className="flex flex-wrap gap-2">
+      {(["allocation", "electives"] as const).map((t) => (
+        <button
+          key={t}
+          type="button"
+          role="tab"
+          aria-selected={allocationTab === t}
+          onClick={() => setAllocationTab(t)}
+          className={`rounded-full border px-4 py-1.5 text-sm transition-colors ${
+            allocationTab === t ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
+          }`}
+        >
+          {t === "allocation" ? "Subject Allocation" : "Electives"}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (allocationTab === "electives") {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Faculty Subject Allocation" description="Enroll students in Open and Professional Elective subjects." />
+        {subTabs}
+        <OpenElectiveEnrollment />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -1194,6 +1282,8 @@ const effectiveSemester = semesterOptions.length === 0
           </div>
         }
       />
+
+      {subTabs}
 
       <Card>
         <CardHeader className="pb-3"><CardTitle className="text-base">Course, Year &amp; Department</CardTitle></CardHeader>
@@ -1396,6 +1486,24 @@ const effectiveSemester = semesterOptions.length === 0
                     </SelectContent>
                   </Select>
                 </div>
+                {elective && (
+                  <div className="space-y-2">
+                    <Label>Batch</Label>
+                    <Select value={batchPick} onValueChange={(v) => { setBatchPick(v); setAssignForm((f) => ({ ...f, facultyId: "" })); }}>
+                      <SelectTrigger><SelectValue placeholder={elective.batches.length ? "Select batch" : "No batches yet"} /></SelectTrigger>
+                      <SelectContent>
+                        {elective.batches.map((b) => (
+                          <SelectItem key={b.batch} value={b.batch}>
+                            {b.batch} · {b.students} students{b.faculty ? ` · ${b.faculty.facultyName}` : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      Students are enrolled and split into batches on the Electives tab.{elective.unbatched > 0 ? ` ${elective.unbatched} enrolled student${elective.unbatched === 1 ? " has" : "s have"} no batch yet.` : ""}
+                    </p>
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label>Faculty</Label>
                   <FacultySearchSelect
@@ -1403,7 +1511,7 @@ const effectiveSemester = semesterOptions.length === 0
                     showLoad
                     value={assignForm.facultyId}
                     onValueChange={(v) => { setAssignForm((f) => ({ ...f, facultyId: v })); setExtraFacultyIds((ids) => ids.filter((id) => id !== v)); }}
-                    disabled={!assignForm.subjectId}
+                    disabled={!assignForm.subjectId || (!!elective && !batchPick)}
                     placeholder={availableFacultyForAssign.length ? "Select faculty" : "No faculty in your department"}
                     className="w-full"
                   />
@@ -1428,7 +1536,8 @@ const effectiveSemester = semesterOptions.length === 0
                       </div>
                     );
                   })}
-                  <Button
+                  {/* One faculty per elective batch - a second batch gets its own assignment. */}
+                  {!elective && <Button
                     type="button"
                     size="sm"
                     variant="outline"
@@ -1441,18 +1550,22 @@ const effectiveSemester = semesterOptions.length === 0
                     onClick={() => setExtraFacultyIds((ids) => [...ids, ""])}
                   >
                     <Plus className="mr-1.5 h-4 w-4" />Add another faculty
-                  </Button>
+                  </Button>}
                 </div>
                 <Button
                   type="submit"
                   loading={savingAssignment}
-                  disabled={!assignForm.sectionId || !assignForm.subjectId || !assignForm.facultyId || extraFacultyIds.some((id) => !id)}
+                  disabled={!assignForm.sectionId || !assignForm.subjectId || !assignForm.facultyId || extraFacultyIds.some((id) => !id) || (!!elective && !batchPick)}
                 >
-                  {extraFacultyIds.length > 0 ? `Assign ${1 + extraFacultyIds.length} faculty` : "Assign"}
+                  {elective ? "Assign to Batch" : extraFacultyIds.length > 0 ? `Assign ${1 + extraFacultyIds.length} faculty` : "Assign"}
                 </Button>
-                <p className="text-xs text-muted-foreground">Periods for this subject are selected afterwards on the faculty member&apos;s Edit page.</p>
+                <p className="text-xs text-muted-foreground">
+                  {elective
+                    ? "The batch's students are in several sections: the faculty is assigned in each of them, and the period is added once in the timetable for all of them."
+                    : "Periods for this subject are selected afterwards on the faculty member's Edit page."}
+                </p>
 
-                {assignForm.sectionId && assignForm.subjectId && (
+                {assignForm.sectionId && assignForm.subjectId && !elective && (
                   <div className="pt-3 mt-3 border-t space-y-2">
                     <Label>Or ask other departments to lend a faculty member</Label>
                     {/* Tick as many departments as you like - each gets its own request, and the subject can
@@ -1463,7 +1576,8 @@ const effectiveSemester = semesterOptions.length === 0
                       ) : requestableDepartments.map((d) => {
                         const parentName = d.parentDepartmentId ? departments.find((p) => p.id === d.parentDepartmentId)?.name : null;
                         const alreadyAsked = assignmentRequests.some((r) =>
-                          r.status === "PENDING" && r.sectionId === assignForm.sectionId && r.subjectId === assignForm.subjectId && r.targetDepartmentId === d.id);
+                          r.status === "PENDING" && r.sectionId === assignForm.sectionId && r.subjectId === assignForm.subjectId && r.targetDepartmentId === d.id
+                          && matchesCurrentSemester(r.timetableSemester, effectiveSemester));
                         return (
                           <label key={d.id} className={`flex items-center gap-2 rounded px-1 py-0.5 text-sm ${alreadyAsked ? "opacity-60" : "cursor-pointer hover:bg-muted/50"}`}>
                             <Checkbox

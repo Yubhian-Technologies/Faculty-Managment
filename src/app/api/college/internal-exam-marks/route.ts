@@ -230,7 +230,7 @@ export async function POST(request: Request) {
     }, config);
 
     // Current roster, ordered for a stable S.No. column (lib/exams/sectionRoster.ts - shared with CEA marks).
-    const students = await sectionRoster(collegeRef, { department: assignment.department, sectionName, courseId: assignment.courseId, year });
+    const students = await sectionRoster(collegeRef, { department: assignment.department, sectionName, courseId: assignment.courseId, year, db, subjectId: assignment.subjectId, semester: assignment.timetableSemester, batch: (assignment as { electiveBatch?: string }).electiveBatch });
 
     // R26 CEA: the component linked to CEA comes from the submitted CEA units (worked out, never typed).
     const cea = await ceaValuesForBatch(db, session.collegeId, { assignmentId, subjectId: assignment.subjectId }, config);

@@ -9,6 +9,7 @@ import { SubjectCatalogValidator, type SubjectRowInput } from "../validation/Sub
 import { customCategoriesFrom, resolveImportCategory } from "../importCategory";
 import { claimSubjectKeys, keyDocId, type SubjectKeyClaim, type SubjectKeyConflict } from "../subjectKeys";
 import { normalizeSubjectCode, normalizeSubjectName } from "../subjectIdentity";
+import { codeBlockedBy, isNonTeachingSubject } from "../nonTeaching";
 import { planTeachingHoursSync, type HoursTarget } from "../hoursCascade";
 import { MASTER_IMPORT_MAX_ROWS } from "../limits";
 import { OWNER_DEPARTMENTS_MAX, ownerDepartmentRefs } from "../ownerDepartment";
@@ -143,9 +144,15 @@ export class SubjectMasterService {
     ]);
     const customCategories = customCategoriesFrom(categoriesSnap.docs.map((d) => d.data()));
 
-    const codes = new Map(existing.map((s) => [normalizeSubjectCode(s.code), s]));
+    // Several subjects may hold one code only when every one of them is non-teaching (nonTeaching.ts), so an
+    // existing code keeps ALL its owners: a teaching subject is blocked by any, a non-teaching one only by a teaching owner.
+    const codes = new Map<string, SubjectDoc[]>();
+    for (const s of existing) {
+      const k = normalizeSubjectCode(s.code);
+      codes.set(k, [...(codes.get(k) ?? []), s]);
+    }
     const names = new Map(existing.map((s) => [normalizeSubjectName(s.name), s]));
-    const fileCodes = new Map<string, number>();
+    const fileCodes = new Map<string, { row: number; nonTeaching: boolean }>();
     const fileNames = new Map<string, number>();
 
     const failed: MasterImportFailure[] = [];
@@ -178,18 +185,19 @@ export class SubjectMasterService {
 
       const nameKey = normalizeSubjectName(d.name);
       const problems: string[] = [];
-      const codeOwner = codes.get(d.code);
+      const nonTeaching = isNonTeachingSubject({ type: d.type, excludeFromTeachingLoad: raw.excludeFromTeachingLoad === true });
+      const codeOwner = (codes.get(d.code) ?? []).find((o) => codeBlockedBy({ nonTeaching }, { nonTeaching: isNonTeachingSubject(o) }));
       if (codeOwner) problems.push(`Code ${d.code} is already used by "${codeOwner.name}" for ${regulation}.`);
       // A repeated name is only a heads-up: the same title legitimately recurs under a
       // different code (e.g. a subject taught across two semesters, or a lab named after
       // its theory subject), so it never blocks the row.
       const nameOwner = names.get(nameKey);
       if (nameOwner) warnings.push({ row, code: codeLabel, warning: `The name "${d.name}" is already used by code ${nameOwner.code} for ${regulation}.` });
-      const rowOfCode = fileCodes.get(d.code);
-      if (rowOfCode != null) problems.push(`Code ${d.code} is repeated (also on row ${rowOfCode}).`);
+      const fileCode = fileCodes.get(d.code);
+      if (fileCode != null && codeBlockedBy({ nonTeaching }, fileCode)) problems.push(`Code ${d.code} is repeated (also on row ${fileCode.row}).`);
       const rowOfName = fileNames.get(nameKey);
       if (rowOfName != null) warnings.push({ row, code: codeLabel, warning: `The name "${d.name}" is repeated (also on row ${rowOfName}).` });
-      fileCodes.set(d.code, fileCodes.get(d.code) ?? row);
+      if (fileCode == null) fileCodes.set(d.code, { row, nonTeaching });
       fileNames.set(nameKey, fileNames.get(nameKey) ?? row);
       if (problems.length > 0) return fail(problems.join(" "), { kind: "duplicate" });
 
@@ -241,7 +249,8 @@ export class SubjectMasterService {
     for (let i = 0; i < ready.length; i += CHUNK_SIZE) {
       const chunk = ready.slice(i, i + CHUNK_SIZE);
       const chunkNumber = Math.floor(i / CHUNK_SIZE) + 1;
-      const claims: SubjectKeyClaim[] = chunk.map((r) => (
+      // A non-teaching subject takes no code lock: its code may be shared with other non-teaching subjects.
+      const claims: SubjectKeyClaim[] = chunk.filter((r) => !isNonTeachingSubject(r.doc)).map((r) => (
         { field: "code" as const, scope: scope.scopeId, regulation, value: r.doc.code, subjectId: r.ref.id }
       ));
       let conflicts: SubjectKeyConflict[] = [];
@@ -352,15 +361,19 @@ export class SubjectMasterService {
     // Uniqueness against what is already saved (the lock docs below close the race).
     // Name is deliberately not checked here - the same title legitimately recurs
     // under a different code (see the class-level comment).
+    // Non-teaching subjects (nonTeaching.ts) may share a code with each other; a teaching subject's code stays unique.
+    // Turning a non-teaching subject into a teaching one therefore re-checks its (unchanged) code too.
+    const wasNonTeaching = isNonTeachingSubject(cur);
+    const isNonTeaching = isNonTeachingSubject({ type: d.type, isNonTeachingLoad: loadFlag ?? cur.isNonTeachingLoad === true });
+    const becomesTeaching = wasNonTeaching && !isNonTeaching;
+    const becomesNonTeaching = !wasNonTeaching && isNonTeaching;
     let scopeId = cur.catalogId || cur.courseId || "";
-    if (isMaster && codeChanged) {
+    if (isMaster && (codeChanged || becomesTeaching)) {
       const scope = await this.loadScopeForExisting(collegeId, cur);
       scopeId = scope.scopeId;
       const others = (await this.loadExisting(collegeId, scope, regulation)).filter((s) => s.id !== id);
-      if (codeChanged) {
-        const hit = others.find((s) => normalizeSubjectCode(s.code) === d.code);
-        if (hit) throw new SubjectRequestError(`Code ${d.code} is already used by "${hit.name}" for ${regulation}.`, 409);
-      }
+      const hit = others.find((s) => normalizeSubjectCode(s.code) === d.code && codeBlockedBy({ nonTeaching: isNonTeaching }, { nonTeaching: isNonTeachingSubject(s) }));
+      if (hit) throw new SubjectRequestError(`Code ${d.code} is already used by "${hit.name}" for ${regulation}.`, 409);
     }
 
     const now = new Date();
@@ -411,15 +424,19 @@ export class SubjectMasterService {
     }
 
     // The master (with its locks, when its identity moved) commits first; copies follow.
-    if (isMaster && identityChanged) {
+    if (isMaster && (identityChanged || becomesTeaching || becomesNonTeaching)) {
+      // A non-teaching subject holds no code lock (its code may be shared); a teaching one holds exactly one.
       const claims: SubjectKeyClaim[] = [];
-      if (codeChanged) claims.push({ field: "code", scope: scopeId, regulation, value: d.code, subjectId: id });
+      if (!isNonTeaching && (codeChanged || becomesTeaching)) claims.push({ field: "code", scope: scopeId, regulation, value: d.code, subjectId: id });
+      const oldLockRef = college.collection("subjectKeys").doc(keyDocId({ field: "code", scope: scopeId, regulation, value: cur.code }));
       let conflicts: SubjectKeyConflict[] = [];
       await this.db.runTransaction(async (tx) => {
+        // Read the old lock before any write; it is released only when this subject owns it (a shared code's lock may be another's).
+        const oldLock = codeChanged || becomesNonTeaching ? await tx.get(oldLockRef) : null;
         conflicts = await claimSubjectKeys(tx, this.db, collegeId, claims);
         if (conflicts.length > 0) return;
         tx.update(ref, updates);
-        if (codeChanged) tx.delete(college.collection("subjectKeys").doc(keyDocId({ field: "code", scope: scopeId, regulation, value: cur.code })));
+        if (oldLock?.exists && oldLock.get("subjectId") === id) tx.delete(oldLockRef);
         // Deletes a legacy name lock left over from before name-uniqueness was relaxed; a no-op if none exists.
         if (nameChanged) tx.delete(college.collection("subjectKeys").doc(keyDocId({ field: "name", scope: scopeId, regulation, value: cur.name })));
       });
@@ -498,9 +515,12 @@ export class SubjectMasterService {
 
     const scope = await this.loadScopeForExisting(collegeId, cur);
     const regulation = (cur.regulation ?? "").trim();
+    const nonTeaching = isNonTeachingSubject(cur);
     if (codeChanged) {
       const siblings = await getInChunks(scope.groupCourseIds, (chunk) => college.collection("subjects").where("courseId", "in", chunk));
-      const clash = siblings.find((d) => d.id !== id && normalizeSubjectCode(d.get("code")) === normalizeSubjectCode(code) && String(d.get("regulation") ?? "").trim() === regulation);
+      // A non-teaching subject may take a code another non-teaching subject already uses (nonTeaching.ts).
+      const clash = siblings.find((d) => d.id !== id && normalizeSubjectCode(d.get("code")) === normalizeSubjectCode(code) && String(d.get("regulation") ?? "").trim() === regulation
+        && codeBlockedBy({ nonTeaching }, { nonTeaching: isNonTeachingSubject(d.data() as Subject) }));
       if (clash) throw new SubjectRequestError(`Code ${code} is already used by ${clash.get("name")} in this course and regulation.`, 409);
     }
     const ctx = { db: this.db, collegeId, subjectId: id, to: { name, code }, groupCourseIds: scope.groupCourseIds };
@@ -511,9 +531,12 @@ export class SubjectMasterService {
 
     const jobRef = renameJobsCol(this.db, collegeId).doc();
     const now = new Date();
-    const claims: SubjectKeyClaim[] = codeChanged ? [{ field: "code", scope: scope.scopeId, regulation, value: code, subjectId: id }] : [];
+    const claims: SubjectKeyClaim[] = codeChanged && !nonTeaching ? [{ field: "code", scope: scope.scopeId, regulation, value: code, subjectId: id }] : [];
+    const oldLockRef = college.collection("subjectKeys").doc(keyDocId({ field: "code", scope: scope.scopeId, regulation, value: cur.code }));
     let conflicts: SubjectKeyConflict[] = [];
     await this.db.runTransaction(async (tx) => {
+      // Read before any write; the old lock is released only when this subject owns it (a shared code's lock may be another's).
+      const oldLock = codeChanged ? await tx.get(oldLockRef) : null;
       conflicts = await claimSubjectKeys(tx, this.db, collegeId, claims);
       if (conflicts.length > 0) return;
       tx.update(ref, {
@@ -522,7 +545,7 @@ export class SubjectMasterService {
         ...(nameChanged ? { previousNames: [...new Set([...(cur.previousNames ?? []), cur.name])].filter((n) => n !== name) } : {}),
         renamedAt: now.toISOString(), renamedByName: p.actor.name ?? "",
       });
-      if (codeChanged) tx.delete(college.collection("subjectKeys").doc(keyDocId({ field: "code", scope: scope.scopeId, regulation, value: cur.code })));
+      if (oldLock?.exists && oldLock.get("subjectId") === id) tx.delete(oldLockRef);
       const job: Omit<RenameJob, "id"> = {
         subjectId: id, from: { name: cur.name, code: cur.code }, to: { name, code }, groupCourseIds: scope.groupCourseIds,
         status: "RUNNING", stepIndex: 0, cursor: null, updated: {}, startedByUid: p.actor.uid, startedByName: p.actor.name ?? "", startedAt: now.toISOString(),
@@ -863,7 +886,10 @@ export class SubjectMasterService {
     if (s.courseId) {
       const scopeId = s.catalogId || (await this.safeScopeId(collegeId, s.courseId));
       const regulation = (s.regulation ?? "").trim();
-      batch.delete(college.collection("subjectKeys").doc(keyDocId({ field: "code", scope: scopeId, regulation, value: s.code })));
+      // A shared (non-teaching) code's lock may belong to another subject: release it only when it is this one's.
+      const codeLockRef = college.collection("subjectKeys").doc(keyDocId({ field: "code", scope: scopeId, regulation, value: s.code }));
+      const codeLock = await codeLockRef.get();
+      if (!codeLock.exists || !codeLock.get("subjectId") || codeLock.get("subjectId") === id) batch.delete(codeLockRef);
       batch.delete(college.collection("subjectKeys").doc(keyDocId({ field: "name", scope: scopeId, regulation, value: s.name })));
     }
     await batch.commit();

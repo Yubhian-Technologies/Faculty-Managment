@@ -3,7 +3,6 @@
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BackButton } from "@/components/theatre/BackButton";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -73,7 +72,6 @@ export default function ShowDetailPage({ params }: { params: Promise<{ id: strin
     <div className="space-y-6">
       {dialogs}
       <DelayDialog open={delaying} onClose={() => setDelaying(false)} onConfirm={delay} />
-      <div className="-mb-3"><BackButton fallbackHref="/theatre-admin/shows" /></div>
       <PageHeader
         title={show.movieName}
         description={`${fmtWhen(show.startsAtMs)} to ${fmtWhen(show.endsAtMs)}`}

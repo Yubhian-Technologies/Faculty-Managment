@@ -14,7 +14,7 @@ import type { MidExamSession, MidExamSlot } from "@/types";
 export interface SheetRow { key: string; branch: string; slots: MidExamSlot[]; usualSessionId?: string; aside?: ReactNode }
 
 const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const dmy = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
+const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 const weekday = (d: string) => WEEKDAY[new Date(`${d}T00:00:00Z`).getUTCDay()] ?? "";
 
 export function SheetCell({ slots }: { slots: MidExamSlot[] }) {

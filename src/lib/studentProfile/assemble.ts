@@ -2,6 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { issuedCol } from "@/lib/certifications/store";
 import { feeStandingOf } from "@/lib/fees/permissionServer";
+import { releaseState } from "@/lib/fees/rules";
 import { loadMenteeAttendance, loadMenteeInternalMarks, loadMenteeResults, loadStudentSemesterRanges, type MenteeAttendance, type MenteeInternalMarks, type MenteeResults } from "@/lib/mentoring/progress";
 import { ENTRY_SECTIONS, formatEntryDate, formatEntryMonth } from "@/lib/mentoring/recordSections";
 import { entriesCol, toEntry } from "@/lib/mentoring/recordStore";
@@ -37,7 +38,7 @@ export interface StudentProfile {
   mentoring: { mentorName: string | null; meetings: number; sections: { title: string; rows: string[][]; columns: string[] }[] };
   certificates: { number: string; type: string; issuedAt: string; revoked: boolean }[];
   permissions: { total: number; recent: { title: string; category: string; from: string; to: string; status: string }[] };
-  fees: { standing: string; accounts: { academicYear: string; gross: number; concession: number; government: number; studentShare: number; paid: number; balance: number; status: string; funding: string }[] };
+  fees: { standing: string; accounts: { academicYear: string; gross: number; concession: number; government: number; studentShare: number; paid: number; balance: number; status: string; funding: string; fr: { status: string; released: number; pending: number } | null }[] };
   /** Parts that could not be loaded (shown as a line in the PDF). */
   missing: string[];
 }
@@ -82,6 +83,16 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
   };
   const college = db.collection("colleges").doc(collegeId);
   const today = istDateKey(new Date());
+
+  // Batch / regulation: the student's own, else their section's (many records were placed without them stamped).
+  const needSection = !student.batch || !student.regulation;
+  const sectionDoc = needSection && student.section
+    ? (await college.collection("sections").where("name", "==", student.section).get().catch(() => null))?.docs
+      .map((d) => d.data() as { department?: string; year?: number; courseId?: string; batch?: string; regulation?: string })
+      .find((x) => x.department === student.department && Number(x.year) === Number(student.year) && (!student.courseId || !x.courseId || x.courseId === student.courseId))
+    : undefined;
+  const batch = student.batch || sectionDoc?.batch || "";
+  const regulation = student.regulation || sectionDoc?.regulation || "";
 
   const [results, internal, cie, current, semesterAttendance, lifecycle, mentoring, certificates, permissions, fees] = await Promise.all([
     safe("Results", () => loadMenteeResults(db, collegeId, student.id), null),
@@ -129,6 +140,7 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
         accounts: accounts.docs.map((d) => d.data() as StudentFeeAccount).sort((a, b) => a.academicYear.localeCompare(b.academicYear)).map((a) => ({
           academicYear: a.academicYear, gross: a.gross, concession: a.concessionTotal, government: a.govtShare, studentShare: a.studentShare,
           paid: a.paid, balance: a.balance, status: a.status, funding: a.funding,
+          fr: (() => { const r = releaseState(a); return r ? { status: r.status, released: r.released, pending: r.pending } : null; })(),
         })),
       };
     }, { standing: "", accounts: [] }),
@@ -138,8 +150,8 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
     generatedAt: new Date().toISOString(),
     student: {
       id: student.id, name: student.name, rollNumber: student.rollNumber ?? "", course: student.course ?? "", department: student.department,
-      secondaryDepartment: student.secondaryDepartment ?? null, year: student.year ?? null, section: student.section ?? "", batch: student.batch ?? "",
-      regulation: student.regulation ?? "", status: student.status ?? "REGULAR", photoUrl: student.profilePhotoUrl ?? null, mentorName: student.mentorName ?? null,
+      secondaryDepartment: student.secondaryDepartment ?? null, year: student.year ?? null, section: student.section ?? "", batch,
+      regulation, status: student.status ?? "REGULAR", photoUrl: student.profilePhotoUrl ?? null, mentorName: student.mentorName ?? null,
     },
     // Aadhar, ration card and bank details are never printed (the profile goes to Placement / T&P too).
     personal: buildOwnProfileGroups(student, { includeEmpty: false }).filter((g) => g.title !== "Bank & Documents"),

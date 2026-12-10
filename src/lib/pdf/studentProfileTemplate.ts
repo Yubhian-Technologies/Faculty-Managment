@@ -25,6 +25,7 @@ const pct = (n: number | null | undefined) => (n == null ? "-" : `${n.toFixed(2)
 const rupee = (n: number) => `Rs. ${Math.round(n).toLocaleString("en-IN")}`;
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
 const roman = (n: number | null | undefined) => (n ? ROMAN[n] ?? String(n) : "");
+const FR_LABEL: Record<string, string> = { NOT_RELEASED: "Not Released", PARTIALLY_RELEASED: "Partially Released", FULLY_RELEASED: "Fully Released" };
 const titleCase = (t: string) => t.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 /** "I Year / I Sem" from the course semester number (1..8) - the year and the place in it when known, else 2 a year. */
@@ -131,7 +132,8 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
   // ---- 5 other records
   const certs = sub("Certificates Issued", p.certificates.length ? table(["Certificate No", "Certificate", "Issued On", "Status"], p.certificates.map((c) => [esc(c.number), esc(c.type), dmy(c.issuedAt.slice(0, 10)), c.revoked ? `<b class="bad">Revoked</b>` : "Valid"]), ["24%", "", "16%", "12%"]) : none("No certificates issued."));
   const perms = sub("Permissions and On Duty", p.permissions.total ? `${table(["From", "To", "Category", "Title", "Status"], p.permissions.recent.map((r) => [dmy(r.from), dmy(r.to), esc(r.category), esc(r.title), esc(titleCase(r.status))]), ["12%", "12%", "20%", "", "13%"])}<p class="total">${p.permissions.total} request${p.permissions.total === 1 ? "" : "s"} in all${p.permissions.total > 10 ? " (latest 10 shown)" : ""}.</p>` : none("No permission or on-duty requests."));
-  const fees = sub("Fees", p.fees.accounts.length ? `${table(["Academic Year", "Fee", "Concession", "Government (FR)", "Student Pays", "Paid", "Balance", "Status"], p.fees.accounts.map((a) => [esc(a.academicYear), rupee(a.gross), rupee(a.concession), rupee(a.government), rupee(a.studentShare), rupee(a.paid), a.balance > 0 ? `<b class="bad">${rupee(a.balance)}</b>` : rupee(a.balance), a.status === "CLEARED" ? "Cleared" : "Open"]))}${p.fees.standing ? `<p class="total">Fee standing: ${esc(p.fees.standing)}</p>` : ""}` : none("No fee raised."));
+  const fees = sub("Fees", p.fees.accounts.length ? `${table(["Academic Year", "Fee", "Concession", "Government (FR)", "Student Pays", "Paid", "Balance", "FR Status"], p.fees.accounts.map((a) => [esc(a.academicYear), rupee(a.gross), rupee(a.concession), rupee(a.government), rupee(a.studentShare), rupee(a.paid), a.balance > 0 ? `<b class="bad">${rupee(a.balance)}</b>` : rupee(a.balance),
+    a.fr ? `${a.fr.status === "NOT_RELEASED" ? `<b class="bad">${FR_LABEL[a.fr.status]}</b>` : FR_LABEL[a.fr.status] ?? a.fr.status}${a.fr.pending > 0 && a.fr.released > 0 ? `<br/><span class="none">${rupee(a.fr.pending)} pending</span>` : ""}` : a.funding === "NFR" ? "NFR" : "-"]))}${p.fees.standing ? `<p class="total">Fee standing: ${esc(p.fees.standing)}</p>` : ""}` : none("No fee raised."));
 
   const header = examHeaderHTML({ college: { name: d.college.name, logoUrl: d.college.logoUrl ?? undefined }, title: "Student Profile" });
   return `<!doctype html><html><head><meta charset="utf-8"><title>Student Profile - ${esc(s.rollNumber)}</title><style>
