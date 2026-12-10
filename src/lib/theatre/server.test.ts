@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/notify", () => ({ batchNotify: vi.fn(), notify: vi.fn() }));
 
-const { allowEntry, bookSeats, placeFoodOrderOnce, isContention, bookSeatsOnce, countBooked, verifyShowConsistency, delayShow, cancelTicket, createShow, placeFoodOrder, scanTicket, setSeatsBlocked, setShowStatus, updateShow } = await import("./server");
+const { allowEntry, setSeatHolds, seatMapData, HOLD_MS, bookSeats, placeFoodOrderOnce, isContention, bookSeatsOnce, countBooked, verifyShowConsistency, delayShow, cancelTicket, createShow, placeFoodOrder, scanTicket, setSeatsBlocked, setShowStatus, updateShow } = await import("./server");
 const { allSeatIds } = await import("./rules");
 type TheatreRefused = InstanceType<(typeof import("./rules"))["TheatreRefused"]>;
 
@@ -62,6 +62,7 @@ async function runOne(fn: (tx: any) => Promise<unknown>) {
       get: async (r: any) => (r.isQuery ? r.get() : snap(r.path)),
       set: (r: any, d: any) => writes.push(() => store.set(r.path, { ...d })),
       update: (r: any, d: any) => writes.push(() => store.set(r.path, { ...store.get(r.path), ...d })),
+      delete: (r: any) => writes.push(() => store.delete(r.path)),
     };
     const out = await fn(tx);
     writes.forEach((w) => w());
@@ -448,5 +449,68 @@ describe("food orders, scanning and busy handling", () => {
     const e = await refused(setSeatsBlocked(failing, C, id, ["A3"], true));
     expect(e.code).toBe("BUSY");
     expect(e.status).toBe(409);
+  });
+});
+
+
+describe("seat holds (picked, not locked yet)", () => {
+  it("shows a student's picks to others and keeps them out of their reach", async () => {
+    const id = await openShow();
+    const a = await setSeatHolds(db, C, id, boy, ["A1", "A2"], NOW);
+    expect(a.held).toEqual(["A1", "A2"]);
+    const b = await setSeatHolds(db, C, id, boy2, ["A2", "A3"], NOW + 1000);
+    expect(b.held).toEqual(["A3"]);
+    expect(b.rejected).toEqual([{ seat: "A2", reason: "HELD" }]);
+    const map = await seatMapData(db, C, id, NOW + 1000, 0);
+    expect(map.holds.map((h) => `${h.id}:${h.studentId}`).sort()).toEqual(["A1:st1", "A2:st1", "A3:st2"]);
+  });
+  it("replaces earlier picks and releases them with an empty list, only ever one's own", async () => {
+    const id = await openShow();
+    await setSeatHolds(db, C, id, boy, ["A1", "A2"], NOW);
+    await setSeatHolds(db, C, id, boy, ["A2"], NOW);
+    expect((await seatMapData(db, C, id, NOW, 0)).holds.map((h) => h.id)).toEqual(["A2"]);
+    await setSeatHolds(db, C, id, boy2, [], NOW); // a release by someone else touches nothing of boy's
+    expect((await seatMapData(db, C, id, NOW, 0)).holds).toHaveLength(1);
+    await setSeatHolds(db, C, id, boy, [], NOW);
+    expect((await seatMapData(db, C, id, NOW, 0)).holds).toHaveLength(0);
+  });
+  it("lets a hold lapse: after it expires another student can pick the seat", async () => {
+    const id = await openShow();
+    await setSeatHolds(db, C, id, boy, ["A1"], NOW);
+    const later = NOW + HOLD_MS + 1;
+    expect((await setSeatHolds(db, C, id, boy2, ["A1"], later)).held).toEqual(["A1"]);
+  });
+  it("never holds more than the student may still book, and not a booked seat", async () => {
+    const id = await openShow(); // 2 seats each
+    const r = await setSeatHolds(db, C, id, boy, ["A1", "A2", "A3"], NOW);
+    expect(r.held).toEqual(["A1", "A2"]);
+    expect(r.rejected).toEqual([{ seat: "A3", reason: "LIMIT" }]);
+    await bookSeats(db, C, id, boy2, ["B1"], NOW);
+    expect((await setSeatHolds(db, C, id, boy, ["B1"], NOW)).rejected).toEqual([{ seat: "B1", reason: "TAKEN" }]);
+  });
+  it("refuses to book a seat another student is picking, but books it once the hold has lapsed", async () => {
+    const id = await openShow();
+    await setSeatHolds(db, C, id, boy, ["A1"], NOW);
+    expect((await refused(bookSeats(db, C, id, boy2, ["A1"], NOW + 1000))).code).toBe("HELD");
+    expect(await bookSeats(db, C, id, boy2, ["A1"], NOW + HOLD_MS + 1)).toHaveLength(1);
+  });
+  it("turns the holder's picks into a booking and clears the holds", async () => {
+    const id = await openShow();
+    await setSeatHolds(db, C, id, boy, ["A1", "A2"], NOW);
+    await bookSeats(db, C, id, boy, ["A1", "A2"], NOW + 500);
+    const map = await seatMapData(db, C, id, NOW + 600, 0);
+    expect(map.holds).toHaveLength(0);
+    expect(map.booked.map((b) => b.id).sort()).toEqual(["A1", "A2"]);
+    expect(await verifyShowConsistency(db, C, id)).toEqual([]);
+  });
+  it("booking works exactly as before when nobody holds anything", async () => {
+    const id = await openShow();
+    expect(await bookSeats(db, C, id, boy, ["C1"], NOW)).toHaveLength(1);
+  });
+  it("does not let the other gender or a closed show hold seats", async () => {
+    const id = await openShow();
+    expect((await refused(setSeatHolds(db, C, id, girl, ["A1"], NOW))).status).toBe(404);
+    expect((await refused(setSeatHolds(db, C, id, boy, ["A1"], START))).code).toBe("CLOSED");
+    expect((await refused(setSeatHolds(db, C, id, boy, ["Z9"], NOW))).code).toBe("BAD_SEAT");
   });
 });

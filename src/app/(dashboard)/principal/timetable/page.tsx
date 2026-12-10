@@ -26,8 +26,9 @@ import { DepartmentPickSelect } from "@/components/shared/DepartmentPickSelect";
 import { buildDepartmentPickOptions, DEPARTMENT_PICK_ALL, dropEmptyFeederGroups, parseDepartmentPick } from "@/lib/departments/departmentPickTree";
 import { sectionIsOfCore, sectionMatchesPick } from "@/lib/departments/sectionDepartmentPick";
 import { departmentsOfferingCourse } from "@/components/students/RosterFieldInputs";
-import { yearSemesterLabelIn } from "@/lib/academic/format";
+import { yearSemesterLabelIn, semesterInYearLabel } from "@/lib/academic/format";
 import { formatDate } from "@/lib/utils";
+import { mainDepartmentName } from "@/lib/departments/mainDepartment";
 
 // One section's current-semester timetable, as GET /api/college/timetable-slots/export-all
 // returns it - everything buildSectionTimetablePdfHtml/buildSectionTimetableXlsxBuffer need,
@@ -81,7 +82,7 @@ export default function PrincipalTimetablePage() {
   // One view for every case: pick Course / Department / Year / Section (each defaults to "All"), press Load.
   // Nothing about the timetables is read until Load: the pickers are built from the sections list alone
   // (no slots), and Load then reads the timetables of exactly the sections the picks reach.
-  interface OptionSection { id: string; name: string; department: string; year: number; courseId: string; courseName: string }
+  interface OptionSection { id: string; name: string; department: string; year: number; courseId: string; courseName: string; semesters?: number[] }
   const [optionSections, setOptionSections] = useState<OptionSection[] | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -96,6 +97,8 @@ export default function PrincipalTimetablePage() {
   const [fCourse, setFCourse] = useState("");
   const [deptPick, setDeptPick] = useState(DEPARTMENT_PICK_ALL);
   const [fYear, setFYear] = useState("");
+  const [fSemester, setFSemester] = useState("");
+  const [appliedSemester, setAppliedSemester] = useState("");
   const [fSection, setFSection] = useState("");
   const [appliedKey, setAppliedKey] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
@@ -157,11 +160,23 @@ export default function PrincipalTimetablePage() {
     [inCourse, deptPick, departments, catalogIdByCourseId, sectionDepartmentNames]
   );
   const filterYears = useMemo(() => [...new Set(inDept.map((x) => x.year))].sort((a, b) => a - b), [inDept]);
-  const filterSections = useMemo(
-    () => inDept.filter((x) => !fYear || String(x.year) === fYear),
-    [inDept, fYear]
+  const inYear = useMemo(() => inDept.filter((x) => !fYear || String(x.year) === fYear), [inDept, fYear]);
+  // Every semester the picked course / department / year runs (each course-year's own Course-Year Timings).
+  const filterSemesters = useMemo(
+    () => [...new Set(inYear.flatMap((x) => x.semesters ?? []))].sort((a, b) => a - b),
+    [inYear]
   );
-  const draftKey = `${fCourse}|${deptPick}|${fYear}|${fSection}`;
+  const semesterLabel = (n: number) => {
+    if (fYear) return semesterInYearLabel(filterSemesters, n, { format: "short" });
+    const rep = inYear.find((x) => (x.semesters ?? []).includes(n));
+    return rep ? `Sem ${yearSemesterLabelIn(rep.year, rep.semesters ?? [], n)}` : `Sem ${n}`;
+  };
+  // A picked semester narrows the sections to the course-years that run it.
+  const filterSections = useMemo(
+    () => inYear.filter((x) => !fSemester || (x.semesters ?? []).includes(Number(fSemester))),
+    [inYear, fSemester]
+  );
+  const draftKey = `${fCourse}|${deptPick}|${fYear}|${fSemester}|${fSection}`;
   const filtersChanged = appliedKey !== null && appliedKey !== draftKey;
   // The sections the list and the downloads cover: exactly what the last Load read.
   const shownSections = bulkSections;
@@ -180,7 +195,7 @@ export default function PrincipalTimetablePage() {
         const parts: string[][] = [];
         for (let i = 0; i < ids.length; i += 150) parts.push(ids.slice(i, i + 150));
         const results = await Promise.all(parts.map((part) =>
-          fetch(`/api/college/timetable-slots/export-all?sectionIds=${part.join(",")}`)
+          fetch(`/api/college/timetable-slots/export-all?sectionIds=${part.join(",")}${fSemester ? `&semester=${fSemester}` : ""}`)
             .then((r) => r.json() as Promise<{ sections?: BulkSectionEntry[]; subjects?: Subject[]; workingDays?: DayOfWeek[]; error?: string }>)
         ));
         const failed = results.find((r) => r.error);
@@ -190,6 +205,7 @@ export default function PrincipalTimetablePage() {
         setBulkWorkingDays(results[0]?.workingDays ?? []);
       }
       setAppliedKey(draftKey);
+      setAppliedSemester(fSemester);
       setVisibleCount(PAGE_STEP);
     } catch {
       toast({ variant: "destructive", title: "Unable to load timetables" });
@@ -214,6 +230,7 @@ export default function PrincipalTimetablePage() {
       phone: collegeInfo?.phone,
       logoUrl: collegeInfo?.logoUrl,
       departmentName: entry.departmentName,
+      headingDepartmentName: mainDepartmentName(departments, entry.departmentName),
       courseName: entry.courseName,
       academicYear: entry.slots[0]?.academicYear,
       semesterLabel: entry.currentSemester != null ? `Sem ${yearSemesterLabelIn(entry.year, inYear, entry.currentSemester)}` : undefined,
@@ -332,11 +349,11 @@ export default function PrincipalTimetablePage() {
           <p className="text-sm text-muted-foreground">No sections have been created yet.</p>
         ) : (
           <>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 items-end">
               <div className="space-y-1.5">
                 <label className="text-sm font-medium" htmlFor="tt-course">Course</label>
                 <select id="tt-course" className={selectClass} value={fCourse}
-                  onChange={(e) => { setFCourse(e.target.value); setDeptPick(DEPARTMENT_PICK_ALL); setFYear(""); setFSection(""); }}>
+                  onChange={(e) => { setFCourse(e.target.value); setDeptPick(DEPARTMENT_PICK_ALL); setFYear(""); setFSemester(""); setFSection(""); }}>
                   <option value="">All courses</option>
                   {filterCourses.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
@@ -346,15 +363,23 @@ export default function PrincipalTimetablePage() {
                 {/* Sub-departments and core branches sit indented under their department - one field. */}
                 <DepartmentPickSelect
                   id="tt-department" value={deptPick} options={deptPickOptions} className="h-9 w-full"
-                  onChange={(v) => { setDeptPick(v); setFYear(""); setFSection(""); }}
+                  onChange={(v) => { setDeptPick(v); setFYear(""); setFSemester(""); setFSection(""); }}
                 />
               </div>
               <div className="space-y-1.5">
                 <label className="text-sm font-medium" htmlFor="tt-year">Year</label>
                 <select id="tt-year" className={selectClass} value={fYear}
-                  onChange={(e) => { setFYear(e.target.value); setFSection(""); }}>
+                  onChange={(e) => { setFYear(e.target.value); setFSemester(""); setFSection(""); }}>
                   <option value="">All years</option>
                   {filterYears.map((y) => <option key={y} value={String(y)}>{ordinalYear(y)}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium" htmlFor="tt-semester">Semester</label>
+                <select id="tt-semester" className={selectClass} value={fSemester}
+                  onChange={(e) => { setFSemester(e.target.value); setFSection(""); }}>
+                  <option value="">Current semester</option>
+                  {filterSemesters.map((n) => <option key={n} value={String(n)}>{semesterLabel(n)}</option>)}
                 </select>
               </div>
               <div className="space-y-1.5">
@@ -378,7 +403,7 @@ export default function PrincipalTimetablePage() {
             {appliedKey && (
               <p className="text-sm text-muted-foreground">
                 <span className="font-medium text-foreground">{shownSections.length}</span> section
-                {shownSections.length === 1 ? "" : "s"} with a published timetable for its current semester.
+                {shownSections.length === 1 ? "" : "s"} with a published timetable for {appliedSemester ? "the selected semester" : "its current semester"}.
               </p>
             )}
             {shownSections.length > 0 && (

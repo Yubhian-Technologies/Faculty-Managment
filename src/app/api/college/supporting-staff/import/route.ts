@@ -10,7 +10,7 @@ import { loadTakenEmployeeIds } from "@/lib/firestore/employeeIds";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { splitDegreeAndBranch } from "@/lib/faculty/legacyProfileFallbacks";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
-import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { getHodDepartmentScope, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { fetchActiveDesignationNames, matchDesignation } from "@/lib/designations/validate";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS } from "@/types";
@@ -278,13 +278,46 @@ export async function POST(request: Request) {
     // compared case-insensitively. Only the IDs in this file are looked up.
     const existingIds = await loadTakenEmployeeIds(db, collegeId, (body.records ?? []).map((r) => r.employeeId ?? ""));
 
-    // No Department column in the import template - HOD's rows default to
-    // their own department (same as the single "Add Staff" form); College
-    // Office's Non-Technical rows import with no department and can be
-    // assigned one afterward from the staff member's own Edit page.
-    const department = hodScope ? hodScope.departmentName : "";
-    // Designations limited to other departments are not offered to this HOD's rows.
-    const allowedDesignations = await fetchActiveDesignationNames(db, collegeId, staffCategory, department || undefined);
+    // Every department this account may import staff into, resolved once: an HOD's
+    // own department(s) plus true sub-departments (same set as the Faculty import);
+    // College Office may import into any department of the college. Each row's
+    // "Dept Code" is matched against it (case-insensitively) and the row is filed
+    // under that department - what is STORED is the department NAME, like every
+    // other staff / faculty record.
+    const deptsSnap = await db.collection("colleges").doc(collegeId).collection("departments").get();
+    const allDepartments = deptsSnap.docs.map((d) => d.data() as { name?: string; code?: string });
+    const manageableNames = hodScope ? new Set(facultyManageableDepartmentNames(hodScope)) : null;
+    const manageableDepartments = allDepartments
+      .filter((d): d is { name: string; code: string } => !!d.name && !!d.code && (!manageableNames || manageableNames.has(d.name)));
+    // code -> LIST, not code -> department: two departments may share a short code,
+    // and a row must then be rejected rather than filed under a guess.
+    const departmentsByCode = new Map<string, { name: string; code: string }[]>();
+    for (const d of manageableDepartments) {
+      const key = d.code.toLowerCase();
+      departmentsByCode.set(key, [...(departmentsByCode.get(key) ?? []), d]);
+    }
+    function resolveRowDepartment(raw: string | undefined): { name: string } | { error: string } {
+      const code = raw?.trim();
+      const codes = manageableDepartments.map((d) => d.code).join(", ");
+      if (!code) return { error: `Dept Code is required - one of: ${codes}` };
+      const candidates = departmentsByCode.get(code.toLowerCase()) ?? [];
+      if (candidates.length > 1) {
+        return { error: `"${code}" is the short code of more than one department (${candidates.map((d) => d.name).join(", ")}) - give them distinct codes in Departments, then import again` };
+      }
+      if (!candidates[0]) {
+        return { error: session.role === "HOD" ? `"${code}" is not one of your departments (${codes})` : `"${code}" is not one of this college's departments` };
+      }
+      return { name: candidates[0].name };
+    }
+    // Designations limited to certain departments are matched against the row's own department.
+    const designationsByDepartment = new Map<string, string[]>();
+    async function designationsFor(department: string): Promise<string[]> {
+      const hit = designationsByDepartment.get(department);
+      if (hit) return hit;
+      const names = await fetchActiveDesignationNames(db, collegeId, staffCategory, department);
+      designationsByDepartment.set(department, names);
+      return names;
+    }
 
     const now = new Date();
     const created: string[] = [];
@@ -352,6 +385,9 @@ export async function POST(request: Request) {
       if (!row.panNo?.trim() || !PAN_REGEX.test(row.panNo.trim().toUpperCase())) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "PAN No must be 5 letters, 4 digits, then 1 letter (e.g. ABCDE1234F)" }); continue; }
 
       const empId = row.employeeId.trim();
+      const deptResolution = resolveRowDepartment(row.departmentCode);
+      if ("error" in deptResolution) { failed.push({ row: rowNum, employeeId: empId, error: deptResolution.error }); continue; }
+      const department = deptResolution.name;
       if (existingIds.has(empId.toLowerCase())) {
         failed.push({ row: rowNum, employeeId: empId, error: "Employee ID already exists" });
         continue;
@@ -363,7 +399,7 @@ export async function POST(request: Request) {
       // case/punctuation/spacing, same shared helper the manual Add/Edit
       // routes use via resolveDesignation) - anything else rejects the row
       // rather than storing it as typed.
-      const designationResult = matchDesignation(row.designation, allowedDesignations, staffCategory);
+      const designationResult = matchDesignation(row.designation, await designationsFor(department), staffCategory);
       if ("error" in designationResult) {
         failed.push({ row: rowNum, employeeId: empId, error: designationResult.error });
         continue;
@@ -425,7 +461,7 @@ export async function POST(request: Request) {
       const payload: Record<string, unknown> = {
         userUid,
         collegeId,
-        department: department || undefined,
+        department,
         employeeId: empId,
         nameAsPerPan: staffName,
         mobileNo: vPhone ?? "",
@@ -465,7 +501,7 @@ export async function POST(request: Request) {
           email: loginEmail,
           role: "COLLEGE_STAFF",
           designation: designationLabel(designation),
-          ...(department ? { department } : {}),
+          department,
           isActive: true,
           createdAt: now,
           updatedAt: now,

@@ -3,11 +3,15 @@ import type { TeachingAssignment, TimetableSlot } from "@/types";
 import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
 import { pickOwnAssignment, virtualSlotFor, type AdjustableSlot } from "@/lib/classAdjustments/rules";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
+import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 
 // How a leave substitute takes each period they cover on a date:
 //  - OWN SUBJECT: the substitute holds a current teaching assignment on that section -> they teach their own subject
 //    (a virtual slot under their assignment, like "Adjust / Swap a Class"; class work + attendance go to their subject).
 //    Teaching two subjects there: the theory one first, then by name.
+//  - CO-TEACHER: they teach the SAME subject in that section in that very period (a lab two faculty share). Run for
+//    the whole section (or the same lab batch) they already have the class - nothing is added; split into batches
+//    (each takes their own), they also get the absent faculty's period for that batch (attendance only, like below).
 //  - ATTENDANCE ONLY: they don't teach that section (another department, no subject) -> they mark attendance under
 //    the absent faculty's subject, as before, with no Record of the Class Work needed (the session is flagged).
 
@@ -38,10 +42,32 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
     bySection.set(a.sectionId, [...(bySection.get(a.sectionId) ?? []), a]);
   }
   const out: SubstituteDay = { ownSubject: [], attendanceOnly: [] };
-  for (const snap of slotSnaps) {
-    if (!snap.exists) continue;
-    const slot = { id: snap.id, ...snap.data() } as TimetableSlot & { id: string };
-    const original = covering.get(snap.id)!;
+  const slots = slotSnaps.filter((x) => x.exists).map((x) => ({ id: x.id, ...x.data() }) as TimetableSlot & { id: string });
+  // Their own slots in the covered sections (to see whether they co-teach the very period), and the lab batch setup.
+  const sameClass = new Map<string, TimetableSlot & { id: string }>();
+  const coSlots = slots.filter((sl) => (bySection.get(sl.sectionId) ?? []).some((a) => a.subjectId === sl.subjectId));
+  if (coSlots.length) {
+    const theirs = (await collegeRef.collection("timetableSlots").where("facultyId", "==", substituteFacultyId).get()).docs
+      .map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string });
+    for (const sl of coSlots) {
+      const mine = theirs.find((t) => t.sectionId === sl.sectionId && t.subjectId === sl.subjectId && t.day === sl.day && t.periodNumber === sl.periodNumber);
+      if (mine) sameClass.set(sl.id, mine);
+    }
+  }
+  const modes = sameClass.size ? await loadLabBatchModes(db, collegeId, [...sameClass.keys()].map((id) => { const sl = slots.find((x) => x.id === id)!; return { sectionId: sl.sectionId, subjectId: sl.subjectId }; })) : null;
+  for (const slot of slots) {
+    const original = covering.get(slot.id)!;
+    const mine = sameClass.get(slot.id);
+    if (mine && modes) {
+      const at = { day: slot.day, periodNumber: slot.periodNumber };
+      const hers = effectiveLabBatch(slot.labBatch, modes, slot.sectionId, slot.subjectId, slot.facultyId, slot.isPinned, at) ?? "";
+      const his = effectiveLabBatch(mine.labBatch, modes, mine.sectionId, mine.subjectId, mine.facultyId, mine.isPinned, at) ?? "";
+      // Same class (whole section, or the same batch): they already teach it - nothing to add.
+      if (hers === his) continue;
+      // Split lab: they also mark the absent faculty's batch.
+      out.attendanceOnly.push(slot);
+      continue;
+    }
     const own = pickOwnAssignment(bySection.get(slot.sectionId) ?? []);
     if (!own) { out.attendanceOnly.push(slot); continue; }
     out.ownSubject.push({

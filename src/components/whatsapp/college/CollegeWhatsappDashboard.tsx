@@ -29,6 +29,7 @@ const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
 function runFigures(r: Run) {
   const c = r.counts ?? {};
   const total = c.total_recipients ?? c.total ?? r.recipients;
+  // Reached = delivered + read (the Delivered % card); the run line shows them apart, like the status chips.
   const delivered = (c.delivered ?? 0) + (c.read ?? 0);
   return { total, sent: c.sent ?? 0, delivered, read: c.read ?? 0, failed: c.failed ?? 0 };
 }
@@ -102,7 +103,7 @@ export function CollegeWhatsappDashboard() {
                       </span>
                     </span>
                     <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      {f.total} messages · {f.delivered} delivered · {f.read} read · {f.failed} failed
+                      {f.total} messages · {f.delivered - f.read} delivered · {f.read} read · {f.failed} failed{f.total - f.delivered - f.failed > 0 ? ` · ${f.total - f.delivered - f.failed} not delivered yet` : ""}
                       {runTag(r)}
                     </span>
                   </button>

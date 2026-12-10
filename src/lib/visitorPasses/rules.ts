@@ -1,6 +1,6 @@
 // Visitor passes - pure rules (no I/O; "now" is always passed in, in IST). Server code: server.ts.
 import {
-  VISITOR_APPLICANT_ROLES, VISITOR_OFFICE_ROLES,
+  VISITOR_APPLICANT_ROLES, VISITOR_COMING_VIA, VISITOR_OFFICE_ROLES, hasOwnVehicle, type VisitorComingVia,
   type VisitorApplicantRole, type VisitorApprovalStage, type VisitorMovement, type VisitorOfficeRole, type VisitorPass,
   type VisitorPassSettings, type VisitorPassStatus, type PublicVisitorPass,
 } from "@/types/visitorPass";
@@ -69,7 +69,7 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
-export interface VisitorInput { name: string; mobile: string; purpose: string; people: number; vehicle: string | null }
+export interface VisitorInput { name: string; mobile: string; purpose: string; people: number; vehicle: string | null; about: string | null; comingVia: VisitorComingVia }
 export interface WindowInput { validFrom: string; validTo: string; fromTime: string; toTime: string }
 
 /** The visitor's details, cleaned; the mobile stored as 10 digits. */
@@ -79,12 +79,21 @@ export function cleanVisitor(raw: Record<string, unknown>): VisitorInput {
   const mobile = normalizeMobile(raw.mobile);
   if (!mobile) throw new VisitorPassError("Enter the visitor's 10-digit mobile number.");
   const purpose = String(raw.purpose ?? "").trim().replace(/\s+/g, " ");
-  if (purpose.length < 3 || purpose.length > 200) throw new VisitorPassError("Enter the purpose of the visit (3 to 200 characters).");
-  const people = raw.people === undefined || raw.people === "" ? 1 : Number(raw.people);
-  if (!Number.isInteger(people) || people < 1 || people > 50) throw new VisitorPassError("Number of people must be 1 to 50.");
-  const vehicle = String(raw.vehicle ?? "").trim().toUpperCase().replace(/\s+/g, " ");
+  if (purpose.length < 3 || purpose.length > 300) throw new VisitorPassError("Enter the reason of the visit (3 to 300 characters).");
+  // Accompanying visitors (0-49) when given, else the older `people` (the visitor included).
+  const people = raw.accompanying !== undefined && raw.accompanying !== ""
+    ? Number(raw.accompanying) + 1
+    : raw.people === undefined || raw.people === "" ? 1 : Number(raw.people);
+  if (!Number.isInteger(people) || people < 1 || people > 50) throw new VisitorPassError("Accompanying visitors must be 0 to 49.");
+  const about = String(raw.about ?? "").trim().replace(/\s+/g, " ");
+  if (about.length > 300) throw new VisitorPassError("Enter up to 300 characters about the visitor.");
+  const comingVia = raw.comingVia === undefined || raw.comingVia === "" ? "WALK" : String(raw.comingVia);
+  if (!(VISITOR_COMING_VIA as readonly string[]).includes(comingVia)) throw new VisitorPassError("Select how the visitor is coming.");
+  // A vehicle number only for the visitor's own 2- / 4-wheeler.
+  const vehicle = hasOwnVehicle(comingVia as VisitorComingVia) || raw.comingVia === undefined
+    ? String(raw.vehicle ?? "").trim().toUpperCase().replace(/\s+/g, " ") : "";
   if (vehicle.length > 20) throw new VisitorPassError("Enter a vehicle number of up to 20 characters.");
-  return { name, mobile, purpose, people, vehicle: vehicle || null };
+  return { name, mobile, purpose, people, vehicle: vehicle || null, about: about || null, comingVia: comingVia as VisitorComingVia };
 }
 
 /** The visit window: dates today or later (up to 60 days ahead), at most `maxDays` long, from < to. */

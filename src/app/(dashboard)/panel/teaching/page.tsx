@@ -23,6 +23,7 @@ import { WeekNavigator } from "@/components/timetable/WeekNavigator";
 import { TimetableSheetPreview } from "@/components/timetable/TimetableSheetPreview";
 import { UpcomingSemesterTimetables } from "@/components/semester/UpcomingSemesterTimetables";
 import { PastSemesterTimetables } from "@/components/semester/PastSemesterTimetables";
+import { electiveFacultyView, type ElectiveSlotDoc } from "@/lib/openElectives/slotDisplay";
 import type { TeachingAssignment, TimetableSlot, DayOfWeek, CourseYearTiming, PeriodTiming, Course, Department } from "@/types";
 
 // Grid instead of a per-subject card list: a faculty member thinks in terms
@@ -44,6 +45,8 @@ export default function TeachingLoadPage() {
   const { nameFor } = useFacultyDisplayNames();
   const [assignments, setAssignments] = useState<TeachingAssignment[]>([]);
   const [timetableSlots, setTimetableSlots] = useState<TimetableSlot[]>([]);
+  // The faculty's own elective group periods (their batches only) - drawn in the grid, never counted as teaching load.
+  const [electiveDocs, setElectiveDocs] = useState<ElectiveSlotDoc[]>([]);
   const [timings, setTimings] = useState<CourseYearTiming[]>([]);
   // The longest day anywhere in the college, so every faculty member's grid runs from the college's first period to its last.
   const [collegePeriodCount, setCollegePeriodCount] = useState(0);
@@ -71,9 +74,11 @@ export default function TeachingLoadPage() {
         const json = await assignRes.json() as {
           assignments: TeachingAssignment[];
           timetableSlots: TimetableSlot[];
+          electiveSlots?: ElectiveSlotDoc[];
         };
         setAssignments(json.assignments ?? []);
         setTimetableSlots(json.timetableSlots ?? []);
+        setElectiveDocs(json.electiveSlots ?? []);
         // Timings are asked for BY course id: only then does the API add the
         // shared first year's timing to a managed-branch section (BSC-*, BSM-*
         // ...), which has no timing row of its own. A faculty's own slots span
@@ -82,6 +87,7 @@ export default function TeachingLoadPage() {
         const courseIds = Array.from(new Set([
           ...(json.assignments ?? []).map((a) => a.courseId),
           ...(json.timetableSlots ?? []).map((sl) => sl.courseId),
+          ...(json.electiveSlots ?? []).flatMap((s) => (s.memberSections ?? []).map((m) => m.courseId)),
         ].filter(Boolean))).slice(0, 30);
         const timingsRes = await fetch(`/api/college/course-year-timings${courseIds.length ? `?courseId=${courseIds.join(",")}` : ""}`);
         if (timingsRes.ok) {
@@ -125,8 +131,10 @@ export default function TeachingLoadPage() {
       .filter((a) => a.isNonTeachingLoad || a.excludeFromResume || (a as { subjectType?: string }).subjectType === "NON_TEACHING")
       .map((a) => a.id)
   );
-  const assignmentById = new Map(assignments.map((a) => [a.id, a]));
-  const filteredSlots = timetableSlots.filter(
+  const electiveView = useMemo(() => electiveFacultyView(electiveDocs), [electiveDocs]);
+  const allTimetableSlots = [...timetableSlots, ...electiveView.slots];
+  const assignmentById = new Map([...assignments, ...electiveView.assignments].map((a) => [a.id, a]));
+  const filteredSlots = allTimetableSlots.filter(
     (s) => !nonTeachingAssignmentIds.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad
   );
   // Every period of the college day, not just the ones with a class in them: the longest day among the
@@ -171,7 +179,7 @@ export default function TeachingLoadPage() {
 
   // The sheet as it downloads and prints: letterhead, grid, class list and signatures. Also what the page shows.
   function buildSheetHtml() {
-    const semesterSlots = timetableSlots
+    const semesterSlots = allTimetableSlots
       .filter((s) => !s.id.startsWith("substitute_"))
       .filter((s) => !nonTeachingAssignmentIds.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad)
       .filter((s) => typeFilter === "ALL" || s.subjectType === typeFilter);
@@ -228,7 +236,7 @@ export default function TeachingLoadPage() {
     if (periods.length === 0) return;
     setIsExportingXlsx(true);
     try {
-      const semesterSlots = timetableSlots
+      const semesterSlots = allTimetableSlots
         .filter((s) => !s.id.startsWith("substitute_"))
         .filter((s) => !nonTeachingAssignmentIds.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad)
         .filter((s) => typeFilter === "ALL" || s.subjectType === typeFilter);
