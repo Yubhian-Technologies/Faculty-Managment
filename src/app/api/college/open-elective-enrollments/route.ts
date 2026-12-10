@@ -23,12 +23,29 @@ const authority = enrollAuthority;
 
 const col = (db: Firestore, collegeId: string, name: string) => db.collection("colleges").doc(collegeId).collection(name);
 
-// ?groupId&academicYear&semester[&year] -> this term's enrollments of the group, and the students the caller may enroll.
+// ?options=1 -> the years that really have students the caller may enroll (so a filter never offers an empty year).
+// ?groupId&academicYear&semester[&year] -> this term's enrollments of the group, and the students the caller may
+// still enroll (those who have not chosen a subject of the group yet - a student takes one subject per group).
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
     const url = new URL(request.url);
     const db = getAdminDb();
+    if (url.searchParams.get("options") === "1") {
+      const auth = await authority(db, session.collegeId, session.uid, session.role);
+      if (!auth.any) return NextResponse.json({ error: "You do not have access to enroll students." }, { status: 403 });
+      const snaps = await Promise.all(Array.from({ length: Math.ceil(auth.departments.length / 30) }, (_, i) =>
+        col(db, session.collegeId, "students").where("department", "in", auth.departments.slice(i * 30, i * 30 + 30))
+          .where("status", "==", "REGULAR").limit(MAX_CANDIDATES).get()));
+      const years = new Set<number>();
+      for (const snap of snaps) {
+        for (const d of snap.docs) {
+          const st = { ...(d.data() as StudentRecord), id: d.id };
+          if (st.year && !years.has(st.year) && (await auth.canEnroll(st))) years.add(st.year);
+        }
+      }
+      return NextResponse.json({ years: [...years].sort((a, b) => a - b) });
+    }
     // The college's own current academic year - the one attendance uses - never a typed value.
     const academicYear = await resolveCollegeAcademicYear(db, session.collegeId);
     const term = cleanTerm(academicYear, url.searchParams.get("semester"));
@@ -54,9 +71,11 @@ export async function GET(request: Request) {
       }),
     ]);
     const students: Record<string, unknown>[] = [];
+    const alreadyChosen = new Set(enrolled.docs.map((d) => String(d.data().studentId ?? "")));
     for (const snap of studentSnaps) {
       for (const d of snap.docs) {
         const s = { ...(d.data() as StudentRecord), id: d.id };
+        if (alreadyChosen.has(s.id)) continue;
         if (await auth.canEnroll(s)) students.push({ id: s.id, name: s.name, rollNumber: s.rollNumber ?? "", department: s.department, section: s.section, year: s.year });
       }
     }
@@ -81,6 +100,8 @@ export async function POST(request: Request) {
     const subjectId = typeof body.subjectId === "string" && body.subjectId ? body.subjectId : null;
     // { setBatch: true, electiveBatch } only labels students already enrolled in the group (blank clears it).
     const setBatch = body.setBatch === true;
+    // { move: true, subjectId } moves students already enrolled in this group to another of its subjects.
+    const move = body.move === true;
     const electiveBatch = typeof body.electiveBatch === "string" ? body.electiveBatch.trim().slice(0, 20) : "";
     const studentIds = Array.isArray(body.studentIds) ? [...new Set(body.studentIds.map(String).filter(Boolean))] : [];
     if (studentIds.length === 0) return NextResponse.json({ error: "Select at least one student." }, { status: 400 });
@@ -119,6 +140,11 @@ export async function POST(request: Request) {
       if (!subjectId) { writer.delete(ref); done.push(s.id); continue; }
       const block = studentBlock(s.status);
       if (block) { skipped.push({ id: s.id, reason: block }); continue; }
+      // One subject per group: a student who already took another subject must have that pick removed first.
+      const existing = await ref.get();
+      if (move && !existing.exists) { skipped.push({ id: s.id, reason: "Not enrolled in this group" }); continue; }
+      if (!move && existing.exists && existing.data()?.subjectId !== subjectId) { skipped.push({ id: s.id, reason: "Already enrolled in another subject of this group. Remove the pick first" }); continue; }
+      if (existing.exists && existing.data()?.subjectId === subjectId) { done.push(s.id); continue; } // already in this subject: nothing to change (keeps its batch)
       writer.set(ref, {
         groupId, subjectId, studentId: s.id, studentName: s.name, rollNumber: s.rollNumber ?? "",
         department: s.department, section: s.section, year: s.year,
