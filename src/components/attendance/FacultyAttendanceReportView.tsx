@@ -22,7 +22,10 @@ interface FacultySection {
   label: string;
   studentCount: number;
   year?: number; // already returned by /api/college/class-work-records/sections
+  department?: string;
+  courseName?: string;
 }
+
 interface ClassWorkEntry { periodNumber: number; subjectName: string; classNotes: string }
 interface DayStudentRow {
   studentId: string;
@@ -66,6 +69,17 @@ function Mark({ status }: { status: StudentAttendanceMark | null | undefined }) 
 // own subjects in each section.
 export function FacultyAttendanceReportView({ sections }: { sections: FacultySection[] }) {
   const now = new Date();
+  // Department -> Year -> Section: each list holds only what the one before it allows, and only what this faculty
+  // is assigned to teach (the sections come from their own teaching assignments). A list with one choice is pre-picked.
+  const branches = useMemo(() => [...new Set(sections.map((s) => s.department ?? "").filter(Boolean))].sort(), [sections]);
+  const yearsIn = (dept: string) => [...new Set(sections.filter((s) => s.department === dept).map((s) => s.year).filter((y): y is number => !!y))].sort((a, b) => a - b);
+  const onlyOne = <T,>(list: T[]) => (list.length === 1 ? list[0] : null);
+  const [branch, setBranch] = useState(() => onlyOne(branches) ?? "");
+  const [classYear, setClassYear] = useState(() => { const y = onlyOne(yearsIn(onlyOne(branches) ?? "")); return y ? String(y) : ""; });
+  const classYears = branch ? yearsIn(branch) : [];
+  const shown = branch && classYear
+    ? sections.filter((s) => s.department === branch && s.year === Number(classYear)).sort((a, b) => a.label.localeCompare(b.label))
+    : [];
   const [sectionId, setSectionId] = useState(sections.length === 1 ? sections[0].sectionId : "");
   const [view, setView] = useState<View>("month");
   const [date, setDate] = useState("");
@@ -103,6 +117,16 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
       /* the Semester view just stays hidden */
     }
   }
+
+  // Changing Department or Year clears the section (and the Year, for a new Department).
+  function clearSection() { setSectionId(""); setSemesters([]); reset(); }
+  function pickBranch(v: string) {
+    setBranch(v);
+    const y = onlyOne(yearsIn(v));
+    setClassYear(y ? String(y) : "");
+    clearSection();
+  }
+  function pickYear(v: string) { setClassYear(v); clearSection(); }
 
   function changeView(next: View) {
     setView(next);
@@ -201,20 +225,38 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
 
       <Card>
         <CardContent className="space-y-4 p-4">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label>Department</Label>
+              <Select value={branch} onValueChange={pickBranch}>
+                <SelectTrigger><SelectValue placeholder="Select a department" /></SelectTrigger>
+                <SelectContent>
+                  {branches.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Year</Label>
+              <Select value={classYear} onValueChange={pickYear} disabled={!branch}>
+                <SelectTrigger><SelectValue placeholder={branch ? "Select a year" : "Select a department first"} /></SelectTrigger>
+                <SelectContent>
+                  {classYears.map((y) => <SelectItem key={y} value={String(y)}>{toRoman(y)} Year</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="space-y-1.5">
               <Label>Section</Label>
-              <Select value={sectionId} onValueChange={(v) => void changeSection(v)}>
-                <SelectTrigger><SelectValue placeholder="Select a section" /></SelectTrigger>
+              <Select value={sectionId} onValueChange={(v) => void changeSection(v)} disabled={shown.length === 0}>
+                <SelectTrigger><SelectValue placeholder={classYear ? "Select a section" : "Select a year first"} /></SelectTrigger>
                 <SelectContent>
-                  {sections.map((s) => (
-                    <SelectItem key={s.sectionId} value={s.sectionId}>
-                      {s.label}{s.year ? ` · ${toRoman(s.year)} Year` : ""} · {s.studentCount} students
-                    </SelectItem>
+                  {shown.map((s) => (
+                    <SelectItem key={s.sectionId} value={s.sectionId}>{s.label} · {s.studentCount} students</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1.5">
               <Label>View</Label>
               <Select value={view} onValueChange={(v) => changeView(v as View)}>
