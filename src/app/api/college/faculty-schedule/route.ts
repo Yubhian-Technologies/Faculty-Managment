@@ -7,6 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { resolveCurrentSemester, matchesCurrentSemester, loadEffectiveTiming } from "@/lib/college/semester";
+import { semesterState } from "@/lib/college/semesterPhase";
 import { isTimetableInchargeAnywhere } from "@/lib/departments/timetableIncharge";
 import { isFacultyAvailable } from "@/types";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
@@ -162,7 +163,15 @@ export async function GET(request: Request) {
         for (const d of chunkSnap.docs) sectionById.set(d.id, { id: d.id, ...d.data() } as Section);
       }
 
-      const slots = currentSlots.map((s) => {
+      // A course-year past its Class-Work End (POSTING_ONLY: exams / posting until the Semester End) still has
+      // this semester as its working one, but its classes no longer run - left out (the period reads Free).
+      const classWorkEndedOn = new Set<string>();
+      for (const [key, timing] of timingByCourseYear) {
+        const state = semesterState(timing);
+        if (state.phase === "POSTING_ONLY" && state.current) classWorkEndedOn.add(key);
+      }
+
+      const slots = currentSlots.filter((s) => !classWorkEndedOn.has(`${s.courseId}_${s.year}`)).map((s) => {
         const section = sectionById.get(s.sectionId);
         return {
           day: s.day,

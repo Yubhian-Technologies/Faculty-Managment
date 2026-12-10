@@ -869,7 +869,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                       ? p.candidates.filter((c) => c.facultyDepartment === substituteDeptFilter || c.facultyId === substituteByPeriod[key])
                       : p.candidates;
                     const picked = p.candidates.find((c) => c.facultyId === substituteByPeriod[key]) as
-                      | { facultyName: string; facultyDepartment?: string; ownSubject?: string } | undefined;
+                      | { facultyName: string; facultyDepartment?: string; ownSubject?: string; coTeaching?: boolean } | undefined;
                     return (
                       <div key={key} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center">
                         {/* Period + time, then course - year - semester and subject - section. Each part is
@@ -909,7 +909,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                                   <span className="flex flex-col">
                                     <span>{c.facultyName}</span>
                                     <span className="text-xs text-muted-foreground">
-                                      {[c.facultyDepartment, (c as { ownSubject?: string }).ownSubject ? `Teaches ${(c as { ownSubject?: string }).ownSubject} here` : null].filter(Boolean).join(" · ")}
+                                      {[c.facultyDepartment, (c as { coTeaching?: boolean }).coTeaching ? "Teaches this lab with you" : (c as { ownSubject?: string }).ownSubject ? `Teaches ${(c as { ownSubject?: string }).ownSubject} here` : null].filter(Boolean).join(" · ")}
                                     </span>
                                   </span>
                                 </SelectItem>
@@ -918,7 +918,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                           </Select>
                           {picked && (
                             <p className="px-1 text-xs text-muted-foreground">
-                              {picked.ownSubject ? `Teaches ${picked.ownSubject} in this period` : "Marks attendance only"}
+                              {picked.coTeaching ? "Already in this lab with you - takes the whole class" : picked.ownSubject ? `Teaches ${picked.ownSubject} in this period` : "Marks attendance only"}
                               {picked.facultyDepartment ? ` · ${picked.facultyDepartment}` : ""}
                             </p>
                           )}
