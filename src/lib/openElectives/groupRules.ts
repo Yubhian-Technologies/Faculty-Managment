@@ -52,3 +52,33 @@ export function cleanGroupName(value: unknown): { ok: true; name: string } | { o
   if (name.length > GROUP_NAME_MAX) return { ok: false, error: `Group name must be ${GROUP_NAME_MAX} characters or fewer.` };
   return { ok: true, name };
 }
+
+// A group is for ONE year and semester of the course (OE-I of Year 2 Semester 3 is not OE-I of Year 3). Groups saved
+// before this existed carry neither and keep serving every year and semester until someone edits them.
+export interface GroupTerm { year?: number | null; semester?: number | null }
+
+const MAX_GROUP_YEAR = 10;
+const MAX_GROUP_SEMESTER = 20;
+
+export function cleanGroupTerm(year: unknown, semester: unknown):
+  | { ok: true; year: number; semester: number }
+  | { ok: false; error: string } {
+  const y = Number(year);
+  const s = Number(semester);
+  if (!Number.isInteger(y) || y < 1 || y > MAX_GROUP_YEAR) return { ok: false, error: "Select a year." };
+  if (!Number.isInteger(s) || s < 1 || s > MAX_GROUP_SEMESTER) return { ok: false, error: "Select a semester." };
+  return { ok: true, year: y, semester: s };
+}
+
+export const hasGroupTerm = (g: GroupTerm): boolean => !!g.year && !!g.semester;
+
+/** Whether `group` is offered for this year and semester. A group with no year / semester (older) matches any. */
+export function groupMatchesTerm(group: GroupTerm, year: number, semester: number): boolean {
+  if (group.year && group.year !== year) return false;
+  if (group.semester && group.semester !== semester) return false;
+  return true;
+}
+
+export function groupTermLabel(group: GroupTerm): string {
+  return hasGroupTerm(group) ? `Year ${group.year} · Semester ${group.semester}` : "All years";
+}

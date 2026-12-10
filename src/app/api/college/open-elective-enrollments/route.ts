@@ -9,6 +9,7 @@ import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { cleanTerm, enrollmentId, studentBlock } from "@/lib/openElectives/enrollmentRules";
 import { enrollAuthority } from "@/lib/openElectives/enrollAuthority";
+import { groupMatchesTerm, groupTermLabel, type GroupTerm } from "@/lib/openElectives/groupRules";
 import type { StudentRecord } from "@/types";
 
 // Open Elective enrollment. The HOD (own departments, the same scope as mentoring) or a Timetable
@@ -38,6 +39,11 @@ export async function GET(request: Request) {
 
     const year = Number(url.searchParams.get("year")) || null;
     if (!year) return NextResponse.json({ error: "Select a year." }, { status: 400 });
+    const groupSnap = await col(db, session.collegeId, "openElectiveGroups").doc(groupId).get();
+    if (!groupSnap.exists) return NextResponse.json({ error: "Open Elective group not found. It may have been deleted." }, { status: 404 });
+    if (!groupMatchesTerm(groupSnap.data() as GroupTerm, year, term.semester)) {
+      return NextResponse.json({ error: `This elective group is for ${groupTermLabel(groupSnap.data() as GroupTerm)}.` }, { status: 400 });
+    }
     const [enrolled, ...studentSnaps] = await Promise.all([
       col(db, session.collegeId, "openElectiveEnrollments")
         .where("groupId", "==", groupId).where("academicYear", "==", term.academicYear)
@@ -85,6 +91,11 @@ export async function POST(request: Request) {
     if (subjectId && !((group.data()?.subjectIds ?? []) as string[]).includes(subjectId)) {
       return NextResponse.json({ error: "That subject is not in this Open Elective group." }, { status: 400 });
     }
+    const groupTerm = group.data() as GroupTerm;
+    // A group of Year 2 Semester 3 takes only that semester's enrolments, and only Year 2 students.
+    if (groupTerm.semester && groupTerm.semester !== term.semester) {
+      return NextResponse.json({ error: `This elective group is for ${groupTermLabel(groupTerm)}.` }, { status: 400 });
+    }
     const auth = await authority(db, session.collegeId, session.uid, session.role);
     if (!auth.any) return NextResponse.json({ error: "You do not have access to enroll students." }, { status: 403 });
 
@@ -97,6 +108,7 @@ export async function POST(request: Request) {
       if (!snap.exists) { skipped.push({ id: snap.id, reason: "Student not found" }); continue; }
       const s = { ...(snap.data() as StudentRecord), id: snap.id };
       if (!(await auth.canEnroll(s))) { skipped.push({ id: s.id, reason: "Outside your department" }); continue; }
+      if (!setBatch && subjectId && groupTerm.year && s.year !== groupTerm.year) { skipped.push({ id: s.id, reason: `Not in Year ${groupTerm.year}` }); continue; }
       const ref = col(db, session.collegeId, "openElectiveEnrollments").doc(enrollmentId(groupId, term.academicYear, term.semester, s.id));
       if (setBatch) {
         if (!(await ref.get()).exists) { skipped.push({ id: s.id, reason: "Not enrolled in this group" }); continue; }

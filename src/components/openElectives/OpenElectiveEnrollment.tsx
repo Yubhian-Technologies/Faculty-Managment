@@ -9,7 +9,9 @@ import { toast } from "@/hooks/useToast";
 import type { Subject } from "@/types";
 import { OpenElectiveAssignedTiles, subjectShortLabel, type ElectiveEnrollment } from "@/components/openElectives/OpenElectiveAssignedTiles";
 
-interface Group { id: string; name: string; catalogId: string; regulation: string; subjectIds: string[] }
+import { groupMatchesTerm } from "@/lib/openElectives/groupRules";
+
+interface Group { id: string; name: string; catalogId: string; regulation: string; year?: number; semester?: number; subjectIds: string[] }
 interface Candidate { id: string; name: string; rollNumber: string; department: string; section: string; year: number }
 
 const SELECT_CLASS = "h-9 rounded-md border bg-background px-2 text-sm";
@@ -46,6 +48,12 @@ export function OpenElectiveEnrollment() {
     return fromTimings.length ? fromTimings : [2 * y - 1, 2 * y];
   }, [timings, year]);
   const ready = !!groupId && !!semester && !!year;
+  // Electives differ by year and semester, so only the groups made for the picked ones are offered (an older group with
+  // no year / semester is offered for every one).
+  const termGroups = useMemo(
+    () => (year && semester ? groups.filter((g) => groupMatchesTerm(g, Number(year), Number(semester))) : []),
+    [groups, year, semester],
+  );
 
   useEffect(() => {
     void fetch("/api/college/course-year-timings").then((r) => r.json()).then((j) => setTimings(j.timings ?? [])).catch(() => setTimings([]));
@@ -147,25 +155,25 @@ export function OpenElectiveEnrollment() {
     <div className="space-y-4">
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 p-4">
-          <label className="text-xs">Elective Group
-            <select className={`${SELECT_CLASS} mt-1 block`} value={groupId}
-              onChange={(e) => changeFilter(() => setGroupId(e.target.value))}>
-              <option value="">Select group</option>
-              {groups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.regulation}</option>)}
-            </select>
-          </label>
           <label className="text-xs">Year
             <select className={`${SELECT_CLASS} mt-1 block`} value={year}
-              onChange={(e) => changeFilter(() => { setYear(e.target.value); setSemester(""); })}>
+              onChange={(e) => changeFilter(() => { setYear(e.target.value); setSemester(""); setGroupId(""); })}>
               <option value="">Select year</option>
               {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
             </select>
           </label>
           <label className="text-xs">Semester
             <select className={`${SELECT_CLASS} mt-1 block`} value={semester} disabled={!year}
-              onChange={(e) => changeFilter(() => setSemester(e.target.value))}>
+              onChange={(e) => changeFilter(() => { setSemester(e.target.value); setGroupId(""); })}>
               <option value="">{year ? "Select semester" : "Pick a year first"}</option>
               {semesterOptions.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+          <label className="text-xs">Elective Group
+            <select className={`${SELECT_CLASS} mt-1 block`} value={groupId} disabled={!semester}
+              onChange={(e) => changeFilter(() => setGroupId(e.target.value))}>
+              <option value="">{!semester ? "Pick a semester first" : termGroups.length ? "Select group" : "No groups for this semester"}</option>
+              {termGroups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.regulation}</option>)}
             </select>
           </label>
           {academicYear && <p className="pb-2 text-xs text-muted-foreground">Academic Year {academicYear}</p>}
@@ -173,7 +181,7 @@ export function OpenElectiveEnrollment() {
       </Card>
 
       {!ready && (
-        <p className="text-sm text-muted-foreground">Select the elective group, semester and year to load the students.</p>
+        <p className="text-sm text-muted-foreground">Select the year, semester and elective group to load the students.</p>
       )}
 
       {ready && group && (
