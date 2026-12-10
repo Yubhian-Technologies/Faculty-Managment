@@ -331,3 +331,53 @@ input[cmdk-input]:focus-visible,
   cursor: not-allowed;
   opacity: 1;
 }
+
+/* ─── Theatre (Theatre Admin + student Movie Shows): smooth motion ───────── */
+html:has(.theatre-fx), main:has(.theatre-fx) { scroll-behavior: smooth; }
+
+@keyframes fx-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.theatre-fx .fx-page { animation: fx-rise 0.35s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+/* Items of a row / grid come in one after another. */
+.theatre-fx .fx-page .grid > *, .theatre-fx .fx-page .snap-x > * { animation: fx-rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.theatre-fx .fx-page :is(.grid, .snap-x) > :nth-child(2) { animation-delay: 0.05s; }
+.theatre-fx .fx-page :is(.grid, .snap-x) > :nth-child(3) { animation-delay: 0.1s; }
+.theatre-fx .fx-page :is(.grid, .snap-x) > :nth-child(4) { animation-delay: 0.15s; }
+.theatre-fx .fx-page :is(.grid, .snap-x) > :nth-child(n+5) { animation-delay: 0.2s; }
+
+/* Buttons: a lift on hover, a press on tap. */
+.theatre-fx :is(button, a)[class*="inline-flex"][class*="rounded-md"] {
+  transition: background-color 0.2s, color 0.2s, box-shadow 0.2s, transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s;
+}
+.theatre-fx :is(button, a)[class*="inline-flex"][class*="rounded-md"]:not(:disabled):hover { transform: translateY(-1px); }
+.theatre-fx :is(button, a)[class*="inline-flex"][class*="rounded-md"]:not(:disabled):active { transform: scale(0.96); }
+
+/* Cards that are links or sit in a show row lift softly. */
+.theatre-fx a > [class*="rounded-xl"], .theatre-fx .snap-x [class*="rounded-xl"], .theatre-fx .grid > div > [class*="rounded-xl"] {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s;
+}
+@media (hover: hover) {
+  .theatre-fx a:hover > [class*="rounded-xl"], .theatre-fx .snap-x [class*="rounded-xl"]:hover { transform: translateY(-3px); box-shadow: 0 10px 24px -12px rgb(15 23 42 / 0.35); }
+}
+.theatre-fx .snap-x { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scroll-padding-inline: 0.25rem; }
+.theatre-fx img { transition: opacity 0.3s; }
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(.theatre-fx), main:has(.theatre-fx) { scroll-behavior: auto; }
+  .theatre-fx *, .theatre-fx .fx-page { animation: none !important; transition: none !important; }
+}
+
+/* Confetti burst (locked-seats popup): out from the middle, then drifting down. */
+@keyframes fx-confetti {
+  0% { transform: translate(-50%, -50%) scale(0.3); opacity: 1; }
+  30% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) rotate(calc(var(--rot) * 0.4)) scale(1); opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx) * 1.15), calc(-50% + var(--dy) + 75vh)) rotate(var(--rot)) scale(1); opacity: 0; }
+}
+.fx-confetti-piece { animation: fx-confetti 2.4s cubic-bezier(0.2, 0.7, 0.3, 1) both; will-change: transform, opacity; }
+@media (prefers-reduced-motion: reduce) { .fx-confetti { display: none; } }
+
+@keyframes fx-pop { 0% { transform: scale(0.6); opacity: 0.4; } 60% { transform: scale(1.2); } 100% { transform: scale(1); opacity: 1; } }
+.fx-pop { animation: fx-pop 0.25s ease-out; }
+@media (prefers-reduced-motion: reduce) { .fx-pop { animation: none; } }
