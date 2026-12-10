@@ -38,6 +38,7 @@ import { sectionDepartmentNames, useCollegeSectionList } from "@/hooks/useSectio
 import { rollupDepartmentNamesForPick } from "@/lib/departments/departmentTree";
 import { keepSectionPick, sectionFilterOptions, UNASSIGNED_SECTION } from "@/lib/students/sectionFilter";
 import { useListUrlSync } from "@/hooks/useListUrlSync";
+import { useAuth } from "@/hooks/useAuth";
 import { buildListUrl, readListChoice, readListInt, readListString, withListBack } from "@/lib/listReturn";
 
 // The Add and Edit forms collect every field the roster import collects, in the
@@ -134,6 +135,7 @@ const SELECT_CHECKBOX_CLASS =
 
 function OfficeStudentsContent() {
   const router = useRouter();
+  const { user } = useAuth();
   // What the list was showing (tab, applied filters, page) when a student was
   // opened from it, or when the page was refreshed - read once, on arrival; the
   // list then mirrors its own applied state back into the URL (listUrl below).
@@ -857,6 +859,7 @@ function OfficeStudentsContent() {
         <StudentsOverview key={overviewQuery} query={overviewQuery} reloadKey={appliedFilters} onData={setOverviewRows} onFocusChange={setOverviewFocus} onOpen={setPanelId} />
       )}
       <StudentQuickPanel
+        showDownloadProfile={user?.realRole === "COLLEGE_ADMIN"}
         studentId={panelId}
         info={panelId ? overviewRows?.[panelId] ?? null : null}
         onClose={() => setPanelId(null)}

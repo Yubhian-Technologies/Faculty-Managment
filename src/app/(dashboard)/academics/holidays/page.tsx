@@ -9,6 +9,7 @@ import { usePathname } from "next/navigation";
 import { holidaysBaseFor } from "@/lib/college/holidaysBase";
 import { Plus, Trash2, CalendarDays, Pencil, Sun, CalendarCheck, Check, Upload } from "lucide-react";
 import { PrincipalHolidaysTabs } from "@/components/holidays/PrincipalHolidaysTabs";
+import { AcademicCalendarView } from "@/components/semester/AcademicCalendarView";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -77,7 +78,7 @@ export default function AcademicsHolidaysPage() {
   const viewOnly = useCollegeViewOnly() && holidaysBase.startsWith("/principal");
   const inPrincipal = holidaysBase.startsWith("/principal");
   // "View" = the printed list everyone else sees; a view-only caller starts there.
-  const [pickedTab, setPickedTab] = useState<"MANAGE" | "VIEW" | null>(null);
+  const [pickedTab, setPickedTab] = useState<"MANAGE" | "VIEW" | "CALENDAR" | null>(null);
   const tab = pickedTab ?? (viewOnly ? "VIEW" : "MANAGE");
   const [sheetYear, setSheetYear] = useState(() => istDateKey().slice(0, 4));
   const [holidays, setHolidays] = useState<Holiday[]>([]);
@@ -390,7 +391,7 @@ export default function AcademicsHolidaysPage() {
     <div className="space-y-6">
       {inPrincipal && <PrincipalHolidaysTabs active="holidays" />}
       <PageHeader
-        title={inPrincipal ? "Academic Calendar" : "List of Holidays"}
+        title={inPrincipal ? "Holidays" : "List of Holidays"}
         description="Holidays included in the Leave History Report."
         actions={viewOnly ? undefined :
           <div className="flex items-center gap-2">
@@ -406,11 +407,13 @@ export default function AcademicsHolidaysPage() {
 
       <SegmentedTabs
         value={tab}
-        onChange={(v) => setPickedTab(v as "MANAGE" | "VIEW")}
-        options={[{ key: "MANAGE", label: viewOnly ? "Details" : "Manage" }, { key: "VIEW", label: "View" }]}
+        onChange={(v) => setPickedTab(v as "MANAGE" | "VIEW" | "CALENDAR")}
+        options={[{ key: "MANAGE", label: viewOnly ? "Details" : "Manage" }, { key: "VIEW", label: "View" }, { key: "CALENDAR", label: "Academic Calendar" }]}
       />
 
-      {tab === "VIEW" ? (
+      {tab === "CALENDAR" ? (
+        <AcademicCalendarView />
+      ) : tab === "VIEW" ? (
         <HolidaySheet holidays={holidays} year={sheetYear} onYearChange={setSheetYear} forStaff canEditNote={!viewOnly} />
       ) : (
       <>

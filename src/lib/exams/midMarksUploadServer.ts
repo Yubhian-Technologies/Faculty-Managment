@@ -75,7 +75,7 @@ export async function ensureBatch(db: Db, c: string, assignmentId: string): Prom
   const examType = await resolveExamTypeForSubject(college(db, c), a.subjectId);
   const config = await loadExamConfig(college(db, c), { courseId: a.courseId, year: sec.year, examType, subjectId: a.subjectId });
   if (!config || config.status !== "ACTIVE") throw new MidMarksError(`${sec.name}: the internal marks configuration isn't set or is inactive. Check Mid Configuration › Marks.`, 409);
-  const students = await sectionRoster(college(db, c), { department: a.department, sectionName: sec.name, courseId: a.courseId, year: sec.year });
+  const students = await sectionRoster(college(db, c), { department: a.department, sectionName: sec.name, courseId: a.courseId, year: sec.year, db, subjectId: a.subjectId, semester: a.timetableSemester });
   const entries: InternalExamMarkEntry[] = students.map((s) => ({ studentId: s.id, rollNumber: s.rollNumber, name: s.name, componentMarks: {} }));
   const facultyUid = await resolveLoginUidForFacultyMember(db, c, a.facultyId);
   const now = new Date();
@@ -101,7 +101,7 @@ async function rosterOf(db: Db, c: string, t: Target) {
   await Promise.all(t.sections.map(async (s, i) => {
     const sec = (await college(db, c).collection("sections").doc(s.sectionId).get()).data() as Section | undefined;
     if (!sec) return;
-    const list = await sectionRoster(college(db, c), { department: sec.department, sectionName: sec.name, courseId: sec.courseId, year: sec.year });
+    const list = await sectionRoster(college(db, c), { department: sec.department, sectionName: sec.name, courseId: sec.courseId, year: sec.year, db, subjectId: t.subjectId, semester: t.semester });
     for (const st of list) if (st.rollNumber) byRoll.set(st.rollNumber.trim().toUpperCase(), { studentId: st.id, name: st.name, sectionIdx: i });
   }));
   return byRoll;

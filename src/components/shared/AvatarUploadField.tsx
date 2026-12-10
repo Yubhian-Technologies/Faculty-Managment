@@ -18,13 +18,15 @@ interface AvatarUploadFieldProps {
   /** Shown as a "Delete" action next to "Change" once a photo exists. */
   onDeleted?: () => void;
   className?: string;
+  /** Passed to Avatar: "portrait" = a 3:4 rectangle. */
+  shape?: "circle" | "portrait";
 }
 
 // Uploads a photo to Storage for someone OTHER than the signed-in user (Principal
 // editing a HOD/Vice Principal, HOD editing a faculty record). Unlike
 // ProfilePhotoUpload, this does not persist the URL itself - the caller is an
 // existing edit form that saves `profilePhotoUrl` together with its other fields.
-export function AvatarUploadField({ name, photoUrl, targetId, onUploaded, onDeleted, className }: AvatarUploadFieldProps) {
+export function AvatarUploadField({ name, photoUrl, targetId, onUploaded, onDeleted, className, shape = "circle" }: AvatarUploadFieldProps) {
   const { toast } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -69,17 +71,17 @@ export function AvatarUploadField({ name, photoUrl, targetId, onUploaded, onDele
         type="button"
         onClick={() => !uploading && inputRef.current?.click()}
         disabled={uploading}
-        className="relative rounded-full disabled:opacity-70"
+        className={cn("relative disabled:opacity-70", shape === "portrait" ? "rounded-md" : "rounded-full")}
         aria-label={photoUrl ? "Change photo" : "Upload photo"}
       >
-        <Avatar name={name} photoUrl={photoUrl} size="lg" />
+        <Avatar name={name} photoUrl={photoUrl} size="lg" shape={shape} />
         {!photoUrl && !uploading && (
           <span className="absolute bottom-0 right-0 h-6 w-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center ring-2 ring-background">
             <Camera className="h-3.5 w-3.5" />
           </span>
         )}
         {uploading && (
-          <div className="absolute inset-0 rounded-full bg-black/40 flex items-center justify-center">
+          <div className={cn("absolute inset-0 bg-black/40 flex items-center justify-center", shape === "portrait" ? "rounded-md" : "rounded-full")}>
             <Loader2 className="h-5 w-5 text-white animate-spin" />
           </div>
         )}

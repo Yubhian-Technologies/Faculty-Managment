@@ -12,6 +12,8 @@ import { facultyDayPeriods, todayMarkState } from "@/lib/attendance/checkInRuleS
 import { dateInRanges, loadFacultyAllocations } from "@/lib/studentAttendance/labAllocation";
 import { applyOnDutyToEntries, healStaleGatePassLocks, loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
+import { enrolledStudentIds, onlyEnrolled } from "@/lib/openElectives/rosterFilter";
+import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import type { Section, StudentAttendanceEntry, StudentAttendanceSession, TeachingAssignment } from "@/types";
@@ -172,6 +174,7 @@ export async function GET(request: Request) {
         loadOnDutyDay(db, session.collegeId, date),
       ]);
       const sections = new Map(sectionSnaps.filter((x) => x.exists).map((x) => [x.id, x.data() as Section]));
+      const collegeYear = await resolveCollegeAcademicYear(db, session.collegeId);
       const rosters = await Promise.all(needing.map(async (p) => {
         const a = assignMap.get(p.assignmentId);
         if (!a) return null;
@@ -180,7 +183,10 @@ export async function GET(request: Request) {
           ? { department: sec.department, sectionName: sec.name, year: sec.year, courseId: sec.courseId, labBatch: p.labBatch ?? undefined }
           : a.section?.trim() ? { department: a.department, sectionName: a.section.trim(), year: undefined, courseId: undefined, labBatch: p.labBatch ?? undefined } : null;
         if (!where) return null;
-        const students = sortStudentsForList(await fetchSectionStudentsCached(collegeRef, where)).filter((st) => joinedBy(st, date));
+        const enrolled = await enrolledStudentIds(db, session.collegeId, {
+          subjectId: a.subjectId, academicYear: collegeYear, semester: a.sectionId ? a.timetableSemester : a.semester,
+        });
+        const students = onlyEnrolled(sortStudentsForList(await fetchSectionStudentsCached(collegeRef, where)), enrolled).filter((st) => joinedBy(st, date));
         const entries: StudentAttendanceEntry[] = applyOnDutyToEntries(
           students.map((st) => ({ studentId: st.id, rollNumber: st.rollNumber, name: st.name, status: null, ...(st.status === "DETAINED" ? { detained: true as const } : {}) })), onDutyDay, p.periodNumber,
         );

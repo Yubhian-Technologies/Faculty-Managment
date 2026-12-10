@@ -52,7 +52,7 @@ import { selectableYears } from "@/lib/college/courseYears";
 // only has a Course column and no Department will now fail the
 // required-column check rather than quietly reading its programme as a branch.
 //
-// Photo is not collected via this import at all - there is no bulk-upload path
+// Photo is not collected via this import at all - photos are uploaded on the Upload photos tab
 // for an image asset; it would need its own per-student feature.
 // Derived from the shared roster field spec (src/lib/students/rosterFields.ts)
 // so the template, the Office students page's detail view, and its Add/Edit
@@ -134,7 +134,7 @@ const HINTS = [
   "If Yes (Handicapped) accepts H (Hearing), V (Visual) or O (Other).",
   "Caste: OC, EBC, EPC, BC, SC, ST or OTHER. Sub Caste (optional) is free text.",
   "JEE Rank and JEE % are optional - fill them in only for students admitted through JEE.",
-  "Photo is not part of this import - there's no bulk photo-upload path.",
+  "Photo is not part of this import - use the Upload photos tab.",
 ];
 
 type ParsedRow = Record<string, string>;

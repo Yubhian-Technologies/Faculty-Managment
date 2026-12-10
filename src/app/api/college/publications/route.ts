@@ -12,6 +12,7 @@ import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { resolveOwnerDesignation } from "@/lib/publications/resolveOwnerDesignation";
 import { finalizePublicationDetails, deriveFlatFields } from "@/lib/publications/deriveFlatFields";
 import { checkIsbnForSave } from "@/lib/publications/isbnGuard";
+import { duplicateRefusalForSave, withRepeatWarnings } from "@/lib/publications/duplicateWarningServer";
 import type { PublicationDetails, PublicationStatus, UserRole } from "@/types";
 
 // Every college-scoped staff role - any of them can read their own
@@ -101,7 +102,8 @@ export async function GET(request: Request) {
       })
       .sort((a, b) => ((b as { publicationYear?: number }).publicationYear ?? 0) - ((a as { publicationYear?: number }).publicationYear ?? 0));
 
-    return NextResponse.json({ publications });
+    // Repeats are pointed out on every listed record, old ones included.
+    return NextResponse.json({ publications: await withRepeatWarnings(db, collegeId, publications) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
@@ -176,6 +178,13 @@ export async function POST(request: Request) {
       const addedBySnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
       addedByName = (addedBySnap.data() as { name?: string } | undefined)?.name ?? (isRnD ? "R&D" : "Unknown");
     } catch { /* best-effort */ }
+
+    // The same publication already recorded in this college - by this person or
+    // anyone else, linked as co-author or not - is refused, so a paper is
+    // entered once. What counts as "the same" depends on the type (see
+    // duplicateWarning.ts); a record missing half its pair is not compared.
+    const duplicate = await duplicateRefusalForSave(db, session.collegeId, uid, details, undefined);
+    if (duplicate) return NextResponse.json({ error: duplicate }, { status: 409 });
 
     const ownerDesignation = await resolveOwnerDesignation(db, session.collegeId, uid, owner.role);
 

@@ -1,3 +1,4 @@
+import { loadSectionBroughtForward, withBfTotals } from "@/lib/studentAttendance/broughtForward";
 import type { Firestore } from "firebase-admin/firestore";
 import { cacheKey, scopedSections, type DashScope, type ScopedSection } from "@/lib/dashboard/hodDashboardServer";
 import { nowInIndia } from "@/lib/leave/dayCounter";
@@ -110,8 +111,10 @@ async function compute(db: Db, collegeId: string, who: DashScope, p: DashParams)
         todayTally.held += 1;
         if (e.status === "PRESENT") todayTally.attended += 1;
       }
+      const bf = await loadSectionBroughtForward(db, collegeId, sec.id);
       for (const stu of roster) {
-        const f = studentFigures(indexed, stu.id, from!, to, effectiveJoiningDate(stu));
+        // Brought-forward totals (broughtForward.ts) join the range figure when the range covers their whole period.
+        const f = withBfTotals(studentFigures(indexed, stu.id, from!, to, effectiveJoiningDate(stu)), bf.get(stu.id), { from, to });
         figures.push(f);
         if (f.pct == null && !f.absentToday && f.absentStreak < STREAK) continue;
         if (f.pct != null) {
