@@ -33,6 +33,8 @@ export interface SectionTimetableXlsxOptions {
   /** The college's own logo; the bundled Vishnu logo is used when absent or unreachable. */
   logoUrl?: string;
   departmentName?: string;
+  /** Names the MAIN department in the "DEPARTMENT OF ..." heading when the section belongs to a sub-department; the BRANCH line keeps `departmentName`. */
+  headingDepartmentName?: string;
   courseName?: string;
   sectionName?: string;
   sectionYear?: number;
@@ -199,7 +201,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
 
   if (collegeName) putAcross(collegeHeading(collegeName, city), { bold: true, size: 14 }, textFrom);
   if (affiliation) putAcross(affiliation, { bold: true, size: 11 }, textFrom);
-  const deptHeading = departmentHeading(departmentName);
+  const deptHeading = departmentHeading(opts.headingDepartmentName || departmentName);
   if (deptHeading) putAcross(deptHeading, { bold: true, size: 11 }, textFrom);
   putAcross(timetableTitle(opts.academicYear), { bold: true, size: 11 }, textFrom);
   // Logo: fitted inside the Day column and the letterhead rows above the title.

@@ -41,6 +41,8 @@ import type {
 import { DAY_LABELS } from "@/types";
 
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
+import { useActiveDepartments } from "@/hooks/useActiveDepartments";
+import { mainDepartmentName } from "@/lib/departments/mainDepartment";
 import { resolveSignatureRows } from "@/lib/timetable/signatureAuthority";
 import { buildTimetableHeaderLines, collegeHeading, departmentHeading, facultyInitials, groupAllocationByType, timetableTitle } from "@/lib/timetable/timetableHeader";
 
@@ -104,6 +106,14 @@ export function InstitutionalTimetableTable({
   className = "",
 }: InstitutionalTimetableTableProps) {
   const { collegeInfo, loading: collegeLoading, failed: collegeFailed } = useCollegeInfo();
+  // The "DEPARTMENT OF ..." heading names the MAIN department; a section of a sub-department (AI & ML under
+  // Artificial Intelligence) still shows its own branch on the BRANCH line. Falls back to the section's own
+  // department until / unless the department list loads.
+  const allDepartments = useActiveDepartments();
+  const headingDepartment = useMemo(
+    () => mainDepartmentName(allDepartments, departmentName || section?.department) || departmentName || section?.department || "",
+    [allDepartments, departmentName, section?.department]
+  );
   // Settings > Website Display Name > "Section timetable": faculty (in the cells, subject list and the Class I/C line)
   // shown by Display Name, on screen and in the PDF / print / Excel built from these same values. Display-only copies.
   const { nameFor } = useFacultyDisplayNames();
@@ -204,6 +214,7 @@ export function InstitutionalTimetableTable({
       phone: activePhone,
       logoUrl: logoUrl ?? (collegeInfo?.logoUrl || ""),
       departmentName,
+      headingDepartmentName: headingDepartment,
       courseName,
       academicYear,
       semesterLabel,
@@ -225,7 +236,7 @@ export function InstitutionalTimetableTable({
     }),
     [
       activeCollegeName, activeCollegeCode, activeAffiliation, activePhone, collegeInfo?.city,
-      collegeInfo?.logoUrl, collegeInfo?.timetableSignatureRows, logoUrl, departmentName, courseName, academicYear, semesterLabel,
+      collegeInfo?.logoUrl, collegeInfo?.timetableSignatureRows, logoUrl, departmentName, headingDepartment, courseName, academicYear, semesterLabel,
       effectiveDateProp, section, classroom, classInchargeName, visibleDays, timing, filteredSlots, subjects, assignments,
     ]
   );
@@ -402,8 +413,8 @@ export function InstitutionalTimetableTable({
                 {collegeHeading(activeCollegeName, collegeInfo?.city) || (collegeLoading ? "Loading college…" : collegeFailed ? "College" : "Time Table")}
               </h3>
               {activeAffiliation && <p className="text-xs font-bold text-foreground break-words">{activeAffiliation}</p>}
-              {departmentHeading(departmentName || section?.department) && (
-                <p className="text-xs font-bold text-foreground break-words">{departmentHeading(departmentName || section?.department)}</p>
+              {departmentHeading(headingDepartment) && (
+                <p className="text-xs font-bold text-foreground break-words">{departmentHeading(headingDepartment)}</p>
               )}
               <p className="text-xs font-bold text-foreground">{timetableTitle(academicYear)}</p>
             </div>
