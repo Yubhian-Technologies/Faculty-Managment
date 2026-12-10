@@ -7,6 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { getRelatedDepartmentNames } from "@/lib/departments/scope";
 import { whereIn, type QueryLike } from "@/lib/firestore/inQuery";
 import { CURRICULUM_ROLES, subjectErrorResponse } from "@/lib/subjects/http";
+import { electiveKindOf } from "@/lib/openElectives/groupRules";
 import { SubjectMasterService } from "@/lib/subjects/services/SubjectMasterService";
 import type { SubjectRowInput } from "@/lib/subjects/validation/SubjectValidator";
 
@@ -93,7 +94,7 @@ export async function GET(request: Request) {
       const seenCore = new Set<string>();
       subjects = subjects.filter((s) => {
         const { academicYear: sy, regulation: sr, category, code } = s as { academicYear?: string; regulation?: string; category?: string; code?: string };
-        const isElective = category === "PEC" || category === "OEC";
+        const isElective = electiveKindOf(category) !== null;
         if (!isElective && sr && sessionRegulations.length > 0) {
           if (!sessionRegulations.includes(sr)) return false;
           if (sy && sy !== academicYear) return false;

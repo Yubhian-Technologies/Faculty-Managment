@@ -2,17 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BackButton } from "@/components/theatre/BackButton";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import { toast } from "@/hooks/useToast";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CheckCircle2, XCircle, Info } from "lucide-react";
 import { api, audienceLabel, fmtWhen } from "@/lib/theatre/client";
 import type { TheatreShow } from "@/types/theatre";
 
 interface ScanResult { ok: boolean; code?: string; message: string; ticket?: { seatId: string; studentName: string; rollNumber: string } }
+/** What the popup shows after a ticket is read. Scanning waits until the admin presses Done. */
+interface Outcome { kind: "ok" | "info" | "bad"; title: string; lines: string[] }
 interface Detector { detect: (s: CanvasImageSource) => Promise<{ rawValue: string }[]> }
 
 // The show picked here decides what is valid: a QR from any other show is refused by the server.
@@ -24,6 +26,7 @@ export default function ScanPage() {
   const [code, setCode] = useState("");
   const [camera, setCamera] = useState(false);
   const [cameraError, setCameraError] = useState("");
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const busyRef = useRef(false);
   const showRef = useRef("");
@@ -40,20 +43,23 @@ export default function ScanPage() {
     try {
       const r = await api<ScanResult>("/api/college/theatre/scan", "POST", { showId: showRef.current, code: raw });
       if (r.ok) {
-        toast({ title: r.ticket ? `Entry allowed: seat ${r.ticket.seatId}, ${r.ticket.studentName} (${r.ticket.rollNumber}).` : r.message });
+        setOutcome({
+          kind: "ok", title: "Ticket Accepted",
+          lines: r.ticket ? [`Seat ${r.ticket.seatId}`, r.ticket.studentName, r.ticket.rollNumber] : [r.message],
+        });
       } else if (r.code === "JUST_ADMITTED") {
-        // Not a fault: the same ticket was read twice. Neutral notice, the first read already let the student in.
-        toast({ title: r.message });
+        // Not a fault: the same ticket was read twice. The first read already let the student in.
+        setOutcome({ kind: "info", title: "Already Scanned", lines: [r.message] });
       } else {
-        toast({ variant: "destructive", title: r.message });
+        setOutcome({ kind: "bad", title: "Ticket Not Accepted", lines: [r.message] });
       }
     } catch (e) {
-      toast({ variant: "destructive", title: (e as Error).message });
-    } finally {
-      // Hold the result on screen a moment so the same QR is not read twice.
-      setTimeout(() => { busyRef.current = false; }, 2500);
+      setOutcome({ kind: "bad", title: "Unable to Check the Ticket", lines: [(e as Error).message] });
     }
+    // No timer: the popup keeps the scanner paused (busyRef stays set) until Done, so every ticket is clearly confirmed.
   }, []);
+
+  const done = () => { setOutcome(null); busyRef.current = false; };
 
   useEffect(() => {
     if (!camera) return;
@@ -83,7 +89,6 @@ export default function ScanPage() {
 
   return (
     <div className="space-y-6">
-      <div className="-mb-3"><BackButton fallbackHref="/theatre-admin/shows" /></div>
       <PageHeader title="Scan Tickets" description="Pick the show at the door, then scan each student's QR code. A ticket works once, for its own show only." />
       <Card><CardContent className="space-y-4 p-4">
         <div className="space-y-1.5">
@@ -103,6 +108,22 @@ export default function ScanPage() {
           <Button type="submit" variant="outline" disabled={!showId || !code.trim()}>Check</Button>
         </form>
       </CardContent></Card>
+      <Dialog open={!!outcome} onOpenChange={(o) => { if (!o) done(); }}>
+        <DialogContent onInteractOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()} className="max-w-sm text-center">
+          <DialogHeader className="items-center space-y-3 text-center sm:text-center">
+            {outcome?.kind === "ok" && <CheckCircle2 className="h-16 w-16 text-green-600" aria-hidden />}
+            {outcome?.kind === "bad" && <XCircle className="h-16 w-16 text-destructive" aria-hidden />}
+            {outcome?.kind === "info" && <Info className="h-16 w-16 text-amber-600" aria-hidden />}
+            <DialogTitle className="text-xl">{outcome?.title}</DialogTitle>
+            <DialogDescription asChild>
+              <div className="space-y-1">
+                {outcome?.lines.map((l, i) => <p key={i} className={outcome.kind === "ok" && i === 0 ? "text-2xl font-bold text-foreground" : "text-sm"}>{l}</p>)}
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="sm:justify-center"><Button autoFocus onClick={done} className="min-w-32">Done</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

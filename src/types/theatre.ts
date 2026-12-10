@@ -61,6 +61,8 @@ export interface TheatreFoodItem {
   name: string;
   price: number;
   available: boolean;
+  /** Optional photo; without one the item shows an icon picked from its name. */
+  imageUrl?: string;
 }
 
 export interface TheatreFoodLine {

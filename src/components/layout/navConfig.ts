@@ -535,7 +535,6 @@ export const NAV_ITEMS: NavItem[] = [
   // visible per college via the Nav Visibility settings (filterVisibleNavItems).
   { label: "Dashboard", href: "/panel", iconName: "LayoutDashboard", roles: ["PANEL_MEMBER"] },
   { label: "My Timetable", href: "/panel/teaching", iconName: "BookOpen", roles: ["PANEL_MEMBER"], section: "Academics", module: "teaching-load", legacyModule: "My Work" },
-  { label: "Faculty Timetable", href: "/panel/faculty-timetable", iconName: "CalendarSearch", roles: ["PANEL_MEMBER"], module: "assignment-requests", legacyModule: "My Work" },
   { label: "Internal Marks", href: "/panel/internal-exam", iconName: "ClipboardList", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   { label: "CIE Marks", href: "/panel/cea", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   { label: "Meetings", href: "/panel/meetings", iconName: "Users", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },

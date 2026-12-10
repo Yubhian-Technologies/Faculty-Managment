@@ -298,13 +298,34 @@ export const SHOW_STATUS_TRANSITIONS: Record<ShowStatus, ShowStatus[]> = {
   CANCELLED: [],
 };
 
-export function cleanFoodItemInput(body: Record<string, unknown>): { ok: true; value: { name: string; price: number; available: boolean } } | { ok: false; error: string } {
+export function cleanFoodItemInput(body: Record<string, unknown>): { ok: true; value: { name: string; price: number; available: boolean; imageUrl?: string } } | { ok: false; error: string } {
   const name = String(body.name ?? "").trim();
   if (!name) return { ok: false, error: "Enter the item name." };
   if (name.length > 80) return { ok: false, error: "Item name must be 80 characters or fewer." };
   const price = Number(body.price);
   if (!Number.isFinite(price) || price < 0 || price > 100000) return { ok: false, error: "Enter a price between 0 and 1,00,000." };
-  return { ok: true, value: { name, price: Math.round(price * 100) / 100, available: body.available !== false } };
+  const value: { name: string; price: number; available: boolean; imageUrl?: string } = { name, price: Math.round(price * 100) / 100, available: body.available !== false };
+  // The photo is only part of the update when the request carries it, so hiding an item or changing its price never drops its photo.
+  if ("imageUrl" in body) {
+    const url = String(body.imageUrl ?? "").trim();
+    if (url && !/^https:\/\//.test(url)) return { ok: false, error: "The photo must be an uploaded image." };
+    value.imageUrl = url;
+  }
+  return { ok: true, value };
+}
+
+/** A picture-less item still gets a recognisable icon, chosen from words in its name. */
+const FOOD_ICONS: [RegExp, string][] = [
+  [/pizza/i, "🍕"], [/pop\s*corn/i, "🍿"], [/burger/i, "🍔"], [/hot\s*dog/i, "🌭"], [/sandwich|toast/i, "🥪"],
+  [/fries|french/i, "🍟"], [/nacho|taco|wrap|roll/i, "🌮"], [/samosa|puff|patty|pastry|croissant/i, "🥐"],
+  [/ice\s*cream|kulfi|cone|sundae/i, "🍦"], [/cake|brownie|muffin|pastry/i, "🍰"], [/choco|candy|toffee/i, "🍫"],
+  [/coffee|tea|chai/i, "☕"], [/water|bisleri|aqua/i, "💧"], [/juice|mango|lime|lemon|orange/i, "🧃"],
+  [/coke|cola|pepsi|sprite|fanta|thums|soda|soft\s*drink|drink|shake|milk|mojito/i, "🥤"],
+  [/noodle|pasta|maggi/i, "🍜"], [/biryani|rice|pulao|meal/i, "🍛"], [/chips|lays|kurkure|snack|nuts|mixture/i, "🍟"],
+  [/egg/i, "🥚"], [/chicken|nugget/i, "🍗"], [/cookie|biscuit/i, "🍪"], [/donut|doughnut/i, "🍩"], [/fruit|apple|banana/i, "🍎"],
+];
+export function foodIcon(name: string): string {
+  return FOOD_ICONS.find(([re]) => re.test(name))?.[1] ?? "🍽️";
 }
 
 export const FOOD_STATUS_NEXT: Record<string, string[]> = {

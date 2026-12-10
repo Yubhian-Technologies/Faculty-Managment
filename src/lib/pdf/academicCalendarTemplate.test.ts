@@ -10,7 +10,7 @@ describe("academic calendar PDF html", () => {
   it("prints the reference number and the date", () => {
     const html = getAcademicCalendarHTML({ college: { name: "VIT" }, calendar });
     expect(html).toContain("Ref.No. VIT/AS/ACD/12/2026");
-    expect(html).toContain("Date: 14-08-2026");
+    expect(html).toContain("Date: 14/08/2026");
   });
   it("shortens the programme and bolds holiday rows", () => {
     const html = getAcademicCalendarHTML({ college: { name: "VIT" }, calendar });

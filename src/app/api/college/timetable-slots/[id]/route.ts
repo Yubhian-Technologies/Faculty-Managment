@@ -45,8 +45,26 @@ export async function DELETE(
       return NextResponse.json({ error: OPEN_DRAFT_DELETE_MESSAGE }, { status: 409 });
     }
 
+    // An elective batch's period sits in every section of the batch: removing it removes them all (same group, batch, day, period).
+    const elective = snap.data() as { electiveGroupId?: string; electiveBatch?: string; day?: string; periodNumber?: number; semester?: number | null };
+    const siblings = elective.electiveGroupId && elective.electiveBatch
+      ? (await db.collection("colleges").doc(session.collegeId).collection("timetableSlots").where("electiveGroupId", "==", elective.electiveGroupId).get()).docs
+          .filter((d) => d.id !== id && d.get("electiveBatch") === elective.electiveBatch && d.get("day") === elective.day
+            && d.get("periodNumber") === elective.periodNumber && (d.get("semester") ?? null) === (elective.semester ?? null))
+      : [];
+    for (const sib of siblings) {
+      const key = sib.data() as { assignmentId?: string; periodNumber?: number };
+      if (key.assignmentId && await hasOpenDraftToday(db, session.collegeId, key.assignmentId, key.periodNumber)) {
+        return NextResponse.json({ error: OPEN_DRAFT_DELETE_MESSAGE }, { status: 409 });
+      }
+    }
+
     await ref.delete();
     await stampTimetableAdminUpdate(db, session.collegeId, (snap.data() as { sectionId?: string } | undefined)?.sectionId, session);
+    for (const sib of siblings) {
+      await sib.ref.delete();
+      await stampTimetableAdminUpdate(db, session.collegeId, sib.get("sectionId"), session);
+    }
     return NextResponse.json({ success: true });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

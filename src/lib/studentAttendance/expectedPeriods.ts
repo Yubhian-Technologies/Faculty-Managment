@@ -133,11 +133,14 @@ const normBatch = (v: string | null | undefined) => (v ?? "").trim().toLowerCase
 export interface NotPostedIndex {
   periods: ExpectedPeriod[];
   /** Not-posted periods per subject that count against a student (a split lab only counts against its own batch). */
-  forStudent(student: { labBatch?: string | null; joinedOn?: string }): Map<string, number>;
+  forStudent(student: { labBatch?: string | null; joinedOn?: string; studentId?: string }): Map<string, number>;
   total: number;
 }
 
-export function buildNotPostedIndex(periods: ExpectedPeriod[]): NotPostedIndex {
+/** Elective subjects and who is enrolled in each: an elective period counts only against its enrolled students. */
+export interface ElectiveEnrollments { subjects: Set<string>; enrolled: Map<string, Set<string>> }
+
+export function buildNotPostedIndex(periods: ExpectedPeriod[], electives?: ElectiveEnrollments | null): NotPostedIndex {
   const common = new Map<string, number>();
   const byBatch = new Map<string, Map<string, number>>();
   for (const p of periods) {
@@ -151,6 +154,12 @@ export function buildNotPostedIndex(periods: ExpectedPeriod[]): NotPostedIndex {
     periods,
     total: periods.length,
     forStudent(student) {
+      // An elective period is owed only by the students enrolled in that subject (the rest never sat it).
+      if (electives && periods.some((p) => electives.subjects.has(p.subjectId))) {
+        const mine = student.studentId ? electives.enrolled.get(student.studentId) : undefined;
+        const own = buildNotPostedIndex(periods.filter((p) => !electives.subjects.has(p.subjectId) || mine?.has(p.subjectId)));
+        return own.forStudent({ labBatch: student.labBatch, joinedOn: student.joinedOn });
+      }
       // A student who joined part-way through is only owed the periods from their joining date on.
       if (student.joinedOn) {
         const own = buildNotPostedIndex(periods.filter((p) => countsFromJoining(p.date, student.joinedOn)));
