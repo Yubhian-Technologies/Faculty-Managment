@@ -274,8 +274,29 @@ const MODULE_FILLS: Partial<Record<ExportModuleKey, string>> = {
   core: "FFDDEBF7", personal: "FFE2EFDA", qualification: "FFFFF2CC", experience: "FFFCE4D6",
   research: "FFE4DFEC", mentorship: "FFDDEBF7", financial: "FFE2EFDA", others: "FFFFF2CC", "teaching-load": "FFFCE4D6",
 };
-const MIN_WIDTH = 8;
+const MIN_WIDTH = 9;
 const MAX_WIDTH = 48;
+// Excel draws the filter arrow over the right ~16px of every header cell - a header needs room beside its text.
+const FILTER_BUTTON = 4;
+const HEADER_WRAP_AT = 22; // a longer header wraps onto a second / third line instead of widening the column
+const HEADER_ROW_HEIGHT = 46; // three wrapped lines
+
+// How wide a string draws, in Excel column-width units (one unit = the width of a "0" in the default font).
+// Counting characters under-sizes columns: capitals (the names here are mostly UPPER CASE) and bold text draw
+// wider than a digit, so the end of the value or header was clipped.
+export function visualWidth(text: string, bold = false): number {
+  let w = 0;
+  for (const ch of text) {
+    if (ch === " ") w += 0.45;
+    else if (/[MW@%]/.test(ch)) w += 1.55;
+    else if (/[A-Z]/.test(ch)) w += 1.3;
+    else if (/[0-9]/.test(ch)) w += 1.05;
+    else if (/[a-z]/.test(ch)) w += /[ilj.,:;'|!1()\[\]\/-]/.test(ch) ? 0.55 : /[mw]/.test(ch) ? 1.35 : 1.0;
+    else if (/[.,:;'|!()\[\]\/-]/.test(ch)) w += 0.6;
+    else w += ch.charCodeAt(0) > 0x2e80 ? 2.1 : 1.15; // CJK / wide, accented and symbol characters
+  }
+  return bold ? w * 1.12 : w;
+}
 
 function textOf(v: CellValue): string {
   if (v == null) return "";
@@ -303,21 +324,26 @@ function renderSheet(wb: Workbook, model: SheetModel): Worksheet {
   const colCount = Math.max(model.headers.length, 1);
 
   // Row 1: module bands (Faculty) / the field's own label (repeating-field sheets).
+  // Not merged: a merged cell that crosses the frozen columns is repainted badly by Excel when you scroll
+  // sideways (headers drawn blank). The label sits in the band's first cell and is centred across the band
+  // (Faculty) or runs on along it (repeating-field sheets); every cell of the band carries the fill.
   const bandRow = ws.getRow(1);
   bandRow.height = 22;
   for (const b of model.bands) {
-    if (b.to > b.from) ws.mergeCells(1, b.from + 1, 1, b.to + 1);
-    const cell = bandRow.getCell(b.from + 1);
-    cell.value = b.label;
-    cell.font = { bold: true, size: isMain ? 10 : 12, color: { argb: "FF1F3864" } };
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: (b.module && MODULE_FILLS[b.module]) || TITLE_FILL } };
-    cell.alignment = { vertical: "middle", horizontal: isMain ? "center" : "left", indent: isMain ? 0 : 1 };
-    cell.border = BORDERS;
+    const fill = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: (b.module && MODULE_FILLS[b.module]) || TITLE_FILL } };
+    for (let c = b.from; c <= b.to; c++) {
+      const cell = bandRow.getCell(c + 1);
+      if (c === b.from) cell.value = b.label;
+      cell.font = { bold: true, size: isMain ? 10 : 12, color: { argb: "FF1F3864" } };
+      cell.fill = fill;
+      cell.alignment = { vertical: "middle", horizontal: isMain ? "centerContinuous" : "left", indent: !isMain && c === b.from ? 1 : 0 };
+      cell.border = BORDERS;
+    }
   }
 
   // Row 2: headers.
   const headerRow = ws.getRow(2);
-  headerRow.height = 34;
+  headerRow.height = HEADER_ROW_HEIGHT;
   model.headers.forEach((h, c) => {
     const cell = headerRow.getCell(c + 1);
     cell.value = h;
@@ -344,24 +370,26 @@ function renderSheet(wb: Workbook, model: SheetModel): Worksheet {
       cell.alignment = {
         vertical: "top",
         horizontal: numeric ? (kind === "date" ? "center" : "right") : "left",
-        wrapText: model.multiline[c] || textOf(v).length > MAX_WIDTH,
+        wrapText: model.multiline[c] || (kind !== "date" && visualWidth(textOf(v)) + 2 > MAX_WIDTH),
       };
       cell.border = BORDERS;
       if (model.shaded[r]) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: SHADE_FILL } };
     });
   });
 
-  // Widths from content: the longest line in the column (header words count too, capped).
+  // Widths from what is drawn: the widest line of any value, and the header (bold, with room for the filter
+  // arrow; a long header wraps rather than widening the column, but never splits inside a word).
   for (let c = 0; c < colCount; c++) {
     const header = model.headers[c] ?? "";
-    const longestHeaderWord = Math.max(...header.split(/\s+/).map((w) => w.length), 0);
-    let longest = Math.min(header.length, 18);
+    const headerWord = Math.max(...header.split(/\s+/).map((w) => visualWidth(w, true)), 0);
+    let longest = 0;
     for (const values of model.rows) {
       const kind = model.kinds[c];
       const t = kind === "date" && values[c] != null ? "00-00-0000" : textOf(values[c] ?? null);
-      for (const line of t.split("\n")) longest = Math.max(longest, line.length);
+      for (const line of t.split("\n")) longest = Math.max(longest, visualWidth(line) + 2);
     }
-    ws.getColumn(c + 1).width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, longest + 2, longestHeaderWord + 2));
+    const headerWidth = Math.max(Math.min(visualWidth(header, true), HEADER_WRAP_AT), headerWord) + FILTER_BUTTON;
+    ws.getColumn(c + 1).width = Math.ceil(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, longest, headerWidth)));
   }
 
   if (model.headers.length > 0) {
