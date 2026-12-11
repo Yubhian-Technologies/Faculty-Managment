@@ -7,7 +7,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import { HOSTELLER_LIST_YEARS, planHostellerList } from "@/lib/students/hostellerList";
+import { changesOf, HOSTELLER_LIST_YEARS, planHostellerList } from "@/lib/students/hostellerList";
 import { applyHostellerList, HostellerListError, listRuns, loadListStudents, summarise, undoHostellerRun } from "@/lib/students/hostellerListServer";
 
 const MAX_ROLLS = 20000;
@@ -74,12 +74,13 @@ export async function POST(request: Request) {
       rolls, scope, fileName, actor: { uid: session.uid, name: actor.name },
       expected: { toYes: Number(body.expected?.toYes), toNo: Number(body.expected?.toNo) },
     });
-    const toYes = plan.changes.filter((c) => c.to).length;
+    const changes = changesOf(plan);
+    const toYes = changes.filter((c) => c.to).length;
     await writeAuditLogSafe(db, session.collegeId, {
       action: "STUDENT_DETAILS_UPDATED", performedBy: session.uid, performedByName: actor.name, targetId: runId,
-      details: { via: "Hosteller List", fields: ["hosteller"], fileName, years, courses, toYes, toNo: plan.changes.length - toYes },
+      details: { via: "Hosteller List", fields: ["hosteller"], fileName, years, courses, toYes, toNo: changes.length - toYes },
     });
-    return NextResponse.json({ runId, updated: plan.changes.length });
+    return NextResponse.json({ runId, updated: changes.length });
   } catch (err) {
     return failure(err);
   }

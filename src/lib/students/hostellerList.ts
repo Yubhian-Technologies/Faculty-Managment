@@ -33,7 +33,8 @@ export interface HostellerGroup {
   noRoll: number; //      left as they are
 }
 
-export interface HostellerChange {
+/** One student of the ticked scope: what the record says, and what the list makes it (`to` = listed). */
+export interface HostellerPlanRow {
   studentId: string;
   roll: string;
   name: string;
@@ -48,12 +49,16 @@ export interface HostellerPlan {
   groups: HostellerGroup[];
   /** Ticked course + year groups with students but not one of them in the list - nothing is applied while any exist. */
   blocked: { course: string; year: number }[];
-  changes: HostellerChange[];
+  /** Every student of the ticked scope with a Regd. No, in Regd. No order. */
+  rows: HostellerPlanRow[];
   /** Regd. Nos in the list that no student in the ticked scope has. */
   unmatched: { roll: string; reason: UnmatchedReason; detail: string }[];
   noRoll: { name: string; classLabel: string }[];
   listCount: number;
 }
+
+/** The rows an apply writes: the record is empty or says the opposite. */
+export const changesOf = (plan: Pick<HostellerPlan, "rows">) => plan.rows.filter((r) => r.from !== r.to);
 
 export const courseOf = (s: Pick<ListStudent, "course">) => s.course.trim() || NO_COURSE;
 const isOut = (status: string) => status === "DISCONTINUED" || status === "GRADUATED";
@@ -68,7 +73,7 @@ export function planHostellerList(students: ListStudent[], rolls: string[], scop
   const years = new Set(scope.years);
   const courses = new Set(scope.courses);
   const groups = new Map<string, HostellerGroup>();
-  const changes: HostellerChange[] = [];
+  const rows: HostellerPlanRow[] = [];
   const noRoll: HostellerPlan["noRoll"] = [];
   const matched = new Set<string>();
   const elsewhere = new Map<string, ListStudent>();
@@ -92,9 +97,10 @@ export function planHostellerList(students: ListStudent[], rolls: string[], scop
     const to = listed.has(key);
     if (to) { g.listed++; matched.add(key); }
     const from = storedHosteller(s.hosteller);
-    if (from === to) { g.unchanged++; continue; }
-    if (to) g.toYes++; else g.toNo++;
-    changes.push({ studentId: s.id, roll: s.roll.trim(), name: s.name, classLabel: s.classLabel, from, to });
+    if (from === to) g.unchanged++;
+    else if (to) g.toYes++;
+    else g.toNo++;
+    rows.push({ studentId: s.id, roll: s.roll.trim(), name: s.name, classLabel: s.classLabel, from, to });
   }
 
   const unmatched: HostellerPlan["unmatched"] = [];
@@ -111,7 +117,7 @@ export function planHostellerList(students: ListStudent[], rolls: string[], scop
   return {
     groups: ordered,
     blocked: ordered.filter((g) => g.students > 0 && g.listed === 0).map((g) => ({ course: g.course, year: g.year })),
-    changes,
+    rows: rows.sort((a, b) => a.roll.localeCompare(b.roll)),
     unmatched,
     noRoll,
     listCount: listed.size,

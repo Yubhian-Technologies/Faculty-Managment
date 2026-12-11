@@ -1,6 +1,6 @@
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { storedHosteller } from "./hostellerSync";
-import { courseOf, HOSTELLER_LIST_YEARS, planHostellerList, type HostellerPlan, type HostellerScope, type ListStudent } from "./hostellerList";
+import { changesOf, courseOf, HOSTELLER_LIST_YEARS, planHostellerList, type HostellerPlan, type HostellerScope, type ListStudent } from "./hostellerList";
 
 // Reads and writes of the Hosteller List. Every apply is a "run" (studentBulkUpdates/{runId}) with one backup row per
 // changed student, written in the SAME batch as the change, so the last run can be undone exactly. Only `hosteller`
@@ -98,12 +98,13 @@ export async function applyHostellerList(
   if (plan.blocked.length > 0) {
     throw new HostellerListError("Unable to apply: a ticked course and year has no student from the list. Untick it or add its students to the file.", 409);
   }
-  const toYes = plan.changes.filter((c) => c.to).length;
-  const toNo = plan.changes.length - toYes;
+  const changes = changesOf(plan);
+  const toYes = changes.filter((c) => c.to).length;
+  const toNo = changes.length - toYes;
   if (toYes !== input.expected.toYes || toNo !== input.expected.toNo) {
     throw new HostellerListError("Student records changed since the preview. Check the preview again.", 409);
   }
-  if (plan.changes.length === 0) throw new HostellerListError("Nothing to update. Every record already matches the list.", 400);
+  if (changes.length === 0) throw new HostellerListError("Nothing to update. Every record already matches the list.", 400);
 
   const students = college(db, collegeId).collection("students");
   const runRef = college(db, collegeId).collection("studentBulkUpdates").doc();
@@ -112,8 +113,8 @@ export async function applyHostellerList(
     collegeId, via: HOSTELLER_LIST_VIA, fields: ["hosteller"], fileName: input.fileName, scope: input.scope,
     performedBy: input.actor.uid, performedByName: input.actor.name, appliedAtMs: Date.now(), toYes, toNo, undone: false,
   });
-  for (let i = 0; i < plan.changes.length; i += BATCH_STUDENTS) {
-    const slice = plan.changes.slice(i, i + BATCH_STUDENTS);
+  for (let i = 0; i < changes.length; i += BATCH_STUDENTS) {
+    const slice = changes.slice(i, i + BATCH_STUDENTS);
     const snaps = await db.getAll(...slice.map((c) => students.doc(c.studentId)));
     const batch = db.batch();
     slice.forEach((c, n) => {

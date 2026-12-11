@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeFs } from "@/lib/testing/fakeFirestore.testutil";
-import { extractRegdNos, planHostellerList, type ListStudent } from "./hostellerList";
+import { changesOf, extractRegdNos, planHostellerList, type ListStudent } from "./hostellerList";
 import { applyHostellerList, listRuns, undoHostellerRun } from "./hostellerListServer";
 
 const student = (id: string, over: Partial<ListStudent> = {}): ListStudent => ({
@@ -15,7 +15,8 @@ describe("planHostellerList", () => {
       ["24-a1"],
       scope
     );
-    expect(plan.changes.map((c) => [c.studentId, c.to])).toEqual([["24A1", true], ["24A2", false], ["24A3", false]]);
+    expect(plan.rows).toHaveLength(4);
+    expect(changesOf(plan).map((c) => [c.studentId, c.to])).toEqual([["24A1", true], ["24A2", false], ["24A3", false]]);
     expect(plan.groups[0]).toMatchObject({ students: 4, listed: 1, toYes: 1, toNo: 2, unchanged: 1 });
   });
 
@@ -31,7 +32,7 @@ describe("planHostellerList", () => {
       ["24A1", "25A1", "24D1", "99ZZ"],
       scope
     );
-    expect(plan.changes.map((c) => c.studentId)).toEqual(["24A1"]);
+    expect(changesOf(plan).map((c) => c.studentId)).toEqual(["24A1"]);
     expect(plan.noRoll).toHaveLength(1);
     expect(plan.unmatched.map((u) => u.reason)).toEqual(["OTHER_SCOPE", "DISCONTINUED", "NOT_FOUND"]);
   });

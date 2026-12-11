@@ -6,17 +6,18 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/useToast";
 import { downloadCSV, parseCSV, parseExcelWorkbook, readFileAsText, toCSV } from "@/lib/utils/csv";
 import { formatDateTime } from "@/lib/utils";
-import { extractRegdNos, HOSTELLER_LIST_YEARS, type HostellerPlan, type SheetRegdNos } from "@/lib/students/hostellerList";
+import { changesOf, extractRegdNos, HOSTELLER_LIST_YEARS, type HostellerPlan, type SheetRegdNos } from "@/lib/students/hostellerList";
 import type { HostellerRun } from "@/lib/students/hostellerListServer";
 
 interface Group { course: string; year: number; students: number; hostellers: number; dayScholars: number; notSet: number }
 
 const URL_ = "/api/college/students/hosteller-list";
 const yn = (v: boolean | null) => (v === null ? "Not set" : v ? "Yes" : "No");
-const SHOWN = 500;
+const PAGE = 100;
 
 async function call<T>(init?: RequestInit): Promise<T> {
   const res = await fetch(URL_, init);
@@ -26,7 +27,7 @@ async function call<T>(init?: RequestInit): Promise<T> {
 }
 const post = <T,>(body: unknown) => call<T>({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-type View = "toNo" | "toYes" | "unmatched" | "noRoll";
+type View = "all" | "update" | "same" | "unmatched" | "noRoll";
 
 export function HostellerListImport() {
   const [groups, setGroups] = useState<Group[] | null>(null);
@@ -36,7 +37,9 @@ export function HostellerListImport() {
   const [fileName, setFileName] = useState("");
   const [sheet, setSheet] = useState<SheetRegdNos | null>(null);
   const [plan, setPlan] = useState<HostellerPlan | null>(null);
-  const [view, setView] = useState<View>("toNo");
+  const [view, setView] = useState<View>("all");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<"apply" | "undo" | null>(null);
 
@@ -56,8 +59,9 @@ export function HostellerListImport() {
   const courses = Array.from(new Set((groups ?? []).map((g) => g.course)));
   const tickedCourses = courses.filter((c) => !offCourses.includes(c));
   const shownGroups = (groups ?? []).filter((g) => years.includes(g.year) && tickedCourses.includes(g.course));
-  const toYes = plan?.changes.filter((c) => c.to) ?? [];
-  const toNo = plan?.changes.filter((c) => !c.to) ?? [];
+  const changes = plan ? changesOf(plan) : [];
+  const toYes = changes.filter((c) => c.to);
+  const toNo = changes.filter((c) => !c.to);
   const lastRun = runs.find((r) => !r.undone);
 
   async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -88,6 +92,7 @@ export function HostellerListImport() {
     try {
       const json = await post<{ plan: HostellerPlan }>({ action: "preview", rolls: sheet.rolls, years, courses: tickedCourses });
       setPlan(json.plan);
+      setView("all"); setSearch(""); setPage(0);
     } catch (err) {
       fail(err);
     } finally {
@@ -134,10 +139,10 @@ export function HostellerListImport() {
     if (!plan) return;
     downloadCSV(
       toCSV([
-        ["Regd. No", "Student", "Class", "Hosteller (Now)", "Hosteller (New)", "Note"],
-        ...plan.changes.map((c) => [c.roll, c.name, c.classLabel, yn(c.from), yn(c.to), ""]),
-        ...plan.unmatched.map((u) => [u.roll, "", "", "", "", u.detail]),
-        ...plan.noRoll.map((n) => ["", n.name, n.classLabel, "", "", "No Regd. No - left as it is"]),
+        ["Regd. No", "Name", "Class", "Current Hosteller", "File Data", "Final", "Note"],
+        ...plan.rows.map((r) => [r.roll, r.name, r.classLabel, yn(r.from), yn(r.to), yn(r.to), r.from === r.to ? "No change" : "Updated"]),
+        ...plan.unmatched.map((u) => [u.roll, "", "", "", "Yes", "", u.detail]),
+        ...plan.noRoll.map((n) => ["", n.name, n.classLabel, "", "", "", "No Regd. No - left as it is"]),
       ]),
       "hosteller-list-preview.csv"
     );
@@ -151,13 +156,20 @@ export function HostellerListImport() {
     </label>
   );
 
-  const rows: string[][] = !plan ? [] :
-    view === "unmatched" ? plan.unmatched.map((u) => [u.roll, u.detail]) :
-    view === "noRoll" ? plan.noRoll.map((n) => [n.name, n.classLabel]) :
-    (view === "toNo" ? toNo : toYes).map((c) => [c.roll, c.name, c.classLabel, yn(c.from), yn(c.to)]);
-  const head = view === "unmatched" ? ["Regd. No", "Reason"] : view === "noRoll" ? ["Student", "Class"] : ["Regd. No", "Student", "Class", "Now", "New"];
+  const query = search.trim().toLowerCase();
+  const matches = (...cells: string[]) => !query || cells.some((c) => c.toLowerCase().includes(query));
+  const isList = view === "unmatched" || view === "noRoll";
+  const students = !plan || isList ? [] : plan.rows.filter((r) =>
+    (view === "all" || (view === "update") === (r.from !== r.to)) && matches(r.roll, r.name));
+  const others: string[][] = !plan || !isList ? [] : (view === "unmatched"
+    ? plan.unmatched.map((u) => [u.roll, u.detail])
+    : plan.noRoll.map((n) => [n.name, n.classLabel])).filter((r) => matches(...r));
+  const total = isList ? others.length : students.length;
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  const from = Math.min(page, pages - 1) * PAGE;
+  const head = view === "unmatched" ? ["Regd. No", "Reason"] : view === "noRoll" ? ["Name", "Class"] : ["Regd. No", "Name", "Current Hosteller", "File Data", "Final"];
   const chip = (key: View, label: string, n: number) => (
-    <button key={key} type="button" onClick={() => setView(key)}
+    <button key={key} type="button" onClick={() => { setView(key); setPage(0); }}
       className={`rounded-full border px-3 py-1 text-xs font-medium ${view === key ? "bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}>
       {label} ({n})
     </button>
@@ -245,28 +257,46 @@ export function HostellerListImport() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {chip("toNo", "Change to No", toNo.length)}
-              {chip("toYes", "Change to Yes", toYes.length)}
+              {chip("all", "All", plan.rows.length)}
+              {chip("update", "To Be Updated", changes.length)}
+              {chip("same", "No Change", plan.rows.length - changes.length)}
               {chip("unmatched", "Not Matched in File", plan.unmatched.length)}
               {chip("noRoll", "No Regd. No", plan.noRoll.length)}
               <Button variant="outline" size="sm" className="ml-auto" onClick={downloadPreview}><Download className="mr-1 h-4 w-4" />Download Preview</Button>
             </div>
+            <Input className="max-w-xs" placeholder="Search by Regd. No or name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
             <div className="max-h-[50vh] overflow-auto rounded-md border">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-muted text-left"><tr>{head.map((h) => <th key={h} className="p-2">{h}</th>)}</tr></thead>
                 <tbody>
-                  {rows.slice(0, SHOWN).map((r, i) => (
+                  {students.slice(from, from + PAGE).map((r) => (
+                    <tr key={r.studentId} className="border-t">
+                      <td className="p-2 font-mono">{r.roll}</td>
+                      <td className="p-2">{r.name}<div className="text-xs text-muted-foreground">{r.classLabel}</div></td>
+                      <td className="p-2">{yn(r.from)}</td>
+                      <td className="p-2">{yn(r.to)}</td>
+                      <td className="p-2">
+                        <span className={`rounded px-2 py-0.5 text-xs font-medium ${r.from === r.to ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>{yn(r.to)}</span>
+                      </td>
+                    </tr>
+                  ))}
+                  {others.slice(from, from + PAGE).map((r, i) => (
                     <tr key={i} className="border-t">{r.map((c, n) => <td key={n} className="p-2">{c}</td>)}</tr>
                   ))}
-                  {rows.length === 0 && <tr><td className="p-3 text-muted-foreground" colSpan={head.length}>None.</td></tr>}
+                  {total === 0 && <tr><td className="p-3 text-muted-foreground" colSpan={head.length}>None.</td></tr>}
                 </tbody>
               </table>
             </div>
-            {rows.length > SHOWN && <p className="text-xs text-muted-foreground">First {SHOWN} of {rows.length} shown. Download the preview for all of them.</p>}
+            <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+              {!isList && <span>Green: no change. Red: will be updated to this value.</span>}
+              <span className="ml-auto">{total === 0 ? 0 : from + 1}-{Math.min(from + PAGE, total)} of {total}</span>
+              <Button variant="outline" size="sm" disabled={from === 0} onClick={() => setPage(from / PAGE - 1)}>Previous</Button>
+              <Button variant="outline" size="sm" disabled={from + PAGE >= total} onClick={() => setPage(from / PAGE + 1)}>Next</Button>
+            </div>
 
             <div className="flex justify-end">
-              <Button onClick={() => setConfirm("apply")} disabled={busy || plan.blocked.length > 0 || plan.changes.length === 0}>
-                {plan.changes.length === 0 ? "Nothing to Update" : `Update ${plan.changes.length} Students`}
+              <Button onClick={() => setConfirm("apply")} disabled={busy || plan.blocked.length > 0 || changes.length === 0}>
+                {changes.length === 0 ? "Nothing to Update" : `Update ${changes.length} Students`}
               </Button>
             </div>
           </CardContent>
