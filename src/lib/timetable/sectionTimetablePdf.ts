@@ -32,6 +32,8 @@ export interface SectionTimetablePdfOptions {
   departmentName?: string;
   /** Names the MAIN department in the "DEPARTMENT OF ..." heading when the section belongs to a sub-department; the BRANCH line keeps `departmentName`. */
   headingDepartmentName?: string;
+  /** The main department's short code, for the "HOD-<code>" signature of a sub-department's section. */
+  headingDepartmentCode?: string;
   academicYear?: string;
   semesterLabel?: string;
   regulation?: string;
@@ -85,6 +87,7 @@ export function buildSectionTimetablePdfHtml(opts: SectionTimetablePdfOptions): 
     logoUrl,
     departmentName,
     headingDepartmentName,
+    headingDepartmentCode,
     semesterLabel,
     section,
     courseName,
@@ -299,9 +302,9 @@ export function buildSectionTimetablePdfHtml(opts: SectionTimetablePdfOptions): 
   // HOD-<short code of the section's own (managed) department>, never the
   // managing sub-department's - a CSE section signs as HOD-CSE even when
   // Basic Science - Chemistry runs it.
-  const hodLabel = getHodSignatureLabel(section?.department || resolvedDepartment);
+  const hodLabel = headingDepartmentCode?.trim() ? `HOD-${headingDepartmentCode.trim().toUpperCase()}` : getHodSignatureLabel(section?.department || resolvedDepartment);
   const rows = signatureRows?.length
-    ? resolveSignatureRows(signatureRows, section?.department || resolvedDepartment)
+    ? resolveSignatureRows(signatureRows, section?.department || resolvedDepartment, headingDepartmentCode)
     : [[signatureLabels?.incharge || "TimeTable In-Charge", hodLabel, signatureLabels?.principal || "PRINCIPAL"]];
   const signatureHtml = rows
     .map(

@@ -29,12 +29,27 @@ export function OpenFeedbackForm({ kind, onDone }: { kind: FeedbackFormKind; onD
   const [depts, setDepts] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
-  // HOD / FACULTY: subjects -> their sections.
+  // HOD / FACULTY: Department -> Year -> Section filters, then the matching subjects with their sections. A filter
+  // with one choice is pre-picked; subjects show once a department and year are chosen.
+  const allDepts = useMemo(() => [...new Set(rows.map((r) => r.department))].sort(), [rows]);
+  const [fDept, setFDept] = useState("");
+  const [fYear, setFYear] = useState("");
+  const [fSection, setFSection] = useState("ALL");
+  const dept = fDept || (allDepts.length === 1 ? allDepts[0] : "");
+  const yearChoices = [...new Set(rows.filter((r) => r.department === dept).map((r) => r.year))].sort((a, b) => a - b);
+  const year = fYear || (yearChoices.length === 1 ? String(yearChoices[0]) : "");
+  const sectionChoices = [...new Set(rows.filter((r) => r.department === dept && String(r.year) === year).map((r) => r.sectionName))].sort();
+  const shownRows = useMemo(
+    () => (dept && year ? rows.filter((r) => r.department === dept && String(r.year) === year && (fSection === "ALL" || r.sectionName === fSection)) : []),
+    [rows, dept, year, fSection],
+  );
   const bySubject = useMemo(() => {
     const m = new Map<string, OptionRow[]>();
-    for (const r of rows) { const k = `${r.subjectId}|${r.department}|${r.year}`; m.set(k, [...(m.get(k) ?? []), r]); }
-    return [...m.values()];
-  }, [rows]);
+    for (const r of shownRows) { const k = `${r.subjectId}|${r.department}|${r.year}`; m.set(k, [...(m.get(k) ?? []), r]); }
+    return [...m.values()].sort((a, b) => a[0].subjectName.localeCompare(b[0].subjectName));
+  }, [shownRows]);
+  const selectable = shownRows.filter((r) => !r.busy);
+  const allShownPicked = selectable.length > 0 && selectable.every((r) => picked.has(r.assignmentId));
   // COLLEGE: what the filters match.
   const matching = rows.filter((r) => !r.busy && (!courses.size || courses.has(r.courseId)) && (!years.size || years.has(r.year)) && (!depts.size || depts.has(r.department)));
   const courseOpts = [...new Map(rows.map((r) => [r.courseId, r.courseName || r.courseId])).entries()];
@@ -95,15 +110,40 @@ export function OpenFeedbackForm({ kind, onDone }: { kind: FeedbackFormKind; onD
           <p className="text-sm text-muted-foreground">{matching.length} subject + section{matching.length === 1 ? "" : "s"} will be included (none picked = all). Ones that already have an open form are left out.</p>
         </div>
       ) : (
-        <div className="space-y-2">
-          <Label>Subjects and Sections</Label>
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="space-y-1.5"><Label htmlFor="fb-dept">Department</Label>
+              <select id="fb-dept" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={dept} onChange={(e) => { setFDept(e.target.value); setFYear(""); setFSection("ALL"); }}>
+                <option value="">Select a department</option>
+                {allDepts.map((d) => <option key={d} value={d}>{d}</option>)}
+              </select></div>
+            <div className="space-y-1.5"><Label htmlFor="fb-year">Year</Label>
+              <select id="fb-year" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={year} disabled={!dept} onChange={(e) => { setFYear(e.target.value); setFSection("ALL"); }}>
+                <option value="">{dept ? "Select a year" : "Select a department first"}</option>
+                {yearChoices.map((y) => <option key={y} value={String(y)}>{romanYear(y)} Year</option>)}
+              </select></div>
+            <div className="space-y-1.5"><Label htmlFor="fb-section">Section</Label>
+              <select id="fb-section" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={fSection} disabled={!year} onChange={(e) => setFSection(e.target.value)}>
+                <option value="ALL">All Sections</option>
+                {sectionChoices.map((x) => <option key={x} value={x}>{x}</option>)}
+              </select></div>
+          </div>
+          {picked.size > 0 && <p className="text-xs text-muted-foreground">{picked.size} subject + section{picked.size === 1 ? "" : "s"} selected (selections stay when you change the filters).</p>}
+          {!(dept && year) ? (
+            <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Select the department and year to see their subjects.</p>
+          ) : bySubject.length === 0 ? (
+            <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No subjects are being taught there now.</p>
+          ) : <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label>Subjects and Sections ({bySubject.length})</Label>
+            {selectable.length > 0 && <Button type="button" size="sm" variant="outline" onClick={() => setPicked((p) => { const n = new Set(p); for (const r of selectable) { if (allShownPicked) n.delete(r.assignmentId); else n.add(r.assignmentId); } return n; })}>{allShownPicked ? "Clear Shown" : "Select All Shown"}</Button>}
+          </div>
           <div className="divide-y rounded-lg border">
             {bySubject.map((group) => {
               const g = group[0];
               return (
                 <div key={`${g.subjectId}|${g.department}|${g.year}`} className="space-y-2 p-3">
-                  <p className="text-sm font-medium break-words">{g.subjectName}{g.subjectCode ? <span className="text-muted-foreground"> ({g.subjectCode})</span> : null}
-                    <span className="block text-xs font-normal text-muted-foreground">{g.department} · {romanYear(g.year)} Year</span></p>
+                  <p className="text-sm font-medium break-words">{g.subjectName}{g.subjectCode ? <span className="text-muted-foreground"> ({g.subjectCode})</span> : null}</p>
                   <div className="flex flex-wrap gap-2">
                     {group.map((r) => (
                       <label key={r.assignmentId} className={cn("flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs", r.busy && "opacity-50")} title={r.busy ? "A feedback form is already open for this" : undefined}>
@@ -116,6 +156,7 @@ export function OpenFeedbackForm({ kind, onDone }: { kind: FeedbackFormKind; onD
               );
             })}
           </div>
+          </>}
         </div>
       )}
 

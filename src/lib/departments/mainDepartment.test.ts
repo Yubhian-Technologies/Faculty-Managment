@@ -23,3 +23,20 @@ describe("mainDepartmentName", () => {
     expect(mainDepartmentName(depts, undefined)).toBe("");
   });
 });
+
+import { mainDepartmentCode } from "@/lib/departments/mainDepartment";
+
+describe("mainDepartmentCode", () => {
+  const withCodes = [
+    { id: "ai", name: "ARTIFICIAL INTELLIGENCE", code: "AI" },
+    { id: "aiml", name: "AI & ML", code: "AIML", parentDepartmentId: "ai" },
+    { id: "cse", name: "CSE", code: "CSE" },
+  ];
+  it("gives the main department's code for a sub-department", () => {
+    expect(mainDepartmentCode(withCodes, "AI & ML")).toBe("AI");
+  });
+  it("keeps a main department's own code, and is empty when unknown", () => {
+    expect(mainDepartmentCode(withCodes, "CSE")).toBe("CSE");
+    expect(mainDepartmentCode(withCodes, "NOPE")).toBe("");
+  });
+});
