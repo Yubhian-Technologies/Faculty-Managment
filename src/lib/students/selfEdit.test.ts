@@ -100,3 +100,9 @@ describe("Student Mobile No (self-edit)", () => {
     if (!r.ok) expect(r.status).toBe(400);
   });
 });
+
+describe("Hosteller is the College Office's", () => {
+  it("refuses a student changing it", () => {
+    expect(buildStudentSelfUpdate({ hosteller: true }, { hosteller: "No" })).toMatchObject({ ok: false, status: 403 });
+  });
+});
