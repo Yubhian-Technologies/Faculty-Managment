@@ -16,6 +16,7 @@ import { toast } from "@/hooks/useToast";
 import { useCollegeType } from "@/hooks/useCollegeType";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { staffEmployeeCategoryLabel } from "@/lib/supportingStaff/employeeCategory";
 import { exportSupportingStaffCsv } from "@/lib/supportingStaff/exportCsv";
 import {
   NON_TECHNICAL_STAFF_DESIGNATION_LABELS,
@@ -108,9 +109,12 @@ export default function HODSupportingStaffPage() {
       key: "designation",
       header: "Role",
       render: (row) => (
-        <p className="text-sm font-medium">
-          {row.designation === "OTHER" && row.otherDesignationTitle ? row.otherDesignationTitle : designationLabel(row.designation)}
-        </p>
+        <div className="space-y-0.5">
+          <p className="text-sm font-medium">
+            {row.designation === "OTHER" && row.otherDesignationTitle ? row.otherDesignationTitle : designationLabel(row.designation)}
+          </p>
+          {row.employeeCategory && <p className="text-xs text-muted-foreground">{staffEmployeeCategoryLabel(row.employeeCategory)}</p>}
+        </div>
       ),
     },
     {

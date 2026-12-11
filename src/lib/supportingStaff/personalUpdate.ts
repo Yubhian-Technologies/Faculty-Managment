@@ -31,5 +31,5 @@ export const SELF_EDITABLE_STAFF_FIELDS = [
 
 export const SELF_LOCKED_STAFF_FIELDS = [
   "employeeId", "collegeEmail", "designation", "otherDesignationTitle", "department", "joiningDate", "status", "staffCategory",
-  "employmentType", "userUid", "joiningLetterUrl", "appointmentLetterUrl", "totalYearsOfExperience",
+  "employmentType", "employeeCategory", "userUid", "joiningLetterUrl", "appointmentLetterUrl", "totalYearsOfExperience",
 ] as const;

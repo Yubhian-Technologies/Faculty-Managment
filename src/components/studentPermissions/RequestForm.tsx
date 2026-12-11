@@ -33,6 +33,7 @@ import {
   type PickerStudent,
 } from "./api";
 import { EmptyState, ListSkeleton } from "./statusBadge";
+import { maxDaysFor } from "@/lib/studentPermissions/categories";
 
 // Raise a permission request: a student for themselves ("student" mode), or
 // faculty for a group of students ("faculty" mode). What is offered - the types,
@@ -161,9 +162,9 @@ export function RequestForm({
       fromDate &&
       toDate &&
       toDate >= fromDate &&
-      days > limits.maxDays
+      days > maxDaysFor(categoryId, limits.maxDays)
     )
-      out.push(`At most ${limits.maxDays} days per request`);
+      out.push(`At most ${maxDaysFor(categoryId, limits.maxDays)} days per request`);
     if (!allPeriods && !perDayActive && periods.length === 0)
       out.push("Choose the periods, or pick Whole day");
     return out;

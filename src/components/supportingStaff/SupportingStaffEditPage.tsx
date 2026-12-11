@@ -22,8 +22,8 @@ import { useCollegeType } from "@/hooks/useCollegeType";
 import { toast } from "@/hooks/useToast";
 import { toDateInputValue } from "@/lib/utils";
 import { APAAR_REGEX } from "@/lib/validations";
-import { FACULTY_STATUS_LABELS } from "@/types";
-import type { FacultyStatus, SupportingStaffDesignation } from "@/types";
+import { FACULTY_STATUS_LABELS, STAFF_CATEGORY_LABELS, STAFF_EMPLOYEE_CATEGORY_LABELS } from "@/types";
+import type { FacultyStatus, SupportingStaffCategory, SupportingStaffDesignation } from "@/types";
 
 // The Edit page for Supporting Staff (Technical - HOD; Non-Technical - College Office / Library / Principal). It reads
 // and behaves exactly like the Add wizard: same hero, the same step bar, the same step header and card. The first tab
@@ -42,11 +42,12 @@ interface StaffForm {
   highestQualification: string;
   status: FacultyStatus;
   joiningDate: string;
+  employeeCategory: string;
 }
 
 const EMPTY_FORM: StaffForm = {
   apaarFacultyId: "", mobileNo: "", collegeEmail: "", designation: "", otherDesignationTitle: "",
-  department: "", highestQualification: "", status: "ACTIVE", joiningDate: "",
+  department: "", highestQualification: "", status: "ACTIVE", joiningDate: "", employeeCategory: "",
 };
 
 type EditTabKey = "core" | SupportingStaffModuleKey;
@@ -95,6 +96,9 @@ export function SupportingStaffEditPage({
   const [saving, setSaving] = useState(false);
   const [savingModule, setSavingModule] = useState<SupportingStaffModuleKey | null>(null);
   const [employeeId, setEmployeeId] = useState("");
+  // The Employee ID on file: optional for staff, but one that exists can be changed, not removed.
+  const [storedEmployeeId, setStoredEmployeeId] = useState("");
+  const [hasLogin, setHasLogin] = useState(false);
   const [email, setEmail] = useState("");
   const [form, setForm] = useState<StaffForm>(EMPTY_FORM);
   // Holds Full Name (as per SSC) too - it is edited on Identity & Employment but saved by BOTH that tab and Personal
@@ -105,6 +109,8 @@ export function SupportingStaffEditPage({
   // The College Email is the login username: fixed once the record has a login (the API refuses a change).
   const [emailLocked, setEmailLocked] = useState(false);
   const [activeTab, setActiveTab] = useState<EditTabKey>("core");
+  // Shown read-only. A record saved before the field existed counts as Non-Technical, the same default the API uses.
+  const [staffCategory, setStaffCategory] = useState<SupportingStaffCategory>("NON_TECHNICAL");
 
   const tabs: (ChromeStep & { key: EditTabKey })[] = useMemo(() => [
     { key: "core", label: "Identity & Employment", icon: User, description: "Official ID, login email, designation and employment details." },
@@ -121,8 +127,12 @@ export function SupportingStaffEditPage({
           return;
         }
         const m = data.staff;
-        setEmailLocked(!!m.userUid && !!m.collegeEmail);
+        // Once a login exists its College Email is fixed - and a login made without one can't gain one here.
+        setEmailLocked(!!m.userUid);
+        setHasLogin(!!m.userUid);
+        setStaffCategory(m.staffCategory === "TECHNICAL" ? "TECHNICAL" : "NON_TECHNICAL");
         setEmployeeId((m.employeeId as string) ?? "");
+        setStoredEmployeeId(((m.employeeId as string) ?? "").trim());
         setEmail((m.email as string) ?? "");
         setForm({
           apaarFacultyId: (m.apaarFacultyId as string) ?? "",
@@ -134,6 +144,7 @@ export function SupportingStaffEditPage({
           highestQualification: (m.highestQualification as string) ?? "",
           status: (m.status as FacultyStatus) ?? "ACTIVE",
           joiningDate: toDateInputValue(m.joiningDate as never),
+          employeeCategory: (m.employeeCategory as string) ?? "",
         });
         setRecord(supportingStaffRecordFromDoc(m));
         setExtraPhones((m.additionalPhoneNumbers as { label?: string; number: string }[]) ?? []);
@@ -150,16 +161,12 @@ export function SupportingStaffEditPage({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const legalName = record.legalName ?? "";
-    if (!employeeId.trim()) {
-      toast({ variant: "destructive", title: "Employee ID is required" });
-      return;
-    }
-    if (!form.collegeEmail.trim()) {
-      toast({ variant: "destructive", title: "College email is required" });
+    if (storedEmployeeId && !employeeId.trim()) {
+      toast({ variant: "destructive", title: "Employee ID can't be removed - change it to the correct one instead" });
       return;
     }
     if (!form.mobileNo.trim()) {
-      toast({ variant: "destructive", title: "Mobile No is required" });
+      toast({ variant: "destructive", title: "Mobile No is required - it is their sign-in username" });
       return;
     }
     if (!form.highestQualification.trim()) {
@@ -250,7 +257,7 @@ export function SupportingStaffEditPage({
           {backLabel}
         </Link>
       </Button>
-      <WizardHero icon={UserPen} title={title} description={`Employee ID: ${employeeId} · ${email}`} />
+      <WizardHero icon={UserPen} title={title} description={[employeeId.trim() ? `Employee ID: ${employeeId}` : "", form.mobileNo ? `Mobile No: ${form.mobileNo}` : "", email].filter(Boolean).join(" · ")} />
 
       {/* Same step bar as the Add wizard - click any tab to switch sections without leaving this page. */}
       <WizardStepper steps={tabs} currentKey={activeTab} onSelect={(i) => setActiveTab(tabs[i].key)} />
@@ -267,7 +274,7 @@ export function SupportingStaffEditPage({
                 </div>
                 <div className="grid flex-1 grid-cols-1 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="employeeId">Employee ID *</Label>
+                    <Label htmlFor="employeeId">Employee ID{storedEmployeeId ? " *" : ""}</Label>
                     <Input id="employeeId" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} placeholder="EMP-001" />
                   </div>
                   <div className="space-y-2">
@@ -294,15 +301,26 @@ export function SupportingStaffEditPage({
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="collegeEmail">College Email *</Label>
+                <Label htmlFor="collegeEmail">College Email</Label>
                 <Input id="collegeEmail" type="email" value={form.collegeEmail} readOnly={emailLocked} className={emailLocked ? "bg-muted" : undefined} onChange={(e) => set({ collegeEmail: e.target.value })} placeholder="name@example.com" />
-                <p className="text-xs text-muted-foreground">{emailLocked ? "This is their login username and cannot be changed here." : "This is their login username."}</p>
+                <p className="text-xs text-muted-foreground">
+                  {!hasLogin
+                    ? "Optional. If given, they can also sign in with it."
+                    : form.collegeEmail
+                      ? "They can also sign in with this. It cannot be changed here."
+                      : "Their login was made without a College Email - they sign in with their Mobile No."}
+                </p>
               </div>
 
               <div className="pt-2 pb-1 border-t">
                 <p className="text-sm font-medium text-muted-foreground">Role Details</p>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Staff Category</Label>
+                  <Input value={STAFF_CATEGORY_LABELS[staffCategory]} disabled />
+                  <p className="text-xs text-muted-foreground">Fixed when the staff member is added; it cannot be changed here.</p>
+                </div>
                 <div className="space-y-2">
                   <Label>Designation *</Label>
                   <Select value={form.designation} onValueChange={(v) => set({ designation: v as SupportingStaffDesignation })}>
@@ -348,6 +366,15 @@ export function SupportingStaffEditPage({
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
+                  <Label>Employee Category</Label>
+                  <Select value={form.employeeCategory} onValueChange={(v) => set({ employeeCategory: v })}>
+                    <SelectTrigger><SelectValue placeholder="Select employee category" /></SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(STAFF_EMPLOYEE_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
                   <Label htmlFor="joiningDate">Date of Joining *</Label>
                   <Input id="joiningDate" type="date" value={form.joiningDate} onChange={(e) => set({ joiningDate: e.target.value })} />
                   <p className="text-xs text-muted-foreground">Total years of experience is calculated from this date.</p>
@@ -364,7 +391,7 @@ export function SupportingStaffEditPage({
                 </div>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <Label htmlFor="mobileNo">Mobile No *</Label>
+                    <Label htmlFor="mobileNo">Mobile No * <span className="font-normal text-muted-foreground">(sign-in username)</span></Label>
                     <Button
                       type="button"
                       variant="link"
@@ -376,6 +403,7 @@ export function SupportingStaffEditPage({
                     </Button>
                   </div>
                   <Input id="mobileNo" value={form.mobileNo} onChange={(e) => set({ mobileNo: e.target.value })} placeholder="+91 98765 43210" />
+                  <p className="text-xs text-muted-foreground">They sign in with this number{hasLogin ? " - changing it changes what they sign in with" : ""}. It must not belong to any other staff member.</p>
                 </div>
               </div>
 
