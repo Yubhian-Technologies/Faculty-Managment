@@ -35,6 +35,8 @@ export interface SectionTimetableXlsxOptions {
   departmentName?: string;
   /** Names the MAIN department in the "DEPARTMENT OF ..." heading when the section belongs to a sub-department; the BRANCH line keeps `departmentName`. */
   headingDepartmentName?: string;
+  /** The main department's short code, for the "HOD-<code>" signature of a sub-department's section. */
+  headingDepartmentCode?: string;
   courseName?: string;
   sectionName?: string;
   sectionYear?: number;
@@ -425,7 +427,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
 
   // ── Equally-spaced signature blocks, one row per chosen group ──────────────
   r += 2; // spacer
-  for (const row of resolveSignatureRows(opts.signatureRows, departmentName)) {
+  for (const row of resolveSignatureRows(opts.signatureRows, departmentName, opts.headingDepartmentCode)) {
     const sigGroups = splitColumns(lastCol, row.map(() => 1));
     row.forEach((label, i) => {
       const [from, to] = sigGroups[i];
