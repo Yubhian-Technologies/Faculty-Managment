@@ -5,7 +5,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import { bookSeatsOnce } from "@/lib/theatre/server";
+import { bookSeatsOnce, notifyFoodAvailable } from "@/lib/theatre/server";
 import { loadOwnTheatreStudent, theatreError } from "@/lib/theatre/http";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -30,6 +30,7 @@ export async function POST(request: Request, { params }: Ctx) {
         details: { seats: tickets.map((t) => t.seatId) },
       });
     }
+    if (!replayed) await notifyFoodAvailable(db, session.collegeId, id, session.uid);
     return NextResponse.json(
       { tickets: tickets.map(({ id: tid, seatId, code, showId }) => ({ id: tid, seatId, code, showId })), replayed },
       { status: replayed ? 200 : 201 },

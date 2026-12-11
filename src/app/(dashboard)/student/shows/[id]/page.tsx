@@ -123,7 +123,7 @@ export default function SelectSeatsPage({ params }: { params: Promise<{ id: stri
       </div>
       {lockedSeats && <Confetti />}
       <Dialog open={!!lockedSeats} onOpenChange={(o) => { if (!o) router.push("/student/shows"); }}>
-        <DialogContent onInteractOutside={(e) => e.preventDefault()} className="max-w-sm text-center">
+        <DialogContent onInteractOutside={(e) => e.preventDefault()} className="w-[calc(100vw-2rem)] mx-0 rounded-2xl sm:w-full max-w-sm text-center">
           <DialogHeader className="items-center space-y-3 text-center sm:text-center">
             <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary ring-8 ring-primary/5" aria-hidden><Ticket className="h-8 w-8" /></span>
             <DialogTitle className="text-xl">Your Seats Are Locked!</DialogTitle>
@@ -131,7 +131,7 @@ export default function SelectSeatsPage({ params }: { params: Promise<{ id: stri
               {lockedSeats?.length === 1 ? "Seat" : "Seats"} {lockedSeats?.join(", ")} {lockedSeats?.length === 1 ? "is" : "are"} yours. Go to <strong>My Tickets</strong> to see your QR {lockedSeats?.length === 1 ? "ticket" : "tickets"}.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="sm:justify-center"><Button autoFocus onClick={() => router.push("/student/shows?tab=tickets")}>Go to My Tickets</Button></DialogFooter>
+          <DialogFooter className="sm:justify-center"><Button autoFocus onClick={() => { sessionStorage.setItem("theatre-open-tab", "tickets"); router.push("/student/shows?tab=tickets"); }}>Go to My Tickets</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

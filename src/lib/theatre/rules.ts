@@ -263,6 +263,7 @@ export function delayLabel(min: number): string {
 
 /** When food ordering opens: the admin's time, else the old 30 minutes before the show. */
 export function foodOpensAt(show: Pick<TheatreShow, "startsAtMs"> & { foodOpensAtMs?: number }): number {
+  if (show.foodOpensAtMs === 1) return show.startsAtMs; // saved by an earlier version of the form: "open with the show"
   return show.foodOpensAtMs || show.startsAtMs - FOOD_OPENS_BEFORE_MIN * MIN;
 }
 

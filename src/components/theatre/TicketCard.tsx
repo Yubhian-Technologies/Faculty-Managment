@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +38,10 @@ async function downloadPng(t: StudentTicket, svg: SVGElement) {
 export function TicketCard({ t, over, onCancel, onFood }: { t: StudentTicket; /** The show has ended. */ over?: boolean; onCancel?: () => void; onFood?: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const dead = t.status === "CANCELLED" || t.showCancelled || !!over;
+  // The Order Food button appears by itself the moment food ordering opens (the show's start), without waiting for the list to refresh.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const i = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(i); }, []);
+  const foodOpen = t.canOrderFood || (!dead && t.foodAvailable !== false && !!t.foodOpensAtMs && now >= t.foodOpensAtMs && now <= t.endsAtMs);
   return (
     <Card><CardContent className="flex flex-col gap-3 p-4 sm:flex-row">
       <div ref={box} className={`self-center rounded-lg bg-white p-3 ${dead ? "opacity-30" : ""}`}>
@@ -47,7 +51,7 @@ export function TicketCard({ t, over, onCancel, onFood }: { t: StudentTicket; /*
         <p className="truncate font-semibold">{t.movieName}</p>
         <p className="text-sm text-muted-foreground">{fmtWhen(t.startsAtMs)}</p>
         {t.canCancel && t.cancelUntilMs ? <p className="text-xs text-muted-foreground">Cancel until {fmtWhen(t.cancelUntilMs)}</p> : null}
-        {!dead && !t.canOrderFood && (t.foodAvailable === false
+        {!dead && !foodOpen && (t.foodAvailable === false
           ? <p className="text-xs text-muted-foreground">Food is not served at this show.</p>
           : t.foodOpensAtMs ? <p className="text-xs text-muted-foreground">Food ordering opens {fmtWhen(t.foodOpensAtMs)}</p> : null)}
         <p className="text-2xl font-bold">Seat {t.seatId}</p>
@@ -57,7 +61,7 @@ export function TicketCard({ t, over, onCancel, onFood }: { t: StudentTicket; /*
         </div>
         <div className="flex flex-wrap gap-2 pt-2">
           {!dead && <Button size="sm" variant="outline" onClick={() => { const s = box.current?.querySelector("svg"); if (s) downloadPng(t, s as SVGElement).catch(() => undefined); }}>Download QR</Button>}
-          {!over && t.canOrderFood && onFood && <Button size="sm" onClick={onFood}>Order Food</Button>}
+          {!over && foodOpen && onFood && <Button size="sm" onClick={onFood}>Order Food</Button>}
           {!over && t.canCancel && onCancel && <Button size="sm" variant="ghost" onClick={onCancel}>Cancel Ticket</Button>}
         </div>
       </div>

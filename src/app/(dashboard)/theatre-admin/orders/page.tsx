@@ -13,7 +13,7 @@ import type { FoodOrderStatus, TheatreFoodOrder } from "@/types/theatre";
 export default function FoodOrdersPage() {
   const qc = useQueryClient();
   const { confirm, dialogs } = useDialogs();
-  const q = useQuery({ queryKey: ["theatre-orders"], queryFn: () => api<{ orders: TheatreFoodOrder[] }>("/api/college/theatre/food-orders"), refetchInterval: 15_000 });
+  const q = useQuery({ queryKey: ["theatre-orders"], queryFn: () => api<{ orders: (TheatreFoodOrder & { deliverBlocked?: string })[] }>("/api/college/theatre/food-orders"), refetchInterval: 15_000 });
   const set = async (id: string, status: FoodOrderStatus) => {
     try { await api(`/api/college/theatre/food-orders/${id}`, "PATCH", { status }); qc.invalidateQueries({ queryKey: ["theatre-orders"] }); }
     catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
@@ -34,9 +34,10 @@ export default function FoodOrdersPage() {
             <p className="text-sm">{o.studentName}</p>
             <ul className="text-sm">{o.lines.map((l) => <li key={l.itemId}>{l.quantity} x {l.name}</li>)}</ul>
             <p className="text-sm font-medium">Collect {rupees(o.total)} - {fmtWhen(o.createdAtMs)}</p>
+            {o.deliverBlocked && <p className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800">{o.deliverBlocked}</p>}
             <div className="flex gap-2">
               {o.status === "PLACED" && <Button size="sm" variant="outline" onClick={() => set(o.id, "PREPARING")}>Preparing</Button>}
-              <Button size="sm" onClick={() => set(o.id, "DELIVERED")}>Delivered</Button>
+              <Button size="sm" disabled={!!o.deliverBlocked} title={o.deliverBlocked || undefined} onClick={() => set(o.id, "DELIVERED")}>Delivered</Button>
               <Button size="sm" variant="ghost" onClick={async () => { if (await confirm({ title: "Cancel this order?", description: `${o.lines.map((l) => `${l.quantity} x ${l.name}`).join(", ")} for seat ${o.seatId}.`, confirmLabel: "Cancel Order", destructive: true })) set(o.id, "CANCELLED"); }}>Cancel</Button>
             </div>
           </CardContent></Card>

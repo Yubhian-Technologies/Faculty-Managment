@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { batchNotify } from "@/lib/notify";
+import { findUsersWithMatchedRole } from "@/lib/roles/findUsersByRoles";
 import type {
   FoodOrderStatus, ShowStatus, TheatreFoodItem, TheatreFoodLine, TheatreFoodOrder, TheatreShow, TheatreTicket,
 } from "@/types/theatre";
@@ -211,7 +212,7 @@ export async function delayShow(db: Firestore, collegeId: string, showId: string
     };
     for (const k of ["entryOpensAtMs", "cancelUntilMs"] as const) if (show[k]) patch[k] = shift(show[k]);
     // Food always follows the show, even if its menu had already opened.
-    if (show.foodOpensAtMs) patch.foodOpensAtMs = show.foodOpensAtMs + delta;
+    if (show.foodOpensAtMs && show.foodOpensAtMs > 1) patch.foodOpensAtMs = show.foodOpensAtMs + delta;
     tx.update(ref, patch);
     return { ...show, ...patch } as TheatreShow;
   });
@@ -612,7 +613,7 @@ export async function placeFoodOrderOnce(
   }
   const total = Math.round(lines.reduce((a, l) => a + l.price * l.quantity, 0) * 100) / 100;
   const order: Omit<TheatreFoodOrder, "id"> = {
-    showId: t.showId, ticketId, seatId: t.seatId, studentId: student.id, studentName: student.name,
+    showId: t.showId, ticketId, seatId: t.seatId, studentId: student.id, ...(student.uid ? { studentUid: student.uid } : {}), studentName: student.name,
     lines, total, status: "PLACED", createdAtMs: now, updatedAtMs: now,
   };
   // The existence check and the write are one transaction, so two parallel copies of the same request place one order.
@@ -637,7 +638,62 @@ export async function setFoodOrderStatus(
       if (o.studentId !== by.studentId) throw new TheatreRefused("NOT_FOUND", "Order not found. It may have been deleted.", 404);
       if (to !== "CANCELLED" || o.status !== "PLACED") throw new TheatreRefused("NOT_ALLOWED", "An order can be cancelled only before it is being prepared.");
     }
+    // Food is handed over only to someone who is inside: their ticket was scanned at the door and the show has started.
+    if (by.admin && to === "DELIVERED") {
+      const [tSnap, shSnap] = await Promise.all([tx.get(theatreCol(db, collegeId, "theatreTickets").doc(o.ticketId)), tx.get(theatreCol(db, collegeId, "theatreShows").doc(o.showId))]);
+      const problem = deliverBlockReason(tSnap.exists ? (tSnap.data() as TheatreTicket).status : undefined, shSnap.exists ? (shSnap.data() as TheatreShow) : null, now);
+      if (problem) throw new TheatreRefused("NOT_ENTERED", problem);
+    }
     if (!(FOOD_STATUS_NEXT[o.status] ?? []).includes(to)) throw new TheatreRefused("BAD_STATUS", `An order that is ${o.status.toLowerCase()} cannot be set to ${to.toLowerCase()}.`);
     tx.update(ref, { status: to, updatedAtMs: now });
   });
+}
+
+/** Tell the college's Theatre Admin(s) about a new or cancelled food order. Never fails the order. */
+export async function notifyAdminsOfOrder(db: Firestore, collegeId: string, order: TheatreFoodOrder, kind: "PLACED" | "CANCELLED"): Promise<void> {
+  try {
+    const admins = (await findUsersWithMatchedRole(db, collegeId, ["THEATRE_ADMIN"], { exact: true })).map((m) => m.doc.id);
+    const items = order.lines.map((l) => `${l.quantity} x ${l.name}`).join(", ");
+    await batchNotify(
+      db, collegeId, admins, kind === "PLACED" ? "THEATRE_FOOD_ORDER" : "THEATRE_FOOD_ORDER_CANCELLED",
+      kind === "PLACED" ? "New Food Order" : "Food Order Cancelled",
+      `Seat ${order.seatId} - ${order.studentName}: ${items}.`, "/theatre-admin/orders",
+    );
+  } catch (err) { console.error("[theatre] notifyAdminsOfOrder", err); }
+}
+
+/** Tell the student their order moved on (being prepared, delivered, cancelled by the counter). Never fails the update. */
+export async function notifyStudentOfOrder(db: Firestore, collegeId: string, orderId: string, to: FoodOrderStatus): Promise<void> {
+  try {
+    const snap = await theatreCol(db, collegeId, "theatreFoodOrders").doc(orderId).get();
+    const o = snap.exists ? (snap.data() as TheatreFoodOrder) : null;
+    if (!o?.studentUid) return;
+    const text: Record<string, [string, string]> = {
+      PREPARING: ["Order Being Prepared", `Your food order for seat ${o.seatId} is being prepared.`],
+      DELIVERED: ["Order Delivered", `Your food order has been delivered to seat ${o.seatId}.`],
+      CANCELLED: ["Order Cancelled", `Your food order for seat ${o.seatId} was cancelled by the counter.`],
+    };
+    const [title, message] = text[to] ?? [];
+    if (!title) return;
+    await batchNotify(db, collegeId, [o.studentUid], "THEATRE_FOOD_ORDER_STATUS", title, message, "/student/shows?tab=tickets");
+  } catch (err) { console.error("[theatre] notifyStudentOfOrder", err); }
+}
+
+/** Why an order cannot be marked delivered yet, or "" when it can: the student must have been scanned in and the show must have started. */
+export function deliverBlockReason(ticketStatus: string | undefined, show: Pick<TheatreShow, "startsAtMs"> | null, now: number): string {
+  if (show && now < show.startsAtMs) return "The show has not started yet. Food is delivered once the show starts.";
+  if (ticketStatus !== "USED") return "This student has not entered the theatre yet. Mark it delivered after their ticket is scanned.";
+  return "";
+}
+
+/** After a booking: tell the student food can be ordered from their seat once the show starts (only when the show serves food). Never fails the booking. */
+export async function notifyFoodAvailable(db: Firestore, collegeId: string, showId: string, uid: string): Promise<void> {
+  try {
+    const snap = await theatreCol(db, collegeId, "theatreShows").doc(showId).get();
+    const show = snap.exists ? (snap.data() as TheatreShow) : null;
+    if (!show || show.foodAvailable === false || show.status === "CANCELLED") return;
+    await batchNotify(db, collegeId, [uid], "THEATRE_FOOD_AVAILABLE", "Food Is Available",
+      `Food will be served at ${show.movieName}. When the show starts at ${istStamp(show.startsAtMs)}, open My Tickets and tap Order Food to have it brought to your seat.`,
+      "/student/shows?tab=tickets");
+  } catch (err) { console.error("[theatre] notifyFoodAvailable", err); }
 }

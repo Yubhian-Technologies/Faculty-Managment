@@ -514,3 +514,16 @@ describe("seat holds (picked, not locked yet)", () => {
     expect((await refused(setSeatHolds(db, C, id, boy, ["Z9"], NOW))).code).toBe("BAD_SEAT");
   });
 });
+
+import { deliverBlockReason as deliverBlock } from "./server";
+describe("food is delivered only to someone inside", () => {
+  const show = { startsAtMs: 1_000 };
+  it("refuses before the show starts, and before the ticket is scanned", () => {
+    expect(deliverBlock("USED", show, 500)).toMatch(/not started/);
+    expect(deliverBlock("ACTIVE", show, 2_000)).toMatch(/not entered/);
+    expect(deliverBlock(undefined, show, 2_000)).toMatch(/not entered/);
+  });
+  it("allows it once the show has started and the ticket was scanned", () => {
+    expect(deliverBlock("USED", show, 1_000)).toBe("");
+  });
+});
