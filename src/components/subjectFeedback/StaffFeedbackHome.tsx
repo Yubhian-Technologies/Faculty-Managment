@@ -27,7 +27,7 @@ export function StaffFeedbackHome({ who }: { who: "FACULTY" | "HOD" | "LEADER" }
       <PageHeader
         title={who === "FACULTY" ? "Student Feedback" : "Subject Feedback"}
         description={who === "FACULTY"
-          ? "What your students say about the subjects you teach. Open feedback for your sections, or see what the HOD or Principal opened."
+          ? "View what students think about the subjects you teach. Access feedback for your assigned sections and see feedback opened by your HOD or Principal."
           : who === "HOD" ? "Open student feedback for your department's subjects and sections, and see every faculty member's results."
           : "Open a feedback round for the whole college, see every department's results, and set the questions."}
       />
