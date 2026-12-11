@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, ExternalLink, Plus, Pencil } from "lucide-react";
+import { AlertTriangle, ExternalLink, Plus, Pencil, Trash2 } from "lucide-react";
 import { Section, SubLabel, Field } from "@/components/shared/ProfileFieldPrimitives";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
@@ -24,12 +26,14 @@ const AUTHOR_CATEGORY_LABELS: Record<string, string> = {
 // Bibliometric/report fields (from R&D's import) are only shown when
 // present, so older hand-entered records don't sprout a wall of "-".
 function PublicationRow({
-  pub, isOwnProfile, viewerUid, onEdit, repeatWarnings,
+  pub, isOwnProfile, viewerUid, onEdit, onDelete, repeatWarnings,
 }: {
   pub: ResearchPublication;
   isOwnProfile?: boolean;
   viewerUid?: string;
   onEdit?: (pub: ResearchPublication) => void;
+  /** Offered only to whoever submitted the record. */
+  onDelete?: (pub: ResearchPublication) => void;
   /** A DOI / ISBN / ISSN this record shares with another on the same profile. */
   repeatWarnings?: string[];
 }) {
@@ -40,6 +44,7 @@ function PublicationRow({
   const isSubmitter = pub.uid === viewerUid;
   const isCoAuthorHere = !!viewerUid && (pub.internalAuthorUids ?? []).includes(viewerUid);
   const canEdit = isOwnProfile && (isSubmitter || isCoAuthorHere);
+  const canDelete = !!isOwnProfile && isSubmitter && !!onDelete;
   const extras: { label: string; value: string | number | undefined }[] = [
     { label: "Department", value: pub.department },
     { label: "Author Position", value: pub.authorPosition },
@@ -67,7 +72,7 @@ function PublicationRow({
           </div>
         </div>
       )}
-      {(isOwnProfile && pub.status && pub.status !== "APPROVED") || canEdit ? (
+      {(isOwnProfile && pub.status && pub.status !== "APPROVED") || canEdit || canDelete ? (
         <div className="flex items-center gap-2">
           {pub.status === "PENDING" && <Badge variant="pending" className="text-xs">Pending Verification</Badge>}
           {pub.status === "COORDINATOR_REVIEW" && <Badge variant="pending" className="text-xs">With R&amp;D Coordinator</Badge>}
@@ -77,6 +82,11 @@ function PublicationRow({
             <button type="button" onClick={() => onEdit(pub)} className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1">
               <Pencil className="h-3 w-3" />
               {pub.status === "REJECTED" || pub.status === "SENT_BACK" ? "Edit & Resubmit" : pub.status === "PENDING" || pub.status === "COORDINATOR_REVIEW" ? "Edit" : "Edit (sends for re-verification)"}
+            </button>
+          )}
+          {canDelete && (
+            <button type="button" onClick={() => onDelete?.(pub)} className="text-xs font-medium text-destructive hover:underline inline-flex items-center gap-1">
+              <Trash2 className="h-3 w-3" />Delete
             </button>
           )}
         </div>
@@ -308,6 +318,9 @@ export function PublicationsSection({
   const [expanded, setExpanded] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingPub, setEditingPub] = useState<ResearchPublication | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ResearchPublication | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const readOnly = useReadOnlyAccess();
 
   const sorted = (publications ?? []).slice().sort((a, b) => (b.publicationYear ?? 0) - (a.publicationYear ?? 0));
   const visible = expanded ? sorted : sorted.slice(0, PREVIEW_COUNT);
@@ -321,6 +334,25 @@ export function PublicationsSection({
   function openEdit(pub: ResearchPublication) {
     setEditingPub(pub);
     setFormOpen(true);
+  }
+
+  async function handleDelete(pub: ResearchPublication) {
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/college/publications/${pub.id}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({})) as { error?: string };
+      if (!res.ok) {
+        toast({ variant: "destructive", title: "Unable to delete publication", description: json.error });
+        return;
+      }
+      toast({ variant: "success", title: "Publication deleted." });
+      setDeleteTarget(null);
+      onChanged?.();
+    } catch {
+      toast({ variant: "destructive", title: "Network error. Try again." });
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -340,7 +372,7 @@ export function PublicationsSection({
           <p className="text-xs text-muted-foreground">None recorded.</p>
         ) : (
           <div className="space-y-2">
-            {visible.map((pub) => <PublicationRow key={pub.id} pub={pub} isOwnProfile={isOwnProfile} viewerUid={viewerUid} onEdit={openEdit} repeatWarnings={pub.repeatWarnings} />)}
+            {visible.map((pub) => <PublicationRow key={pub.id} pub={pub} isOwnProfile={isOwnProfile} viewerUid={viewerUid} onEdit={openEdit} onDelete={readOnly ? undefined : setDeleteTarget} repeatWarnings={pub.repeatWarnings} />)}
             {sorted.length > PREVIEW_COUNT && (
               <button type="button" onClick={() => setExpanded((v) => !v)} className="text-xs font-medium text-primary hover:underline">
                 {expanded ? "Show less" : `Show ${hidden} more`}
@@ -375,6 +407,18 @@ export function PublicationsSection({
           onOpenChange={setFormOpen}
           editingPub={editingPub}
           onSaved={() => onChanged?.()}
+        />
+      )}
+      {isOwnProfile && (
+        <ConfirmDialog
+          open={!!deleteTarget}
+          onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
+          title="Delete Publication?"
+          description={`This permanently removes "${deleteTarget?.title ?? ""}" from your record.${deleteTarget?.status === "APPROVED" ? " R&D had already verified it." : ""} It cannot be undone.`}
+          confirmLabel="Delete"
+          variant="destructive"
+          loading={deleting}
+          onConfirm={() => { if (deleteTarget) void handleDelete(deleteTarget); }}
         />
       )}
     </Section>
