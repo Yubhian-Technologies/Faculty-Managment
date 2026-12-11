@@ -6,7 +6,7 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { loadEffectiveTiming } from "@/lib/college/semester";
-import { assignmentSemesterStatus } from "@/lib/teaching/assignmentSemester";
+import { assignmentSemesterClassifier, assignmentSemesterStatus } from "@/lib/teaching/assignmentSemester";
 import { LAB_BATCH_SETTINGS, labBatchSettingId, normalizeBatch } from "./labBatchMode";
 import { sideBySideLabPeriods, type LabPeriod } from "./labPeriodBatches";
 
@@ -21,12 +21,16 @@ export interface LabInfo {
   faculty: { facultyId: string; facultyName: string }[];
 }
 
-/** The distinct lab (PRACTICAL) subjects currently taught in the section, with the faculty teaching each. */
+/** The distinct lab (PRACTICAL) subjects currently taught in the section, with the faculty teaching each. A finished
+ *  semester's labs are left out - only the running (or next) semester's labs are divided into batches. */
 export async function labsOfSection(collegeId: string, sectionId: string): Promise<LabInfo[]> {
   const db = getAdminDb();
   const collegeRef = db.collection("colleges").doc(collegeId);
   const snap = await collegeRef.collection("teachingAssignments").where("sectionId", "==", sectionId).get();
-  const current = snap.docs.map((d) => d.data() as TeachingAssignment).filter((a) => !a.isPast && a.subjectId);
+  const semesterStatus = assignmentSemesterClassifier(db, collegeId);
+  const candidates = snap.docs.map((d) => d.data() as TeachingAssignment).filter((a) => !a.isPast && a.subjectId);
+  const ended = await Promise.all(candidates.map(async (a) => (await semesterStatus(a)) === "ENDED"));
+  const current = candidates.filter((_, i) => !ended[i]);
   const subjectIds = Array.from(new Set(current.map((a) => a.subjectId)));
   if (subjectIds.length === 0) return [];
   const subjectSnaps = await db.getAll(...subjectIds.map((id) => collegeRef.collection("subjects").doc(id)));
@@ -92,7 +96,8 @@ export async function sectionLabPeriods(collegeId: string, section: Section & { 
     batchByPeriod: settingBySubject.get(l.subjectId)?.batchByPeriod,
     batchByPeriodFaculty: settingBySubject.get(l.subjectId)?.batchByPeriodFaculty,
   })));
-  // Say where each semester stands, and list the running one first, then the one still to start, then finished ones.
+  // Say where each semester stands, list the running one first, then the one still to start. A finished semester's
+  // periods are not shown: its labs are no longer taught, so there is nothing left to divide.
   if (periods.some((p) => p.semester != null)) {
     const timing = await loadEffectiveTiming(db, collegeId, section.courseId, Number(section.year));
     for (const p of periods) {
@@ -100,6 +105,7 @@ export async function sectionLabPeriods(collegeId: string, section: Section & { 
     }
     const rank = (p: LabPeriod) => (p.semesterStatus === "CURRENT" ? 0 : p.semesterStatus === "UPCOMING" ? 1 : 2);
     periods.sort((a, b) => rank(a) - rank(b));
+    return { periods: periods.filter((p) => p.semesterStatus !== "ENDED"), batches };
   }
   return { periods, batches };
 }
