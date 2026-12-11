@@ -129,18 +129,30 @@ export async function buildRangeOptions(db: Firestore, c: string, facultyId: str
 
 const col = (db: Firestore, c: string) => db.collection("colleges").doc(c);
 
-export interface BulkActor { uid: string; name: string; hodDepartments: string[] }
+export interface BulkActor { uid: string; name: string; hodDepartments: string[]; inchargeSectionIds?: string[] }
 
-/** The faculty member must be someone else, in one of the HOD's departments (a faculty member's own classes use the usual request). */
-export async function assertHodOwnsFaculty(db: Firestore, c: string, caller: { facultyId: string; hodDepartments: string[] }, facultyId: string): Promise<void> {
-  if (!caller.hodDepartments.length) throw new AdjustmentError("Only an HOD can arrange classes for someone else.", 403);
+/**
+ * The faculty member must be someone else: in one of the HOD's departments, or teaching (now) in a section the caller is
+ * class in-charge of. Their own classes use the usual request, so the colleague can accept.
+ */
+export async function assertCanArrangeFor(db: Firestore, c: string, caller: { facultyId: string; hodDepartments: string[]; inchargeSectionIds: string[] }, facultyId: string): Promise<void> {
+  if (!caller.hodDepartments.length && !caller.inchargeSectionIds.length) throw new AdjustmentError("Only an HOD or a class in-charge can arrange classes for someone else.", 403);
   if (!facultyId) throw new AdjustmentError("Select a faculty member.");
   if (facultyId === caller.facultyId) throw new AdjustmentError("Your own classes are adjusted with the usual request, so the colleague can accept.", 400);
   const f = await col(db, c).collection("facultyMembers").doc(facultyId).get();
   if (!f.exists) throw new AdjustmentError("Faculty record not found. It may have been deleted.", 404);
-  if (!caller.hodDepartments.includes((f.data() as { department?: string }).department ?? "")) {
-    throw new AdjustmentError("This faculty member is not in your department.", 403);
+  if (caller.hodDepartments.includes((f.data() as { department?: string }).department ?? "")) return;
+  if (caller.inchargeSectionIds.length) {
+    const sections = new Set(caller.inchargeSectionIds);
+    const teaches = await col(db, c).collection("teachingAssignments").where("facultyId", "==", facultyId).get();
+    if (teaches.docs.some((d) => { const a = d.data() as { isPast?: boolean; sectionId?: string }; return !a.isPast && !!a.sectionId && sections.has(a.sectionId); })) return;
   }
+  throw new AdjustmentError("This faculty member is not in your department or teaching your class.", 403);
+}
+
+/** Drops the periods the caller may not arrange (outside their departments and their class sections). */
+export function arrangeable<T extends { department: string; sectionId: string }>(caller: { hodDepartments: string[]; inchargeSectionIds: string[] }, periods: T[]): T[] {
+  return periods.filter((p) => caller.hodDepartments.includes(p.department) || caller.inchargeSectionIds.includes(p.sectionId));
 }
 
 /** Arranges every item for `facultyId` (an HOD of the faculty member's department - checked by the route). */
@@ -148,14 +160,14 @@ export async function applyBulk(db: Firestore, c: string, who: BulkActor, facult
   Promise<BulkResult & { batchId: string }> {
   const reason = (typeof reasonIn === "string" ? reasonIn : "").trim().slice(0, MAX_REASON);
   const batchId = batchIdIn || col(db, c).collection("classAdjustments").doc().id;
-  const actor: Actor = { uid: who.uid, name: who.name, asHod: true, hodDepartments: who.hodDepartments, quiet: true };
+  const actor: Actor = { uid: who.uid, name: who.name, asHod: true, hodDepartments: who.hodDepartments, inchargeSectionIds: who.inchargeSectionIds, quiet: true };
 
   const result = await runBulk(items, (item) => createAdjustment(db, c, actor, {
     kind: "ADJUST", date: item.date, requesterFacultyId: facultyId, slotId: item.slotId,
     toFacultyId: item.toFacultyId, toAssignmentId: item.toAssignmentId, reason, batchId,
   }));
 
-  if (result.created.length) await notifySummary(db, c, who.name, facultyId, result.created.map((x) => x.id), "ARRANGED");
+  if (result.created.length) await notifySummary(db, c, who.name, who.hodDepartments.length ? "HOD" : "class in-charge", facultyId, result.created.map((x) => x.id), "ARRANGED");
   return { ...result, batchId };
 }
 
@@ -178,17 +190,17 @@ export async function cancelBatch(db: Firestore, c: string, who: BulkActor & { f
       skipped.push({ id: d.id, label: `${dmy(a.date)} ${a.legs[0]?.sectionName ?? ""}`.trim(), reason: err.message });
     }
   }
-  if (cancelled.length) await notifySummary(db, c, who.name, docs[0].get("requesterFacultyId") as string, cancelled, "CANCELLED");
+  if (cancelled.length) await notifySummary(db, c, who.name, who.hodDepartments.length ? "HOD" : "class in-charge", docs[0].get("requesterFacultyId") as string, cancelled, "CANCELLED");
   return { cancelled, skipped };
 }
 
 /** One notice for the faculty member whose classes moved and one for each colleague who took some. */
-async function notifySummary(db: Firestore, c: string, hodName: string, requesterId: string, ids: string[], kind: "ARRANGED" | "CANCELLED") {
+async function notifySummary(db: Firestore, c: string, hodName: string, roleName: string, requesterId: string, ids: string[], kind: "ARRANGED" | "CANCELLED") {
   const snaps = await db.getAll(...ids.map((id) => col(db, c).collection("classAdjustments").doc(id)));
   const rows = snaps.filter((s) => s.exists).map((s) => s.data() as ClassAdjustment);
   if (!rows.length) return;
   const type = kind === "ARRANGED" ? "CLASS_ADJUSTMENT_ARRANGED" : "CLASS_ADJUSTMENT_CANCELLED";
-  const title = kind === "ARRANGED" ? "Classes adjusted by HOD" : "Class adjustments cancelled";
+  const title = kind === "ARRANGED" ? `Classes adjusted by ${roleName}` : "Class adjustments cancelled";
   const verb = kind === "ARRANGED" ? "arranged" : "cancelled";
   const requesterName = rows[0].requesterName;
 
