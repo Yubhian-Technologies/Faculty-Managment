@@ -23,21 +23,24 @@ import { useCollegeType } from "@/hooks/useCollegeType";
 import { toast } from "@/hooks/useToast";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { PHONE_REGEX, EMAIL_REGEX, APAAR_REGEX } from "@/lib/validations";
+import { STAFF_CATEGORY_LABELS, STAFF_EMPLOYEE_CATEGORY_LABELS } from "@/types";
 import type { DesignationCatalogItem } from "@/types";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { facultyDepartmentOptions, type FacultyDepartmentLike } from "@/lib/departments/facultyDepartmentOptions";
 
 const schema = z.object({
-  employeeId: z.string().min(1, "Employee ID is required"),
+  // Optional: staff sign in with their Mobile No (unique across all staff); Employee ID / College Email only if they have one.
+  employeeId: z.string().optional().or(z.literal("")),
   apaarFacultyId: z.string().regex(APAAR_REGEX, "APAAR Faculty ID must be exactly 12 digits").optional().or(z.literal("")),
   email: z.string().regex(EMAIL_REGEX, "Invalid email address").optional().or(z.literal("")),
-  collegeEmail: z.string().min(1, "College email is required").regex(EMAIL_REGEX, "Invalid email address"),
+  collegeEmail: z.string().regex(EMAIL_REGEX, "Invalid email address").optional().or(z.literal("")),
   password: z.string().min(8, "Password must be at least 8 characters"),
   mobileNo: z.string().min(1, "Mobile No is required").regex(PHONE_REGEX, "Mobile No must be exactly 10 digits, starting with 6, 7, 8 or 9"),
   designation: z.string().min(1, "Designation is required"),
   highestQualification: z.string().min(1, "Highest Qualification is required"),
   joiningDate: z.string().min(1, "Joining date is required"),
+  employeeCategory: z.string().min(1, "Employee Category is required"),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -71,11 +74,12 @@ export default function NewHodSupportingStaffPage() {
     formState: { errors },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { designation: "", password: "" },
+    defaultValues: { designation: "", password: "", employeeCategory: "" },
   });
   const [erroredSteps, setErroredSteps] = useState<Set<WizardStepKey>>(new Set());
 
   const designation = watch("designation");
+  const employeeCategory = watch("employeeCategory");
   const [designationOptions, setDesignationOptions] = useState<string[]>([]);
   const [designationsLoaded, setDesignationsLoaded] = useState(false);
 
@@ -134,6 +138,7 @@ export default function NewHodSupportingStaffPage() {
     employeeId: "Employee ID", collegeEmail: "College Email",
     password: "Login Password", mobileNo: "Mobile No", designation: "Designation",
     highestQualification: "Highest Qualification", joiningDate: "Date of Joining",
+    employeeCategory: "Employee Category",
     legalName: "Full Name (as per SSC)",
   };
 
@@ -198,7 +203,7 @@ export default function NewHodSupportingStaffPage() {
       const json = await res.json() as { id?: string; error?: string };
 
       if (res.status === 409) {
-        toast({ variant: "destructive", title: "Already exists", description: json.error?.includes("email") ? `${json.error} (${data.collegeEmail})` : json.error });
+        toast({ variant: "destructive", title: "Already exists", description: json.error?.includes("email") && data.collegeEmail ? `${json.error} (${data.collegeEmail})` : json.error });
         return;
       }
       if (!res.ok) {
@@ -272,7 +277,7 @@ export default function NewHodSupportingStaffPage() {
                   </div>
                   <div className="grid flex-1 grid-cols-1 gap-4">
                     <div className="space-y-2">
-                      <Label htmlFor="employeeId">Employee ID *</Label>
+                      <Label htmlFor="employeeId">Employee ID</Label>
                       <Input id="employeeId" {...register("employeeId")} placeholder="EMP-001" />
                       {errors.employeeId && <p className="text-sm text-destructive">{errors.employeeId.message}</p>}
                     </div>
@@ -303,17 +308,17 @@ export default function NewHodSupportingStaffPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="collegeEmail">College Email *</Label>
+                  <Label htmlFor="collegeEmail">College Email</Label>
                   <Input id="collegeEmail" type="email" autoComplete="off" {...register("collegeEmail")} placeholder="name@example.com" />
                   {errors.collegeEmail && <p className="text-sm text-destructive">{errors.collegeEmail.message}</p>}
-                  <p className="text-xs text-muted-foreground">This is used as their login username.</p>
+                  <p className="text-xs text-muted-foreground">Optional. If given, they can also sign in with it. It can&apos;t be added later once the login exists.</p>
                 </div>
 
                 <div className="space-y-2">
                   <Label htmlFor="password">Login Password *</Label>
                   <Input id="password" type="password" autoComplete="new-password" {...register("password")} placeholder="Min 8 characters" />
                   {errors.password && <p className="text-sm text-destructive">{errors.password.message}</p>}
-                  <p className="text-xs text-muted-foreground">Share this with the staff member so they can sign in with their college email.</p>
+                  <p className="text-xs text-muted-foreground">Share this with the staff member so they can sign in. They sign in with their Mobile No (or Employee ID, if they have one).</p>
                 </div>
 
                 <div className="pt-2 pb-1 border-t">
@@ -330,6 +335,11 @@ export default function NewHodSupportingStaffPage() {
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">Your department or one of its sub-departments.</p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Staff Category</Label>
+                    <Input value={STAFF_CATEGORY_LABELS.TECHNICAL} disabled />
+                    <p className="text-xs text-muted-foreground">Staff added by an HOD are always Technical Staff.</p>
                   </div>
                   <div className="space-y-2">
                     <Label>Designation *</Label>
@@ -357,6 +367,16 @@ export default function NewHodSupportingStaffPage() {
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
+                    <Label>Employee Category *</Label>
+                    <Select value={employeeCategory} onValueChange={(v) => setValue("employeeCategory", v, { shouldValidate: true })}>
+                      <SelectTrigger><SelectValue placeholder="Select employee category" /></SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(STAFF_EMPLOYEE_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    {errors.employeeCategory && <p className="text-sm text-destructive">{errors.employeeCategory.message}</p>}
+                  </div>
+                  <div className="space-y-2">
                     <Label htmlFor="joiningDate">Date of Joining *</Label>
                     <Input id="joiningDate" type="date" {...register("joiningDate")} />
                     {errors.joiningDate && <p className="text-sm text-destructive">{errors.joiningDate.message}</p>}
@@ -376,7 +396,7 @@ export default function NewHodSupportingStaffPage() {
                   </div>
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <Label htmlFor="mobileNo">Mobile No *</Label>
+                      <Label htmlFor="mobileNo">Mobile No * <span className="font-normal text-muted-foreground">(sign-in username)</span></Label>
                       <Button
                         type="button"
                         variant="link"
@@ -397,6 +417,7 @@ export default function NewHodSupportingStaffPage() {
                       placeholder="9876543210"
                     />
                     {errors.mobileNo && <p className="text-sm text-destructive">{errors.mobileNo.message}</p>}
+                    <p className="text-xs text-muted-foreground">They sign in with this number. It must not belong to any other staff member.</p>
                   </div>
                 </div>
 

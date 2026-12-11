@@ -19,6 +19,8 @@ export default function HodSupportingStaffCredentialsPage() {
   const [loading, setLoading] = useState(true);
   const [staffName, setStaffName] = useState("");
   const [email, setEmail] = useState("");
+  const [mobileNo, setMobileNo] = useState("");
+  const [employeeId, setEmployeeId] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -34,7 +36,10 @@ export default function HodSupportingStaffCredentialsPage() {
         }
         const s = data.staff;
         setStaffName(supportingStaffDisplayName({ legalName: s.legalName as string, nameAsPerPan: s.nameAsPerPan as string }));
-        setEmail(((s.collegeEmail as string) || (s.email as string)) ?? "");
+        // Only the College Email is offered as a sign-in address (a personal email is not the college's to use).
+        setEmail((s.collegeEmail as string) ?? "");
+        setMobileNo((s.mobileNo as string) ?? "");
+        setEmployeeId((s.employeeId as string) ?? "");
       })
       .catch(() => toast({ variant: "destructive", title: "Unable to load staff record" }))
       .finally(() => setLoading(false));
@@ -42,8 +47,8 @@ export default function HodSupportingStaffCredentialsPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!email.trim()) {
-      toast({ variant: "destructive", title: "Email is required" });
+    if (!/^[6-9]\d{9}$/.test(mobileNo.trim())) {
+      toast({ variant: "destructive", title: "Add a valid Mobile No to this staff record first - it is their sign-in username" });
       return;
     }
     if (password.length < 8) {
@@ -55,7 +60,7 @@ export default function HodSupportingStaffCredentialsPage() {
       const res = await fetch(`/api/college/supporting-staff/${staffId}/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
       const json = await res.json() as { error?: string };
       if (!res.ok) {
@@ -93,14 +98,21 @@ export default function HodSupportingStaffCredentialsPage() {
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
-              <Label>Login Email *</Label>
+              <Label>Sign-in Mobile No</Label>
+              <Input value={mobileNo || "Not set"} disabled />
+              <p className="text-xs text-muted-foreground">
+                They sign in with this Mobile No{employeeId.trim() ? `, or Employee ID ${employeeId.trim()}` : ""}{email.trim() ? ", or the College Email below" : ""}, and the password set here. To change the number, edit the staff record.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label>College Email (optional)</Label>
               <Input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@college.edu.in"
               />
-              <p className="text-xs text-muted-foreground">Filled in from the college email. Change it if needed.</p>
+              <p className="text-xs text-muted-foreground">Leave blank if they have no College Email. It can&apos;t be added later once the login exists.</p>
             </div>
             <div className="space-y-2">
               <Label>Password *</Label>
