@@ -272,6 +272,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Mid Timetable", href: "/principal/mid-timetable", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   { label: "Internal Marks", href: "/principal/internal-marks", iconName: "ClipboardCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   { label: "Results Analysis", href: "/principal/results-analysis", iconName: "BarChart3", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
+  { label: "Subject Feedback", href: "/principal/subject-feedback", iconName: "MessageSquare", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   // Panel Scoring and Appointment Letters are folded into the Hiring Requests pipeline's own status badges/actions
   // (see PrincipalPipelineBoard.tsx). Vacancy/interview/candidate decisions are Principal / Vice Principal only -
   // College Admin enters data but never decides (NavItem.hideForRealRoles + the vacancy / hiring API guards).
@@ -320,6 +321,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Meetings", href: "/hod/meetings", iconName: "Users", roles: ["HOD"] },
   { label: "Import Student Attendance", href: "/hod/student-attendance-import", iconName: "Upload", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Mentoring", href: "/hod/mentoring", iconName: "UserCheck", roles: ["HOD"], module: "students", movedFrom: ["Department"] },
+  { label: "Subject Feedback", href: "/hod/subject-feedback", iconName: "MessageSquare", roles: ["HOD"], module: "students" },
   // Parents' WhatsApp report (attendance + Mid marks), sent by the HOD on demand - only where switched on
   // (by the Super Admin, per college - lib/whatsapp/midReportConfig.ts; college/settings/nav-visibility hides it elsewhere).
   { label: "WhatsApp Notifications", href: "/hod/whatsapp", iconName: "MessageSquare", roles: ["HOD"], module: "students" },
@@ -466,6 +468,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/academics", iconName: "LayoutDashboard", roles: ["ACADEMICS"] },
   { label: "Curriculum", href: "/academics/course-structure", iconName: "Library", roles: ["ACADEMICS"], section: "Academics" },
   { label: "Syllabus Approvals", href: "/academics/syllabus-approvals", iconName: "BookOpenCheck", roles: ["ACADEMICS"] },
+  { label: "Feedback Questions", href: "/academics/feedback-questions", iconName: "MessageSquare", roles: ["ACADEMICS"] },
   { label: "Timetable View", href: "/academics/timetable-view", iconName: "CalendarDays", roles: ["ACADEMICS"], section: "Academics" },
   { label: "List of Holidays", href: "/academics/holidays", iconName: "CalendarDays", roles: ["ACADEMICS"], section: "Academics" },
   { label: "Incident Record", href: "/academics/incident-record", iconName: "ClipboardList", roles: ["ACADEMICS"] },
@@ -629,6 +632,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Library", href: "/student/library", iconName: "BookOpen", roles: ["STUDENT"], movedFrom: ["Resources"] },
   { label: "Assignments", href: "/student/assignments", iconName: "ClipboardList", roles: ["STUDENT"] },
   { label: "Learning Resources", href: "/student/learning-resources", iconName: "BookOpen", roles: ["STUDENT"] },
+  { label: "Feedback", href: "/student/feedback", iconName: "MessageSquare", roles: ["STUDENT"] },
   { label: "Mid Timetable", href: "/student/mid-timetable", iconName: "CalendarRange", roles: ["STUDENT"], section: "Examinations", movedFrom: ["Academics"] },
   { label: "CIE Marks", href: "/student/cea", iconName: "ClipboardCheck", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Mid Marks", href: "/student/mid-marks", iconName: "ClipboardList", roles: ["STUDENT"], movedFrom: ["Academics"] },
