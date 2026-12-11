@@ -8,6 +8,7 @@ import { RollNumberMappingImport } from "@/components/students/RollNumberMapping
 import { StudentDataUpdateImport } from "@/components/students/StudentDataUpdateImport";
 import { FinalListSync } from "@/components/students/FinalListSync";
 import { HostellerCheckImport } from "@/components/students/HostellerCheckImport";
+import { HostellerListImport } from "@/components/students/HostellerListImport";
 import { StudentPhotoUpload } from "@/components/students/StudentPhotoUpload";
 
 // Three import modes on one page:
@@ -23,8 +24,9 @@ import { StudentPhotoUpload } from "@/components/students/StudentPhotoUpload";
 // so a preview produced by one can never be applied by the other.
 //   Sync with final list - compares the college's final list for a year with the app: adds the new students, moves
 //                       section changes, marks those not in the list Discontinued (all reviewed first).
+//   Hosteller List    - the college's final list of hostellers; everyone else in the ticked years is a Day Scholar.
 //   Upload photos     - a folder of photos named by Regd. No, matched and uploaded to each student (StudentPhotoUpload).
-type Mode = "add" | "map" | "update" | "sync" | "hosteller" | "photos";
+type Mode = "add" | "map" | "update" | "sync" | "hosteller" | "hostellerList" | "photos";
 
 const TABS = [
   { key: "add", label: "Add students" },
@@ -32,6 +34,7 @@ const TABS = [
   { key: "update", label: "Update student data" },
   { key: "sync", label: "Sync with final list" },
   { key: "hosteller", label: "Hosteller Check" },
+  { key: "hostellerList", label: "Hosteller List" },
   { key: "photos", label: "Upload photos" },
 ];
 
@@ -57,7 +60,7 @@ function ImportTabs() {
       {!isSectionLocked && (
         <SegmentedTabs options={TABS} value={active} onChange={(k) => setMode(k as Mode)} />
       )}
-      {active === "add" ? <AddStudentsImport /> : active === "map" ? <RollNumberMappingImport /> : active === "sync" ? <FinalListSync /> : active === "hosteller" ? <HostellerCheckImport /> : active === "photos" ? <StudentPhotoUpload /> : <StudentDataUpdateImport />}
+      {active === "add" ? <AddStudentsImport /> : active === "map" ? <RollNumberMappingImport /> : active === "sync" ? <FinalListSync /> : active === "hosteller" ? <HostellerCheckImport /> : active === "hostellerList" ? <HostellerListImport /> : active === "photos" ? <StudentPhotoUpload /> : <StudentDataUpdateImport />}
     </div>
   );
 }
