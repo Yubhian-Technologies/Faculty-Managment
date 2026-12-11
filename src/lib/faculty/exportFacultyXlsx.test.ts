@@ -7,7 +7,7 @@ import ExcelJS from "exceljs";
 import { EXPORT_FIELDS, type ExportGroupField } from "@/lib/faculty/csvColumns";
 import { buildRow } from "@/lib/faculty/exportFacultyCsv";
 import {
-  buildFacultyWorkbookModel, renderFacultyWorkbook, sheetNameFor, toCell, FIRST_DATA_ROW, MAIN_SHEET_NAME, type SheetModel,
+  buildFacultyWorkbookModel, renderFacultyWorkbook, sheetNameFor, toCell, visualWidth, FIRST_DATA_ROW, MAIN_SHEET_NAME, type SheetModel,
 } from "@/lib/faculty/exportFacultyXlsx";
 import type { FacultyMember } from "@/types";
 
@@ -180,5 +180,46 @@ describe("structured faculty Excel export - rendered file", () => {
     expect(fdp.getRow(4).getCell(3).value).toBe(2);
     expect(fdp.rowCount).toBe(4);
     expect(back.worksheets.length).toBe(1 + EXPORT_FIELDS.filter((f) => f.kind === "group" && f.key !== "additionalPhones").length);
+  });
+
+  it("sizes every column so nothing is clipped: header (bold, with the filter arrow) and the widest value", async () => {
+    const wide = { ...PERSON, legalName: "CHINNAM NAVEENKUMAR", nameAsPerPan: "NAVEENKUMAR CHINNAM", religion: "HINDU" } as unknown as FacultyMember;
+    const model = buildFacultyWorkbookModel([wide], {}, ALL_KEYS);
+    const wb = renderFacultyWorkbook(ExcelJS, model);
+    const main = wb.getWorksheet(MAIN_SHEET_NAME)!;
+    const sheetModel = model[0];
+    sheetModel.headers.forEach((h, c) => {
+      const width = main.getColumn(c + 1).width ?? 0;
+      const longestWord = Math.max(...h.split(/\s+/).map((w) => visualWidth(w, true)));
+      expect(width, "header " + h).toBeGreaterThanOrEqual(Math.min(longestWord + 4, 48));
+      expect(width, "header " + h).toBeGreaterThanOrEqual(Math.min(Math.min(visualWidth(h, true), 22) + 4, 48));
+      for (const row of sheetModel.rows) {
+        const v = row[c];
+        if (typeof v !== "string" || sheetModel.multiline[c]) continue;
+        for (const line of v.split("\n")) expect(width, h + ": " + line).toBeGreaterThanOrEqual(Math.min(visualWidth(line) + 2, 48));
+      }
+    });
+    // the two cases from the screenshots: a short header that the filter arrow used to cover, and an upper-case name
+    expect(main.getColumn(sheetModel.headers.indexOf("Religion") + 1).width!).toBeGreaterThanOrEqual(visualWidth("Religion", true) + 4);
+    expect(main.getColumn(sheetModel.headers.indexOf("Name (as per PAN)") + 1).width!).toBeGreaterThanOrEqual(visualWidth("NAVEENKUMAR CHINNAM") + 2);
+    expect(visualWidth("CHINNAM NAVEENKUMAR")).toBeGreaterThan(19); // more than 19 characters wide
+  });
+
+  it("merges no cells (a merge across the frozen columns is repainted badly by Excel) and fills every band cell", async () => {
+    const wb = renderFacultyWorkbook(ExcelJS, buildFacultyWorkbookModel([PERSON], {}, ALL_KEYS));
+    const buf = await wb.xlsx.writeBuffer();
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(buf as ArrayBuffer);
+    for (const ws of back.worksheets) expect(Object.keys(ws.model.merges ?? {}).length + ((ws.model.merges as unknown[] | undefined)?.length ?? 0), ws.name).toBe(0);
+    const main = back.getWorksheet(MAIN_SHEET_NAME)!;
+    const bandFills = new Set<string>();
+    for (let c = 1; c <= main.columnCount; c++) {
+      const fill = main.getRow(1).getCell(c).fill as { fgColor?: { argb?: string } } | undefined;
+      expect(fill?.fgColor?.argb, "band cell " + c).toBeTruthy();
+      bandFills.add(fill!.fgColor!.argb!);
+    }
+    expect(bandFills.size).toBeGreaterThan(1); // each module has its own tint
+    expect(main.getRow(1).getCell(1).value).toBe("Identity & Employment");
+    expect(main.getRow(1).getCell(1).alignment?.horizontal).toBe("centerContinuous");
   });
 });
