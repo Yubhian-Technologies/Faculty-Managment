@@ -1,6 +1,7 @@
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { canHodEditDepartment, getHodDepartmentScope, type HodDepartmentScope } from "@/lib/departments/scope";
+import { canHodEditDepartmentYear, type DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
@@ -60,6 +61,21 @@ export async function actorOf(db: Db, s: { uid: string; role: string; roles?: st
 export const today = () => istDateKey();
 const nowIso = () => new Date().toISOString();
 
+/**
+ * Which (department, year, course) the HOD looks after - year by year, like the HOD dashboard: a 1st-year (shared
+ * year) HOD who coordinates branches gets only those branches' 1st year; later years stay with each branch's HOD.
+ */
+async function hodClassCheck(db: Db, c: string, scope: HodDepartmentScope) {
+  const [deptSnap, courseSnap] = await Promise.all([
+    college(db, c).collection("departments").get(),
+    college(db, c).collection("courses").select("catalogId").get(),
+  ]);
+  const depts = deptSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as unknown as DepartmentYearRow[];
+  const catalogOf = new Map(courseSnap.docs.map((d) => [d.id, String(d.get("catalogId") ?? "") || undefined]));
+  return (department: string, year: number, courseId: string) =>
+    canHodEditDepartment(scope, department) && canHodEditDepartmentYear(scope, depts, department, Number(year), catalogOf.get(courseId));
+}
+
 // ---------- questions ----------
 
 export async function loadQuestionSet(db: Db, c: string): Promise<FeedbackQuestionSet & { isDefault: boolean }> {
@@ -114,8 +130,8 @@ async function allowedCandidates(db: Db, actor: Actor, kind: FeedbackFormKind): 
   if (kind === "FACULTY") return currentAssignments(db, actor.collegeId, actor.facultyId);
   if (kind === "HOD") {
     if (!actor.hodScope) throw new FeedbackError("Only an HOD opens a department feedback form.", 403, "FORBIDDEN");
-    const scope = actor.hodScope;
-    return (await currentAssignments(db, actor.collegeId)).filter((x) => canHodEditDepartment(scope, x.section.department));
+    const [list, mine] = await Promise.all([currentAssignments(db, actor.collegeId), hodClassCheck(db, actor.collegeId, actor.hodScope)]);
+    return list.filter((x) => mine(x.section.department, Number(x.section.year), x.section.courseId));
   }
   if (!actor.isLeader) throw new FeedbackError("Only the Principal or Vice Principal opens a college feedback round.", 403, "FORBIDDEN");
   return currentAssignments(db, actor.collegeId);
@@ -274,9 +290,8 @@ export async function formsFor(db: Db, actor: Actor, view: "mine" | "department"
     docs = (await col.orderBy("createdAt", "desc").limit(300).get()).docs.map((d) => d.data() as FeedbackForm);
   } else if (view === "department") {
     if (!actor.hodScope) throw new FeedbackError("You do not have access to this.", 403, "FORBIDDEN");
-    const scope = actor.hodScope;
-    const all = (await col.orderBy("createdAt", "desc").limit(500).get()).docs.map((d) => d.data() as FeedbackForm);
-    docs = all.filter((f) => f.departments.some((dep) => canHodEditDepartment(scope, dep)));
+    const [snap, mine] = await Promise.all([col.orderBy("createdAt", "desc").limit(500).get(), hodClassCheck(db, actor.collegeId, actor.hodScope)]);
+    docs = snap.docs.map((d) => d.data() as FeedbackForm).filter((f) => f.targets.some((x) => mine(x.department, x.year, x.courseId)));
   } else {
     const [byFaculty, byOpener] = await Promise.all([
       col.where("facultyIds", "array-contains", actor.facultyId).get(),
@@ -287,10 +302,12 @@ export async function formsFor(db: Db, actor: Actor, view: "mine" | "department"
   return docs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+type HodCheck = Awaited<ReturnType<typeof hodClassCheck>>;
+
 /** Which of a form's targets the actor may see results for. */
-function visibleTargets(actor: Actor, form: FeedbackForm, view: "mine" | "department" | "college"): FeedbackTarget[] {
+function visibleTargets(actor: Actor, form: FeedbackForm, view: "mine" | "department" | "college", hodCheck: HodCheck | null): FeedbackTarget[] {
   if (view === "college" && actor.isLeader) return form.targets;
-  if (view === "department" && actor.hodScope) { const s = actor.hodScope; return form.targets.filter((x) => canHodEditDepartment(s, x.department)); }
+  if (view === "department" && hodCheck) return form.targets.filter((x) => hodCheck(x.department, x.year, x.courseId));
   return form.targets.filter((x) => x.facultyId === actor.facultyId);
 }
 
@@ -303,9 +320,10 @@ export async function resultsFor(db: Db, actor: Actor, view: "mine" | "departmen
     forms = [f];
   } else forms = await formsFor(db, actor, view);
   const t = today();
+  const hodCheck = view === "department" && actor.hodScope ? await hodClassCheck(db, actor.collegeId, actor.hodScope) : null;
   const out: FeedbackTargetSummary[] = [];
   for (const f of forms) {
-    const targets = visibleTargets(actor, f, view);
+    const targets = visibleTargets(actor, f, view, hodCheck);
     if (!targets.length) continue;
     const ids = new Set(targets.map((x) => x.assignmentId));
     const snap = await responsesCol(db, actor.collegeId).where("formId", "==", f.id).get();
