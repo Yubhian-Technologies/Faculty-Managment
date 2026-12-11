@@ -29,6 +29,30 @@ async function getJson<T>(url: string): Promise<T> {
   return data;
 }
 
+type SortKey = "roll" | "mentor";
+
+/** The list as the server sent it (Regd. No order), or grouped by mentor - mentor name A-Z, then Regd. No; students without a mentor last. */
+function sortedBy<T extends { rollNumber: string; mentorUid?: string; mentorName?: string }>(list: T[], key: SortKey, mentorLabel: (s: T) => string): T[] {
+  if (key === "roll") return list;
+  return [...list].sort((a, b) => {
+    if (!a.mentorName !== !b.mentorName) return a.mentorName ? -1 : 1;
+    const byMentor = mentorLabel(a).localeCompare(mentorLabel(b));
+    return byMentor || a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true });
+  });
+}
+
+function SortControl({ value, onChange }: { value: SortKey; onChange: (k: SortKey) => void }) {
+  return (
+    <div>
+      <p className="text-xs text-muted-foreground mb-1">Sort by</p>
+      <div className="flex gap-1.5">
+        <Button size="sm" variant={value === "roll" ? "default" : "outline"} onClick={() => onChange("roll")}>Regd. No</Button>
+        <Button size="sm" variant={value === "mentor" ? "default" : "outline"} onClick={() => onChange("mentor")}>Mentor</Button>
+      </div>
+    </div>
+  );
+}
+
 export default function HodMentoringPage() {
   const [view, setView] = useState<View>("assign");
   const [mentors, setMentors] = useState<MentorOption[]>([]);
@@ -93,6 +117,7 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
   const [students, setStudents] = useState<MenteeSummary[] | null>(null);
   const [search, setSearch] = useState("");
   const [mentorFilter, setMentorFilter] = useState<MentorFilter>("unassigned");
+  const [sortKey, setSortKey] = useState<SortKey>("roll");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [assigning, setAssigning] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -152,19 +177,31 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
 
   const shown = useMemo(() => {
     const q = search.trim().toUpperCase();
-    return (students ?? []).filter((s) => {
+    const list = (students ?? []).filter((s) => {
       if (mentorFilter === "assigned" && !s.mentorUid) return false;
       if (mentorFilter === "unassigned" && s.mentorUid) return false;
       if (q && !s.rollNumber.toUpperCase().includes(q) && !s.name.toUpperCase().includes(q)) return false;
       return true;
     });
-  }, [students, search, mentorFilter]);
+    return sortedBy(list, sortKey, (s) => nameFor("mentoring", { uid: s.mentorUid }, s.mentorName ?? ""));
+  }, [students, search, mentorFilter, sortKey, nameFor]);
 
   const pickable = useMemo(() => shown.filter((s) => !s.mentorUid), [shown]);
   const allTicked = pickable.length > 0 && pickable.every((s) => picked.has(s.id));
   const teachingMentors = mentors.filter((m) => m.teaches);
   const otherMentors = mentors.filter((m) => !m.teaches);
-  const mentorLabel = (m: MentorOption) => `${nameFor("mentoring", { uid: m.uid }, m.name)}${m.isSelf ? " (You)" : ""}${m.otherDepartment && m.department ? ` (${m.department})` : ""} · ${m.menteeCount} mentee${m.menteeCount === 1 ? "" : "s"}`;
+  // Each mentor's mentees in THIS section (the list loaded for it), not their whole-college total.
+  const inSection = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of students ?? []) if (s.mentorUid) counts.set(s.mentorUid, (counts.get(s.mentorUid) ?? 0) + 1);
+    return counts;
+  }, [students]);
+  const mentorLabel = (m: MentorOption) => {
+    const name = `${nameFor("mentoring", { uid: m.uid }, m.name)}${m.isSelf ? " (You)" : ""}${m.otherDepartment && m.department ? ` (${m.department})` : ""}`;
+    if (!students) return name;
+    const n = inSection.get(m.uid) ?? 0;
+    return `${name} · ${n} mentee${n === 1 ? "" : "s"} in this section`;
+  };
 
   function toggle(id: string) {
     setPicked((prev) => {
@@ -292,6 +329,7 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
                 ))}
               </div>
             </div>
+            <SortControl value={sortKey} onChange={setSortKey} />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -358,6 +396,7 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
   const [sectionId, setSectionId] = useState("all");
   const [mentorUid, setMentorUid] = useState("all");
   const [mentorFilter, setMentorFilter] = useState<MentorFilter>("all");
+  const [sortKey, setSortKey] = useState<SortKey>("roll");
   const [search, setSearch] = useState("");
   const [fetched, setFetched] = useState<{ key: string; students: MenteeSummary[] } | null>(null);
   const [sectionsLoaded, setSectionsLoaded] = useState(false);
@@ -408,7 +447,7 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
   const rows = useMemo(() => {
     if (!plan || fetched?.key !== plan.key) return [];
     const needle = q.toUpperCase();
-    return fetched.students.filter((s) => {
+    const list = fetched.students.filter((s) => {
       if (mentorUid !== "all" && s.mentorUid !== mentorUid) return false;
       if (mentorFilter === "assigned" && !s.mentorUid) return false;
       if (mentorFilter === "unassigned" && s.mentorUid) return false;
@@ -416,7 +455,8 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
       if (needle && !s.rollNumber.toUpperCase().includes(needle) && !s.name.toUpperCase().includes(needle)) return false;
       return true;
     });
-  }, [plan, fetched, mentorUid, mentorFilter, yearKey, q]);
+    return sortedBy(list, sortKey, (s) => nameFor("mentoring", { uid: s.mentorUid }, s.mentorName ?? ""));
+  }, [plan, fetched, mentorUid, mentorFilter, yearKey, q, sortKey, nameFor]);
 
   return (
     <div className="space-y-4">
@@ -478,6 +518,7 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
                 ))}
               </div>
             </div>
+            <SortControl value={sortKey} onChange={setSortKey} />
           </div>
         </CardContent>
       </Card>
