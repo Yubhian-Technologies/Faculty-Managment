@@ -61,15 +61,25 @@ export async function findLabClash(
   /** A period handed over (class adjustment / leave substitute teaching their own subject): the giver's slot is not
    *  a second class. */
   handedOverBy?: string,
+  /** The handed-over class's subject name (the same class even when two faculty teach it). */
+  handedOverSubject?: string,
 ): Promise<ConcurrentSlot[]> {
   const col = db.collection("colleges").doc(collegeId);
   const snap = await col.collection("timetableSlots")
     .where("sectionId", "==", slot.sectionId)
     .where("day", "==", slot.day)
     .get();
-  const samePeriod = snap.docs
+  const inPeriod = snap.docs
     .map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string })
-    .filter((s) => s.periodNumber === slot.periodNumber && s.assignmentId !== slot.assignmentId && !(handedOverBy && s.facultyId === handedOverBy));
+    .filter((s) => s.periodNumber === slot.periodNumber && s.assignmentId !== slot.assignmentId);
+  // The class handed over is the giver's subject in this period - and the same subject given by the giver's co-teacher
+  // (a lab two faculty teach together) is that same class, not a second one.
+  // Matched by the giver's id AND by the subject's name: a substitution carries the giver's LOGIN uid while slots carry
+  // the faculty record id, so the id alone can miss it.
+  const givenName = handedOverSubject?.trim().toLowerCase();
+  const isGiven = (s: TimetableSlot) => !!handedOverBy && s.facultyId === handedOverBy || !!givenName && (s.subjectName ?? "").trim().toLowerCase() === givenName;
+  const handedOverSubjects = new Set(inPeriod.filter(isGiven).map((s) => s.subjectId));
+  const samePeriod = inPeriod.filter((s) => !(isGiven(s) || (handedOverSubjects.size > 0 && handedOverSubjects.has(s.subjectId))));
   if (samePeriod.length === 0) return [];
   const live = await activeSlotsOn(db, collegeId, samePeriod, date);
   if (live.length === 0) return [];

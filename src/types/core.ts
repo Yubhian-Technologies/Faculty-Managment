@@ -3285,6 +3285,7 @@ export type NotificationType =
   | "VISITOR_PASS_CANCELLED"
   | "VISITOR_PASS_REVOKED"
   | "VISITOR_PASS_VISITOR"
+  | "SUBJECT_FEEDBACK_OPEN"
   // Monthly Department Report (types/monthlyReport.ts)
   | "MONTHLY_REPORT_SUBMITTED"
   | "MONTHLY_REPORT_REOPENED"
@@ -3477,6 +3478,11 @@ export type AuditAction =
   | "VISITOR_PASS_SCANNED"
   | "VISITOR_PASS_SETTINGS_CHANGED"
   | "STUDENT_PROFILE_DOWNLOADED"
+  // Student feedback on faculty (lib/subjectFeedback)
+  | "SUBJECT_FEEDBACK_OPENED"
+  | "SUBJECT_FEEDBACK_CLOSED"
+  | "SUBJECT_FEEDBACK_EXTENDED"
+  | "SUBJECT_FEEDBACK_QUESTIONS_CHANGED"
   // Recruitment module. CANDIDATE_SHORTLISTED/CANDIDATE_ARRIVED/CANDIDATE_STAGE_ADVANCED/
   // HIRING_DECISION_MADE/DOCUMENTS_VERIFIED/JOINING_LETTER_UPLOADED all log targetId as
   // the CandidateApplication id (not the Candidate id) since that's where this state lives.

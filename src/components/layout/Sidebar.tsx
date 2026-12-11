@@ -32,12 +32,15 @@ import { useWorkContext } from "@/hooks/useWorkContext";
 import { OrgScopeTree } from "./OrgScopeTree";
 import { ROLE_LABELS } from "@/types";
 import { getInitials } from "@/lib/utils";
+import { withHiringGroup } from "./navGroups";
 
 const INTERVIEW_NAV_ITEM: NavItem = {
   label: "My Interviews",
   href: "/panel/interviews",
   iconName: "CalendarDays",
   roles: ["PANEL_MEMBER"],
+  // Its own "Hiring" group (with Demo Session), placed before the person's leave / personal items.
+  section: "Hiring",
 };
 
 // Panel Scoring and Appointment Letters were folded into this tab (see
@@ -112,10 +115,11 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
         href: `/coordinator/${coordinatorBatchId}`,
         iconName: "QrCode",
         roles: [user.role],
+        ...(injected.length === 0 ? { section: "Hiring" } : {}),
       });
     }
     if (injected.length > 0) {
-      navItems = [baseNavItems[0], ...injected, ...baseNavItems.slice(1)];
+      navItems = withHiringGroup(baseNavItems, injected);
     }
   }
 

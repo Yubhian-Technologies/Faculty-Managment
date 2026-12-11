@@ -229,7 +229,7 @@ export async function POST(request: Request) {
     // the whole section and the period would count twice. Refused until the class in-charge divides the section into
     // lab batches; the same lab shared by several faculty is marked once (lib/studentAttendance/labClash.ts).
     if (!labBatch && sectionId) {
-      const clash = await findLabClash(db, session.collegeId, windowCheck.slot, date, adjustedFrom?.fromFacultyId);
+      const clash = await findLabClash(db, session.collegeId, windowCheck.slot, date, adjustedFrom?.fromFacultyId, adjustedFrom?.fromSubjectName);
       if (clash.length > 0) {
         return NextResponse.json({ error: labClashMessage(sectionName, clash, inchargeName), code: "LAB_BATCHES_NEEDED" }, { status: 409 });
       }
