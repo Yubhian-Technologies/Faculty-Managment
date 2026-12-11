@@ -20,7 +20,7 @@ export function StudentsViewTabs<K extends string>({ tabs, value, onChange }: St
           role="tab"
           aria-selected={value === t.key}
           onClick={() => onChange(t.key)}
-          className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+          className={`h-8 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors ${
             value === t.key ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70"
           }`}
         >

@@ -18,6 +18,7 @@ import { toCSV, downloadCSV } from "@/lib/utils/csv";
 import { toDateInputValue } from "@/lib/utils";
 import { STAFF_CATEGORY_LABELS, NON_TECHNICAL_STAFF_DESIGNATION_LABELS } from "@/types/supportingStaff";
 import { FACULTY_STATUS_LABELS } from "@/types/core";
+import { staffEmployeeCategoryLabel } from "@/lib/supportingStaff/employeeCategory";
 import type { SupportingStaffMember, SupportingStaffDesignation } from "@/types";
 
 // Same designation-label resolution the list pages already render in their
@@ -39,6 +40,7 @@ const EXPORT_COLUMNS: { key: string; label: string }[] = [
   { key: "nameAsPerPan", label: "Name (as per PAN)" },
   { key: "nameAsPerAadhar", label: "Name (as per Aadhar)" },
   { key: "staffCategory", label: "Staff Category" },
+  { key: "employeeCategory", label: "Employee Category" },
   { key: "designation", label: "Designation" },
   { key: "department", label: "Department" },
   { key: "status", label: "Status" },
@@ -65,6 +67,7 @@ function buildRow(staff: SupportingStaffMember): Record<string, string> {
     nameAsPerPan: s(staff.nameAsPerPan),
     nameAsPerAadhar: s(staff.nameAsPerAadhar),
     staffCategory: staff.staffCategory ? (STAFF_CATEGORY_LABELS[staff.staffCategory] ?? s(staff.staffCategory)) : "",
+    employeeCategory: staffEmployeeCategoryLabel(staff.employeeCategory) ?? "",
     designation: staff.designation === "OTHER" && staff.otherDesignationTitle
       ? staff.otherDesignationTitle
       : designationLabel(staff.designation),

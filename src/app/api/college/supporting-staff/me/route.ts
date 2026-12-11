@@ -13,6 +13,8 @@ import { normalizeSupportingStaffProfile } from "@/lib/faculty/academicProfileCo
 import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
 import { withLegacyPersonalKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { syncLinkedLoginName } from "@/lib/roles/loginSync";
+import { STAFF_MOBILE_SELF_CHANGE_MESSAGE } from "@/lib/supportingStaff/staffMobile";
+import { normalizeStaffMobile } from "@/lib/supportingStaff/staffLoginIdentity";
 
 // A Supporting Staff member's OWN record - the counterpart of /api/college/faculty/me for the COLLEGE_STAFF login.
 // Their details live on the supportingStaff record (linked by userUid); the login (users/systemUsers) only mirrors
@@ -70,7 +72,16 @@ export async function PATCH(request: Request) {
     const db = getAdminDb();
     const doc = await findOwnRecord(db, session.collegeId, session.uid);
     if (!doc) return NextResponse.json({ error: UNLINKED_MESSAGE, code: "STAFF_RECORD_NOT_LINKED" }, { status: 404 });
-    const current = doc.data() as { profilePhotoUrl?: string; legalName?: string; nameAsPerPan?: string };
+    const current = doc.data() as { profilePhotoUrl?: string; legalName?: string; nameAsPerPan?: string; mobileNo?: unknown };
+
+    // Mobile No is this person's sign-in username (staffMobile.ts) - only the College Office / HOD change it. The
+    // edit form sends it back on every save: the same number (typed any way) is simply not written.
+    if (body.mobileNo !== undefined) {
+      if (normalizeStaffMobile(body.mobileNo) !== normalizeStaffMobile(current.mobileNo)) {
+        return NextResponse.json({ error: STAFF_MOBILE_SELF_CHANGE_MESSAGE, code: "MOBILE_NOT_SELF_EDITABLE" }, { status: 403 });
+      }
+      delete body.mobileNo;
+    }
 
     // Same rules as Add, for the values that change. Date of Joining is never the person's own to send.
     delete (body as { joiningDate?: unknown }).joiningDate;

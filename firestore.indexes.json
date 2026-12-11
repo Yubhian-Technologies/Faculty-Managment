@@ -1243,6 +1243,15 @@
       ]
     },
     {
+      "collectionGroup": "supportingStaff",
+      "fieldPath": "employeeId",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
       "collectionGroup": "users",
       "fieldPath": "employeeId",
       "ttl": false,

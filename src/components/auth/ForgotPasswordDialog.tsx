@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-// Login > Forgot Password: the person types what they sign in with (email, Employee ID or Regd. No); the server
+// Login > Forgot Password: the person types what they sign in with (email, Employee ID, Mobile No or Regd. No); the server
 // (api/auth/forgot-password) emails a reset link - students get it at the email on their student record. The same
 // answer is shown whether or not an account matched.
 
@@ -19,7 +19,7 @@ export function ForgotPasswordDialog({ initial, onClose }: { initial: string; on
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!identifier.trim()) { setError("Enter your email, Employee ID or Regd. No."); return; }
+    if (!identifier.trim()) { setError("Enter your email, Employee ID, Mobile No or Regd. No."); return; }
     setBusy(true); setError("");
     try {
       const res = await fetch("/api/auth/forgot-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identifier: identifier.trim() }) });
@@ -50,7 +50,7 @@ export function ForgotPasswordDialog({ initial, onClose }: { initial: string; on
         ) : (
           <form onSubmit={(e) => void submit(e)} className="space-y-4" noValidate>
             <div className="space-y-2">
-              <Label htmlFor="fp-identifier">Email, Employee ID or Regd. No</Label>
+              <Label htmlFor="fp-identifier">Email, Employee ID, Mobile No or Regd. No</Label>
               <Input id="fp-identifier" value={identifier} autoFocus autoComplete="username" onChange={(e) => setIdentifier(e.target.value)} />
               {error && <p className="text-sm text-destructive">{error}</p>}
             </div>

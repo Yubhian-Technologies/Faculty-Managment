@@ -103,12 +103,13 @@ export default function StudentDashboardPage() {
 
   const student = data?.student;
   const periods = data?.periods ?? [];
-  const firstName = student?.name.trim().split(/\s+/)[0] ?? user?.name?.trim().split(/\s+/)[0];
+  // The student's full name as per SSC (the roster's `name`), not just the first word.
+  const fullName = (student?.name ?? user?.name ?? "").trim().replace(/\s+/g, " ");
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title={firstName ? `Welcome, ${firstName}` : "Student Dashboard"}
+        title={fullName ? `Welcome, ${fullName}` : "Student Dashboard"}
         description={student ? [student.rollNumber, data?.className].filter(Boolean).join(" · ") : "Student Portal"}
       />
 

@@ -228,9 +228,10 @@ export function buildFacultyTimetablePdfHtml(opts: FacultyTimetablePdfOptions): 
     th.cell > .fx { min-height: 30px; }
     .head-label { font-size: 8.5pt; font-weight: 700; }
 
-    .col-day { width: 18mm; }
-    th.day-cell { font-weight: 700; font-size: 8.5pt; }
-    th.day-cell > .fx { min-height: 36px; padding-left: 5px; }
+    /* Same width the period columns are worked out from (DAY_MM), wide enough for "Wednesday" on one line. */
+    .col-day { width: 24mm; }
+    th.day-cell { font-weight: 700; font-size: 8.5pt; white-space: nowrap; overflow-wrap: normal; }
+    th.day-cell > .fx { min-height: 36px; padding: 2px 3px 2px 5px; }
 
     .empty-dash { color: #999; font-weight: 700; font-size: 10pt; }
     .slot { text-align: center; }

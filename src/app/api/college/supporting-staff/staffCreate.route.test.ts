@@ -34,7 +34,7 @@ const C = "colleges/c1";
 const body = (over: Record<string, unknown> = {}) => ({
   employeeId: "S-100", collegeEmail: "clerk@vit.edu", password: "longenough1", mobileNo: "9999999999", legalName: "A Clerk",
   gender: "MALE", dateOfBirth: "1990-01-01", aadharNo: "123412341234", panNo: "ABCDE1234F",
-  staffCategory: "NON_TECHNICAL", designation: "CLERK", highestQualification: "B.Com", joiningDate: "2024-06-01", ...over,
+  staffCategory: "NON_TECHNICAL", employeeCategory: "REGULAR", designation: "CLERK", highestQualification: "B.Com", joiningDate: "2024-06-01", ...over,
 });
 const post = (b: unknown) => POST(new Request("http://localhost/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }));
 
@@ -94,7 +94,7 @@ describe("POST /supporting-staff", () => {
   });
 
   it("required fields and role gates still apply", async () => {
-    expect((await post(body({ employeeId: "" }))).status).toBe(400);
+    expect((await post(body({ mobileNo: "" }))).status).toBe(400);
     expect((await post(body({ panNo: "" }))).status).toBe(400);
     h.session = { collegeId: "c1", uid: "x", role: "PANEL_MEMBER" };
     expect((await post(body())).status).toBe(401);
@@ -112,10 +112,20 @@ describe("POST /supporting-staff", () => {
     ["meaning: born in the future", { dateOfBirth: "2999-01-01" }],
     ["cross-field: under 18 on joining", { dateOfBirth: "2010-01-01" }],
     ["unknown staff category", { staffCategory: "OTHER" }],
+    ["missing employee category", { employeeCategory: undefined }],
+    ["blank employee category", { employeeCategory: "" }],
+    ["unknown employee category", { employeeCategory: "CONTRACT" }],
   ])("refuses bad input before any login is created (%s)", async (_name, over) => {
     expect((await post(body(over))).status).toBe(400);
     expect(h.auth.users.size).toBe(0);
     expect(staffDocs()).toHaveLength(0);
+  });
+
+  it.each(["REGULAR", "VOUCHER"])("stores the Employee Category (%s)", async (employeeCategory) => {
+    const res = await post(body({ employeeCategory }));
+    expect(res.status).toBe(201);
+    const { id } = await res.json();
+    expect(h.db.get(`${C}/supportingStaff/${id}`)).toMatchObject({ employeeCategory });
   });
 
   it("normalizes input before saving", async () => {
@@ -148,6 +158,26 @@ describe("PATCH /supporting-staff/[id]", () => {
     const res = await patch({ panNo: "OLD", mobileNo: "123", dateOfBirth: "1990-01-01", joiningDate: "2020-06-01", highestQualification: "B.Com" });
     expect(res.status).toBe(200);
     expect(h.db.get(`${C}/supportingStaff/s1`)).toMatchObject({ highestQualification: "B.Com", mobileNo: "123" });
+  });
+
+  it("sets the Employee Category on an older record that has none, and changes it later", async () => {
+    expect((await patch({ employeeCategory: "VOUCHER" })).status).toBe(200);
+    expect(h.db.get(`${C}/supportingStaff/s1`)).toMatchObject({ employeeCategory: "VOUCHER" });
+    expect((await patch({ employeeCategory: "REGULAR" })).status).toBe(200);
+    expect(h.db.get(`${C}/supportingStaff/s1`)).toMatchObject({ employeeCategory: "REGULAR" });
+  });
+
+  it("refuses an unknown or blanked Employee Category and keeps the stored one", async () => {
+    h.db.docs.set(`${C}/supportingStaff/s1`, { ...old, employeeCategory: "REGULAR" });
+    expect((await patch({ employeeCategory: "CONTRACT" })).status).toBe(400);
+    expect((await patch({ employeeCategory: "" })).status).toBe(400);
+    expect(h.db.get(`${C}/supportingStaff/s1`)).toMatchObject({ employeeCategory: "REGULAR" });
+  });
+
+  it("an edit that never mentions the category leaves it alone", async () => {
+    h.db.docs.set(`${C}/supportingStaff/s1`, { ...old, employeeCategory: "VOUCHER" });
+    expect((await patch({ highestQualification: "B.Com" })).status).toBe(200);
+    expect(h.db.get(`${C}/supportingStaff/s1`)).toMatchObject({ employeeCategory: "VOUCHER", highestQualification: "B.Com" });
   });
 
   it("cleans a changed value before saving", async () => {

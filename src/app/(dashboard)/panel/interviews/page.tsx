@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { QrCode } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { InterviewFeedbackList } from "@/components/hiring/InterviewFeedbackList";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -41,7 +42,7 @@ export default function PanelInterviewsPage() {
   const user = useAuthStore((s) => s.user);
   const [batches, setBatches] = useState<BatchRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [scope, setScope] = useState<"active" | "past">("active");
+  const [scope, setScope] = useState<"active" | "past" | "feedback">("active");
 
   useEffect(() => {
     const url =
@@ -147,9 +148,12 @@ export default function PanelInterviewsPage() {
         <Button size="sm" variant={scope === "past" ? "default" : "outline"} onClick={() => setScope("past")}>
           Past
         </Button>
+        <Button size="sm" variant={scope === "feedback" ? "default" : "outline"} onClick={() => setScope("feedback")}>
+          My Feedback
+        </Button>
       </div>
 
-      <DataTable
+      {scope === "feedback" ? <InterviewFeedbackList /> : <DataTable
         data={scopedBatches}
         columns={columns}
         isLoading={isLoading}
@@ -163,7 +167,7 @@ export default function PanelInterviewsPage() {
             : "You will be added to interview panels by the HOD"
         }
         csvFilename="panel-interviews"
-      />
+      />}
     </div>
   );
 }

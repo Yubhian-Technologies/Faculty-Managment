@@ -23,6 +23,11 @@ describe("identity save body", () => {
     expect(supportingStaffIdentityPatchBody({ ...base, form: { ...form, department: "Library" }, departmentMode: "library" })).toMatchObject({ department: "Library" });
     expect(supportingStaffIdentityPatchBody({ ...base, form: { ...form, department: "" }, departmentMode: "select" })).toHaveProperty("department", "");   // 'centrally managed'
   });
+  it("Employee Category: sent when chosen, left out when blank so an older record without one is never blanked", () => {
+    expect(supportingStaffIdentityPatchBody({ ...base, form: { ...form, employeeCategory: "VOUCHER" }, departmentMode: "select" })).toHaveProperty("employeeCategory", "VOUCHER");
+    expect(supportingStaffIdentityPatchBody({ ...base, form: { ...form, employeeCategory: "" }, departmentMode: "select" })).not.toHaveProperty("employeeCategory");
+    expect(supportingStaffIdentityPatchBody({ ...base, departmentMode: "select" })).not.toHaveProperty("employeeCategory");
+  });
   it("blank extra phones are dropped, filled ones kept with their label", () => {
     const b = supportingStaffIdentityPatchBody({ ...base, extraPhones: [{ label: "W", number: " 98 " }, { label: "", number: "  " }], departmentMode: "select" });
     expect(b.additionalPhoneNumbers).toEqual([{ label: "W", number: " 98 " }]);
