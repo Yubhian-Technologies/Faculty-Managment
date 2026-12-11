@@ -28,7 +28,7 @@ import { sectionIsOfCore, sectionMatchesPick } from "@/lib/departments/sectionDe
 import { departmentsOfferingCourse } from "@/components/students/RosterFieldInputs";
 import { yearSemesterLabelIn, semesterInYearLabel } from "@/lib/academic/format";
 import { formatDate } from "@/lib/utils";
-import { mainDepartmentName, mainDepartmentCode } from "@/lib/departments/mainDepartment";
+import { mainDepartmentName } from "@/lib/departments/mainDepartment";
 
 // One section's current-semester timetable, as GET /api/college/timetable-slots/export-all
 // returns it - everything buildSectionTimetablePdfHtml/buildSectionTimetableXlsxBuffer need,
@@ -231,7 +231,6 @@ export default function PrincipalTimetablePage() {
       logoUrl: collegeInfo?.logoUrl,
       departmentName: entry.departmentName,
       headingDepartmentName: mainDepartmentName(departments, entry.departmentName),
-      headingDepartmentCode: mainDepartmentCode(departments, entry.departmentName),
       courseName: entry.courseName,
       academicYear: entry.slots[0]?.academicYear,
       semesterLabel: entry.currentSemester != null ? `Sem ${yearSemesterLabelIn(entry.year, inYear, entry.currentSemester)}` : undefined,
