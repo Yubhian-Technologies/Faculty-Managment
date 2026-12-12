@@ -152,6 +152,24 @@ export const semesterCloseSweep = onSchedule(
   }
 );
 
+// Counselling periods: brings every section's Counselling slots in line with the students' counsellors - see
+// src/app/api/cron/counselling-sync/route.ts. Daily at 02:00 IST; idempotent; does nothing for a college that
+// has not switched Counselling periods on (COUNSELLING_PERIOD_COLLEGES).
+export const counsellingSyncSweep = onSchedule(
+  { schedule: "every day 02:00", timeZone: "Asia/Kolkata", secrets: [cronSecret], retryCount: 2 },
+  async () => {
+    const url = appUrl.value();
+    if (!url) throw new Error("APP_URL is not configured");
+    const res = await fetch(`${url}/api/cron/counselling-sync`, { method: "POST", headers: { Authorization: `Bearer ${cronSecret.value()}` } });
+    const body = await res.text();
+    if (!res.ok) {
+      logger.error(`counselling-sync sweep failed: ${res.status} ${body}`);
+      throw new Error(`counselling-sync sweep failed: ${res.status}`);
+    }
+    logger.info("counselling-sync sweep ok", { body });
+  }
+);
+
 // Automatic WhatsApp messages to parents (Treeex) - see src/app/api/cron/whatsapp/route.ts. Each college's College
 // Admin sets the time of each message (Settings > WhatsApp Messages to Parents); this tick sends whatever is due,
 // once a day per message (a fixed Idempotency-Key per college + message + day, so a retried tick never sends twice),
