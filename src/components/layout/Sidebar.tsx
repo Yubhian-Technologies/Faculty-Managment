@@ -26,6 +26,7 @@ import { sidebarNavGroups } from "./navGroups";
 import { useCustomNav } from "@/hooks/useCustomNav";
 import { useDayScholar } from "@/hooks/useDayScholar";
 import { useMovieShowsAccess } from "@/hooks/useMovieShowsAccess";
+import { useHostelRepAccess } from "@/hooks/useHostelRepAccess";
 import { WorkContextSwitcher } from "./WorkContextSwitcher";
 import { readOnlyNavItems } from "./readOnlyNav";
 import { LocationDeptSwitcher } from "./LocationDeptSwitcher";
@@ -72,6 +73,7 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
   const { apply: applyCustomNav } = useCustomNav();
   const { eligible: isDayScholar } = useDayScholar();
   const { eligible: hostelStudent } = useMovieShowsAccess();
+  const { isRep: hostelRep } = useHostelRepAccess();
   const collapsed = useUIStore((s) => s.sidebarCollapsed);
   const setCollapsed = useUIStore((s) => s.setSidebarCollapsed);
 
@@ -88,6 +90,7 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
     .filter((item) => !hideSubDepartmentsLink || item.href !== "/hod/settings/sub-departments")
     .filter((item) => isDayScholar || item.href !== "/student/gate-pass") // hostellers never see Gate Pass
     .filter((item) => hostelStudent || item.href !== "/student/shows") // day scholars never see Movie Shows
+    .filter((item) => hostelRep || item.href !== "/student/hostel-rep")
     .filter((item) => hasSupportingStaffSplit(collegeType) || item.href !== "/hod/settings/designations");
 
   // Inject dynamic nav items based on panel assignments (any role can be a panel member)

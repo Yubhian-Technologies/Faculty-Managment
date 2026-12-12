@@ -68,6 +68,11 @@ export type UserRole =
   // Scholarship Cell - marks Category A students FR / NFR (fee reimbursement) and records the government money
   // received (lib/fees). LOCATION-scoped like ACCOUNTS: one login per location, picks the college on each screen.
   | "SCHOLARSHIP_CELL"
+  // Hostel (lib/hostel): the Deputy Chief Warden (one per location) appoints Wardens and picks Hostel Representatives; a Warden looks after
+  // the blocks assigned to them. Both LOCATION-scoped (hostel blocks belong to the location, shared by its colleges). The college AO is the
+  // existing college-level HOSTEL login.
+  | "DEPUTY_CHIEF_WARDEN"
+  | "WARDEN"
   | "COLLEGE_ACCOUNTS"
   | "PANEL_MEMBER"
   | "ACCOUNTS"
@@ -107,6 +112,8 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   THEATRE_ADMIN: "Theatre Admin",
   VISITOR_PASS_ADMIN: "Visitor Pass Admin",
   SCHOLARSHIP_CELL: "Scholarship Cell",
+  DEPUTY_CHIEF_WARDEN: "Deputy Chief Warden",
+  WARDEN: "Warden",
   COLLEGE_ACCOUNTS: "College Accounts",
   PANEL_MEMBER: "Faculty",
   ACCOUNTS: "Accounts",
@@ -162,6 +169,8 @@ export const ROLE_DASHBOARD_PATHS: Record<UserRole, string> = {
   THEATRE_ADMIN: "/theatre-admin",
   VISITOR_PASS_ADMIN: "/visitor-desk",
   SCHOLARSHIP_CELL: "/scholarship",
+  DEPUTY_CHIEF_WARDEN: "/deputy-chief-warden",
+  WARDEN: "/warden",
   COLLEGE_ACCOUNTS: "/college-accounts",
   PANEL_MEMBER: "/panel",
   ACCOUNTS: "/accounts",
@@ -212,6 +221,8 @@ export const ROLE_LEVEL: Record<UserRole, 0 | 1 | 2 | 3 | 4 | 5 | 6> = {
   THEATRE_ADMIN: 4,
   VISITOR_PASS_ADMIN: 2,
   SCHOLARSHIP_CELL: 2,
+  DEPUTY_CHIEF_WARDEN: 2,
+  WARDEN: 3,
   COLLEGE_ACCOUNTS: 4,
   PANEL_MEMBER: 5,
   STUDENT: 6,
@@ -246,6 +257,8 @@ export const ROLE_SCOPE: Record<UserRole, RoleScope> = {
   LOCATION_DEPT_HEAD: "LOCATION",
   ACCOUNTS: "LOCATION",
   SCHOLARSHIP_CELL: "LOCATION",
+  DEPUTY_CHIEF_WARDEN: "LOCATION",
+  WARDEN: "LOCATION",
   PRINCIPAL: "COLLEGE",
   VICE_PRINCIPAL: "COLLEGE",
   COLLEGE_ADMIN: "COLLEGE",
