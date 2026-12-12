@@ -34,12 +34,12 @@ export async function GET(request: Request) {
       const at = student.mentorAssignedAt as { toMillis?: () => number } | undefined;
       return NextResponse.json({
         student: { name: student.name, rollNumber: student.rollNumber ?? "" },
-        mentor: student.mentorUid ? { name: student.mentorName ?? "Your mentor", assignedAt: at?.toMillis?.() ?? null } : null,
+        mentor: student.mentorUid ? { name: student.mentorName ?? "Your counsellor", assignedAt: at?.toMillis?.() ?? null } : null,
       });
     }
     const answer = await readOnlyRecordPart(db, session.collegeId, student, part, searchParams, { self: true });
     return answer ?? NextResponse.json({ error: "part must be mentor, record, semesters, sheet or entries" }, { status: 400 });
   } catch (err) {
-    return mentoringErrorResponse(err, "[student/me/mentoring GET]");
+    return mentoringErrorResponse(err, "[student/me/counselling GET]");
   }
 }

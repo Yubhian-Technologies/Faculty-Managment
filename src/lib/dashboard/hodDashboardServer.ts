@@ -9,7 +9,7 @@ import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { whereIn } from "@/lib/firestore/inQuery";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { nowInIndia } from "@/lib/leave/dayCounter";
-import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
+import { approvedLeaveForDay, sessionsOfDay } from "@/lib/dashboard/dashboardReads";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
 import { isWorkingDayForRole } from "@/lib/attendance/workingDays";
@@ -158,8 +158,8 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
       : facultyDepts!.length ? whereIn(collegeRef.collection("facultyMembers"), "department", facultyDepts!).get() : Promise.resolve(null),
     college ? Promise.resolve([] as FirebaseFirestore.QuerySnapshot[])
       : Promise.all(chunk([...sectionIds], 30).map((ids) => collegeRef.collection("teachingAssignments").where("sectionId", "in", ids).select("facultyId", "isPast").get())),
-    collegeRef.collection("studentAttendance").where("date", "==", today).where("status", "==", "SUBMITTED").get(),
-    REQUESTS_COL(collegeId, db).where("status", "==", "APPROVED").get(),
+    sessionsOfDay(db, collegeId, today, college ? null : [...sectionIds]),
+    approvedLeaveForDay(db, collegeId, today, college ? null : (facultyDepts ?? [])),
     college ? collegeRef.collection("departments").select("hodUid", "name", "code").get() : Promise.resolve(null),
   ]);
   const departmentCodes: Record<string, string> = Object.fromEntries((deptSnap?.docs ?? [])

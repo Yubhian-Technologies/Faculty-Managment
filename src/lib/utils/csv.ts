@@ -31,12 +31,12 @@ export async function parseExcelFileWithRowNumbers(file: File, endpoint = "/api/
 }
 
 // Every non-empty sheet of a workbook, by name (one section per sheet in an attendance register).
-export async function parseExcelWorkbook(file: File): Promise<{ name: string; rows: string[][] }[]> {
+export async function parseExcelWorkbook(file: File): Promise<{ name: string; rows: string[][]; rowNumbers?: number[] }[]> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("allSheets", "1");
   const res = await fetch("/api/college/parse-excel", { method: "POST", body: formData });
-  const json = await res.json() as { sheets?: { name: string; rows: string[][] }[]; error?: string };
+  const json = await res.json() as { sheets?: { name: string; rows: string[][]; rowNumbers?: number[] }[]; error?: string };
   if (!res.ok) throw new Error(json.error ?? "Unable to parse Excel file");
   return json.sheets ?? [];
 }

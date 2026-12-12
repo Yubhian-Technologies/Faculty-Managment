@@ -8,7 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Shuffle, Pencil, ArrowRightLeft, CalendarCheck, Search, Filter, Users, Download } from "lucide-react";
 import { ExportStudentsDialog } from "@/components/students/ExportStudentsDialog";
 import Link from "next/link";
-import { PageHeader } from "@/components/shared/PageHeader";
+import { StudentsPageHeader } from "@/components/students/StudentsPageHeader";
 import type { Column } from "@/components/shared/DataTable";
 import { Pagination } from "@/components/shared/Pagination";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -1220,7 +1220,7 @@ function HodStudentsContent() {
     // From the overview (the same figures as the HOD dashboard): today's mark, semester %, mentor, mobile.
     { key: "today", header: "Today", excludeFromCsv: true, render: (r) => <TodayMark t={overviewRows?.[r.id]?.t} /> },
     { key: "attendancePct", header: "Attendance", excludeFromCsv: true, render: (r) => <PctCell p={overviewRows?.[r.id]?.p} /> },
-    { key: "mentor", header: "Mentor", hideOnMobile: true, excludeFromCsv: true, render: (r) => !overviewRows ? <span className="text-muted-foreground/40">-</span> : overviewRows[r.id]?.m ? <span className="text-sm">{overviewRows[r.id]!.m}</span> : <Missing>Not assigned</Missing> },
+    { key: "mentor", header: "Counsellor", hideOnMobile: true, excludeFromCsv: true, render: (r) => !overviewRows ? <span className="text-muted-foreground/40">-</span> : overviewRows[r.id]?.m ? <span className="text-sm">{overviewRows[r.id]!.m}</span> : <Missing>Not assigned</Missing> },
     { key: "mobile", header: "Mobile", hideOnMobile: true, excludeFromCsv: true, render: (r) => !overviewRows ? <span className="text-muted-foreground/40">-</span> : overviewRows[r.id]?.mob ? <span className="text-sm tabular-nums">{overviewRows[r.id]!.mob}</span> : <Missing>Missing</Missing> },
     {
       key: "status",
@@ -1287,18 +1287,21 @@ function HodStudentsContent() {
   // Same header - title, description and tab strip - for both views, so
   // switching tabs moves and resizes nothing; only the active pill changes.
   const studentsHeader = (
-    <PageHeader
-      title="Students"
+    <StudentsPageHeader
       description="View and manage the student records of your department and its associated branches."
+      tabs={<StudentsViewTabs tabs={HOD_VIEWS} value={view} onChange={changeView} />}
+      links={
+        <>
+          <Button variant="outline" size="sm" asChild><Link href="/hod/students/batches">Lab Batches</Link></Button>
+          <Button variant="outline" size="sm" asChild><Link href="/hod/semester-promotion">Semester Promotion</Link></Button>
+          <Button variant="outline" size="sm" asChild><Link href="/hod/detained-students">Detained &amp; Discontinued</Link></Button>
+        </>
+      }
       actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <StudentsViewTabs tabs={HOD_VIEWS} value={view} onChange={changeView} />
-          <Button variant="outline" asChild><Link href="/hod/students/batches">Lab Batches</Link></Button>
-          <Button variant="outline" asChild><Link href="/hod/semester-promotion">Semester Promotion</Link></Button>
-          <Button variant="outline" asChild><Link href="/hod/detained-students">Detained &amp; Discontinued</Link></Button>
-          <Button variant="outline" onClick={() => setExportOpen(true)}><Download className="mr-2 h-4 w-4" />Export</Button>
+        <>
+          <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}><Download className="mr-2 h-4 w-4" />Export</Button>
           <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="hod" departments={exportDepartments} courses={exportCourses} />
-        </div>
+        </>
       }
     />
   );

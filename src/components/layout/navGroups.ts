@@ -27,3 +27,10 @@ export function sidebarNavGroups(items: NavItem[]): NavGroup[] {
   if (groups[0]?.title && roleNames.has(groups[0].title)) groups[0] = { ...groups[0], title: null };
   return groups;
 }
+
+/** Puts the person's own hiring items (My Interviews, Demo Session - the first carries section "Hiring") as their
+ *  own group just before the leave / personal groups (or at the end), never under Dashboard. */
+export function withHiringGroup(items: NavItem[], hiring: NavItem[]): NavItem[] {
+  const at = items.findIndex((it, i) => i > 0 && (it.section === "My Leave & Attendance" || it.section === "Personal"));
+  return at === -1 ? [...items, ...hiring] : [...items.slice(0, at), ...hiring, ...items.slice(at)];
+}

@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Avatar } from "@/components/shared/Avatar";
 import { toast } from "@/hooks/useToast";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { staffEmployeeCategoryLabel } from "@/lib/supportingStaff/employeeCategory";
 import { exportSupportingStaffCsv } from "@/lib/supportingStaff/exportCsv";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, FACULTY_STATUS_LABELS } from "@/types";
 import type { SupportingStaffMember, SupportingStaffDesignation, FacultyStatus } from "@/types";
@@ -94,9 +95,12 @@ export default function LibraryStaffPage() {
       key: "designation",
       header: "Role",
       render: (row) => (
-        <p className="text-sm font-medium">
-          {row.designation === "OTHER" && row.otherDesignationTitle ? row.otherDesignationTitle : designationLabel(row.designation)}
-        </p>
+        <div className="space-y-0.5">
+          <p className="text-sm font-medium">
+            {row.designation === "OTHER" && row.otherDesignationTitle ? row.otherDesignationTitle : designationLabel(row.designation)}
+          </p>
+          {row.employeeCategory && <p className="text-xs text-muted-foreground">{staffEmployeeCategoryLabel(row.employeeCategory)}</p>}
+        </div>
       ),
     },
     {

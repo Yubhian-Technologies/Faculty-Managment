@@ -30,12 +30,15 @@ import { readOnlyNavItems } from "./readOnlyNav";
 import { LocationDeptSwitcher } from "./LocationDeptSwitcher";
 import { useWorkContext } from "@/hooks/useWorkContext";
 import { ROLE_LABELS } from "@/types";
+import { withHiringGroup } from "./navGroups";
 
 const INTERVIEW_NAV_ITEM: NavItem = {
   label: "My Interviews",
   href: "/panel/interviews",
   iconName: "CalendarDays",
   roles: ["PANEL_MEMBER"],
+  // Its own "Hiring" group (with Demo Session), placed before the person's leave / personal items.
+  section: "Hiring",
 };
 
 // See Sidebar.tsx - same badge, mirrored here for the mobile drawer.
@@ -116,10 +119,11 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
         href: `/coordinator/${coordinatorBatchId}`,
         iconName: "QrCode",
         roles: [user.role],
+        ...(injected.length === 0 ? { section: "Hiring" } : {}),
       });
     }
     if (injected.length > 0) {
-      navItems = [baseNavItems[0], ...injected, ...baseNavItems.slice(1)];
+      navItems = withHiringGroup(baseNavItems, injected);
     }
   }
 

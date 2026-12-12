@@ -28,6 +28,6 @@ export async function GET() {
       .sort(compareStudentsForList);
     return NextResponse.json({ students: students.map(toMenteeSummary) });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/my-mentees GET]");
+    return mentoringErrorResponse(err, "[college/counselling/my-counselees GET]");
   }
 }

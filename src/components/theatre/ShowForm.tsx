@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
+import { ImageCropDialog } from "@/components/theatre/ImageCropDialog";
 import { api, toIstLocalInput } from "@/lib/theatre/client";
 import { DEFAULT_THEATRE, noSuchSeatMessage, parseIstLocal, parseSeatList, rowSeatCounts, unknownSeats } from "@/lib/theatre/rules";
 import type { TheatreShow } from "@/types/theatre";
@@ -65,6 +66,8 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
   const [max, setMax] = useState(String(show?.maxSeatsPerStudent ?? 1));
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  // The picture the admin just chose, waiting to be framed before it is uploaded.
+  const [toCrop, setToCrop] = useState<File | null>(null);
 
   async function upload(file: File) {
     setUploading(true);
@@ -147,7 +150,7 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
         <div className="flex items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {posterUrl && <img src={posterUrl} alt="Poster" className="h-24 w-16 rounded object-cover" />}
-          <Input id="poster" type="file" accept="image/png,image/jpeg" disabled={uploading} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+          <Input id="poster" type="file" accept="image/png,image/jpeg" disabled={uploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) setToCrop(f); e.target.value = ""; }} />
         </div>
         <p className="text-xs text-muted-foreground">PNG or JPEG, 10 MB or smaller. Students see it on the show card.</p>
       </div>
@@ -224,6 +227,7 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
       {locked && <p className="text-xs text-muted-foreground md:col-span-2">Seats are already booked. Only the movie name, poster, seats per student and blocked seats can change.</p>}
       <div className="md:col-span-2">
         <Button onClick={save} disabled={busy || uploading}>{show ? "Save Changes" : "Create Show"}</Button>
+        <ImageCropDialog file={toCrop} aspect={7 / 8} outWidth={800} title="Crop the Poster" onCancel={() => setToCrop(null)} onDone={(f) => { setToCrop(null); upload(f); }} />
       </div>
     </div>
   );

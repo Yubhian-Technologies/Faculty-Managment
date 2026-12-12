@@ -16,6 +16,17 @@ export const STAFF_CATEGORY_LABELS: Record<SupportingStaffCategory, string> = {
   TECHNICAL: "Technical Staff",
 };
 
+// SupportingStaffMember.employeeCategory - how the person is engaged. Exactly these two values are accepted anywhere
+// it is set (Add, Edit, bulk import): no catalog, no free text. Separate from the older, no-longer-collected
+// `employmentType` below, and from FacultyMember's own (longer) EmployeeCategory list in core.ts.
+export type StaffEmployeeCategory = "REGULAR" | "VOUCHER";
+export const STAFF_EMPLOYEE_CATEGORY_LABELS: Record<StaffEmployeeCategory, string> = {
+  REGULAR: "Regular",
+  VOUCHER: "Voucher",
+};
+export const STAFF_EMPLOYEE_CATEGORY_VALUES = Object.keys(STAFF_EMPLOYEE_CATEGORY_LABELS) as [StaffEmployeeCategory, ...StaffEmployeeCategory[]];
+export const STAFF_EMPLOYEE_CATEGORY_ERROR_MESSAGE = `Employee Category must be one of ${Object.values(STAFF_EMPLOYEE_CATEGORY_LABELS).join(", ")}`;
+
 // Free text, not a closed enum - see src/lib/designations/config.ts for the
 // per-college-type lists. The original fixed codes below are what
 // Engineering/Pharmacy/Dental colleges use and what every pre-existing
@@ -105,6 +116,9 @@ export interface SupportingStaffMember {
   // never taken from client input.
   totalYearsOfExperience: number;
   joiningDate: Timestamp;
+  // Regular | Voucher. Required on Add; records created before it existed have none until someone sets it on Edit.
+  // Office-managed: the staff member can't change it themselves (SELF_LOCKED_STAFF_FIELDS).
+  employeeCategory?: StaffEmployeeCategory;
   // Optional - no longer collected via Add/Edit or CSV import (the college's
   // own Employee Category catalog was retired; only Designation remains).
   employmentType?: EmploymentType; // reused from core.ts

@@ -140,7 +140,7 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
       return [i + 1, s.r || "-", s.n, sectionText(s) || "Unassigned", s.t === "P" ? "Present" : s.t === "A" ? "Absent" : s.t === "OD" ? "On duty" : "Not yet",
         s.p == null ? "-" : `${s.p.toFixed(1)}%`, s.m ?? "Not assigned", s.mob || "Missing"];
     });
-    const spec = { title: `Students - ${label}`, subtitle: `${rows.length} student${rows.length === 1 ? "" : "s"}`, headers: ["S.No", "Regd. No", "Name", "Section", "Today", "Attendance", "Mentor", "Mobile"], rows };
+    const spec = { title: `Students - ${label}`, subtitle: `${rows.length} student${rows.length === 1 ? "" : "s"}`, headers: ["S.No", "Regd. No", "Name", "Section", "Today", "Attendance", "Counsellor", "Mobile"], rows };
     const name = `Students_${label.replace(/[^A-Za-z0-9]+/g, "_")}`;
     await (kind === "xlsx" ? downloadTableXlsx(spec, name) : downloadTablePdf(spec, name));
   }
@@ -190,7 +190,7 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
                 <span>&lt;{SHORT}<b className={cn("block text-sm tabular-nums", s.below ? "text-red-600" : "text-foreground")}>{s.below} <i className="text-[10px] font-normal not-italic">({pctOf(s.below, s.strength)})</i></b></span>
                 <span>&lt;{CRITICAL}<b className={cn("block text-sm tabular-nums", s.below65 ? "text-red-600" : "text-foreground")}>{s.below65} <i className="text-[10px] font-normal not-italic">({pctOf(s.below65, s.strength)})</i></b></span>
               </span>
-              <span className="text-[11px] text-muted-foreground">{s.incharge ? `Class in-charge: ${s.incharge}` : "No class in-charge set"} · Mentors allocated for {s.mentored} of {s.strength}</span>
+              <span className="text-[11px] text-muted-foreground">{s.incharge ? `Class in-charge: ${s.incharge}` : "No class in-charge set"} · Counsellors allocated for {s.mentored} of {s.strength}</span>
             </button>
             );
           })}
@@ -201,7 +201,7 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
         <div className="overflow-hidden rounded-lg border">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-muted/50"><tr>{["Regd. No", "Name", "Section", "Today", "Attendance", "Mentor", "Mobile"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-3 text-left font-medium text-muted-foreground">{h}</th>)}</tr></thead>
+              <thead className="bg-muted/50"><tr>{["Regd. No", "Name", "Section", "Today", "Attendance", "Counsellor", "Mobile"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-3 text-left font-medium text-muted-foreground">{h}</th>)}</tr></thead>
               <tbody className="divide-y">
                 {focused.length === 0 ? (
                   <tr><td colSpan={8} className="px-4 py-6 text-center text-muted-foreground">No students match this filter.</td></tr>
@@ -278,7 +278,7 @@ export function StudentQuickPanel({ studentId, info, onClose, onOpenProfile, onO
             </div>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
               {info.t !== undefined && <><dt className="text-muted-foreground">Today</dt><dd>{info.t === "P" ? "Present" : info.t === "A" ? "Absent in every period so far" : info.t === "OD" ? "On duty" : "Not marked yet"}</dd></>}
-              <dt className="text-muted-foreground">Mentor</dt><dd>{info.m ?? "Not assigned"}</dd>
+              <dt className="text-muted-foreground">Counsellor</dt><dd>{info.m ?? "Not assigned"}</dd>
               <dt className="text-muted-foreground">Mobile</dt><dd className="tabular-nums">{info.mob || "Missing"}</dd>
             </dl>
             <div>

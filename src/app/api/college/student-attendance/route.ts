@@ -228,13 +228,16 @@ export async function POST(request: Request) {
     // Another lab of this section in the same period while this period has no lab batch: every faculty would mark
     // the whole section and the period would count twice. Refused until the class in-charge divides the section into
     // lab batches; the same lab shared by several faculty is marked once (lib/studentAttendance/labClash.ts).
-    if (!labBatch && sectionId) {
-      const clash = await findLabClash(db, session.collegeId, windowCheck.slot, date, adjustedFrom?.fromFacultyId);
+    // A Counselling period: every counsellor of the section marks their OWN students in the same period, so neither the
+    // lab-clash nor the shared-class rules apply (lib/counselling).
+    const counsellorUid = assignment.counselling === true && assignment.counsellorUid ? assignment.counsellorUid : undefined;
+    if (!labBatch && sectionId && !counsellorUid) {
+      const clash = await findLabClash(db, session.collegeId, windowCheck.slot, date, adjustedFrom?.fromFacultyId, adjustedFrom?.fromSubjectName);
       if (clash.length > 0) {
         return NextResponse.json({ error: labClashMessage(sectionName, clash, inchargeName), code: "LAB_BATCHES_NEEDED" }, { status: 409 });
       }
     }
-    if (sectionId) {
+    if (sectionId && !counsellorUid) {
       const opened = await collegeRef.collection("studentAttendance")
         .where("sectionId", "==", sectionId).where("date", "==", date).where("periodNumber", "==", windowCheck.slot.periodNumber)
         .select("assignmentId", "subjectId", "labBatch", "facultyName", "subjectName").limit(10).get();
@@ -259,7 +262,7 @@ export async function POST(request: Request) {
     // Roster, academic year and the on-duty day are independent reads: fetched
     // together (the roster is the long pole, the other two ride along for free).
     const [rosterDocs, academicYear, onDutyDay] = await Promise.all([
-      fetchSectionStudentsCached(collegeRef, { department, sectionName, year, courseId, labBatch }),
+      fetchSectionStudentsCached(collegeRef, { department, sectionName, year, courseId, labBatch, ...(counsellorUid ? { counsellorUid } : {}) }),
       resolveAcademicYearForDate(db, session.collegeId, date, now),
       loadOnDutyDay(db, session.collegeId, date),
     ]);
@@ -274,7 +277,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: NO_ENROLLED_MESSAGE, code: "NO_ENROLLED_STUDENTS" }, { status: 400 });
     }
     if (students.length === 0) {
-      return NextResponse.json({ error: "No students are on this class's roster (check the section and, for a lab, the lab batch). Contact your HOD." }, { status: 400 });
+      return NextResponse.json({ error: counsellorUid
+        ? "None of your Counselling students are in this section now. Ask your HOD to check the counsellor assignments."
+        : "No students are on this class's roster (check the section and, for a lab, the lab batch). Contact your HOD." }, { status: 400 });
     }
 
     // Which academic year this session belongs to - a Section is a year-slot a
@@ -357,9 +362,13 @@ export async function POST(request: Request) {
         }
         // Opened during its window and left as a draft, now finished through Late Marking: stamp it (once).
         const lateFix = lateMark && !existing.lateMark ? { lateMark } : {};
+        // The lab batch in force now (it may have changed since the draft was opened): the list above is already
+        // for it, so the draft's own label follows.
+        const batchFix = (existing.labBatch ?? "") !== (labBatch ?? "") ? { labBatch: labBatch ?? FieldValue.delete() } : {};
         tx.update(ref, {
           ...ownerFix,
           ...lateFix,
+          ...batchFix,
           entries,
           totalStudents: entries.length,
           presentCount,
@@ -405,6 +414,7 @@ export async function POST(request: Request) {
         date,
         periodNumber: windowCheck.slot.periodNumber,
         ...(labBatch ? { labBatch } : {}),
+        ...(counsellorUid ? { counselling: true, counsellorUid } : {}),
         status: "DRAFT" as const,
         entries,
         totalStudents: entries.length,

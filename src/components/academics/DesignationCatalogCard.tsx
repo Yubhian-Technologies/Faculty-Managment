@@ -39,7 +39,17 @@ function DepartmentPicker({ all, value, onChange }: { all: string[]; value: stri
   if (all.length === 0) return null;
   return (
     <div className="basis-full space-y-1.5">
-      <Label className="text-xs">Departments *</Label>
+      <div className="flex items-center gap-3">
+        <Label className="text-xs">Departments *</Label>
+        <label className="flex items-center gap-1.5 text-xs font-medium text-primary">
+          <input
+            type="checkbox"
+            checked={all.every((n) => value.includes(n))}
+            onChange={(e) => onChange(e.target.checked ? [...all] : [])}
+          />
+          Select all
+        </label>
+      </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         {all.map((n) => (
           <label key={n} className="flex items-center gap-1.5 text-xs">

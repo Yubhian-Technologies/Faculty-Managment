@@ -14,7 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FacultySearchSelect } from "@/components/timetable/FacultySearchSelect";
-import { OpenElectiveEnrollment } from "@/components/openElectives/OpenElectiveEnrollment";
+import { electiveKindOf } from "@/lib/openElectives/groupRules";
+import { OpenElectiveEnrollment, RETURN_TO_ELECTIVES_KEY } from "@/components/openElectives/OpenElectiveEnrollment";
 import { toast } from "@/hooks/useToast";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
@@ -707,6 +708,10 @@ const effectiveSemester = semesterOptions.length === 0
   // existed.
   function sectionMatchesSubjectDepartment(section: SectionListItem, subjectId: string) {
     if (effectiveSemester == null) return true;
+    // An Open / Professional Elective is taken by students of every section (the elective group decides who), so it is
+    // never tied to the section's department: it is listed and assignable for any section of the year.
+    const picked = subjects.find((s) => s.id === subjectId);
+    if (picked && electiveKindOf(picked.category) !== null) return true;
     const { deptIds, deptNames } = subjectDepartmentSets(subjectId);
     // EXACT match only - deliberately no fallback to "this subject's own
     // department manages the section's branch" (subjectCoversSection's
@@ -719,19 +724,6 @@ const effectiveSemester = semesterOptions.length === 0
     // implicit "covers everything the sub-department manages" default.
     const doc = departments.find((d) => (d.name ?? "").trim() === section.department.trim());
     return !!(doc?.id && deptIds.has(doc.id)) || deptNames.has(section.department);
-  }
-
-  // A subject from a different curriculum regulation than the section's own
-  // (e.g. an R26 subject semester-mapped alongside an R23 one for the same
-  // course+year, ahead of that regulation's own sections existing yet) can
-  // never actually be assigned to this section - Assign Faculty already
-  // excludes it (see availableSubjectsForAssign below), so Unstaffed
-  // Subjects must agree, or it lists a "gap" nothing can ever fill. Lenient
-  // when either side has no regulation set at all.
-  function sectionMatchesSubjectRegulation(section: SectionListItem, subjectId: string) {
-    const subject = subjects.find((s) => s.id === subjectId);
-    if (!subject?.regulation || !section.regulation) return true;
-    return subject.regulation === section.regulation;
   }
 
   // Which subject/section combos for the selected course+year (and, once
@@ -749,9 +741,12 @@ const effectiveSemester = semesterOptions.length === 0
     // Matched against every course-doc id in the group: an assignment stores
     // whichever department's doc its section belongs to.
     const courseIdSet = new Set(activeCourseIds);
+    // A subject of another curriculum regulation than the section's own can never be assigned to that section, so it is
+    // never listed for it (lenient only when either side has no regulation set).
+    const regulationOk = (section: SectionListItem, subject: Subject) => !section.regulation || !subject.regulation || subject.regulation === section.regulation;
     return subjects
       .map((subject) => {
-        const matchedSections = sections.filter((s) => sectionMatchesSubjectDepartment(s, subject.id) && sectionMatchesSubjectRegulation(s, subject.id));
+        const matchedSections = sections.filter((s) => sectionMatchesSubjectDepartment(s, subject.id) && regulationOk(s, subject));
         const staffedSectionIds = new Set(
           assignments
             .filter((a) =>
@@ -778,6 +773,25 @@ const effectiveSemester = semesterOptions.length === 0
       .filter(({ matchedSections }) => matchedSections.length > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjects, sections, assignments, courseKey, activeCourseIds, year, pendingRequestKeys, effectiveSemester, semesterAssignments, departments]);
+
+  // Why Unassigned Subjects is empty although subjects and sections exist: says which departments the subjects are
+  // assigned to and which the sections belong to, so the mismatch can be fixed instead of guessed at.
+  const emptyGapReason = useMemo(() => {
+    if (gapRows.length > 0 || subjects.length === 0 || sections.length === 0) return "";
+    const assignedTo = new Set<string>();
+    for (const sub of subjects) for (const n of subjectDepartmentSets(sub.id).deptNames) assignedTo.add(n);
+    const sectionDepts = [...new Set(sections.map((sec) => sec.department))];
+    const list = (xs: string[]) => (xs.length ? xs.slice(0, 4).join(", ") + (xs.length > 4 ? " ..." : "") : "no department");
+    // Subjects of the right department but another regulation: say so instead of blaming the department.
+    const inDepartment = subjects.filter((sub) => sections.some((sec) => sectionMatchesSubjectDepartment(sec, sub.id)));
+    if (inDepartment.length > 0) {
+      const subjectRegs = [...new Set(inDepartment.map((x) => x.regulation).filter(Boolean) as string[])];
+      const sectionRegs = [...new Set(sections.map((x) => x.regulation).filter(Boolean) as string[])];
+      return `The subjects offered this semester are of regulation ${list(subjectRegs)}, but the sections here follow regulation ${list(sectionRegs)}. Only subjects of a section's own regulation are listed - assign the ${list(sectionRegs)} subjects to this semester (Curriculum > Assign).`;
+    }
+    return `${subjects.length} subject${subjects.length === 1 ? " is" : "s are"} offered this semester, but none is assigned to a department that has a section here. Subjects are assigned to: ${list([...assignedTo])}. The sections here belong to: ${list(sectionDepts)}. Assign the subjects to those departments (Curriculum > Assign) or target the core departments.`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gapRows, subjects, sections, semesterAssignments]);
 
   // Subjects already staffed for the section picked in the assign-faculty form shouldn't be
   // offered again there - pick a different subject or remove the existing assignment first.
@@ -864,7 +878,31 @@ const effectiveSemester = semesterOptions.length === 0
     return () => { live = false; };
   }, [assignForm.subjectId, effectiveSemester, electiveVersion]);
   // Only meaningful for the subject it was loaded for (a stale answer for the previous subject is ignored).
-  const elective = electiveInfo && electiveInfo.subjectId === assignForm.subjectId ? electiveInfo : null;
+  // An elective with no batches made yet is assigned like any other subject; the Batch step appears only once it has batches.
+  const elective = electiveInfo && electiveInfo.subjectId === assignForm.subjectId && electiveInfo.batches.length > 0 ? electiveInfo : null;
+
+  // Batch status of every elective subject in the Unassigned Subjects list, so an elective reads like any other subject
+  // there: its batches and who teaches each, instead of a row of sections. Keyed "semester:subject".
+  type BatchStatus = { batches: { batch: string; students: number; faculty: { facultyId: string; facultyName: string } | null }[]; unbatched: number };
+  const [batchStatus, setBatchStatus] = useState<Record<string, BatchStatus>>({});
+  const electiveIdList = useMemo(() => gapRows.filter((g) => electiveKindOf(g.subject.category) !== null).map((g) => g.subject.id).join(","), [gapRows]);
+  useEffect(() => {
+    if (!electiveIdList || effectiveSemester == null) return;
+    let live = true;
+    for (const subjectId of electiveIdList.split(",")) {
+      void fetch(`/api/college/open-elective-batches?${new URLSearchParams({ subjectId, semester: String(effectiveSemester) })}`)
+        .then((r) => r.json() as Promise<{ isElective?: boolean; batches?: BatchStatus["batches"]; unbatched?: number }>)
+        .then((j) => { if (live && j.isElective) setBatchStatus((m) => ({ ...m, [`${effectiveSemester}:${subjectId}`]: { batches: j.batches ?? [], unbatched: j.unbatched ?? 0 } })); })
+        .catch(() => undefined);
+    }
+    return () => { live = false; };
+  }, [electiveIdList, effectiveSemester, electiveVersion]);
+  // A batch chip fills the Assign Faculty form for that batch (any section of the subject will do - the batch decides who is taught).
+  function pickElectiveBatch(subjectId: string, batch: string, sectionId: string) {
+    setAssignForm({ sectionId, subjectId, facultyId: "" });
+    setExtraFacultyIds([]); setRequestTargetIds([]); setBatchPick(batch);
+    document.getElementById("assign-faculty-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   async function handleAssignElective() {
     if (!assignForm.subjectId || !batchPick || !assignForm.facultyId || effectiveSemester == null) return;
@@ -1099,6 +1137,12 @@ const effectiveSemester = semesterOptions.length === 0
   const [isExportingXlsx, setIsExportingXlsx] = useState(false);
   // Sub pill tabs under Subject Allocation: the allocation page itself, or the Open / Professional Electives enrolment.
   const [allocationTab, setAllocationTab] = useState<"allocation" | "electives">("allocation");
+  // Coming back from a subject's student page on the Electives tab reopens that tab (the filters are restored by the tab itself).
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(RETURN_TO_ELECTIVES_KEY)) { sessionStorage.removeItem(RETURN_TO_ELECTIVES_KEY); setAllocationTab("electives"); }
+    } catch { /* storage unavailable */ }
+  }, []);
 
   async function handleExportPdf() {
     setIsExportingPdf(true);
@@ -1386,9 +1430,31 @@ const effectiveSemester = semesterOptions.length === 0
               <p className="text-sm text-muted-foreground text-center py-6">No subjects defined yet for {course?.name} · {ordinalYear(Number(year))}.</p>
             ) : sections.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-6">No sections created yet for {course?.name} · {ordinalYear(Number(year))}.</p>
+            ) : gapRows.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-6">
+                {emptyGapReason || `No subject is waiting for a faculty here. Subjects appear once Academics has assigned them to this department for Semester ${effectiveSemester ?? ""} (Curriculum > Assign).`}
+              </p>
             ) : (
               <div className="space-y-3">
-                {gapRows.map(({ subject, unstaffedSections }) => (
+                {gapRows.map(({ subject, matchedSections, unstaffedSections }) => {
+                  const batched = electiveKindOf(subject.category) !== null ? batchStatus[`${effectiveSemester}:${subject.id}`] : undefined;
+                  const status = batched && batched.batches.length > 0 ? batched : undefined;
+                  if (status) {
+                    return (
+                      <div key={subject.id} className="rounded-md border p-2.5">
+                        <p className="text-sm font-medium">{subject.name} <span className="text-muted-foreground">({subject.code})</span> <Badge variant="outline" className="ml-1">Elective</Badge></p>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {status.batches.map((b) => (
+                            <button key={b.batch} type="button" disabled={!!b.faculty || matchedSections.length === 0} onClick={() => pickElectiveBatch(subject.id, b.batch, matchedSections[0].id)} title={b.faculty ? undefined : "Assign a faculty to this batch"}>
+                              <Badge variant={b.faculty ? "approved" : "rejected"}>{b.batch} · {b.students} students · {b.faculty ? b.faculty.facultyName : "unstaffed"}</Badge>
+                            </button>
+                          ))}
+                        </div>
+                        {status.unbatched > 0 && <p className="mt-1.5 text-xs text-muted-foreground">{status.unbatched} enrolled student{status.unbatched === 1 ? " has" : "s have"} no batch yet.</p>}
+                      </div>
+                    );
+                  }
+                  return (
                   <div key={subject.id} className="rounded-md border p-2.5">
                     <p className="text-sm font-medium">{subject.name} <span className="text-muted-foreground">({subject.code})</span></p>
                     {unstaffedSections.length === 0 ? (
@@ -1414,13 +1480,14 @@ const effectiveSemester = semesterOptions.length === 0
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="assign-faculty-card">
           <CardHeader className="pb-3"><CardTitle className="text-base">Assign Faculty</CardTitle></CardHeader>
           <CardContent>
             {!applied ? (
@@ -1484,7 +1551,7 @@ const effectiveSemester = semesterOptions.length === 0
                   <div className="space-y-2">
                     <Label>Batch</Label>
                     <Select value={batchPick} onValueChange={(v) => { setBatchPick(v); setAssignForm((f) => ({ ...f, facultyId: "" })); }}>
-                      <SelectTrigger><SelectValue placeholder={elective.batches.length ? "Select batch" : "No batches yet"} /></SelectTrigger>
+                      <SelectTrigger><SelectValue placeholder="Select batch" /></SelectTrigger>
                       <SelectContent>
                         {elective.batches.map((b) => (
                           <SelectItem key={b.batch} value={b.batch}>
@@ -1494,7 +1561,7 @@ const effectiveSemester = semesterOptions.length === 0
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">
-                      Students are enrolled and split into batches on the Electives tab.{elective.unbatched > 0 ? ` ${elective.unbatched} enrolled student${elective.unbatched === 1 ? " has" : "s have"} no batch yet.` : ""}
+                      Batches are made on the subject page of the Electives tab.{elective.unbatched > 0 ? ` ${elective.unbatched} enrolled student${elective.unbatched === 1 ? " has" : "s have"} no batch yet.` : ""}
                     </p>
                   </div>
                 )}

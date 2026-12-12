@@ -52,6 +52,6 @@ export async function GET(request: Request) {
     students.sort(compareStudentsForList);
     return NextResponse.json({ students: students.map(toMenteeSummary) });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/students GET]");
+    return mentoringErrorResponse(err, "[college/counselling/students GET]");
   }
 }

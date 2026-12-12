@@ -127,7 +127,7 @@ export function MenteeRecord({
 
       <div className="min-w-0 space-y-4">
         <div className="hidden print:block">
-          <h1 className="text-xl font-bold">Student Mentoring Record</h1>
+          <h1 className="text-xl font-bold">Student Counselling Record</h1>
           <p className="text-sm">{studentName}{rollNumber ? ` · ${rollNumber}` : ""}</p>
         </div>
 
@@ -171,7 +171,7 @@ export function MenteeRecord({
         )}
         {view === "meetings" && (
           <>
-            <PartHeading>Mentor meetings</PartHeading>
+            <PartHeading>Counsellor meetings</PartHeading>
             <MeetingsPage api={api} entries={list} editor={editor} semesters={semesters} semester={meetingSemester ?? current} onPickSemester={setMeetingSemester} readOnly={readOnly} />
             <PartHeading>Follow-up</PartHeading>
             {renderSections(FOLLOW_UP)}

@@ -47,7 +47,7 @@ const EXEMPT = new Set([
   "POST auth/resolve-student-login", "POST auth/employee-login", "POST auth/session", "DELETE auth/session",
   // Forgot password: public (signed-out), rate limited, same answer whether or not an account matched.
   "POST auth/forgot-password",
-  "POST cron/attendance-not-posted", "POST cron/attendance-tally", "POST cron/od-proof-reminders", "POST cron/permission-escalation", "POST cron/payment-status", "POST cron/semester-close", "POST cron/whatsapp",
+  "POST cron/attendance-not-posted", "POST cron/attendance-tally", "POST cron/od-proof-reminders", "POST cron/permission-escalation", "POST cron/payment-status", "POST cron/semester-close", "POST cron/counselling-sync", "POST cron/whatsapp",
   "POST email/send", "POST pdf/generate",
   "POST location/candidates", "PATCH location/candidates/[id]",
   "POST location/departments", "PATCH location/departments/[id]", "DELETE location/departments/[id]",
@@ -62,7 +62,7 @@ const EXEMPT = new Set([
 ]);
 
 // Calls that ARE a role guard (the require* family, plus the wrappers that call it).
-const GUARD_CALLS = /\b(requireSuperAdmin|requireManagement|requireRole|requireCollegeContext|requireCollegeMember|requireLocationMember|requireSeatManager|authenticate|hodContext|requirePaymentsManager|requirePayrollAccounts|requirePayrollReader|requirePayrollActor|requirePayrollRunReader|requireFeesManager|requireFeesCollector|requireScholarshipManager|requirePermissionStaff|requireMidReportHod)\s*\(/;
+const GUARD_CALLS = /\b(requireSuperAdmin|requireManagement|requireRole|requireCollegeContext|requireCollegeMember|requireLocationMember|requireSeatManager|authenticate|hodContext|requirePaymentsManager|requirePayrollAccounts|requirePayrollReader|requirePayrollActor|requirePayrollRunReader|requireFeesManager|requireFeesCollector|requireScholarshipManager|requirePermissionStaff|requireMidReportHod|requireFeedbackStaff|requireFeedbackStudent)\s*\(/;
 
 interface Handler { rel: string; method: string; guarded: boolean; roles: string[]; url: string }
 

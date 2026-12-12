@@ -22,12 +22,12 @@ export function MentorFilterSelect({ value, onChange, options, pickedName, class
   const mentors = options?.mentors ?? [];
   const missing = value !== "all" && value !== NO_MENTOR && !mentors.some((m) => m.uid === value);
   return (
-    <Select value={value} onValueChange={(v) => onChange(v, v === "all" ? "" : v === NO_MENTOR ? "No mentor" : mentors.find((m) => m.uid === v)?.name ?? pickedName ?? "")}>
-      <SelectTrigger className={className} aria-label="Mentor"><SelectValue placeholder="All mentors" /></SelectTrigger>
+    <Select value={value} onValueChange={(v) => onChange(v, v === "all" ? "" : v === NO_MENTOR ? "No counsellor" : mentors.find((m) => m.uid === v)?.name ?? pickedName ?? "")}>
+      <SelectTrigger className={className} aria-label="Counsellor"><SelectValue placeholder="All counsellors" /></SelectTrigger>
       <SelectContent>
-        <SelectItem value="all">All mentors</SelectItem>
-        <SelectItem value={NO_MENTOR}>No mentor{options ? ` (${options.noMentor})` : ""}</SelectItem>
-        {missing && <SelectItem value={value}>{pickedName || "Selected mentor"}</SelectItem>}
+        <SelectItem value="all">All counsellors</SelectItem>
+        <SelectItem value={NO_MENTOR}>No counsellor{options ? ` (${options.noMentor})` : ""}</SelectItem>
+        {missing && <SelectItem value={value}>{pickedName || "Selected counsellor"}</SelectItem>}
         {mentors.map((m) => <SelectItem key={m.uid} value={m.uid}>{m.name} ({m.count})</SelectItem>)}
       </SelectContent>
     </Select>

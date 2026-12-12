@@ -15,7 +15,7 @@ type PerRole = Partial<Record<UserRole, string[]>>;
 // everyone else, regardless of the Super Admin's own settings. Which duties a
 // login holds comes from useMyAssignments (one request, cached).
 const TIMETABLE_INCHARGE_HREFS = [
-  "/panel/timetable-incharge", "/panel/assignment-requests", "/panel/faculty-timetable",
+  "/panel/timetable-incharge", "/panel/assignment-requests",
   "/college-staff/timetable-incharge", "/college-staff/assignment-requests", "/college-staff/faculty-timetable",
 ];
 // Class Fees (/panel/fees): the class in-charge's own sections' fees - nothing to show anyone else.
