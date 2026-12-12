@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import type { Timestamp } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { getHodDepartmentScope, canHodEditDepartment, canHodManageFacultyDepartment, editableDepartmentNames, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { resolveMergedCourseIds } from "@/lib/departments/courseGrouping";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
@@ -325,7 +326,9 @@ export async function GET(request: Request) {
         rows.push(...chunk);
       }
       rows.sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
-      return NextResponse.json({ dates, rows: rows.filter((r) => r.totalPeriods > 0 || !hodDepartments || hodDepartments.has(r.department)) });
+      // Each department's people in its arranged order (Arrange Order on the HOD / Principal Staff Profiles page).
+      const arrangedRows = await arrangeFacultyRows(db, session.collegeId, rows, (r) => ({ department: r.department, facultyId: r.facultyId }));
+      return NextResponse.json({ dates, rows: arrangedRows.filter((r) => r.totalPeriods > 0 || !hodDepartments || hodDepartments.has(r.department)) });
     }
 
     // An HOD's Edit Attendance: one CLASS's periods that date, whoever taught them (date + sectionId) - the
@@ -373,7 +376,9 @@ export async function GET(request: Request) {
       const outside = outsideDocs.filter((d) => d.exists).map((d) => ({ ...(d.data() as FacultyMember), id: d.id })).filter((f) => isFacultyAvailable(f.status));
       const row = (f: FacultyMember & { id: string }, isOutside: boolean) => ({ facultyId: f.id, name: facultyDisplayName(f), designation: f.designation, department: f.department ?? "", ...(isOutside ? { outside: true } : {}) });
       const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-      const faculty = [...own.map((f) => row(f, false)).sort(byName), ...outside.map((f) => row(f, true)).sort((a, b) => a.department.localeCompare(b.department) || byName(a, b))];
+      const ownRows = await arrangeFacultyRows(db, session.collegeId, own.map((f) => row(f, false)).sort(byName), (r) => ({ department: r.department, facultyId: r.facultyId }));
+      const outsideRows = await arrangeFacultyRows(db, session.collegeId, outside.map((f) => row(f, true)).sort((a, b) => a.department.localeCompare(b.department) || byName(a, b)), (r) => ({ department: r.department, facultyId: r.facultyId }));
+      const faculty = [...ownRows, ...outsideRows];
       const sections = scoped.sections
         .slice().sort((a, b) => a.year - b.year || a.department.localeCompare(b.department) || a.name.localeCompare(b.name, undefined, { numeric: true }))
         .map((x) => ({ id: x.id, label: x.label, department: x.department, year: x.year }));
@@ -404,11 +409,12 @@ export async function GET(request: Request) {
       .filter((s) => s.exists)
       .map((s) => {
         const f = s.data() as FacultyMember;
-        return { facultyId: s.id, name: facultyDisplayName(f), designation: f.designation };
+        return { facultyId: s.id, name: facultyDisplayName(f), designation: f.designation, department: f.department ?? "" };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
 
-    return NextResponse.json({ faculty });
+    // Each department's people in its arranged order (Arrange Order on the HOD / Principal Staff Profiles page).
+    return NextResponse.json({ faculty: await arrangeFacultyRows(db, session.collegeId, faculty, (r) => ({ department: r.department, facultyId: r.facultyId })) });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

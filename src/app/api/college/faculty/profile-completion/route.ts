@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import {
   getHodDepartmentScope, canHodManageFacultyDepartment, facultyManageableDepartmentNames, getDepartmentTreeNames,
 } from "@/lib/departments/scope";
@@ -70,7 +71,9 @@ export async function GET(request: Request) {
       })
       .sort((a, b) => a.name.localeCompare(b.name));
 
-    return NextResponse.json({ sections: sectionMeta(), faculty });
+    // Each department's people in its arranged order (Arrange Order on the HOD / Principal Staff Profiles page).
+    const arrangedFaculty = await arrangeFacultyRows(db, session.collegeId, faculty, (f) => ({ department: f.department, facultyId: f.id }));
+    return NextResponse.json({ sections: sectionMeta(), faculty: arrangedFaculty });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

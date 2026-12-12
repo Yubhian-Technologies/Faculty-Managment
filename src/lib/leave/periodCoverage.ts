@@ -17,6 +17,7 @@ import type { DayOfWeek, FacultyMember, TimetableSlot, CourseYearTiming } from "
 import type { LeaveRequest, PeriodSubstitution, StaffAdjustment } from "@/types/leave";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { dmy } from "@/lib/utils";
+import { arrangeWithOrders, loadArrangedOrdersSafe } from "@/lib/faculty/facultyOrder";
 import { loadClassCalendar, noClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 
 // Resolves, for a batch of TimetableSlots spanning possibly many course-years,
@@ -445,6 +446,8 @@ export async function buildPeriodCoverage(
     }
   }
 
+  // Each department's arranged faculty order (Arrange Order on Staff Profiles), read once for every period's list.
+  const arrangedOrders = await loadArrangedOrdersSafe(db, collegeId);
   return required.map((period) => {
     const busyFacultyIds = busyByDayPeriod.get(`${period.day}:${period.periodNumber}`) ?? new Set<string>();
     const mine = slotById.get(period.timetableSlotId);
@@ -476,7 +479,13 @@ export async function buildPeriodCoverage(
           || a.facultyDepartment.localeCompare(b.facultyDepartment)
           || a.facultyName.localeCompare(b.facultyName);
       });
-    return { ...period, candidates };
+    // Same priority groups as above; inside each, a department's people in its arranged order.
+    const arrangedCandidates = arrangeWithOrders(candidates, arrangedOrders, (c) => ({
+      department: c.facultyDepartment,
+      facultyId: c.facultyId,
+      group: `${!!c.coTeaching}|${!!c.ownSubject}|${c.facultyDepartment === department}`,
+    }));
+    return { ...period, candidates: arrangedCandidates };
   });
 }
 

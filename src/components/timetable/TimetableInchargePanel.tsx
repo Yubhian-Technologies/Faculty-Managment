@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { toast } from "@/hooks/useToast";
 import { findBranchManager, managerTeachingYears } from "@/lib/departments/managedBranches";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { arrangeByDepartmentOrder } from "@/lib/faculty/listOrder";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { ordinalYear } from "@/lib/timetable/gridModel";
 import { cn } from "@/lib/utils";
@@ -41,6 +42,8 @@ interface Unit {
 interface Candidate {
   id: string;
   name: string;
+  department?: string;
+  orderRank?: number; // position in the department's arranged faculty order (Arrange Order on Staff Profiles)
   userUid?: string;
   personType: "FACULTY" | "SUPPORTING_STAFF";
 }
@@ -167,17 +170,21 @@ export function TimetableInchargePanel({
         .then((r) => r.json() as Promise<{ faculty?: FacultyMember[] }>)
         .then((d) => (d.faculty ?? [])
           .filter((f) => isFacultyAvailable(f.status) && f.department === name)
-          .map((f): Candidate => ({ id: f.id, name: facultyDisplayName(f), userUid: f.userUid, personType: "FACULTY" }))),
+          .map((f): Candidate => ({ id: f.id, name: facultyDisplayName(f), userUid: f.userUid, personType: "FACULTY", department: f.department, orderRank: (f as { orderRank?: number }).orderRank }))),
       fetch(`/api/college/supporting-staff?staffCategory=TECHNICAL&department=${encodeURIComponent(name)}`)
         .then((r) => r.json() as Promise<{ staff?: SupportingStaffMember[] }>)
         .then((d) => (d.staff ?? [])
           .filter((s) => isFacultyAvailable(s.status) && s.department === name)
-          .map((s): Candidate => ({ id: s.id, name: supportingStaffDisplayName(s), userUid: s.userUid, personType: "SUPPORTING_STAFF" }))),
+          .map((s): Candidate => ({ id: s.id, name: supportingStaffDisplayName(s), userUid: s.userUid, personType: "SUPPORTING_STAFF", department: s.department }))),
     ]))
       .then((lists) => {
         const byKey = new Map<string, Candidate>();
         for (const list of lists) for (const c of list) byKey.set(`${c.personType}_${c.id}`, c);
-        const combined = Array.from(byKey.values()).sort((a, b) => a.name.localeCompare(b.name));
+        // By name, except that a department the HOD / Principal arranged shows its faculty in that order.
+        const combined = arrangeByDepartmentOrder(
+          Array.from(byKey.values()).sort((a, b) => a.name.localeCompare(b.name)),
+          (c) => ({ department: c.department, rank: c.orderRank }),
+        );
         setCandidates(combined);
         const holder = holders[unit.key];
         if (holder?.kind === "ONE") {

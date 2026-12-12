@@ -9,16 +9,21 @@ import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/depa
 import { cleanFacultyOrder, facultyOrderRef, MAX_FACULTY_ORDER } from "@/lib/faculty/facultyOrder";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 
-// The HOD's own arrangement of one department's faculty list ("Arrange Order" on the Staff Profiles page).
-// The list routes read it (lib/faculty/facultyOrder.ts); this route is the only writer.
+// The arrangement of one department's faculty list ("Arrange Order" on the HOD's and the Principal's Staff Profiles
+// pages). The list routes read it (lib/faculty/facultyOrder.ts); this route is the only writer. There is ONE order per
+// department, shared by everyone who reads that list - an HOD arranges their own department (or a true sub-department),
+// the Principal / Vice Principal any department of the college.
 
 type Department = { name: string };
 
-/** The department, if this HOD may arrange its faculty (own department or a true sub-department). */
-async function authorizeDepartment(db: FirebaseFirestore.Firestore, collegeId: string, uid: string, departmentId: string) {
+/** The department, if this caller may arrange its faculty. */
+async function authorizeDepartment(db: FirebaseFirestore.Firestore, collegeId: string, uid: string, role: string, departmentId: string) {
   const snap = await db.collection("colleges").doc(collegeId).collection("departments").doc(departmentId).get();
   const dept = snap.data() as Department | undefined;
   if (!dept?.name) return null;
+  // The role the request is judged as (requireCollegeMember picks the most senior accepted one; an HOD who has picked
+  // "HOD - <dept>" in Working as stays an HOD, so they never get the college-wide reach).
+  if (role === "PRINCIPAL" || role === "VICE_PRINCIPAL") return dept;
   const scope = await getHodDepartmentScope(db, collegeId, uid, { activeOnly: false });
   return canHodManageFacultyDepartment(scope, dept.name) ? dept : null;
 }
@@ -30,13 +35,13 @@ const millis = (v: unknown): number | null => (v as { toMillis?: () => number } 
 // expectedUpdatedAt, when sent, is the `updatedAt` (ms) the caller last saw (null = no arrangement): a different value is a 409.
 export async function PUT(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
     const body = (await readJsonBody(request)) as { departmentId?: unknown; order?: unknown; expectedUpdatedAt?: unknown } | null;
     const departmentId = typeof body?.departmentId === "string" ? body.departmentId : "";
     if (!departmentId) return NextResponse.json({ error: "departmentId is required" }, { status: 400 });
 
     const db = getAdminDb();
-    const dept = await authorizeDepartment(db, session.collegeId, session.uid, departmentId);
+    const dept = await authorizeDepartment(db, session.collegeId, session.uid, session.role, departmentId);
     if (!dept) return NextResponse.json({ error: "You can only arrange your own department's faculty" }, { status: 403 });
 
     const memberSnap = await db.collection("colleges").doc(session.collegeId).collection("facultyMembers")
@@ -63,7 +68,7 @@ export async function PUT(request: Request) {
       action: "FACULTY_ORDER_CHANGED",
       performedBy: session.uid,
       targetId: departmentId,
-      details: { department: dept.name, count: order.length, reset: order.length === 0 },
+      details: { department: dept.name, count: order.length, reset: order.length === 0, byRole: session.role },
     });
     return NextResponse.json({ ok: true, count: order.length });
   } catch (err) {

@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { exitedFacultyUids } from "@/lib/auth/readOnlyFacultyLookup";
 
 // Who can sit on an interview panel HR schedules for a hiring request (names and roles only - not the staff
@@ -27,12 +28,14 @@ export async function GET(request: Request) {
     const people = usersSnap.docs
       .filter((d) => d.get("isActive") !== false && !exited.has(d.id))
       .map((d) => ({ uid: d.id, name: String(d.get("name") ?? ""), role: String(d.get("role") ?? ""), department: String(d.get("department") ?? "") }));
+    const facultyOfDepartment = people.filter((p) => ["HOD", "PANEL_MEMBER", "DEPARTMENT_OFFICE"].includes(p.role) && p.department === department && p.uid !== hodUid)
+      .sort((a, b) => a.name.localeCompare(b.name));
     const hod = people.find((p) => p.uid === hodUid) ?? (hodUid ? { uid: hodUid, name: String(v.get("hodName") ?? "HOD"), role: "HOD", department } : null);
     return NextResponse.json({
       hod,
       defaults: people.filter((p) => DEFAULT_ROLES.includes(p.role) && p.uid !== hodUid),
-      faculty: people.filter((p) => ["HOD", "PANEL_MEMBER", "DEPARTMENT_OFFICE"].includes(p.role) && p.department === department && p.uid !== hodUid)
-        .sort((a, b) => a.name.localeCompare(b.name)),
+      // The department's arranged faculty order (Arrange Order on the HOD / Principal Staff Profiles page).
+      faculty: await arrangeFacultyRows(db, session.collegeId, facultyOfDepartment, (p) => ({ department: p.department, userUid: p.uid })),
     });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

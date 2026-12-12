@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember, isDepartmentOffice } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { syncDepartmentHod, getHodDepartmentScope, canHodEditDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
@@ -135,6 +136,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   }
 }
+
+    // A list of faculty / HODs / Department Office (the Sub-HOD and Department Office pickers): each department's people
+    // in its arranged order (Arrange Order on Staff Profiles). Mixed "all users" lists keep their name order.
+    if (roleFilter === "PANEL_MEMBER" || roleFilter === "HOD" || roleFilter === "DEPARTMENT_OFFICE") {
+      users = await arrangeFacultyRows(db, session.collegeId, users, (u) => ({ department: (u as unknown as { department?: string }).department, userUid: u.uid }));
+    }
 
 export async function POST(request: Request) {
   try {

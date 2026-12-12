@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { FieldPath } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { resolveCurrentSemester, matchesCurrentSemester, loadEffectiveTiming } from "@/lib/college/semester";
@@ -62,7 +63,8 @@ export async function GET(request: Request) {
         .map((f) => ({ id: f.id, name: facultyDisplayName(f) }))
         .sort((a, b) => a.name.localeCompare(b.name));
 
-      return NextResponse.json({ faculty });
+      // The department's arranged faculty order (Arrange Order on the HOD / Principal Staff Profiles page).
+      return NextResponse.json({ faculty: await arrangeFacultyRows(db, session.collegeId, faculty, (f) => ({ department: departmentName, facultyId: f.id })) });
     }
 
     if (facultyId) {

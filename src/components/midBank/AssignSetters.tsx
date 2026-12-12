@@ -9,13 +9,14 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/useToast";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { cn } from "@/lib/utils";
+import { arrangeByDepartmentOrder } from "@/lib/faculty/listOrder";
 
 // HOD ("The HOD assigns" colleges): for one deadline, each subject their department looks after - assign who
 // prepares it: per branch (each branch its own paper), one paper for a group of branches (e.g. CSE + EEE - the
 // paper prints those branches), or one paper for all branches. The list offers faculty teaching it there first,
 // then the department's own faculty. Several may be picked; each prepares their own.
 
-interface Candidate { facultyId: string; name: string; department: string; teaches: boolean }
+interface Candidate { facultyId: string; name: string; department: string; teaches: boolean; orderRank?: number }
 interface Scope {
   branch: string; canAssign: boolean; reviewDepartments: string[];
   sections: { sectionName: string; branch?: string; facultyNames: string[] }[];
@@ -97,7 +98,11 @@ function SubjectAssign({ deadlineId, s, locked, onSaved }: { deadlineId: string;
     setDraftGroup({
       branch: groupOf(members.map((b) => b.branch)), canAssign: true, reviewDepartments: [...new Set(members.flatMap((b) => b.reviewDepartments))],
       sections: members.flatMap((b) => b.sections.map((x) => ({ ...x, branch: b.branch }))), assignment: null,
-      candidates: [...seen.values()].sort((a, b) => Number(b.teaches) - Number(a.teaches) || a.name.localeCompare(b.name)),
+      // Teachers first, then by name - except that a department the HOD / Principal arranged (Arrange Order on Staff Profiles) keeps that order.
+      candidates: arrangeByDepartmentOrder(
+        [...seen.values()].sort((a, b) => Number(b.teaches) - Number(a.teaches) || a.name.localeCompare(b.name)),
+        (c) => ({ department: c.department, rank: c.orderRank, group: c.teaches }),
+      ),
     });
     setPicking(false);
     setPick(new Set());
