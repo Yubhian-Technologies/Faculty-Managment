@@ -28,6 +28,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     await ref.delete();
     return NextResponse.json({ ok: true });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/students/[id]/notes/[noteId] DELETE]");
+    return mentoringErrorResponse(err, "[college/counselling/students/[id]/notes/[noteId] DELETE]");
   }
 }

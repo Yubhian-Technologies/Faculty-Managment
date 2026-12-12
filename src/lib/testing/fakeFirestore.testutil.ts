@@ -262,6 +262,9 @@ export class FakeTransaction extends FakeBatch {
   async get(refOrQuery: FakeDocRef | FakeQuery): Promise<FakeDocSnapshot | { docs: FakeDocSnapshot[]; empty: boolean; size: number }> {
     return refOrQuery instanceof FakeDocRef ? refOrQuery.snapshot() : refOrQuery.get();
   }
+  async getAll(...refs: FakeDocRef[]): Promise<FakeDocSnapshot[]> {
+    return refs.map((r) => r.snapshot());
+  }
 }
 
 // ── Auth ────────────────────────────────────────────────────────────────────

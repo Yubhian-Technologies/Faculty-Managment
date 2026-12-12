@@ -116,6 +116,6 @@ export async function GET(request: Request) {
       .sort((a, b) => Number(b.teaches ?? false) - Number(a.teaches ?? false) || a.name.localeCompare(b.name));
     return NextResponse.json({ mentors });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/mentors GET]");
+    return mentoringErrorResponse(err, "[college/counselling/counsellors GET]");
   }
 }

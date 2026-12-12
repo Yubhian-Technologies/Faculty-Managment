@@ -92,6 +92,9 @@ export interface StudentAttendanceSession {
   // StudentRecord.labBatch (see sectionRoster.ts) - absent for an ordinary
   // (non-split) period, whose roster is the whole section as before.
   labBatch?: string;
+  /** A Counselling period: the roster is only the students whose counsellor is `counsellorUid` (the one who marks it). */
+  counselling?: boolean;
+  counsellorUid?: string;
   status: StudentAttendanceSessionStatus;
   entries: StudentAttendanceEntry[];
   totalStudents: number;

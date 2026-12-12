@@ -179,7 +179,9 @@ export async function POST(request: Request) {
     );
     // The same lab shared by several faculty (whole section, or the same lab batch) is one class: a colleague already
     // holds it, so that session is handed back to correct - a second copy would count the period twice.
-    if (sectionId) {
+    // A Counselling period: each counsellor's students are their own class - no shared-class hand-back (lib/counselling).
+    const counsellorUid = assignment.counselling === true && assignment.counsellorUid ? assignment.counsellorUid : undefined;
+    if (sectionId && !counsellorUid) {
       const opened = await collegeRef.collection("studentAttendance")
         .where("sectionId", "==", sectionId).where("date", "==", date).where("periodNumber", "==", periodNumber).limit(10).get();
       // Batches of one elective are separate classes (each has its own students and faculty), never "the same class".
@@ -193,7 +195,7 @@ export async function POST(request: Request) {
       subjectId: assignment.subjectId, academicYear: await resolveAcademicYearForDate(db, session.collegeId, date), semester,
       batch: (assignment as { electiveBatch?: string }).electiveBatch,
     });
-    const students = onlyEnrolled(sortStudentsForList(await fetchSectionStudentsOn(collegeRef, { department, sectionName, year, courseId, labBatch }, date)), enrolled)
+    const students = onlyEnrolled(sortStudentsForList(await fetchSectionStudentsOn(collegeRef, { department, sectionName, year, courseId, labBatch, ...(counsellorUid ? { counsellorUid } : {}) }, date)), enrolled)
       .filter((st) => joinedBy(st, date));
 
     const markerSnap = await collegeRef.collection("users").doc(session.uid).get();
@@ -244,6 +246,7 @@ export async function POST(request: Request) {
       date,
       periodNumber,
       ...(labBatch ? { labBatch } : {}),
+      ...(counsellorUid ? { counselling: true, counsellorUid } : {}),
       status: "DRAFT" as const,
       entries: roster,
       totalStudents: students.length,

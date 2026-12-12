@@ -169,7 +169,7 @@ export function StudentLifecycleActions({
               {dialog === "DETAIN" && `${student.name} will be marked Detained and will repeat Year ${student.year}. They stay in their section until the Class-Work End of this semester (at once if class work has ended), then leave its class list until placed in a junior batch. Their login becomes view only.`}
               {dialog === "LEAVE_SECTION" && `${student.name} will leave Section ${student.section} today instead of after the Class-Work End. Everything already recorded is kept.`}
               {dialog === "PLACE" && `${student.name} will repeat Year ${student.year} in the section you pick (any section of a junior batch) and become an ordinary student of it. Their earlier attendance and marks stay on record.`}
-              {dialog === "DISCONTINUE" && `${student.name} will be removed from their section and every future class, attendance and timetable, their mentor released and their login switched off. Their data is kept.`}
+              {dialog === "DISCONTINUE" && `${student.name} will be removed from their section and every future class, attendance and timetable, their counsellor released and their login switched off. Their data is kept.`}
               {dialog === "REINSTATE" && `${student.name} will be back on the rolls (not in a section yet) and their login switched on.`}
             </DialogDescription>
           </DialogHeader>

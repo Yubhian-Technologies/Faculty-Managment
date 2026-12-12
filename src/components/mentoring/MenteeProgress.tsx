@@ -20,11 +20,11 @@ import { getJson } from "./record/recordApi";
 
 type Tab = "record" | "attendance" | "results" | "internal" | "notes";
 const TABS: { key: Tab; label: string }[] = [
-  { key: "record", label: "Mentoring Record" },
+  { key: "record", label: "Counselling Record" },
   { key: "attendance", label: "Attendance" },
   { key: "results", label: "Semester Results" },
   { key: "internal", label: "Internal Marks" },
-  { key: "notes", label: "Mentoring Notes" },
+  { key: "notes", label: "Counselling Notes" },
 ];
 
 interface ProfileData {
@@ -390,7 +390,7 @@ function NotesTab({ api }: { api: string }) {
           placeholder="Write what was discussed, concerns, follow-ups…"
         />
         <div className="flex items-center justify-between">
-          <span className="text-xs text-muted-foreground">Visible only to this student&apos;s mentor and HOD, never to the student.</span>
+          <span className="text-xs text-muted-foreground">Visible only to this student&apos;s counsellor and HOD, never to the student.</span>
           <Button size="sm" onClick={add} disabled={saving || !text.trim()}>{saving ? "Saving…" : "Add note"}</Button>
         </div>
       </div>

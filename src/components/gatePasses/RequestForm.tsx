@@ -50,7 +50,7 @@ export function RequestForm({ periods, onRaised }: { periods: GatePassPeriodChoi
     <form onSubmit={submit} className="space-y-4 rounded-xl border bg-card p-4 sm:p-6">
       <p className="text-sm text-muted-foreground">
         For Day Scholars leaving college today. Pick the periods you will be out for - one continuous stretch, and only periods that have not started.
-        Your HOD, class in-charge or mentor decides. Once approved, those periods are marked absent and cannot be changed. If you withdraw the pass (or it is revoked) part-way through, the periods that have already started stay absent and the rest are released.
+        Your HOD, class in-charge or counsellor decides. Once approved, those periods are marked absent and cannot be changed. If you withdraw the pass (or it is revoked) part-way through, the periods that have already started stay absent and the rest are released.
       </p>
       <div className="space-y-1.5">
         <Label htmlFor="gp-reason">Reason</Label>
