@@ -14,11 +14,12 @@ export interface SupportingStaffCsvColumn {
   aliases?: string[];
 }
 
-// The import is intentionally limited to exactly these 14 columns - every one
+// The import is intentionally limited to exactly these 15 columns - every one
 // mandatory except Name (as per PAN) and Name (as per Aadhar), which are
 // optional. No other optional structural extras (Personal Email, Designation
-// Title, Department, Status, Total Years of Experience are no longer
-// collected via import; add/edit them afterward in the app if needed).
+// Title, Status, Total Years of Experience are no longer collected via
+// import; add/edit them afterward in the app if needed). Department is the
+// per-row "Dept Code" (the department's short code), same as the Faculty import.
 // Designation "Other" therefore isn't usable via import either - see the
 // import route, which rejects it with a message pointing at manual Add
 // Staff instead. Otherwise mirrors Faculty's trimmed getFacultyImportColumns
@@ -26,18 +27,24 @@ export interface SupportingStaffCsvColumn {
 // two-name-fields ordering (SSC name, then PAN name). No Ratification column -
 // Ratification is a Teaching Faculty-only concept, never applicable here.
 const PERSONAL_COLUMNS: SupportingStaffCsvColumn[] = [
-  { key: "employeeId",        label: "Employee ID",                  required: true,  sample: "Required; any text; unique", aliases: ["Emp ID", "Employee Code", "Employee No", "Staff ID"] },
+  { key: "employeeId",        label: "Employee ID",                  required: false, sample: "Optional; any text; unique when given", aliases: ["Emp ID", "Employee Code", "Employee No", "Staff ID"] },
+  // The department's short CODE, matched per row (see the import route) - the staff
+  // member is filed under the department that owns that code. Mandatory, no
+  // default, so a row can never land in the wrong department by omission.
+  { key: "departmentCode",    label: "Dept Code",                    required: true,  sample: "Required; this department's short code, e.g. CSE - see the department list on the import page", aliases: ["Dept", "Department", "Department Code"] },
   { key: "legalName",         label: "Full Name (as per SSC)",       required: true,  sample: "Required; text", aliases: ["Legal Name (as per SSC)"] },
   // "Full Name" (bare) is deliberately NOT aliased here - it would be
   // genuinely ambiguous now that there are two other name-shaped columns
   // (Full Name as per SSC, Name as per Aadhar); leave a header that vague
   // unmatched rather than guess which one it means.
   { key: "nameAsPerPan",       label: "Name (as per PAN)",           required: false, sample: "Optional; full name", aliases: ["Staff Name", "Employee Name"] },
-  { key: "collegeEmail",      label: "College Email",                required: true,  sample: "Required; e.g. name@example.com" },
+  { key: "collegeEmail",      label: "College Email",                required: false, sample: "Optional; e.g. name@example.com - staff sign in with their Mobile No" },
   { key: "password",          label: "Login Password (min 8 characters)", required: true, sample: "Required; minimum 8 characters", aliases: ["Password", "Login Password"] },
-  { key: "mobileNo",           label: "Mobile No",                   required: true,  sample: "Required; exactly 10 digits, starting with 6-9", aliases: ["Phone", "Mobile", "Mobile Number", "Phone Number", "Contact Number"] },
+  { key: "mobileNo",           label: "Mobile No",                   required: true,  sample: "Required; exactly 10 digits, starting with 6-9; unique - it is the sign-in username", aliases: ["Phone", "Mobile", "Mobile Number", "Phone Number", "Contact Number"] },
   { key: "designation",        label: "Designation",                 required: true,  sample: "" },
   { key: "highestQualification", label: "Highest Qualification",     required: true,  sample: "Required; free text", aliases: ["Qualification"] },
+  // Optional so an import file made before this column existed still works; a value that is given must be Regular or Voucher.
+  { key: "employeeCategory",   label: "Employee Category",           required: false, sample: "Optional: Regular / Voucher", aliases: ["Category", "Employment Category"] },
   { key: "joiningDate",        label: "Date of Joining Institution (YYYY-MM-DD)", required: true, sample: "Required; YYYY-MM-DD", aliases: ["Joining Date", "Date of Joining", "DOJ"] },
   { key: "gender",            label: "Gender",                       required: true,  sample: "Required: Male / Female / Other" },
   { key: "dateOfBirth",       label: "Date of Birth (YYYY-MM-DD)",   required: true,  sample: "Required; YYYY-MM-DD" },
@@ -99,45 +106,45 @@ export function getSupportingStaffColumns(
 // Never reuse these literal strings for a real account.
 const SAMPLE_ROWS_BASE: Record<string, string>[] = [
   {
-    employeeId: "STF001", legalName: "RAVI TEJA", nameAsPerPan: "Ravi Teja",
+    employeeId: "STF001", departmentCode: "CSE", legalName: "RAVI TEJA", nameAsPerPan: "Ravi Teja",
     collegeEmail: "ravi.teja@college.edu", password: "ChangeMe#201", mobileNo: "9876543210",
-    highestQualification: "Diploma",
+    highestQualification: "Diploma", employeeCategory: "Regular",
     joiningDate: "2018-06-11",
     gender: "Male", dateOfBirth: "1988-04-17",
     nameAsPerAadhar: "Ravi Teja",
     aadharNo: "123456789012", panNo: "ABCDE1234F",
   },
   {
-    employeeId: "STF002", legalName: "LAKSHMI PRASANNA", nameAsPerPan: "Lakshmi Prasanna",
+    employeeId: "STF002", departmentCode: "CSE", legalName: "LAKSHMI PRASANNA", nameAsPerPan: "Lakshmi Prasanna",
     collegeEmail: "lakshmi.p@college.edu", password: "ChangeMe#202", mobileNo: "9876543211",
-    highestQualification: "B.Com",
+    highestQualification: "B.Com", employeeCategory: "Voucher",
     joiningDate: "2021-09-01",
     gender: "Female", dateOfBirth: "1993-12-02",
     nameAsPerAadhar: "Lakshmi Prasanna",
     aadharNo: "234567890123", panNo: "BCDEF2345G",
   },
   {
-    employeeId: "STF003", legalName: "MOHAMMED RAFI", nameAsPerPan: "Mohammed Rafi",
+    employeeId: "STF003", departmentCode: "ECE", legalName: "MOHAMMED RAFI", nameAsPerPan: "Mohammed Rafi",
     collegeEmail: "rafi.m@college.edu", password: "ChangeMe#203", mobileNo: "9876543212",
-    highestQualification: "ITI",
+    highestQualification: "ITI", employeeCategory: "Regular",
     joiningDate: "2015-02-20",
     gender: "Male", dateOfBirth: "1983-08-25",
     nameAsPerAadhar: "Mohammed Rafi",
     aadharNo: "345678901234", panNo: "CDEFG3456H",
   },
   {
-    employeeId: "STF004", legalName: "SUNITHA RANI", nameAsPerPan: "Sunitha Rani",
+    employeeId: "STF004", departmentCode: "ECE", legalName: "SUNITHA RANI", nameAsPerPan: "Sunitha Rani",
     collegeEmail: "sunitha.rani@college.edu", password: "ChangeMe#204", mobileNo: "9876543213",
-    highestQualification: "B.Sc",
+    highestQualification: "B.Sc", employeeCategory: "Voucher",
     joiningDate: "2023-07-03",
     gender: "Female", dateOfBirth: "1997-05-11",
     nameAsPerAadhar: "Sunitha Rani",
     aadharNo: "456789012345", panNo: "DEFGH4567I",
   },
   {
-    employeeId: "STF005", legalName: "VENKAT RAO", nameAsPerPan: "Venkat Rao",
+    employeeId: "STF005", departmentCode: "CSE", legalName: "VENKAT RAO", nameAsPerPan: "Venkat Rao",
     collegeEmail: "venkat.rao@college.edu", password: "ChangeMe#205", mobileNo: "9876543214",
-    highestQualification: "SSC",
+    highestQualification: "SSC", employeeCategory: "Regular",
     joiningDate: "2011-11-28",
     gender: "Male", dateOfBirth: "1976-01-09",
     nameAsPerAadhar: "Venkat Rao",
@@ -169,11 +176,13 @@ export function getSupportingStaffHints(
     designationOptions.length
       ? `Designation: ${designationOptions.join(" / ")} - added under Settings${kind === "non-technical" ? "" : " > Designations"}. Common abbreviations are recognized too, case-insensitively.`
       : `Designation: add at least one under Settings${kind === "non-technical" ? "" : " > Designations"} before importing - a row can only use a title that's been added there.`,
+    "Employee Category (optional): Regular or Voucher. Leave it blank to set it later from the staff member's Edit page; anything else rejects the row.",
     "Gender: Male, Female, Other",
     "Dates must be in YYYY-MM-DD format (e.g. 2020-06-01)",
     "Login Password is mandatory: it creates this staff member's login account automatically during import, using their College Email as the login ID - must be at least 8 characters. Use a real, unique password per person - never reuse the sample column's placeholder values.",
-    "Every column in the template is required except Name (as per PAN) and Name (as per Aadhar) - a row missing a required column, or with an invalid value, is rejected and reported back so it can be corrected and re-imported.",
-    "Personal Email, Department, Status, and Total Years of Experience are not collected by import - add them afterward from the staff member's own Edit page if needed.",
+    "Every column in the template is required except Name (as per PAN), Name (as per Aadhar) and Employee Category - a row missing a required column, or with an invalid value, is rejected and reported back so it can be corrected and re-imported.",
+    "Dept Code: the short code of the department the staff member belongs to (e.g. CSE). The row is filed under that department; a code that is not one of the departments you can import into rejects the row.",
+    "Personal Email, Status, and Total Years of Experience are not collected by import - add them afterward from the staff member's own Edit page if needed.",
     "All values are matched case-insensitively (e.g. \"male\", \"MALE\" and \"Male\" all work).",
   ];
 }

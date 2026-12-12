@@ -6,8 +6,12 @@ import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 import { verifyPassword } from "@/lib/firebase/authRest";
 import { checkRateLimit, clientIp } from "@/lib/security/rateLimit";
 import { MAX_EMPLOYEE_ID_LENGTH, findFacultyLoginUid } from "@/lib/faculty/loginLookup";
+import { findStaffLoginByEmployeeId, findStaffLoginByMobile } from "@/lib/supportingStaff/staffMobile";
+import { mobileFromIdentifier } from "@/lib/supportingStaff/staffLoginIdentity";
 
-// Faculty sign in with Employee ID + the same password as their email login.
+// Faculty sign in with Employee ID + the same password as their email login. Supporting Staff sign in the same way
+// with their MOBILE NO (unique across all staff - staffMobile.ts) or their Employee ID; a staff login may have no
+// real email at all (staffLoginIdentity.ts).
 // The password is checked HERE and a custom token is returned, so the faculty's
 // email is never sent to the (unauthenticated) caller. Every failure that could
 // reveal whether an ID exists (unknown ID, no login, wrong password) is the same
@@ -41,16 +45,25 @@ export async function POST(request: Request) {
     const employeeId = typeof body?.employeeId === "string" ? body.employeeId.trim() : "";
     const password = typeof body?.password === "string" ? body.password : "";
     if (!employeeId || !password) {
-      return NextResponse.json({ error: "Employee ID and password are required" }, { status: 400 });
+      return NextResponse.json({ error: "Username and password are required" }, { status: 400 });
     }
     if (employeeId.length > MAX_EMPLOYEE_ID_LENGTH || password.length > 256) {
       return NextResponse.json({ error: "The request is not valid. Reload the page and try again." }, { status: 400 });
     }
 
-    const perKey = checkRateLimit(`employee-login:key:${employeeId.toLowerCase()}`, KEY_LIMIT, WINDOW_MS);
+    // A number typed two ways ("+91 98765 43210", "9876543210") is one key.
+    const perKey = checkRateLimit(`employee-login:key:${mobileFromIdentifier(employeeId) || employeeId.toLowerCase()}`, KEY_LIMIT, WINDOW_MS);
     if (!perKey.allowed) return tooMany(perKey.retryAfterSeconds);
 
-    const uid = await findFacultyLoginUid(getAdminDb(), employeeId);
+    // A mobile-shaped identifier is a staff Mobile No first; anything else (or no staff with that number) an Employee
+    // ID - faculty first (unique everywhere), then supporting staff.
+    const db = getAdminDb();
+    const mobile = mobileFromIdentifier(employeeId);
+    const uid =
+      (mobile ? (await findStaffLoginByMobile(db, mobile))?.uid : null) ??
+      (await findFacultyLoginUid(db, employeeId)) ??
+      (await findStaffLoginByEmployeeId(db, employeeId))?.uid ??
+      null;
     if (!uid) return INVALID();
 
     const adminAuth = await getAdminAuth();

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/shared/Avatar";
 import { getSupportingStaffProfileModules } from "@/lib/supportingStaff/profileModules";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { staffEmployeeCategoryLabel } from "@/lib/supportingStaff/employeeCategory";
 import { formatDate } from "@/lib/utils";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, FACULTY_STATUS_LABELS } from "@/types";
 import type { SupportingStaffMember, FacultyStatus } from "@/types";
@@ -89,6 +90,7 @@ export function SupportingStaffProfileHub({ staff, basePath, backHref, editHref,
               <Fact label="Mobile No" value={staff.mobileNo} />
               <Fact label="Department" value={staff.department || "Centrally managed"} />
               <Fact label="Designation" value={designationLabel} />
+              <Fact label="Employee Category" value={staffEmployeeCategoryLabel(staff.employeeCategory)} />
               <Fact label="Date of Joining" value={staff.joiningDate ? formatDate(staff.joiningDate) : undefined} />
               <Fact label="Total Years of Experience" value={staff.totalYearsOfExperience} />
               {(staff.additionalPhoneNumbers ?? []).length > 0 && (

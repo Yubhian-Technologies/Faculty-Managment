@@ -17,6 +17,7 @@ import {
 import { istDateFromParts, istMidnightUTC } from "@/lib/attendance/istTime";
 import { applyOnDutyToEntries, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
 import { fetchSectionStudentsOn } from "@/lib/students/sectionRoster";
+import { enrolledStudentIds, onlyEnrolled } from "@/lib/openElectives/rosterFilter";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import type { FacultyMember, Section, StudentAttendanceSession, TeachingAssignment } from "@/types";
@@ -183,12 +184,18 @@ export async function POST(request: Request) {
     if (sectionId && !counsellorUid) {
       const opened = await collegeRef.collection("studentAttendance")
         .where("sectionId", "==", sectionId).where("date", "==", date).where("periodNumber", "==", periodNumber).limit(10).get();
-      const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
+      // Batches of one elective are separate classes (each has its own students and faculty), never "the same class".
+      const other = (assignment as { electiveBatch?: string }).electiveBatch ? undefined : opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
         && String(d.get("labBatch") ?? "") === (labBatch ?? ""));
       if (other) return NextResponse.json({ session: { ...(other.data() as StudentAttendanceSession), id: other.id } });
     }
     // Correcting an earlier day: a student who joined after it (Date of Joining) is not on that day's list.
-    const students = sortStudentsForList(await fetchSectionStudentsOn(collegeRef, { department, sectionName, year, courseId, labBatch, ...(counsellorUid ? { counsellorUid } : {}) }, date))
+    // An elective period lists only the students enrolled in it (same as the faculty's own session).
+    const enrolled = await enrolledStudentIds(db, session.collegeId, {
+      subjectId: assignment.subjectId, academicYear: await resolveAcademicYearForDate(db, session.collegeId, date), semester,
+      batch: (assignment as { electiveBatch?: string }).electiveBatch,
+    });
+    const students = onlyEnrolled(sortStudentsForList(await fetchSectionStudentsOn(collegeRef, { department, sectionName, year, courseId, labBatch, ...(counsellorUid ? { counsellorUid } : {}) }, date)), enrolled)
       .filter((st) => joinedBy(st, date));
 
     const markerSnap = await collegeRef.collection("users").doc(session.uid).get();

@@ -33,6 +33,10 @@ export interface SectionTimetableXlsxOptions {
   /** The college's own logo; the bundled Vishnu logo is used when absent or unreachable. */
   logoUrl?: string;
   departmentName?: string;
+  /** Names the MAIN department in the "DEPARTMENT OF ..." heading when the section belongs to a sub-department; the BRANCH line keeps `departmentName`. */
+  headingDepartmentName?: string;
+  /** The main department's short code, for the "HOD-<code>" signature of a sub-department's section. */
+  headingDepartmentCode?: string;
   courseName?: string;
   sectionName?: string;
   sectionYear?: number;
@@ -199,7 +203,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
 
   if (collegeName) putAcross(collegeHeading(collegeName, city), { bold: true, size: 14 }, textFrom);
   if (affiliation) putAcross(affiliation, { bold: true, size: 11 }, textFrom);
-  const deptHeading = departmentHeading(departmentName);
+  const deptHeading = departmentHeading(opts.headingDepartmentName || departmentName);
   if (deptHeading) putAcross(deptHeading, { bold: true, size: 11 }, textFrom);
   putAcross(timetableTitle(opts.academicYear), { bold: true, size: 11 }, textFrom);
   // Logo: fitted inside the Day column and the letterhead rows above the title.
@@ -423,7 +427,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
 
   // ── Equally-spaced signature blocks, one row per chosen group ──────────────
   r += 2; // spacer
-  for (const row of resolveSignatureRows(opts.signatureRows, departmentName)) {
+  for (const row of resolveSignatureRows(opts.signatureRows, departmentName, opts.headingDepartmentCode)) {
     const sigGroups = splitColumns(lastCol, row.map(() => 1));
     row.forEach((label, i) => {
       const [from, to] = sigGroups[i];

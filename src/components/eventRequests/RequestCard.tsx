@@ -5,7 +5,7 @@ import { ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { dmy } from "@/lib/utils";
+import { dmy, formatDateTime } from "@/lib/utils";
 import { isEditable } from "@/lib/eventRequests/rules";
 import { EVENT_TYPE_LABELS, type EventRequest } from "@/lib/eventRequests/types";
 import { ReportDialog } from "./ReportDialog";
@@ -13,7 +13,7 @@ import { Route, StatusBadge, stageLabel } from "./statusBadge";
 import { WorkPlanDialog } from "./WorkPlanDialog";
 
 const todayIST = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const when = (iso: string) => formatDateTime(new Date(iso));
 
 const HISTORY_VERB: Record<string, string> = {
   SUBMIT: "raised the request", APPROVE: "approved", REJECT: "rejected", CANCEL: "withdrew the request",

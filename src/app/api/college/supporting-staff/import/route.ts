@@ -10,7 +10,7 @@ import { loadTakenEmployeeIds } from "@/lib/firestore/employeeIds";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { splitDegreeAndBranch } from "@/lib/faculty/legacyProfileFallbacks";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
-import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { getHodDepartmentScope, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { fetchActiveDesignationNames, matchDesignation } from "@/lib/designations/validate";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS } from "@/types";
@@ -19,6 +19,9 @@ import {
   GENDER_OPTIONS,
 } from "@/lib/import/fieldConstraints";
 import { PHONE_REGEX, EMAIL_REGEX, PAN_REGEX, AADHAR_REGEX } from "@/lib/validations";
+import { matchStaffEmployeeCategory } from "@/lib/supportingStaff/employeeCategory";
+import { isStaffMobileTaken, releaseStaffMobile, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
+import { normalizeStaffMobile, staffLoginEmailFor } from "@/lib/supportingStaff/staffLoginIdentity";
 import type {
   SupportingStaffCategory, SupportingStaffDesignation, FacultyStatus, CollegeType,
   SupportingStaffProfileFields, StaffQualification, TrainingEntry, TrainingEntryType, AwardEntry, AwardCategory,
@@ -276,18 +279,55 @@ export async function POST(request: Request) {
     // Same employee-ID rule as everywhere else (lib/firestore/employeeIds.ts): not
     // held by another staff member of this college, nor by any faculty member;
     // compared case-insensitively. Only the IDs in this file are looked up.
-    const existingIds = await loadTakenEmployeeIds(db, collegeId, (body.records ?? []).map((r) => r.employeeId ?? ""));
+    const existingIds = await loadTakenEmployeeIds(db, collegeId, (body.records ?? []).map((r) => String(r.employeeId ?? "").trim()).filter(Boolean));
 
-    // No Department column in the import template - HOD's rows default to
-    // their own department (same as the single "Add Staff" form); College
-    // Office's Non-Technical rows import with no department and can be
-    // assigned one afterward from the staff member's own Edit page.
-    const department = hodScope ? hodScope.departmentName : "";
-    // Designations limited to other departments are not offered to this HOD's rows.
-    const allowedDesignations = await fetchActiveDesignationNames(db, collegeId, staffCategory, department || undefined);
+    // Mobile No is each person's sign-in username: unique across all staff of all colleges (staffMobile.ts) and
+    // within this file. Claims taken for rows of this file - given back if the final commit fails.
+    const mobilesInFile = new Map<string, number>();
+    const claimedMobiles: { mobile: string; staffId: string }[] = [];
+
+    // Every department this account may import staff into, resolved once: an HOD's
+    // own department(s) plus true sub-departments (same set as the Faculty import);
+    // College Office may import into any department of the college. Each row's
+    // "Dept Code" is matched against it (case-insensitively) and the row is filed
+    // under that department - what is STORED is the department NAME, like every
+    // other staff / faculty record.
+    const deptsSnap = await db.collection("colleges").doc(collegeId).collection("departments").get();
+    const allDepartments = deptsSnap.docs.map((d) => d.data() as { name?: string; code?: string });
+    const manageableNames = hodScope ? new Set(facultyManageableDepartmentNames(hodScope)) : null;
+    const manageableDepartments = allDepartments
+      .filter((d): d is { name: string; code: string } => !!d.name && !!d.code && (!manageableNames || manageableNames.has(d.name)));
+    // code -> LIST, not code -> department: two departments may share a short code,
+    // and a row must then be rejected rather than filed under a guess.
+    const departmentsByCode = new Map<string, { name: string; code: string }[]>();
+    for (const d of manageableDepartments) {
+      const key = d.code.toLowerCase();
+      departmentsByCode.set(key, [...(departmentsByCode.get(key) ?? []), d]);
+    }
+    function resolveRowDepartment(raw: string | undefined): { name: string } | { error: string } {
+      const code = raw?.trim();
+      const codes = manageableDepartments.map((d) => d.code).join(", ");
+      if (!code) return { error: `Dept Code is required - one of: ${codes}` };
+      const candidates = departmentsByCode.get(code.toLowerCase()) ?? [];
+      if (candidates.length > 1) {
+        return { error: `"${code}" is the short code of more than one department (${candidates.map((d) => d.name).join(", ")}) - give them distinct codes in Departments, then import again` };
+      }
+      if (!candidates[0]) {
+        return { error: session.role === "HOD" ? `"${code}" is not one of your departments (${codes})` : `"${code}" is not one of this college's departments` };
+      }
+      return { name: candidates[0].name };
+    }
+    // Designations limited to certain departments are matched against the row's own department.
+    const designationsByDepartment = new Map<string, string[]>();
+    async function designationsFor(department: string): Promise<string[]> {
+      const hit = designationsByDepartment.get(department);
+      if (hit) return hit;
+      const names = await fetchActiveDesignationNames(db, collegeId, staffCategory, department);
+      designationsByDepartment.set(department, names);
+      return names;
+    }
 
     const now = new Date();
-    const created: string[] = [];
     const failed: { row: number; employeeId: string; error: string }[] = [];
     const warnings: { row: number; employeeId: string; warning: string }[] = [];
 
@@ -297,6 +337,7 @@ export async function POST(request: Request) {
     // below fails, rather than left stranded and blocking any retry with the
     // same email ("email already exists").
     const createdAuthUids: string[] = [];
+    const created: string[] = [];
 
     const batch = new ChunkedBatch(db);
 
@@ -338,21 +379,30 @@ export async function POST(request: Request) {
       // Required field validation - every column in the template
       // (src/lib/supportingStaff/csvColumns.ts PERSONAL_COLUMNS) is mandatory
       // except Name (as per PAN) and Name (as per Aadhar), which are optional.
-      if (!row.employeeId?.trim()) { failed.push({ row: rowNum, employeeId: "-", error: "Employee ID is required" }); continue; }
-      if (!row.legalName?.trim()) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "Full Name (as per SSC) is required" }); continue; }
-      if (!row.collegeEmail?.trim() || !EMAIL_REGEX.test(row.collegeEmail.trim())) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "Valid College Email is required (e.g. name@example.com)" }); continue; }
-      if (!row.password?.trim() || row.password.trim().length < 8) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "Login Password is required and must be at least 8 characters" }); continue; }
-      if (!row.mobileNo?.trim() || !PHONE_REGEX.test(normalizeDigits(row.mobileNo) ?? "")) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "Mobile No must be exactly 10 digits, starting with 6, 7, 8 or 9" }); continue; }
-      if (!row.designation?.trim()) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "Designation is required" }); continue; }
-      if (!row.highestQualification?.trim()) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "Highest Qualification is required" }); continue; }
-      if (!row.joiningDate?.trim()) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "Date of Joining Institution is required" }); continue; }
-      if (!row.gender?.trim()) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "Gender is required" }); continue; }
-      if (!row.dateOfBirth?.trim()) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "Date of Birth is required" }); continue; }
-      if (!row.aadharNo?.trim() || !AADHAR_REGEX.test(normalizeDigits(row.aadharNo) ?? "")) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "Aadhar No must be exactly 12 digits" }); continue; }
-      if (!row.panNo?.trim() || !PAN_REGEX.test(row.panNo.trim().toUpperCase())) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "PAN No must be 5 letters, 4 digits, then 1 letter (e.g. ABCDE1234F)" }); continue; }
+      // Employee ID and College Email are optional (most staff sign in with their Mobile No); Mobile No is required.
+      // A row is reported by its Employee ID, else its Mobile No.
+      const rowMobile = normalizeStaffMobile(normalizeDigits(row.mobileNo ?? "") ?? "");
+      const typedEmployeeId = String(row.employeeId ?? "").trim();
+      const rowKey = typedEmployeeId || rowMobile || String(row.mobileNo ?? "").trim() || "-";
+      if (!row.mobileNo?.trim() || !PHONE_REGEX.test(rowMobile)) { failed.push({ row: rowNum, employeeId: rowKey, error: "Mobile No is required (it is the sign-in username) and must be exactly 10 digits, starting with 6, 7, 8 or 9" }); continue; }
+      if (mobilesInFile.has(rowMobile)) { failed.push({ row: rowNum, employeeId: rowKey, error: `Mobile No ${rowMobile} is repeated in this file (row ${mobilesInFile.get(rowMobile)}) - each staff member needs their own` }); continue; }
+      if (!row.legalName?.trim()) { failed.push({ row: rowNum, employeeId: rowKey, error: "Full Name (as per SSC) is required" }); continue; }
+      if (row.collegeEmail?.trim() && !EMAIL_REGEX.test(row.collegeEmail.trim())) { failed.push({ row: rowNum, employeeId: rowKey, error: "College Email is not valid (e.g. name@example.com) - or leave it blank" }); continue; }
+      if (!row.password?.trim() || row.password.trim().length < 8) { failed.push({ row: rowNum, employeeId: rowKey, error: "Login Password is required and must be at least 8 characters" }); continue; }
+      if (!row.designation?.trim()) { failed.push({ row: rowNum, employeeId: rowKey, error: "Designation is required" }); continue; }
+      if (!row.highestQualification?.trim()) { failed.push({ row: rowNum, employeeId: rowKey, error: "Highest Qualification is required" }); continue; }
+      if (!row.joiningDate?.trim()) { failed.push({ row: rowNum, employeeId: rowKey, error: "Date of Joining Institution is required" }); continue; }
+      if (!row.gender?.trim()) { failed.push({ row: rowNum, employeeId: rowKey, error: "Gender is required" }); continue; }
+      if (!row.dateOfBirth?.trim()) { failed.push({ row: rowNum, employeeId: rowKey, error: "Date of Birth is required" }); continue; }
+      if (!row.aadharNo?.trim() || !AADHAR_REGEX.test(normalizeDigits(row.aadharNo) ?? "")) { failed.push({ row: rowNum, employeeId: rowKey, error: "Aadhar No must be exactly 12 digits" }); continue; }
+      if (!row.panNo?.trim() || !PAN_REGEX.test(row.panNo.trim().toUpperCase())) { failed.push({ row: rowNum, employeeId: rowKey, error: "PAN No must be 5 letters, 4 digits, then 1 letter (e.g. ABCDE1234F)" }); continue; }
 
-      const empId = row.employeeId.trim();
-      if (existingIds.has(empId.toLowerCase())) {
+      // `empId` names the row in messages (Employee ID, else Mobile No); typedEmployeeId is what is stored ("" = none).
+      const empId = rowKey;
+      const deptResolution = resolveRowDepartment(row.departmentCode);
+      if ("error" in deptResolution) { failed.push({ row: rowNum, employeeId: empId, error: deptResolution.error }); continue; }
+      const department = deptResolution.name;
+      if (typedEmployeeId && existingIds.has(typedEmployeeId.toLowerCase())) {
         failed.push({ row: rowNum, employeeId: empId, error: "Employee ID already exists" });
         continue;
       }
@@ -363,7 +413,7 @@ export async function POST(request: Request) {
       // case/punctuation/spacing, same shared helper the manual Add/Edit
       // routes use via resolveDesignation) - anything else rejects the row
       // rather than storing it as typed.
-      const designationResult = matchDesignation(row.designation, allowedDesignations, staffCategory);
+      const designationResult = matchDesignation(row.designation, await designationsFor(department), staffCategory);
       if ("error" in designationResult) {
         failed.push({ row: rowNum, employeeId: empId, error: designationResult.error });
         continue;
@@ -381,8 +431,11 @@ export async function POST(request: Request) {
       // that literal is built after the gate, so a constraint failing there was
       // recorded too late to reject the row - an invalid Gender ("M") was
       // dropped and the record imported with it blank.
-      const vPhone = checkPhone(row.mobileNo, "Phone");
+      checkPhone(row.mobileNo, "Mobile No"); // only for its "Excel turned it into a number" warning; rowMobile is stored
       const vGender = checkOption(row.gender, GENDER_OPTIONS, "Gender");
+      // Optional column: blank = not set yet; a value given must be Regular or Voucher.
+      const vEmployeeCategory = matchStaffEmployeeCategory(row.employeeCategory);
+      if (row.employeeCategory?.trim() && !vEmployeeCategory) dropped(empId, "Employee Category", row.employeeCategory);
 
       // Every constraint the template states has now been checked. Anything
       // that failed one rejects the row here - before the login below, so a
@@ -398,7 +451,21 @@ export async function POST(request: Request) {
       // email is already registered to some other Auth account) rejects the
       // whole row for correction, same as every other constraint above.
       const passwordRaw = row.password.trim();
-      const loginEmail = row.collegeEmail.trim().toLowerCase();
+      const docRef = db.collection("colleges").doc(collegeId).collection("supportingStaff").doc();
+      // No College Email: a synthetic sign-in address; they sign in with their Mobile No (or Employee ID).
+      const collegeEmail = row.collegeEmail?.trim().toLowerCase() ?? "";
+      const loginEmail = collegeEmail || staffLoginEmailFor(docRef.id);
+
+      // The Mobile No is claimed BEFORE the login is made, so a number another staff member holds (in any college)
+      // rejects the row without leaving an Auth user behind.
+      try {
+        await reserveStaffMobile(db, collegeId, rowMobile, docRef.id);
+      } catch (err) {
+        if (!isStaffMobileTaken(err)) throw err;
+        failed.push({ row: rowNum, employeeId: empId, error: err.userMessage });
+        continue;
+      }
+      claimedMobiles.push({ mobile: rowMobile, staffId: docRef.id });
       // Name (as per PAN) is optional - stored on the record verbatim (falls
       // back to "" when blank). The login account's display name follows
       // Full Name (as per SSC) first, same precedence as the manual Add form
@@ -417,19 +484,20 @@ export async function POST(request: Request) {
           ? "an account with this email already exists"
           : err instanceof Error ? err.message : "unknown error";
         failed.push({ row: rowNum, employeeId: empId, error: `Login not created - ${message}` });
+        await releaseStaffMobile(db, collegeId, rowMobile, docRef.id);
+        claimedMobiles.pop();
         continue;
       }
-
-      const docRef = db.collection("colleges").doc(collegeId).collection("supportingStaff").doc();
 
       const payload: Record<string, unknown> = {
         userUid,
         collegeId,
-        department: department || undefined,
-        employeeId: empId,
+        department,
+        employeeId: typedEmployeeId,
         nameAsPerPan: staffName,
-        mobileNo: vPhone ?? "",
+        mobileNo: rowMobile,
         staffCategory,
+        employeeCategory: vEmployeeCategory,
         designation,
         highestQualification: row.highestQualification.trim(),
         // Computed from Date of Joining, never taken from the sheet - same as
@@ -444,7 +512,7 @@ export async function POST(request: Request) {
         nameAsPerAadhar: row.nameAsPerAadhar?.trim() || undefined,
         aadharNo: normalizeDigits(row.aadharNo),
         panNo: row.panNo.trim().toUpperCase(),
-        collegeEmail: loginEmail,
+        collegeEmail,
         supportingStaffProfile: buildSupportingStaffProfile(row, empId, dropped),
         createdAt: now,
         updatedAt: now,
@@ -465,7 +533,7 @@ export async function POST(request: Request) {
           email: loginEmail,
           role: "COLLEGE_STAFF",
           designation: designationLabel(designation),
-          ...(department ? { department } : {}),
+          department,
           isActive: true,
           createdAt: now,
           updatedAt: now,
@@ -480,7 +548,8 @@ export async function POST(request: Request) {
         });
       }
 
-      existingIds.add(empId.toLowerCase());
+      if (typedEmployeeId) existingIds.add(typedEmployeeId.toLowerCase());
+      mobilesInFile.set(rowMobile, rowNum);
       created.push(empId);
     }
 
@@ -496,6 +565,7 @@ export async function POST(request: Request) {
           )
         ));
       }
+      await Promise.all(claimedMobiles.map((c) => releaseStaffMobile(db, collegeId, c.mobile, c.staffId)));
       throw commitErr;
     }
 

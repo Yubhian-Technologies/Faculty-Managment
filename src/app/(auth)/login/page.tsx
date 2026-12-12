@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { toast } from "@/hooks/useToast";
 
 import { studentLoginEmail } from "@/lib/students/loginDefaults";
+import { mobileFromIdentifier } from "@/lib/supportingStaff/staffLoginIdentity";
 import { ForgotPasswordDialog } from "@/components/auth/ForgotPasswordDialog";
 
 const FIREBASE_ERROR_MESSAGES: Record<string, string> = {
@@ -162,6 +163,25 @@ async function completeLogin(
   }
 }
 
+// Employee ID (faculty / staff) or a Supporting Staff Mobile No: the password is checked server-side
+// (api/auth/employee-login) and a custom token comes back. `notFound` is what to throw when nothing matches.
+async function signInWithServerCheck(identifier: string, password: string, notFound: unknown): Promise<UserCredential> {
+  const empRes = await fetch("/api/auth/employee-login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ employeeId: identifier, password }),
+  });
+  const empBody = (await empRes.json().catch(() => ({}))) as { customToken?: string; error?: string };
+  if (empRes.status === 429) {
+    throw Object.assign(new Error("Too many attempts. Wait a minute and try again."), { code: "auth/too-many-requests" });
+  }
+  if (empRes.status === 403) {
+    throw Object.assign(new Error(empBody.error), { code: "auth/user-disabled" });
+  }
+  if (!empRes.ok || !empBody.customToken) throw notFound;
+  return signInWithCustomToken(auth, empBody.customToken);
+}
+
 function loginFailureMessage(err: unknown): string {
   const code = (err as { code?: string }).code ?? "";
   return (
@@ -204,6 +224,13 @@ function LoginForm() {
       if (isEmail) {
         // Staff/Admin direct email sign-in
         credential = await signInWithEmailAndPassword(auth, identifier.trim(), password);
+      } else if (mobileFromIdentifier(identifier)) {
+        // A 10-digit mobile number: a Supporting Staff member's sign-in (never a Regd. No - those have letters).
+        credential = await signInWithServerCheck(
+          identifier.trim(),
+          password,
+          Object.assign(new Error("Invalid username or password. Try again."), { code: "auth/invalid-credential" }),
+        );
       } else {
         try {
         // Student Regd. No sign-in:
@@ -254,20 +281,7 @@ function LoginForm() {
           // same password as their email login (checked server-side).
           const code = (studentErr as { code?: string })?.code;
           if (code !== "auth/user-not-found" && code !== "auth/invalid-credential") throw studentErr;
-          const empRes = await fetch("/api/auth/employee-login", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ employeeId: identifier.trim(), password }),
-          });
-          const empBody = (await empRes.json().catch(() => ({}))) as { customToken?: string; error?: string };
-          if (empRes.status === 429) {
-            throw Object.assign(new Error("Too many attempts. Wait a minute and try again."), { code: "auth/too-many-requests" });
-          }
-          if (empRes.status === 403) {
-            throw Object.assign(new Error(empBody.error), { code: "auth/user-disabled" });
-          }
-          if (!empRes.ok || !empBody.customToken) throw studentErr;
-          credential = await signInWithCustomToken(auth, empBody.customToken);
+          credential = await signInWithServerCheck(identifier.trim(), password, studentErr);
         }
       }
 
@@ -295,7 +309,7 @@ function LoginForm() {
         <Card className="shadow-xl border-0">
           <CardHeader className="space-y-1 pb-4">
             <CardTitle className="text-xl">Welcome back</CardTitle>
-            <CardDescription>Enter your email address, Employee ID or Regd. No to sign in.</CardDescription>
+            <CardDescription>Enter your email address, Employee ID, Mobile No (staff) or Regd. No to sign in.</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={onSubmit} className="space-y-4" noValidate>
@@ -304,7 +318,7 @@ function LoginForm() {
                 <Input
                   id="identifier"
                   type="text"
-                  placeholder="Email or Regd. No"
+                  placeholder="Email, Employee ID, Mobile No or Regd. No"
                   autoComplete="username"
                   autoFocus
                   value={identifier}

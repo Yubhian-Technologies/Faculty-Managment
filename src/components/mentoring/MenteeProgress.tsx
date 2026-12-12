@@ -1,6 +1,6 @@
 "use client";
 
-import { DownloadProfileButton } from "@/components/studentProfile/DownloadProfileButton";
+import { DownloadProfileButton, ViewProfileButton } from "@/components/studentProfile/DownloadProfileButton";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Trash2 } from "lucide-react";
@@ -109,7 +109,7 @@ export function MenteeProgress({ studentId, backHref }: { studentId: string; bac
               {s.batch ? ` · Batch ${s.batch}` : ""}
             </p>
             {s.status && s.status !== "REGULAR" && <Badge variant="outline" className="mt-1">{s.status}</Badge>}
-            <div className="mt-2"><DownloadProfileButton studentId={studentId} /></div>
+            <div className="mt-2 flex flex-wrap gap-2"><DownloadProfileButton studentId={studentId} /><ViewProfileButton studentId={studentId} /></div>
           </div>
         </div>
       )}

@@ -63,7 +63,7 @@ export interface Ctx {
 
 /** The section's students in list order, as a sheet lists them. */
 export async function rosterOf(db: Db, c: string, ctx: Ctx) {
-  return sortStudentsForList(await sectionRoster(college(db, c), { department: ctx.section.department, sectionName: ctx.section.name, courseId: ctx.section.courseId ?? ctx.a.courseId ?? "", year: ctx.section.year }))
+  return sortStudentsForList(await sectionRoster(college(db, c), { department: ctx.section.department, sectionName: ctx.section.name, courseId: ctx.section.courseId ?? ctx.a.courseId ?? "", year: ctx.section.year, db, subjectId: ctx.a.subjectId, semester: ctx.a.timetableSemester, batch: (ctx.a as { electiveBatch?: string }).electiveBatch }))
     .map((s) => ({ id: s.id as string, rollNumber: s.rollNumber ?? "", name: s.name ?? "" }));
 }
 

@@ -26,6 +26,19 @@ describe("computeAcademicsHealth", () => {
     expect(r[1].items[0]).toBe("B.Tech (CSE): year 2");
   });
 
+  it("does not count non-teaching subjects sharing a code, but does when one of them teaches", () => {
+    const shared = base({
+      subjects: [
+        { id: "s1", code: "CNS", name: "Counselling", courseId: "c1", regulation: "R20", isNonTeachingLoad: true },
+        { id: "s2", code: "CNS", name: "Counselling", courseId: "c1", regulation: "R20", type: "NON_TEACHING" },
+      ],
+    });
+    expect(codes(shared)).not.toContain("DUPLICATE_CODE");
+    expect(codes(shared)).not.toContain("DUPLICATE_NAME");
+    shared.subjects.push({ id: "s3", code: "CNS", name: "Counselling", courseId: "c1", regulation: "R20" });
+    expect(codes(shared)).toContain("DUPLICATE_CODE");
+  });
+
   it("finds duplicate code / name across sibling departments' Course docs of one catalog course", () => {
     const i = base({
       courses: [{ id: "c1", name: "B.Tech", catalogId: "cat1", durationYears: 1 }, { id: "c2", name: "B.Tech", catalogId: "cat1", durationYears: 1 }],

@@ -21,6 +21,7 @@ import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDa
 import { applyOnDutyToEntries, coverOf, liftStaleGatePassLocks, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
 import { applyTallyDeltaInTx } from "@/lib/studentAttendance/dayTally";
 import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
+import { enrolledStudentIds, onlyEnrolled, NO_ENROLLED_MESSAGE } from "@/lib/openElectives/rosterFilter";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
@@ -231,7 +232,7 @@ export async function POST(request: Request) {
     // lab-clash nor the shared-class rules apply (lib/counselling).
     const counsellorUid = assignment.counselling === true && assignment.counsellorUid ? assignment.counsellorUid : undefined;
     if (!labBatch && sectionId && !counsellorUid) {
-      const clash = await findLabClash(db, session.collegeId, windowCheck.slot, date, adjustedFrom?.fromFacultyId);
+      const clash = await findLabClash(db, session.collegeId, windowCheck.slot, date, adjustedFrom?.fromFacultyId, adjustedFrom?.fromSubjectName);
       if (clash.length > 0) {
         return NextResponse.json({ error: labClashMessage(sectionName, clash, inchargeName), code: "LAB_BATCHES_NEEDED" }, { status: 409 });
       }
@@ -242,7 +243,8 @@ export async function POST(request: Request) {
         .select("assignmentId", "subjectId", "labBatch", "facultyName", "subjectName").limit(10).get();
       // The same lab shared by several faculty for the whole section - or for the same lab batch - is one class:
       // whoever opened it first marks it (a second copy would count the period twice for those students).
-      const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
+      // Batches of one elective are separate classes (each has its own students and faculty), never "the same class".
+      const other = (assignment as { electiveBatch?: string }).electiveBatch ? undefined : opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
         && String(d.get("labBatch") ?? "") === (labBatch ?? ""));
       if (other) {
         const who = labBatch ? `${sectionName} (${labBatch})` : sectionName;
@@ -265,7 +267,15 @@ export async function POST(request: Request) {
       loadOnDutyDay(db, session.collegeId, date),
     ]);
     // A student whose Date of Joining is later than this class's date is not on its list (attendance counts from DOJ).
-    const students = sortStudentsForList(rosterDocs).filter((st) => joinedBy(st, date));
+    // An elective period (Open / Professional) lists only the students enrolled in this subject.
+    const enrolled = await enrolledStudentIds(db, session.collegeId, {
+      subjectId: assignment.subjectId, academicYear, semester: assignment.sectionId ? assignment.timetableSemester : assignment.semester,
+      batch: (assignment as { electiveBatch?: string }).electiveBatch,
+    });
+    const students = onlyEnrolled(sortStudentsForList(rosterDocs), enrolled).filter((st) => joinedBy(st, date));
+    if (students.length === 0 && enrolled) {
+      return NextResponse.json({ error: NO_ENROLLED_MESSAGE, code: "NO_ENROLLED_STUDENTS" }, { status: 400 });
+    }
     if (students.length === 0) {
       return NextResponse.json({ error: counsellorUid
         ? "None of your Counselling students are in this section now. Ask your HOD to check the counsellor assignments."

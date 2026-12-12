@@ -4,6 +4,7 @@ import type { DraftSlot, TimetableDraft, TimetableSlot } from "@/types";
 import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 import { draftFacultyIds } from "@/lib/timetable/draftAccess";
 import type { SlotIdentity } from "@/lib/timetable/liveSlots";
+import { splitCapLifted } from "@/lib/openElectives/splitCap";
 
 // Publishing a draft = replacing a section's GENERATED slots with the draft's.
 //
@@ -137,7 +138,8 @@ export async function publishSectionDraft(input: PublishInput): Promise<PublishO
         const bySubject = new Map<string, DraftSlot[]>();
         for (const s of inCell) bySubject.set(s.subjectId, [...(bySubject.get(s.subjectId) ?? []), s]);
         const subjects = Array.from(bySubject.values());
-        const involvesNonTeaching = inCell.some((s) => s.subjectType === "NON_TEACHING");
+        const capOf = (s: DraftSlot) => ({ type: s.subjectType, category: s.subjectCategory });
+        const involvesNonTeaching = splitCapLifted(capOf(inCell[0]), inCell.slice(1).map(capOf));
         const tooManyFaculty = subjects.some((g) => g.length > MAX_FACULTY_PER_SUBJECT);
         const overSubjectCap = !involvesNonTeaching && subjects.length > 2;
         if (tooManyFaculty || overSubjectCap) {

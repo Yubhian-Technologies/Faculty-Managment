@@ -9,6 +9,7 @@ import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { loadTimingLookup, periodInterval, formatInterval } from "@/lib/timetable/facultyOverlap";
 import { loadMidWindows } from "@/lib/timetable/slotScope";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
+import { loadElectiveEnrollments } from "@/lib/openElectives/rosterFilter";
 import {
   buildNotPostedIndex, listExpectedPeriods, notPostedOf, postedKeysOf, type Calendar, type ExpectedSlot, type NotPostedIndex,
 } from "@/lib/studentAttendance/expectedPeriods";
@@ -134,7 +135,11 @@ export async function loadNotPostedIndex(args: {
     : await loadMidWindows(db, collegeId, { courseId: section.courseId, year: section.year, semester: midScopedSemester });
   const expected = listExpectedPeriods({ slots, from, to, calendar, now, midWindows });
   const notPosted = notPostedOf(expected, postedKeysOf(args.submittedSessions));
-  return { index: buildNotPostedIndex(notPosted), subjects, from, to };
+  // Elective periods count only against the students enrolled in them (no reads unless one is not posted).
+  const electives = notPosted.length === 0 ? null : await loadElectiveEnrollments(db, collegeId, {
+    subjectIds: notPosted.map((p) => p.subjectId), academicYear: await resolveCollegeAcademicYear(db, collegeId),
+  });
+  return { index: buildNotPostedIndex(notPosted, electives), subjects, from, to };
 }
 
 /** Held/attended/percentage of one student's per-subject tally with the not-posted periods added to `held`. */

@@ -325,6 +325,8 @@ export async function bookSeatsOnce(
   const reqRef = key ? showRef.collection("bookings").doc(`${student.id}__${key}`) : null;
   const tickets = theatreCol(db, collegeId, "theatreTickets");
   const seatRefs = ids.map((s) => showRef.collection("seats").doc(s));
+  const holdRefs = ids.map((s) => showRef.collection("seatHolds").doc(s));
+  const holdOwnerRef = showRef.collection("studentHolds").doc(student.id);
 
   return singleFlight(`${collegeId}/${showId}/${student.id}`, async () => {
     // A cheap read first: a seat somebody else holds is refused without opening a transaction.
@@ -367,6 +369,14 @@ export async function bookSeatsOnce(
           throw new TheatreRefused("TAKEN", d.studentId === student.id ? `You already hold seat ${ids[i]}.` : `Seat ${ids[i]} was just taken. Pick another seat.`);
         }
       });
+      // A seat another student is picking right now (a live hold) is theirs to lock first; an expired hold means nothing.
+      const holdSnaps = await Promise.all(holdRefs.map((r) => tx.get(r)));
+      holdSnaps.forEach((snap, i) => {
+        const h = snap.exists ? (snap.data() as { studentId?: string; expiresAtMs?: number }) : null;
+        if (h && h.studentId !== student.id && Number(h.expiresAtMs ?? 0) > now) {
+          throw new TheatreRefused("HELD", `Seat ${ids[i]} is being booked by another student. Pick another seat.`);
+        }
+      });
       if (held + ids.length > show.maxSeatsPerStudent) {
         throw new TheatreRefused("LIMIT", `You can book ${show.maxSeatsPerStudent} seat${show.maxSeatsPerStudent === 1 ? "" : "s"} for this show. You hold ${held}.`);
       }
@@ -383,6 +393,9 @@ export async function bookSeatsOnce(
         out.push(ticket);
       });
       tx.set(lockRef, { count: held + ids.length });
+      // The seats are booked, so this student's picks are no longer holds.
+      holdSnaps.forEach((snap, i) => { if (snap.exists && (snap.data() as { studentId?: string }).studentId === student.id) tx.delete(holdRefs[i]); });
+      tx.delete(holdOwnerRef);
       // The answer is kept for a day so a retry of this same request gets the same tickets back.
       if (reqRef) tx.set(reqRef, { seats: ids, tickets: out, createdAtMs: now, expiresAt: new Date(now + KEY_TTL_MS) });
       return { tickets: out, replayed: false };
@@ -398,6 +411,95 @@ export async function bookSeats(
   db: Firestore, collegeId: string, showId: string, student: TheatreStudent, seatIds: string[], now: number
 ): Promise<TheatreTicket[]> {
   return (await bookSeatsOnce(db, collegeId, showId, student, seatIds, now)).tickets;
+}
+
+/** How long a pick stays "being booked" for others without a refresh from the student's page. */
+export const HOLD_MS = 90_000;
+
+export type HoldRefusal = "TAKEN" | "HELD" | "LIMIT";
+
+/**
+ * The seats a student has picked but not locked yet. Other students see them as "being booked" and cannot pick them;
+ * the booking itself re-checks them, so a hold is advisory for display and exclusive only while it is live.
+ * Each call replaces the student's previous holds with `seatIds` (an empty list releases everything).
+ * One document per seat means two students going for the same seat are ordered by the database, and nothing else is shared.
+ */
+export async function setSeatHolds(
+  db: Firestore, collegeId: string, showId: string, student: TheatreStudent, seatIds: string[], now: number
+): Promise<{ held: string[]; rejected: { seat: string; reason: HoldRefusal }[] }> {
+  const wanted = [...new Set(seatIds.map((s) => String(s).trim().toUpperCase()))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const showRef = theatreCol(db, collegeId, "theatreShows").doc(showId);
+  const ownerRef = showRef.collection("studentHolds").doc(student.id);
+  const lockRef = showRef.collection("studentLocks").doc(student.id);
+  const holdRef = (seat: string) => showRef.collection("seatHolds").doc(seat);
+
+  return singleFlight(`hold/${collegeId}/${showId}/${student.id}`, () => runTx(db, async (tx) => {
+    const showSnap = await tx.get(showRef);
+    if (!showSnap.exists) throw new TheatreRefused("NOT_FOUND", "Show not found. It may have been deleted.", 404);
+    const show = { ...(showSnap.data() as TheatreShow), id: showId };
+    if (!canStudentSeeShow(student, show)) throw new TheatreRefused("NOT_FOUND", "Show not found. It may have been deleted.", 404);
+    if (wanted.length > 0) {
+      const closed = bookingClosedReason(show, now);
+      if (closed) throw new TheatreRefused("CLOSED", closed);
+      for (const s of wanted) if (!isValidSeat(show, s)) throw new TheatreRefused("BAD_SEAT", `Seat ${s} is not available in this show.`, 400);
+    }
+    const ownerSnap = await tx.get(ownerRef);
+    const prev = ownerSnap.exists ? ((ownerSnap.data() as { seats?: string[] }).seats ?? []) : [];
+    const lockSnap = await tx.get(lockRef);
+    const booked = lockSnap.exists ? Number((lockSnap.data() as { count?: number }).count ?? 0) : 0;
+    const room = Math.max(0, show.maxSeatsPerStudent - booked);
+    const all = [...new Set([...wanted, ...prev])];
+    const holdSnaps = new Map(await Promise.all(all.map(async (s) => [s, await tx.get(holdRef(s))] as const)));
+    const seatSnaps = new Map(await Promise.all(wanted.map(async (s) => [s, await tx.get(showRef.collection("seats").doc(s))] as const)));
+
+    const held: string[] = [];
+    const rejected: { seat: string; reason: HoldRefusal }[] = [];
+    for (const seat of wanted) {
+      const sd = seatSnaps.get(seat)!;
+      const taken = sd.exists && !!(sd.data() as { ticketId?: string | null }).ticketId;
+      const hd = holdSnaps.get(seat)!;
+      const h = hd.exists ? (hd.data() as { studentId?: string; expiresAtMs?: number }) : null;
+      if (taken) rejected.push({ seat, reason: "TAKEN" });
+      else if (h && h.studentId !== student.id && Number(h.expiresAtMs ?? 0) > now) rejected.push({ seat, reason: "HELD" });
+      else if (held.length >= room) rejected.push({ seat, reason: "LIMIT" });
+      else held.push(seat);
+    }
+    for (const seat of held) tx.set(holdRef(seat), { studentId: student.id, expiresAtMs: now + HOLD_MS });
+    for (const seat of prev) {
+      if (held.includes(seat)) continue;
+      const h = holdSnaps.get(seat)?.data() as { studentId?: string } | undefined;
+      if (h?.studentId === student.id) tx.delete(holdRef(seat)); // only ever release one's own hold
+    }
+    if (held.length > 0) tx.set(ownerRef, { seats: held, expiresAtMs: now + HOLD_MS });
+    else tx.delete(ownerRef);
+    return { held, rejected };
+  }));
+}
+
+export interface SeatMapData {
+  booked: { id: string; studentId: string | null }[];
+  holds: { id: string; studentId: string; expiresAtMs: number }[];
+}
+const mapCache = new Map<string, { at: number; value: SeatMapData }>();
+
+/**
+ * Every booked seat and every hold of a show, for drawing the seat map. Read once per server instance
+ * every `ttlMs`, however many students are polling, so a crowd on the page costs a bounded number of reads
+ * (a show has at most one document per seat in each list).
+ */
+export async function seatMapData(db: Firestore, collegeId: string, showId: string, now: number = Date.now(), ttlMs = 2000): Promise<SeatMapData> {
+  const key = `${collegeId}/${showId}`;
+  const hit = mapCache.get(key);
+  if (ttlMs > 0 && hit && now - hit.at >= 0 && now - hit.at < ttlMs) return hit.value;
+  const showRef = theatreCol(db, collegeId, "theatreShows").doc(showId);
+  const [seats, holds] = await Promise.all([takenSeatsQuery(db, collegeId, showId).get(), showRef.collection("seatHolds").get()]);
+  const value: SeatMapData = {
+    booked: seats.docs.map((d) => ({ id: d.id, studentId: (d.data() as { studentId?: string | null }).studentId ?? null })),
+    holds: holds.docs.map((d) => ({ id: d.id, ...(d.data() as { studentId: string; expiresAtMs: number }) })),
+  };
+  if (mapCache.size > 200) mapCache.clear();
+  if (ttlMs > 0) mapCache.set(key, { at: now, value });
+  return value;
 }
 
 export async function cancelTicket(db: Firestore, collegeId: string, ticketId: string, by: { studentId?: string; admin?: boolean }, now: number): Promise<void> {

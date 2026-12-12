@@ -32,7 +32,9 @@ interface Dept { id: string; name: string; parentDepartmentId?: string }
 // history that hangs off it - to the new person without deleting anything.
 // See types/roleSeats.ts. `collegeId` is only for Super Admin / Management /
 // Administration, who manage a college other than their own.
-export function RoleAssignmentsPage({ collegeId }: { collegeId?: string }) {
+// `onlyRole` narrows the page to one seat role (the R&D head manages only R&D Coordinators); the server
+// enforces the same limit, this just keeps the page to it.
+export function RoleAssignmentsPage({ collegeId, onlyRole }: { collegeId?: string; onlyRole?: UserRole }) {
   const user = useAuthStore((s) => s.user);
   const [seats, setSeats] = useState<RoleSeat[]>([]);
   const [retiredSeats, setRetiredSeats] = useState<RoleSeat[]>([]);
@@ -42,7 +44,7 @@ export function RoleAssignmentsPage({ collegeId }: { collegeId?: string }) {
   const [reactivatingId, setReactivatingId] = useState<string | null>(null);
 
   const qs = collegeId ? `?collegeId=${encodeURIComponent(collegeId)}` : "";
-  const canAssign = useCallback(() => !!user && canAssignSeat(user), [user]);
+  const canAssign = useCallback(() => !!user && (!!onlyRole || canAssignSeat(user)), [user, onlyRole]);
 
   const load = useCallback(async () => {
     try {
@@ -64,13 +66,13 @@ export function RoleAssignmentsPage({ collegeId }: { collegeId?: string }) {
     void (async () => { await load(); })();
   }, [load]);
 
-  const visibleSeats = useMemo(() => seats.filter((s) => s.role !== "ACCOUNTS"), [seats]);
+  const visibleSeats = useMemo(() => seats.filter((s) => s.role !== "ACCOUNTS" && (!onlyRole || s.role === onlyRole)), [seats, onlyRole]);
   // A seat retired (e.g. via Delete, or automatically when its department was
   // deleted) never comes back on its own - ensureHodSeatForDepartment only
   // creates a fresh one when NONE exists yet for that department, active or
   // not, so a retired department seat is otherwise stuck unappointable
   // forever. Surfaced here so it's easy to find rather than invisible.
-  const visibleRetiredSeats = useMemo(() => retiredSeats.filter((s) => s.role !== "ACCOUNTS"), [retiredSeats]);
+  const visibleRetiredSeats = useMemo(() => retiredSeats.filter((s) => s.role !== "ACCOUNTS" && (!onlyRole || s.role === onlyRole)), [retiredSeats, onlyRole]);
 
   const grouped = useMemo(() => {
     const map = new Map<number, RoleSeat[]>();
@@ -109,8 +111,10 @@ export function RoleAssignmentsPage({ collegeId }: { collegeId?: string }) {
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader
-        title="Role Assignments"
-        description="Appoint people to roles such as Principal, HOD of each department, Vice Principal and Academics. Everyone signs in with their own college email; a role adds its modules to their dashboard and stays with the position when the person changes."
+        title={onlyRole ? `${ROLE_LABELS[onlyRole]}s` : "Role Assignments"}
+        description={onlyRole
+          ? "Appoint a faculty member as the R&D Coordinator of each department, and change them when needed. A department with no coordinator sends its R&D requests straight to the R&D head."
+          : "Appoint people to roles such as Principal, HOD of each department, Vice Principal and Academics. Everyone signs in with their own college email; a role adds its modules to their dashboard and stays with the position when the person changes."}
         actions={
           <Button onClick={() => setAddOpen(true)}><Plus className="h-4 w-4 mr-2" />Add Role</Button>
         }
@@ -216,7 +220,7 @@ export function RoleAssignmentsPage({ collegeId }: { collegeId?: string }) {
 
       <AddSeatDialog
         open={addOpen} onOpenChange={setAddOpen} qs={qs} departments={departments} seats={seats}
-        canCreate={canAssign} onDone={load}
+        canCreate={canAssign} onDone={load} onlyRole={onlyRole}
       />
       <AssignDialog
         seat={assignSeat} onClose={() => setAssignSeat(null)} people={people}
@@ -562,7 +566,7 @@ function RoleEmailDialog({
 }
 
 function AddSeatDialog({
-  open, onOpenChange, qs, departments, seats, canCreate, onDone,
+  open, onOpenChange, qs, departments, seats, canCreate, onDone, onlyRole,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -571,8 +575,9 @@ function AddSeatDialog({
   seats: RoleSeat[];
   canCreate: () => boolean;
   onDone: () => Promise<void>;
+  onlyRole?: UserRole;
 }) {
-  const [role, setRole] = useState("");
+  const [role, setRole] = useState<string>(onlyRole ?? "");
   const [departmentId, setDepartmentId] = useState("");
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
@@ -585,7 +590,7 @@ function AddSeatDialog({
   // seat, in one step, from Administration's "Add College Admin" page instead
   // (see api/administration/college-people) - this dialog would otherwise let
   // someone create an unfillable vacant seat.
-  const roleOptions = SEAT_ROLES.filter((r) => r !== "COLLEGE_ADMIN" && canCreate() && (!isSingletonSeatRole(r) || !seats.some((s) => s.role === r)));
+  const roleOptions = SEAT_ROLES.filter((r) => (!onlyRole || r === onlyRole) && r !== "COLLEGE_ADMIN" && canCreate() && (!isSingletonSeatRole(r) || !seats.some((s) => s.role === r)));
   const freeDepartments = departments.filter((d) => !seats.some((s) => s.role === role && s.departmentId === d.id));
 
   async function submit() {
@@ -604,7 +609,7 @@ function AddSeatDialog({
       const data = await res.json() as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "Failed");
       toast({ variant: "success", title: "Role added" });
-      setRole(""); setDepartmentId(""); setLabel("");
+      setRole(onlyRole ?? ""); setDepartmentId(""); setLabel("");
       onOpenChange(false);
       await onDone();
     } catch (e) {

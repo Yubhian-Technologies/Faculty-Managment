@@ -8,6 +8,7 @@ import { teachableYearsForDepartment } from "../teachableYears";
 import { loadEffectiveTiming } from "@/lib/college/semester";
 import { courseOwnershipError, semestersFrom } from "../courseOwnership";
 import { normalizeSubjectCode } from "../subjectIdentity";
+import { isNonTeachingSubject } from "../nonTeaching";
 import { regulationYearNote } from "../regulationYearNote";
 import { ASSIGN_MAX_CODES } from "../limits";
 import { buildSubjectInstancePayload } from "./SubjectInstanceService";
@@ -148,11 +149,20 @@ export class SubjectAssignService {
       byCode.set(k, [...(byCode.get(k) ?? []), s]);
     }
 
+    // Non-teaching subjects may share a code (nonTeaching.ts): each copy is a separate master, and the one this
+    // semester doesn't hold yet is taken. A code shared with any teaching subject is still ambiguous.
+    const sharedNonTeaching = new Map<string, (Subject & { id: string })[]>();
     const plan: AssignCodeResult[] = codes.map((code) => {
       const hits = byCode.get(code) ?? [];
       if (hits.length === 0) return { code, status: "NOT_FOUND", message: `No subject with code ${code} for ${course.name} · ${regulation}. Add it under Subjects first.` };
-      if (hits.length > 1) return { code, status: "AMBIGUOUS", message: `${hits.length} subjects share code ${code} for ${regulation}. Fix the duplicate under Subjects first.` };
-      const s = hits[0];
+      if (hits.length > 1 && hits.every((h) => isNonTeachingSubject(h))) {
+        // Deactivated copies are only offered when no active one is left.
+        const active = hits.filter((h) => h.isActive !== false);
+        sharedNonTeaching.set(code, [...(active.length > 0 ? active : hits)].sort((a, b) => a.id.localeCompare(b.id)));
+      } else if (hits.length > 1) {
+        return { code, status: "AMBIGUOUS", message: `${hits.length} subjects share code ${code} for ${regulation}. Fix the duplicate under Subjects first.` };
+      }
+      const s = sharedNonTeaching.get(code)?.[0] ?? hits[0];
       if (s.isActive === false) return { code, status: "INACTIVE", subjectId: s.id, name: s.name, message: `${s.name} is deactivated. Reactivate it under Subjects first.` };
       return { code, status: "ASSIGN", subjectId: s.id, name: s.name };
     });
@@ -161,14 +171,28 @@ export class SubjectAssignService {
     const toCheck = plan.filter((p) => p.status === "ASSIGN");
     if (toCheck.length > 0) {
       const instances = college.collection("subjectSemesterAssignments");
-      const refs = toCheck.flatMap((p) => [instances.doc(`${p.subjectId}_${departmentId}_${semester}`), instances.doc(`${p.subjectId}_${departmentId}`)]);
+      // Every copy of a shared non-teaching code is looked at; the first one this semester doesn't hold yet is taken.
+      const candidatesOf = (p: AssignCodeResult) => sharedNonTeaching.get(p.code)?.map((s) => s.id) ?? [p.subjectId!];
+      const perCode = toCheck.map(candidatesOf);
+      const refs = perCode.flatMap((ids) => ids.flatMap((sid) => [instances.doc(`${sid}_${departmentId}_${semester}`), instances.doc(`${sid}_${departmentId}`)]));
       const snaps = await this.db.getAll(...refs);
+      let at = 0;
       toCheck.forEach((p, i) => {
-        const current = snaps[i * 2];
-        const legacy = snaps[i * 2 + 1];
-        const liveCurrent = current.exists && (current.data() as { isActive?: boolean }).isActive !== false;
-        const liveLegacy = legacy.exists && (legacy.data() as { semester?: number; isActive?: boolean }).semester === semester && (legacy.data() as { isActive?: boolean }).isActive !== false;
-        if (liveCurrent || liveLegacy) { p.status = "ALREADY_ASSIGNED"; p.message = "Already in this semester - left as it is."; }
+        const ids = perCode[i];
+        const free = ids.find((_, j) => {
+          const current = snaps[at + j * 2];
+          const legacy = snaps[at + j * 2 + 1];
+          const liveCurrent = current.exists && (current.data() as { isActive?: boolean }).isActive !== false;
+          const liveLegacy = legacy.exists && (legacy.data() as { semester?: number; isActive?: boolean }).semester === semester && (legacy.data() as { isActive?: boolean }).isActive !== false;
+          return !(liveCurrent || liveLegacy);
+        });
+        at += ids.length * 2;
+        if (free == null) { p.status = "ALREADY_ASSIGNED"; p.message = "Already in this semester - left as it is."; return; }
+        if (free !== p.subjectId) {
+          const picked = sharedNonTeaching.get(p.code)?.find((s) => s.id === free);
+          p.subjectId = free;
+          if (picked) p.name = picked.name;
+        }
       });
     }
 

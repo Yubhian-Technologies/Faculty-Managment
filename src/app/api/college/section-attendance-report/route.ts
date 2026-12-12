@@ -397,7 +397,7 @@ export async function GET(request: Request) {
           const bySubject: Record<string, Cell & { alt?: Cell & { mode: HeldDenominatorMode } }> = {};
           const joinedOn = effectiveJoiningDate(stu);
           const tallies = withBroughtForward(tallyStudentBySubject(indexedInRange, stu.id, joinedOn), bfSection.get(stu.id), bfRange);
-          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, mentorUid: stu.mentorUid, joinedOn });
+          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, mentorUid: stu.mentorUid, joinedOn, studentId: stu.id });
           let aHeld = 0, aAttend = 0;
           for (const sub of subjects) {
             const { main, alt } = denominatorNumbers(tallies.get(sub.subjectId), owed?.get(sub.subjectId) ?? 0, denominator);
@@ -541,7 +541,7 @@ export async function GET(request: Request) {
           const bySubject: Record<string, Cell & { alt?: Cell & { mode: HeldDenominatorMode } }> = {};
           const joinedOn = effectiveJoiningDate(stu);
           const tallies = withBroughtForward(tallyStudentBySubject(indexedRange, stu.id, joinedOn), bfSectionB.get(stu.id), bfRangeB);
-          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, mentorUid: stu.mentorUid, joinedOn });
+          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, mentorUid: stu.mentorUid, joinedOn, studentId: stu.id });
           for (const s of subjects) {
             const { main, alt } = denominatorNumbers(tallies.get(s.subjectId), owed?.get(s.subjectId) ?? 0, denominator);
             bySubject[s.subjectId] = { ...main, ...(compare ? { alt } : {}) };

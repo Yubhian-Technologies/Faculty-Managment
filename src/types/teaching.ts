@@ -318,6 +318,8 @@ export interface FacultyAssignmentRequest {
   subjectName: string;
   subjectCode: string;
   hoursPerWeek: number;
+  /** The semester the request is for. Requests made before this existed carry none and apply to every semester. */
+  timetableSemester?: number | null;
   targetDepartmentId: string;     // the department being asked to lend a faculty member
   targetDepartmentName: string;
   requestedBy: string;            // uid
@@ -552,6 +554,8 @@ export interface DraftSlot {
   subjectName: string;
   subjectCode?: string;
   subjectType: SubjectType;
+  /** The subject's curriculum category (OEC / PEC lift the two-subject cap of a cell). Absent on older drafts. */
+  subjectCategory?: string;
   day: DayOfWeek;
   periodNumber: number;
   /** True for the 2nd..Nth period of a lab block - kept together when moved. */
