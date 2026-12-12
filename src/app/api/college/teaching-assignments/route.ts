@@ -68,6 +68,9 @@ export async function GET(request: Request) {
     // Faculty view only: instead of the running semester's week, the slots of a semester whose class work has not
     // started yet (each carries `upcomingFrom`, its Class-Work Start). Nothing is filtered by week / lab dates.
     const upcomingOnly = searchParams.get("upcoming") === "1";
+    // Faculty view only: the declared semester timetable from the timetable in-charge with NO weekly modifications
+    // (no substitutions, no adjustments, no lab-date / class-day week filtering).
+    const declaredOnly = searchParams.get("declared") === "1";
 
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
@@ -245,7 +248,7 @@ export async function GET(request: Request) {
       // Only ever the week actually being viewed (weekParam, defaulting to
       // this week) - a substitution dated for a different week simply isn't
       // in this set, so it never shows up under the wrong day.
-      const substitutions = upcomingOnly ? [] : await getActiveSubstitutionsForDates(db, session.collegeId, currentWeekDateKeys(weekParam ?? undefined));
+      const substitutions = (upcomingOnly || declaredOnly) ? [] : await getActiveSubstitutionsForDates(db, session.collegeId, currentWeekDateKeys(weekParam ?? undefined));
       const substitutionBySlotId = new Map(substitutions.map((s) => [s.timetableSlotId, s]));
       timetableSlots = ownSlots.map((s) => {
         const sub = substitutionBySlotId.get(s.id);
@@ -255,27 +258,44 @@ export async function GET(request: Request) {
       });
 
       const ownSlotIds = new Set(ownSlots.map((s) => s.id));
-      for (const sub of substitutions) {
-        if (sub.substituteFacultyId !== facultyId || ownSlotIds.has(sub.timetableSlotId)) continue;
-        timetableSlots.push({
-          id: `substitute_${sub.timetableSlotId}`,
-          collegeId: session.collegeId,
-          department: "",
-          assignmentId: "",
-          facultyId,
-          facultyName: sub.substituteFacultyName,
-          courseId: "",
-          year: 0,
-          sectionId: "",
-          subjectId: "",
-          subjectName: sub.subjectName,
-          day: sub.day,
-          periodNumber: sub.periodNumber,
-          createdAt: null as unknown as TimetableSlot["createdAt"],
-          updatedAt: null as unknown as TimetableSlot["updatedAt"],
-          substituteForName: sub.requesterName,
-          substituteDate: sub.date,
-        } as TimetableSlot & { id: string });
+      const coveredSubs = substitutions.filter((sub) => sub.substituteFacultyId === facultyId && !ownSlotIds.has(sub.timetableSlotId));
+      if (coveredSubs.length > 0) {
+        const origSlotSnaps = await db.getAll(...coveredSubs.map((sub) => collegeRef.collection("timetableSlots").doc(sub.timetableSlotId)));
+        const origSlotById = new Map(origSlotSnaps.filter((s) => s.exists).map((s) => [s.id, s.data() as TimetableSlot]));
+        const origAssignIds = [...new Set([...origSlotById.values()].map((s) => s.assignmentId).filter(Boolean))];
+        const origAssignSnaps = origAssignIds.length > 0
+          ? await db.getAll(...origAssignIds.map((id) => collegeRef.collection("teachingAssignments").doc(id)))
+          : [];
+        const origAssignById = new Map(origAssignSnaps.filter((s) => s.exists).map((s) => [s.id, s.data() as TeachingAssignment]));
+        for (const sub of coveredSubs) {
+          const orig = origSlotById.get(sub.timetableSlotId);
+          const origAssign = orig?.assignmentId ? origAssignById.get(orig.assignmentId) : undefined;
+          timetableSlots.push({
+            id: `substitute_${sub.timetableSlotId}`,
+            collegeId: session.collegeId,
+            department: orig?.department ?? origAssign?.department ?? "",
+            assignmentId: orig?.assignmentId ?? "",
+            facultyId,
+            facultyName: sub.substituteFacultyName,
+            courseId: orig?.courseId ?? origAssign?.courseId ?? "",
+            courseName: origAssign?.courseName ?? "",
+            year: orig?.year ?? origAssign?.year ?? 0,
+            sectionId: orig?.sectionId ?? origAssign?.sectionId ?? "",
+            sectionName: origAssign?.sectionName ?? "",
+            subjectId: orig?.subjectId ?? origAssign?.subjectId ?? "",
+            subjectName: sub.subjectName || orig?.subjectName || "",
+            subjectCode: orig?.subjectCode ?? origAssign?.subjectCode ?? "",
+            shortCode: origAssign?.shortCode ?? "",
+            classroom: orig?.classroom ?? "",
+            semester: orig?.semester ?? origAssign?.timetableSemester,
+            day: sub.day,
+            periodNumber: sub.periodNumber,
+            createdAt: null as unknown as TimetableSlot["createdAt"],
+            updatedAt: null as unknown as TimetableSlot["updatedAt"],
+            substituteForName: sub.requesterName,
+            substituteDate: sub.date,
+          } as TimetableSlot & { id: string });
+        }
       }
     }
 
@@ -346,7 +366,7 @@ export async function GET(request: Request) {
     // A lab's faculty teach it on their own dates (set by the section's faculty incharge). In a
     // faculty's Teaching Load, a lab does not show on days outside their dates, and not at all in a
     // week that has none of them.
-    if (isFacultyView && !upcomingOnly) {
+    if (isFacultyView && !upcomingOnly && !declaredOnly) {
       const weekDates = currentWeekDateKeys(weekParam ?? undefined);
       const dayIndex: Record<string, number> = { MON: 0, TUE: 1, WED: 2, THU: 3, FRI: 4, SAT: 5 };
       const labWindows = await loadLabWindows(
