@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic";
 
-import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { NextResponse } from "next/server";
+import { draftIsForOtherBatch } from "@/lib/studentAttendance/draftBatch";
+import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -169,8 +170,12 @@ export async function GET(request: Request) {
         const adjustedFrom = "adjustedFrom" in rest ? rest.adjustedFrom : undefined;
         const id = `${slot.assignmentId}_${date}_${slot.periodNumber}`;
         const shared = sharedBySlotId.get(id);
-        const sess = shared ? (sessionMap.get(shared.id) ?? null) : (sessionMap.get(id) ?? null);
-        const labBatch = effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null;
+        const nowBatch = effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null;
+        const stored = shared ? (sessionMap.get(shared.id) ?? null) : (sessionMap.get(id) ?? null);
+        // A DRAFT opened under another lab batch (the class in-charge changed which batch this lab takes after it was
+        // opened) holds the wrong students. It is not handed to the page as it is: the page then opens the period
+        // again (POST), which re-reads the roster for the batch in force and keeps the marks of students still on it.
+        const sess = !shared && draftIsForOtherBatch(stored, nowBatch) ? null : stored;
         // An allocated lab period is open all day on its allocated dates (unless already submitted by a co-faculty).
         const isOpen = !shared && (allocated || (!unavailableReason && nowMinutes >= toMinutes(startTime) && nowMinutes < toMinutes(closeTime)));
         // Where "now" sits against the period: not started yet, running, or over.
@@ -194,11 +199,11 @@ export async function GET(request: Request) {
           classroom: slot.classroom ?? null,
           sessionId: id,
           session: sess,
-          sessionStatus: shared ? "SUBMITTED" : (sess?.status ?? null),
+          sessionStatus: shared ? "SUBMITTED" : (stored?.status ?? null),
           sharedSubmittedBy: shared ? shared.facultyName : null,
           isOpen,
           phase,
-          labBatch,
+          labBatch: nowBatch,
           allocated,
           // Taken over from a colleague ("Adjust / Swap a Class") - shown on the period card.
           adjustedFrom: adjustedFrom ? { facultyName: adjustedFrom.fromFacultyName, subjectName: adjustedFrom.fromSubjectName, onLeave: adjustedFrom.adjustmentId === "LEAVE" } : null,
