@@ -5,6 +5,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { notify } from "@/lib/notify";
 import {
   getHodDepartmentScope, canHodEditDepartment, canHodManageAssignment, facultyManageableDepartmentNames, getDepartmentTreeNames,
@@ -169,8 +170,10 @@ export async function GET(request: Request) {
       const faculty = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as { legalName?: string; honorific?: string; employeeId?: string; department?: string; designation?: string; status?: string }) }))
         .filter((f) => isFacultyAvailable(f.status))
-        .map(({ id, legalName, honorific, employeeId, department, designation }) => ({ id, legalName, honorific, employeeId, department, designation }));
-      return NextResponse.json({ faculty });
+        .map(({ id, legalName, honorific, employeeId, department, designation }) => ({ id, legalName, honorific, employeeId, department, designation }))
+        .sort((a, b) => facultyDisplayName(a).localeCompare(facultyDisplayName(b)));
+      // A department's people in its arranged order (Arrange Order on Staff Profiles); departments side by side.
+      return NextResponse.json({ faculty: await arrangeFacultyRows(db, session.collegeId, faculty, (f) => ({ department: f.department, facultyId: f.id })) });
     }
 
     if (session.role === "PANEL_MEMBER" || session.role === "COLLEGE_STAFF") {

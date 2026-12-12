@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { badBodyResponse } from "@/lib/http/readJsonBody";
 import { ordinalYearLabel } from "@/lib/college/courseYears";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { classRunsOn } from "@/lib/college/semesterPhase";
@@ -123,7 +124,7 @@ export async function facultyPool(db: Firestore, c: string): Promise<PoolFaculty
     const s = d.data() as { holderUid?: string | null; label?: string };
     if (s.holderUid && s.label) seatsByUid.set(s.holderUid, [...(seatsByUid.get(s.holderUid) ?? []), s.label]);
   }
-  return fac.docs
+  const pool = fac.docs
     .map((d) => ({ id: d.id, ...(d.data() as { status?: string; employeeId?: string; department?: string; designation?: string; userUid?: string; legalName?: string; officeOnly?: { reason?: string } }) }))
     // Office-Only Faculty take no invigilation (lib/faculty/officeOnly.ts).
     .filter((f) => (isFacultyAvailable(f.status) || f.status === "ON_LEAVE") && !f.officeOnly?.reason)
@@ -132,6 +133,8 @@ export async function facultyPool(db: Firestore, c: string): Promise<PoolFaculty
       ...(f.userUid ? { userUid: f.userUid } : {}), roles: f.userUid ? seatsByUid.get(f.userUid) ?? [] : [],
     }))
     .sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
+  // Each department's people in its arranged order (Arrange Order on Staff Profiles).
+  return arrangeFacultyRows(db, c, pool, (f) => ({ department: f.department, facultyId: f.id }));
 }
 
 const normalizePeriods = (arr: PeriodTiming[]): PeriodTiming[] =>

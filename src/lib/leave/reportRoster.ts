@@ -2,6 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { resolveUserDepartment } from "@/lib/budget/departmentScope";
 import { NON_DEPARTMENTAL_STAFF_ROLES } from "@/lib/leave/nonDepartmentalStaffRoles";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { ROLE_LABELS } from "@/types";
 import type { Department, FacultyMember, FMSUser, SupportingStaffMember, UserRole } from "@/types";
@@ -120,5 +121,7 @@ export async function resolveReportRoster(
     people.push({ uid: s.userUid, employeeId: s.employeeId, name: supportingStaffDisplayName(s), role: "COLLEGE_STAFF" });
   }
 
-  return { department, people };
+  // The department's people in its arranged order (Arrange Order on the HOD / Principal Staff Profiles page); the HOD and
+  // Supporting Staff sit where that order puts them, or after the named faculty when it doesn't name them.
+  return { department, people: await arrangeFacultyRows(db, collegeId, people, (p) => ({ department: department.name, userUid: p.uid })) };
 }

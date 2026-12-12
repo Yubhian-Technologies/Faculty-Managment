@@ -5,6 +5,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
@@ -56,10 +57,12 @@ export async function GET() {
       id: f.id, name: f.name ?? "", department: f.department ?? "", designation: f.designation ?? "", employeeId: f.employeeId ?? "",
       uid: f.userUid ?? null, mark: f.officeOnly!, history: f.officeOnlyHistory ?? [], today: todayBy.get(f.id) ?? null,
     })).sort((a, b) => a.name.localeCompare(b.name));
+    const arrangedPeople = await arrangeFacultyRows(db, session.collegeId, people, (p) => ({ department: p.department, facultyId: p.id }));
     const candidates = all
       .filter((f) => !isOfficeOnly(f) && canMarkStatus(f.status))
       .map((f) => ({ id: f.id, name: f.name ?? "", department: f.department ?? "", designation: f.designation ?? "", employeeId: f.employeeId ?? "" }))
       .sort((a, b) => a.name.localeCompare(b.name));
+    const arrangedCandidates = await arrangeFacultyRows(db, session.collegeId, candidates, (c) => ({ department: c.department, facultyId: c.id }));
     const t = people.map((p) => p.today);
     const cards = {
       total: people.length,
@@ -68,7 +71,7 @@ export async function GET() {
       late: t.filter((x) => x?.late).length,
       noLogin: people.filter((p) => !p.uid).length,
     };
-    return NextResponse.json({ people, candidates, cards: { ...cards, notIn: cards.total - cards.present - cards.onLeave }, today });
+    return NextResponse.json({ people: arrangedPeople, candidates: arrangedCandidates, cards: { ...cards, notIn: cards.total - cards.present - cards.onLeave }, today });
   } catch (err) {
     return fail(err, "faculty/office-only GET");
   }

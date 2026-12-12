@@ -6,7 +6,7 @@ import { useFacultyListFilters } from "@/components/faculty/FacultyListFilters";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Briefcase, Eye, FileDown, ScanEye, LogIn, Pencil, Search, Trash2, Upload, UserPlus, Users, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, Briefcase, Eye, FileDown, ListOrdered, ScanEye, LogIn, Pencil, Search, Trash2, Upload, UserPlus, Users, RotateCcw } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,9 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { ExportFacultyDialog } from "@/components/faculty/ExportFacultyDialog";
 import { ResumeSectionsDialog } from "@/components/faculty/ResumeSectionsDialog";
+import { ArrangeHandle } from "@/components/faculty/ArrangeHandle";
+import { moveToPosition } from "@/lib/faculty/arrangeMove";
+import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { PeopleNotOnRoster } from "@/components/roles/PeopleNotOnRoster";
 import {
   FacultyDesignationCell,
@@ -71,6 +74,7 @@ function PrincipalFacultyContent() {
 
   // The College Office reads the register (view, resume, export) - no login, edit, delete, import or add.
   const viewOnly = useCollegeViewOnly();
+  const readOnlyAccess = useReadOnlyAccess();
   // Filters state
   const [selectedDept, setSelectedDept] = useState<string>(searchParams.get("department") || ALL_DEPTS);
   const [selectedStatus, setSelectedStatus] = useState<string>(searchParams.get("status") || ALL_STATUS);
@@ -209,6 +213,7 @@ function PrincipalFacultyContent() {
     setLoadedFilters(null);
     if (window.location.pathname === "/principal/faculty") window.history.replaceState(window.history.state, "", "/principal/faculty");
     setFaculty([]);
+    setArranging(false);
     setHasLoaded(false);
     setSelectedIds(new Set());
   }
@@ -220,7 +225,135 @@ function PrincipalFacultyContent() {
   }
 
   // Gender / Qualification / Designation / Status filters and the joining / experience sorts, same as the HOD register.
-  const { rows: displayedFaculty, bar: filterBar } = useFacultyListFilters(faculty);
+  const { rows: displayedFaculty, bar: filterBar, filtersApplied } = useFacultyListFilters(faculty);
+
+  // Arrange Order (same as the HOD's Staff Profiles page): while on, every row of ONE department carries a pointer to drag it
+  // to another row, plus up / down arrows; each move saves that department's whole order (PUT /api/college/faculty-order),
+  // which is the one order everybody's list of that department follows. It needs the department's complete list in its
+  // own order - one department loaded (or the only one in the list), Status = ALL Status, and none of the filters / sorts
+  // on - so the order shown is the order saved.
+  const [arranging, setArranging] = useState(false);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+  const loadedDepartmentNames = useMemo(
+    () => Array.from(new Set(faculty.map((f) => String(f.department ?? "").trim()).filter(Boolean))),
+    [faculty]
+  );
+  const arrangeDeptName = loadedFilters && loadedFilters.dept !== ALL_DEPTS ? loadedFilters.dept : loadedDepartmentNames.length === 1 ? loadedDepartmentNames[0] : "";
+  const arrangeDeptId = departments.find((d) => d.name === arrangeDeptName)?.id;
+  const canArrange = !viewOnly && !readOnlyAccess && hasLoaded && !filtersApplied && loadedFilters?.status === ALL_STATUS && !!arrangeDeptId;
+  const isArranging = arranging && canArrange;
+  const inArrangeDept = (f: FacultyRow) => String(f.department ?? "").trim() === arrangeDeptName;
+  const arrangeIds = useMemo(
+    () => displayedFaculty.filter(inArrangeDept).map((f) => f.id as string),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- inArrangeDept only reads arrangeDeptName
+    [displayedFaculty, arrangeDeptName]
+  );
+  const hasCustomOrder = displayedFaculty.some((f) => inArrangeDept(f) && typeof f.orderRank === "number");
+
+  async function putOrder(order: string[]) {
+    const res = await fetch("/api/college/faculty-order", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ departmentId: arrangeDeptId, order }),
+    });
+    const json = await res.json().catch(() => ({})) as { error?: string };
+    if (!res.ok) throw new Error(json.error ?? "Unable to save the order");
+  }
+
+  function reloadLoaded() {
+    if (loadedFilters) void handleLoad(loadedFilters.dept, loadedFilters.status);
+  }
+
+  function toggleArrange() {
+    if (isArranging) { setArranging(false); return; }
+    if (!canArrange) {
+      const why = filtersApplied
+        ? "Clear the filters and sort above (press All), then arrange the order."
+        : loadedFilters?.status !== ALL_STATUS
+          ? "Load the department with Status set to ALL Status, so everyone in it is listed, then arrange the order."
+          : "Choose a single department and click Load, then arrange its order.";
+      toast({ title: "Arrange one department's full list", description: why });
+      return;
+    }
+    setArranging(true);
+  }
+
+  async function dropOnRow() {
+    const from = dragId, to = overId;
+    setDragId(null);
+    setOverId(null);
+    if (!from || !to || from === to) return;
+    await applyOrder(moveToPosition(arrangeIds, from, to));
+  }
+
+  // One step up / down: swaps the person with the neighbour in this department's order.
+  async function moveStep(id: string, dir: -1 | 1) {
+    const i = arrangeIds.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= arrangeIds.length) return;
+    await applyOrder(moveToPosition(arrangeIds, id, arrangeIds[j]));
+  }
+
+  async function applyOrder(order: string[]) {
+    if (order === arrangeIds) return;
+    // Shown at once; the save follows, and a failed save reloads the saved order.
+    setFaculty((prev) => prev.map((f) => (inArrangeDept(f) ? { ...f, orderRank: order.includes(f.id as string) ? order.indexOf(f.id as string) : order.length } : f)));
+    try {
+      await putOrder(order);
+    } catch (err) {
+      toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to save the order" });
+      reloadLoaded();
+    }
+  }
+
+  async function resetOrder() {
+    try {
+      await putOrder([]);
+      toast({ variant: "success", title: "Order reset to default" });
+    } catch (err) {
+      toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to reset the order" });
+    }
+    reloadLoaded();
+  }
+
+  const arrangeColumn: Column<FacultyRow> = {
+    key: "arrange",
+    header: "",
+    excludeFromCsv: true,
+    className: "w-24 !px-2",
+    render: (row) => inArrangeDept(row) ? (
+      <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+        <ArrangeHandle
+          id={row.id as string}
+          name={shownName(row)}
+          dragging={dragId === row.id}
+          over={dragId !== null && overId === row.id && dragId !== row.id}
+          onStart={setDragId}
+          onOver={setOverId}
+          onDrop={() => void dropOnRow()}
+          onCancel={() => { setDragId(null); setOverId(null); }}
+        />
+        {([-1, 1] as const).map((dir) => {
+          const idx = arrangeIds.indexOf(row.id as string);
+          const disabled = dir === -1 ? idx <= 0 : idx < 0 || idx >= arrangeIds.length - 1;
+          const Icon = dir === -1 ? ArrowUp : ArrowDown;
+          return (
+            <button
+              key={dir}
+              type="button"
+              disabled={disabled}
+              aria-label={`Move ${shownName(row)} one step ${dir === -1 ? "up" : "down"}`}
+              className="rounded p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-30 disabled:hover:bg-transparent"
+              onClick={() => void moveStep(row.id as string, dir)}
+            >
+              <Icon className="h-4 w-4" aria-hidden />
+            </button>
+          );
+        })}
+      </div>
+    ) : null,
+  };
 
   // Selection
   const allSelected = displayedFaculty.length > 0 && displayedFaculty.every((f) => selectedIds.has(f.id as string));
@@ -468,6 +601,16 @@ function PrincipalFacultyContent() {
                 </Button>
               </span>
             )}
+            {hasLoaded && !viewOnly && !readOnlyAccess && faculty.length > 0 && (
+              <>
+                {isArranging && hasCustomOrder && (
+                  <Button variant="ghost" onClick={() => void resetOrder()}>Reset to default</Button>
+                )}
+                <Button variant={isArranging ? "default" : "outline"} onClick={toggleArrange}>
+                  <ListOrdered className="h-4 w-4 mr-2" />{isArranging ? "Done arranging" : "Arrange Order"}
+                </Button>
+              </>
+            )}
             {/* Office-Only Faculty (lib/faculty/officeOnly.ts): the College Office's own page, or the Principal's / VP's. */}
             <Button variant="outline" onClick={() => router.push(viewOnly ? "/college-office/faculty/office-only" : "/principal/faculty/office-only")}>
               <Briefcase className="h-4 w-4 mr-1.5" />Office-Only Faculty
@@ -613,16 +756,17 @@ function PrincipalFacultyContent() {
         <div className="space-y-4">
           {filterBar}
 
+          <div className={isArranging ? "[&_tr:has([data-over=true])]:bg-primary/10 [&_tr:has([data-dragging=true])]:opacity-40" : undefined}>
           <DataTable
             data={displayedFaculty}
-            columns={columns}
+            columns={isArranging ? [arrangeColumn, ...columns] : columns}
             isLoading={isLoading}
             keyExtractor={(r) => r.id as string}
-            paginate
+            paginate={!isArranging}
             defaultPageSize={20}
             searchPlaceholder="Search by name, employee ID, email, designation, role, or department..."
             searchKeys={["name", "legalName", "email", "collegeEmail", "employeeId", "designation", "department", "mobileNo", "seatLabels"] as (keyof FacultyRow)[]}
-            onRowClick={(row) => router.push(withReturnTo(`/principal/faculty/${getDeptIdForRow(row)}/${row.id}`, listUrl))}
+            onRowClick={isArranging ? undefined : (row) => router.push(withReturnTo(`/principal/faculty/${getDeptIdForRow(row)}/${row.id}`, listUrl))}
             emptyTitle="No faculty found"
             emptyDescription={`No faculty records found in ${deptLabel}.`}
             emptyAction={viewOnly ? undefined : (
@@ -632,6 +776,7 @@ function PrincipalFacultyContent() {
               </Button>
             )}
           />
+          </div>
         </div>
       )}
 

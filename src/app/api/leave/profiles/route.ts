@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { getOrCreateProfile } from "@/lib/leave/profile";
@@ -78,7 +79,7 @@ export async function GET() {
     // `deptFilter` above may already use one.
     const notResignedOrRetired = (status: unknown) => status !== "RESIGNED" && status !== "RETIRED";
     const facultyMembers = facultyMembersSnap.docs
-      .map((d) => d.data() as { userUid?: string; legalName?: string; department?: string; designation: string; status?: string })
+      .map((d) => ({ ...(d.data() as { userUid?: string; legalName?: string; department?: string; designation: string; status?: string }), facultyId: d.id }))
       .filter((f) => !!f.userUid && notResignedOrRetired(f.status))
       // Full Name (as per SSC) is the only faculty display name (facultyDisplayName()).
       .map((f) => ({ ...f, displayName: facultyDisplayName(f) }));
@@ -117,6 +118,7 @@ export async function GET() {
         return { userUid: d.id, displayName: u.name ?? "Unknown", department: undefined, designation: ROLE_LABELS[u.role as keyof typeof ROLE_LABELS] ?? u.role ?? "-", staffType: "institutional" as const };
       });
 
+    const facultyIdByUid = new Map(facultyMembers.map((f) => [f.userUid!, f.facultyId]));
     const roster = await Promise.all(
       [...facultyList, ...legacyTechnicalStaffList, ...supportingStaffList, ...institutionalStaffList].map(async (f) => {
         const profile = await getOrCreateProfile(db, session.collegeId, f.userUid!);
@@ -133,7 +135,10 @@ export async function GET() {
     );
     roster.sort((a, b) => a.name.localeCompare(b.name));
 
-    return NextResponse.json({ roster });
+    // Each department's faculty in its arranged order (Arrange Order on the HOD / Principal Staff Profiles page); the
+    // roster page groups by department and keeps this order inside each group.
+    const arrangedRoster = await arrangeFacultyRows(db, session.collegeId, roster, (r) => ({ department: r.department, facultyId: facultyIdByUid.get(r.uid) }));
+    return NextResponse.json({ roster: arrangedRoster });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

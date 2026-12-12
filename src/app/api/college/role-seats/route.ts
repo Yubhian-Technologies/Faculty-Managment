@@ -6,6 +6,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { convertLegacyAccounts, createSeat, listRetiredSeats, listSeats, SeatError } from "@/lib/roles/seats";
 import { assertCanAssign, requireSeatManager, RND_HEAD_SEAT_ROLE } from "@/lib/roles/seatContext";
+import { orderRanksByUid } from "@/lib/faculty/facultyOrder";
 import { SEAT_ROLES, normalizeStoredRole } from "@/lib/roles/seatRoles";
 
 // Role seats for the college - see types/roleSeats.ts. GET returns the seats
@@ -63,10 +64,14 @@ export async function GET(request: Request) {
     // an exited current holder can still be found when their seat is vacated.
     const exited = await exitedFacultyUidsOrNone(db, ctx.collegeId);
     const flagged = exited.size > 0 ? people.map((p) => (exited.has(p.uid) ? { ...p, facultyExited: true } : p)) : people;
+    // Additive: where a department's faculty were arranged (Arrange Order on Staff Profiles), each person's position in it, so the
+    // Assign dialog can list a department's people in that order. Nothing is reordered here.
+    const ranks = await orderRanksByUid(db, ctx.collegeId, flagged);
+    const ranked = ranks.size > 0 ? flagged.map((p) => (ranks.has(p.uid) ? { ...p, orderRank: ranks.get(p.uid) } : p)) : flagged;
 
     // The R&D head sees only the R&D Coordinator seats - the rest of Role Assignments is not theirs.
     const only = <T extends { role: string }>(list: T[]) => (ctx.rndOnly ? list.filter((s) => s.role === RND_HEAD_SEAT_ROLE) : list);
-    return NextResponse.json({ seats: only(seats), retiredSeats: only(retiredSeats), people: flagged, departments });
+    return NextResponse.json({ seats: only(seats), retiredSeats: only(retiredSeats), people: ranked, departments });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

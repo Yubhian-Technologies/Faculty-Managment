@@ -53,6 +53,44 @@ export function compareOrderRank(a: unknown, b: unknown): number {
   return dept !== 0 ? dept : (x.orderRank as number) - (y.orderRank as number);
 }
 
+/**
+ * For a list whose own order is by name (or department then name): shows each department's people in that department's
+ * arranged order. Nothing changes while no department in the list has an arrangement - the list keeps its order exactly.
+ * Once one does, the list reads department by department (A-Z), the arranged departments in their arranged order (anyone the
+ * arrangement doesn't name after the named ones) and the others as they were. `rank` is the person's position in their
+ * department's arrangement (`orderRank`, see lib/faculty/facultyOrder.ts); no rank = not named.
+ * A list with its own priority (`group`: "teaches this subject" first, "busy" last, ...) keeps it: people of different groups never
+ * trade places, the groups stay in the order they first appear, and the arrangement applies inside each group.
+ * Stable, never mutates `rows`, and the same for every list that uses it - so the order an HOD or the Principal arranged is
+ * the order every such list shows.
+ */
+export function arrangeByDepartmentOrder<T>(rows: readonly T[], get: (row: T) => { department?: unknown; rank?: unknown; group?: unknown }): T[] {
+  const groupIndex = new Map<string, number>();
+  const items = rows.map((row, index) => {
+    const g = get(row);
+    const key = String(g.group ?? "");
+    if (!groupIndex.has(key)) groupIndex.set(key, groupIndex.size);
+    return { row, index, group: groupIndex.get(key)!, dept: String(g.department ?? "").trim(), rank: typeof g.rank === "number" ? g.rank : undefined };
+  });
+  const arranged = new Set(items.filter((x) => x.rank !== undefined).map((x) => x.dept));
+  if (arranged.size === 0) return [...rows];
+  return items
+    .sort((a, b) => {
+      if (a.group !== b.group) return a.group - b.group;
+      if (a.dept !== b.dept) {
+        if (!a.dept || !b.dept) return a.dept ? -1 : 1; // people with no department last
+        return a.dept.localeCompare(b.dept);
+      }
+      if (arranged.has(a.dept)) {
+        const ra = a.rank ?? Number.POSITIVE_INFINITY;
+        const rb = b.rank ?? Number.POSITIVE_INFINITY;
+        if (ra !== rb) return ra < rb ? -1 : 1;
+      }
+      return a.index - b.index;
+    })
+    .map((x) => x.row);
+}
+
 /** Array.sort() comparator: the HOD's arrangement when there is one, else HOD, then Principal, then total experience (highest first), then name. */
 export function compareDefaultFacultyOrder(a: unknown, b: unknown): number {
   const x = a as Row;

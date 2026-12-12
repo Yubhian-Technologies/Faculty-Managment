@@ -17,6 +17,7 @@ import { toast } from "@/hooks/useToast";
 import { buildCourseGroups } from "@/lib/departments/hodScope";
 import { findBranchManager } from "@/lib/departments/managedBranches";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { arrangeByDepartmentOrder } from "@/lib/faculty/listOrder";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { isFacultyAvailable } from "@/types";
 import type { Course, Department, FacultyMember, Section, SupportingStaffMember, TimetableIncharge } from "@/types";
@@ -27,6 +28,8 @@ import type { Course, Department, FacultyMember, Section, SupportingStaffMember,
 interface InchargeCandidate {
   id: string; // FacultyMember or SupportingStaffMember doc id (personId)
   name: string;
+  department?: string;
+  orderRank?: number; // position in the department's arranged faculty order (Arrange Order on Staff Profiles)
   userUid?: string;
   personType: "FACULTY" | "SUPPORTING_STAFF";
 }
@@ -236,18 +239,22 @@ export default function HODTimetableSectionsPage() {
           .then((r) => r.json() as Promise<{ faculty: FacultyMember[] }>)
           .then((d) => (d.faculty ?? [])
             .filter((f) => isFacultyAvailable(f.status) && f.department === departmentName)
-            .map((f): InchargeCandidate => ({ id: f.id, name: facultyDisplayName(f), userUid: f.userUid, personType: "FACULTY" }))),
+            .map((f): InchargeCandidate => ({ id: f.id, name: facultyDisplayName(f), userUid: f.userUid, personType: "FACULTY", department: f.department, orderRank: (f as { orderRank?: number }).orderRank }))),
         fetch(`/api/college/supporting-staff?staffCategory=TECHNICAL&department=${encodeURIComponent(departmentName)}`)
           .then((r) => r.json() as Promise<{ staff: SupportingStaffMember[] }>)
           .then((d) => (d.staff ?? [])
             .filter((s) => isFacultyAvailable(s.status) && s.department === departmentName)
-            .map((s): InchargeCandidate => ({ id: s.id, name: supportingStaffDisplayName(s), userUid: s.userUid, personType: "SUPPORTING_STAFF" }))),
+            .map((s): InchargeCandidate => ({ id: s.id, name: supportingStaffDisplayName(s), userUid: s.userUid, personType: "SUPPORTING_STAFF", department: s.department }))),
       ])
     )
       .then((lists) => {
         const byKey = new Map<string, InchargeCandidate>();
         for (const list of lists) for (const c of list) byKey.set(`${c.personType}_${c.id}`, c);
-        const combined = Array.from(byKey.values()).sort((a, b) => a.name.localeCompare(b.name));
+        // By name, except that a department the HOD / Principal arranged shows its faculty in that order.
+        const combined = arrangeByDepartmentOrder(
+          Array.from(byKey.values()).sort((a, b) => a.name.localeCompare(b.name)),
+          (c) => ({ department: c.department, rank: c.orderRank }),
+        );
         setCandidates(combined);
         // Pre-select whoever's currently Incharge - TimetableIncharge only
         // stores their login uid (see its own doc-comment), not either
