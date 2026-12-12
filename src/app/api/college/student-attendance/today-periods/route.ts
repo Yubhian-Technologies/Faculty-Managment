@@ -130,22 +130,47 @@ export async function GET(request: Request) {
       .filter((s) => sessionMap.get(`${s.slot.assignmentId}_${date}_${s.slot.periodNumber}`)?.status !== "SUBMITTED" && !!s.slot.sectionId && !(s.slot as { electiveBatch?: string }).electiveBatch)
       .map((s) => s.slot.sectionId!);
     const sharedSubmitted = await loadSubmittedForSectionsOnDate(db, session.collegeId, unsubmittedSectionIds, date);
+    // Match co-faculty SUBMITTED sessions and fetch their full docs (read-only) so both faculty can view the attendance.
+    const sharedBySlotId = new Map<string, { id: string; facultyName: string }>();
+    for (const { slot } of slots) {
+      const id = `${slot.assignmentId}_${date}_${slot.periodNumber}`;
+      if (sessionMap.get(id)?.status === "SUBMITTED") continue;
+      const labBatch = effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null;
+      const shared = findSharedSubmittedSession({
+        assignmentId: slot.assignmentId,
+        subjectId: slot.subjectId,
+        sectionId: slot.sectionId,
+        periodNumber: slot.periodNumber,
+        labBatch,
+        electiveBatch: (slot as { electiveBatch?: string }).electiveBatch,
+      }, sharedSubmitted);
+      if (shared) {
+        sharedBySlotId.set(id, {
+          id: `${shared.assignmentId}_${date}_${shared.periodNumber}`,
+          facultyName: shared.facultyName || "another faculty member",
+        });
+      }
+    }
+    const sharedDocIds = [...new Set([...sharedBySlotId.values()].map((x) => x.id).filter((docId) => !sessionMap.has(docId)))];
+    if (sharedDocIds.length > 0) {
+      const sharedSnaps = await db.getAll(...sharedDocIds.map((docId) => collegeRef.collection("studentAttendance").doc(docId)));
+      const loadedShared: (StudentAttendanceSession & { id: string })[] = [];
+      for (const snap of sharedSnaps) {
+        if (snap.exists) {
+          const item = { ...(snap.data() as StudentAttendanceSession), id: snap.id };
+          sessionMap.set(snap.id, item);
+          loadedShared.push(item);
+        }
+      }
+      for (const s of await healStaleGatePassLocks(db, session.collegeId, date, loadedShared)) sessionMap.set(s.id, s);
+    }
     const periods = await Promise.all(
       slots.map(async ({ slot, startTime, endTime, closeTime, unavailableReason, allocated, ...rest }) => {
         const adjustedFrom = "adjustedFrom" in rest ? rest.adjustedFrom : undefined;
         const id = `${slot.assignmentId}_${date}_${slot.periodNumber}`;
-        const sess = sessionMap.get(id) ?? null;
+        const shared = sharedBySlotId.get(id);
+        const sess = shared ? (sessionMap.get(shared.id) ?? null) : (sessionMap.get(id) ?? null);
         const labBatch = effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null;
-        const shared = sess?.status === "SUBMITTED"
-          ? undefined
-          : findSharedSubmittedSession({
-              assignmentId: slot.assignmentId,
-              subjectId: slot.subjectId,
-              sectionId: slot.sectionId,
-              periodNumber: slot.periodNumber,
-              labBatch,
-              electiveBatch: (slot as { electiveBatch?: string }).electiveBatch,
-            }, sharedSubmitted);
         // An allocated lab period is open all day on its allocated dates (unless already submitted by a co-faculty).
         const isOpen = !shared && (allocated || (!unavailableReason && nowMinutes >= toMinutes(startTime) && nowMinutes < toMinutes(closeTime)));
         // Where "now" sits against the period: not started yet, running, or over.
@@ -170,7 +195,7 @@ export async function GET(request: Request) {
           sessionId: id,
           session: sess,
           sessionStatus: shared ? "SUBMITTED" : (sess?.status ?? null),
-          sharedSubmittedBy: shared ? (shared.facultyName || "another faculty member") : null,
+          sharedSubmittedBy: shared ? shared.facultyName : null,
           isOpen,
           phase,
           labBatch,
