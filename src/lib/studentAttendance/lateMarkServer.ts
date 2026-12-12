@@ -11,6 +11,8 @@ import { dmy } from "@/lib/utils";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
 import type { StudentAttendanceSession } from "@/types";
 import { attendancePostingRef } from "@/lib/attendance/attendancePosting";
+import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
+import { findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "./labClash";
 import { cleanLateMarkDays, DEFAULT_LATE_MARK_DAYS, lateMarkBlock, lateMarkDates, permissionCoversPeriod } from "./lateMark";
 
 const LIVE_PERMISSION: PermissionRequestStatus[] = [...PENDING_PERMISSION_STATUSES, "APPROVED"];
@@ -125,6 +127,18 @@ export async function missedPeriods(
       dayContext(db, collegeId, who.uid, date, permDocs),
       db.getAll(...periods.map((p) => college.collection("studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`))),
     ]);
+    // A class shared by 2 faculty (same section, subject, period, labBatch) is marked once: if the co-faculty
+    // already submitted it, do not list it here under Missed Classes / Mark Late.
+    const unsubmitted = periods.filter((p, i) => !(sessions[i].exists && (sessions[i].data() as StudentAttendanceSession).status === "SUBMITTED"));
+    const unsubmittedSections = unsubmitted
+      .filter((p) => !!p.slot.sectionId && !(p.slot as { electiveBatch?: string }).electiveBatch)
+      .map((p) => p.slot.sectionId!);
+    const [sharedSubmitted, labModes] = unsubmittedSections.length > 0
+      ? await Promise.all([
+          loadSubmittedForSectionsOnDate(db, collegeId, unsubmittedSections, date),
+          loadLabBatchModes(db, collegeId, unsubmitted.map((p) => ({ sectionId: p.slot.sectionId, subjectId: p.slot.subjectId }))),
+        ])
+      : [[], new Map()];
     // Check-in for classes (per college): a day they weren't present is shown greyed with the reason (the write gate
     // in the student-attendance routes refuses it anyway). Loaded lazily - checkInRuleServer reads lateMarkDays here.
     let dayBlock: string | null = null;
@@ -137,6 +151,15 @@ export async function missedPeriods(
     periods.forEach((p, i) => {
       const s = sessions[i].exists ? (sessions[i].data() as StudentAttendanceSession) : null;
       if (s?.status === "SUBMITTED") return;
+      const labBatch = effectiveLabBatch(p.slot.labBatch, labModes, p.slot.sectionId, p.slot.subjectId, p.slot.facultyId, p.slot.batchPinned, p.slot) ?? null;
+      if (findSharedSubmittedSession({
+        assignmentId: p.slot.assignmentId,
+        subjectId: p.slot.subjectId,
+        sectionId: p.slot.sectionId,
+        periodNumber: p.slot.periodNumber,
+        labBatch,
+        electiveBatch: (p.slot as { electiveBatch?: string }).electiveBatch,
+      }, sharedSubmitted)) return;
       const blocked = blockFor(p, date, today, nowMinutes, days, ctx) ?? dayBlock;
       mine.push({
         date, assignmentId: p.slot.assignmentId, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
