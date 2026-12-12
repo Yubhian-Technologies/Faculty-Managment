@@ -7,7 +7,7 @@ import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState }
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, Upload, Download, Search, Users, Pencil, KeyRound, FileText } from "lucide-react";
-import { PageHeader } from "@/components/shared/PageHeader";
+import { StudentsPageHeader } from "@/components/students/StudentsPageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -698,8 +698,7 @@ function OfficeStudentsContent() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Students"
+      <StudentsPageHeader
         description={
           activeTab === "strength"
             ? "Live student counts by department, year and section - generated from the student records"
@@ -709,23 +708,25 @@ function OfficeStudentsContent() {
             ? "Every student who has completed their programme"
             : undefined
         }
+        tabs={<StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={setActiveTab} />}
+        links={
+          <>
+            <Button variant="outline" size="sm" asChild><Link href="/college-office/semester-promotion">Semester Promotion</Link></Button>
+            <Button variant="outline" size="sm" asChild><Link href="/college-office/detained-students">Detained &amp; Discontinued</Link></Button>
+          </>
+        }
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={setActiveTab} />
-            <Button variant="outline" asChild><Link href="/college-office/semester-promotion">Semester Promotion</Link></Button>
-          <Button variant="outline" asChild><Link href="/college-office/detained-students">Detained &amp; Discontinued</Link></Button>
-            {activeTab === "roster" && (
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setExportOpen(true)}>
-                  <Download className="h-4 w-4 mr-2" />Export
-                </Button>
-                <Button variant="outline" asChild>
-                  <Link href="/college-office/students/import"><Upload className="h-4 w-4 mr-2" />Import</Link>
-                </Button>
-                <Button onClick={openAdd}><Plus className="h-4 w-4 mr-2" />Add Student</Button>
-              </div>
-            )}
-          </div>
+          activeTab === "roster" ? (
+            <>
+              <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}>
+                <Download className="h-4 w-4 mr-2" />Export
+              </Button>
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/college-office/students/import"><Upload className="h-4 w-4 mr-2" />Import</Link>
+              </Button>
+              <Button size="sm" onClick={openAdd}><Plus className="h-4 w-4 mr-2" />Add Student</Button>
+            </>
+          ) : undefined
         }
       />
 

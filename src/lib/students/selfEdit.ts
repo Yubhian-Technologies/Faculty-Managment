@@ -14,7 +14,9 @@ import type { StudentRecord } from "@/types";
 /** Fields a student may edit. Everything else on the record is office-managed. */
 export const STUDENT_SELF_EDITABLE_KEYS: readonly string[] = [
   // Personal
-  "bloodGroup", "nationality", "motherTongue", "hosteller", "physicallyHandicapped", "handicappedType", "identificationMarks",
+  "bloodGroup", "nationality", "motherTongue", "physicallyHandicapped", "handicappedType", "identificationMarks",
+  // Hosteller is NOT here: the College Office keeps it from the college's hostel list (it decides who may take a
+  // Day Scholar gate pass).
   // Contact & address
   "mobileNo", "landLineNo", "email", "distanceFromResidenceKm", "temporaryAddress", "permanentAddressSameAsTemporary",
   "permanentAddress", "state", "district",

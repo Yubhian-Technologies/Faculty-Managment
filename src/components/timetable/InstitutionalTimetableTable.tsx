@@ -42,7 +42,7 @@ import { DAY_LABELS } from "@/types";
 
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { useActiveDepartments } from "@/hooks/useActiveDepartments";
-import { mainDepartmentName } from "@/lib/departments/mainDepartment";
+import { mainDepartmentName, mainDepartmentCode } from "@/lib/departments/mainDepartment";
 import { resolveSignatureRows } from "@/lib/timetable/signatureAuthority";
 import { buildTimetableHeaderLines, collegeHeading, departmentHeading, facultyInitials, groupAllocationByType, timetableTitle } from "@/lib/timetable/timetableHeader";
 
@@ -112,6 +112,11 @@ export function InstitutionalTimetableTable({
   const allDepartments = useActiveDepartments();
   const headingDepartment = useMemo(
     () => mainDepartmentName(allDepartments, departmentName || section?.department) || departmentName || section?.department || "",
+    [allDepartments, departmentName, section?.department]
+  );
+  // "HOD-AI", not "HOD-AIML": the signature uses the main department's own short code.
+  const headingDepartmentCode = useMemo(
+    () => mainDepartmentCode(allDepartments, departmentName || section?.department),
     [allDepartments, departmentName, section?.department]
   );
   // Settings > Website Display Name > "Section timetable": faculty (in the cells, subject list and the Class I/C line)
@@ -215,6 +220,7 @@ export function InstitutionalTimetableTable({
       logoUrl: logoUrl ?? (collegeInfo?.logoUrl || ""),
       departmentName,
       headingDepartmentName: headingDepartment,
+      headingDepartmentCode,
       courseName,
       academicYear,
       semesterLabel,
@@ -236,7 +242,7 @@ export function InstitutionalTimetableTable({
     }),
     [
       activeCollegeName, activeCollegeCode, activeAffiliation, activePhone, collegeInfo?.city,
-      collegeInfo?.logoUrl, collegeInfo?.timetableSignatureRows, logoUrl, departmentName, headingDepartment, courseName, academicYear, semesterLabel,
+      collegeInfo?.logoUrl, collegeInfo?.timetableSignatureRows, logoUrl, departmentName, headingDepartment, headingDepartmentCode, courseName, academicYear, semesterLabel,
       effectiveDateProp, section, classroom, classInchargeName, visibleDays, timing, filteredSlots, subjects, assignments,
     ]
   );
@@ -907,7 +913,7 @@ export function InstitutionalTimetableTable({
 
         {/* ── Signature authority (same rows the PDF / Excel print) ─────────── */}
         <div className="border-t px-4 py-4 bg-card space-y-6">
-          {resolveSignatureRows(collegeInfo?.timetableSignatureRows, section?.department || departmentName).map((row, i) => (
+          {resolveSignatureRows(collegeInfo?.timetableSignatureRows, section?.department || departmentName, headingDepartmentCode).map((row, i) => (
             <div key={i} className="flex justify-between gap-2 pt-6 text-center text-xs font-bold text-foreground">
               {row.map((label, j) => (
                 <div key={`${label}-${j}`} className="flex-1 min-w-0 break-words">{label}</div>

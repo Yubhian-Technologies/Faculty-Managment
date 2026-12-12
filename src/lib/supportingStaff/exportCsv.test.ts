@@ -77,7 +77,7 @@ describe("exportSupportingStaffCsv", () => {
     expect(header).toBe(
       [
         "Employee ID", "Full Name (as per SSC)", "Name (as per PAN)", "Name (as per Aadhar)",
-        "Staff Category", "Designation", "Department", "Status", "College Email", "Personal Email",
+        "Staff Category", "Employee Category", "Designation", "Department", "Status", "College Email", "Personal Email",
         "Mobile No", "Highest Qualification", "Date of Joining Institution", "Total Years of Experience",
         "Gender", "Date of Birth", "Aadhar No", "PAN No",
       ].join(",")
@@ -90,26 +90,35 @@ describe("exportSupportingStaffCsv", () => {
     expect(cells[0]).toBe("STF001"); // Employee ID
     expect(cells[1]).toBe("RAVI TEJA"); // legalName
     expect(cells[4]).toBe("Non-Technical Staff"); // Staff Category label
-    expect(cells[5]).toBe("Office Staff"); // designation label, not the raw code
-    expect(cells[12]).toBe("2018-06-11"); // joiningDate
-    expect(cells[15]).toBe("1988-04-17"); // dateOfBirth
+    expect(cells[6]).toBe("Office Staff"); // designation label, not the raw code
+    expect(cells[13]).toBe("2018-06-11"); // joiningDate
+    expect(cells[16]).toBe("1988-04-17"); // dateOfBirth
+  });
+
+  it.each([
+    ["VOUCHER" as const, "Voucher"],
+    ["REGULAR" as const, "Regular"],
+    [undefined, ""], // an older record with none yet
+  ])("exports Employee Category %s as %j", async (employeeCategory, expected) => {
+    const [, row] = await runExport([baseStaff({ employeeCategory })]);
+    expect(row.split(",")[5]).toBe(expected);
   });
 
   it('falls back an empty department to "Centrally managed"', async () => {
     const [, row] = await runExport([baseStaff({ department: undefined })]);
-    expect(row.split(",")[6]).toBe("Centrally managed");
+    expect(row.split(",")[7]).toBe("Centrally managed");
   });
 
   it("keeps a real department value untouched", async () => {
     const [, row] = await runExport([baseStaff({ department: "Computer Science" })]);
-    expect(row.split(",")[6]).toBe("Computer Science");
+    expect(row.split(",")[7]).toBe("Computer Science");
   });
 
   it('uses otherDesignationTitle when designation is "OTHER"', async () => {
     const [, row] = await runExport([
       baseStaff({ designation: "OTHER" as SupportingStaffMember["designation"], otherDesignationTitle: "Security Supervisor" }),
     ]);
-    expect(row.split(",")[5]).toBe("Security Supervisor");
+    expect(row.split(",")[6]).toBe("Security Supervisor");
   });
 
   it("quotes a field containing a comma so it survives round-tripping through Excel/Sheets", async () => {

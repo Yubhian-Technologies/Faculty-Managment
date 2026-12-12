@@ -357,9 +357,13 @@ export async function POST(request: Request) {
         }
         // Opened during its window and left as a draft, now finished through Late Marking: stamp it (once).
         const lateFix = lateMark && !existing.lateMark ? { lateMark } : {};
+        // The lab batch in force now (it may have changed since the draft was opened): the list above is already
+        // for it, so the draft's own label follows.
+        const batchFix = (existing.labBatch ?? "") !== (labBatch ?? "") ? { labBatch: labBatch ?? FieldValue.delete() } : {};
         tx.update(ref, {
           ...ownerFix,
           ...lateFix,
+          ...batchFix,
           entries,
           totalStudents: entries.length,
           presentCount,

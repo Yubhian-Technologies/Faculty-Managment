@@ -8,7 +8,7 @@ import { Download, Search, Upload, Users } from "lucide-react";
 import { ExportStudentsDialog } from "@/components/students/ExportStudentsDialog";
 import Link from "next/link";
 import { useAuthStore } from "@/store/authStore";
-import { PageHeader } from "@/components/shared/PageHeader";
+import { StudentsPageHeader } from "@/components/students/StudentsPageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -340,8 +340,7 @@ function PrincipalStudentsContent() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Students"
+      <StudentsPageHeader
         description={
           activeTab === "strength"
             ? "Live student counts by department, year and section - generated from the student records"
@@ -351,19 +350,25 @@ function PrincipalStudentsContent() {
             ? "Every student who has completed their programme"
             : "Every student across the college"
         }
+        tabs={<StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={setActiveTab} />}
+        links={
+          <>
+            <Button variant="outline" size="sm" asChild><Link href="/principal/semester-promotion">Semester Promotion</Link></Button>
+            <Button variant="outline" size="sm" asChild><Link href="/principal/detained-students">Detained &amp; Discontinued</Link></Button>
+          </>
+        }
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={setActiveTab} />
-            <Button variant="outline" asChild><Link href="/principal/semester-promotion">Semester Promotion</Link></Button>
-          <Button variant="outline" asChild><Link href="/principal/detained-students">Detained &amp; Discontinued</Link></Button>
-            {activeTab === "roster" && <Button variant="outline" onClick={() => setExportOpen(true)}><Download className="h-4 w-4 mr-2" />Export</Button>}
-            {/* The College Admin also runs the College Office's student import (add, map Regd. Nos, update, sync with the final list). */}
-            {isCollegeAdmin && activeTab === "roster" && (
-              <Button variant="outline" asChild>
-                <Link href="/college-office/students/import"><Upload className="h-4 w-4 mr-2" />Import</Link>
-              </Button>
-            )}
-          </div>
+          activeTab === "roster" ? (
+            <>
+              <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}><Download className="h-4 w-4 mr-2" />Export</Button>
+              {/* The College Admin also runs the College Office's student import (add, map Regd. Nos, update, sync with the final list). */}
+              {isCollegeAdmin && (
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/college-office/students/import"><Upload className="h-4 w-4 mr-2" />Import</Link>
+                </Button>
+              )}
+            </>
+          ) : undefined
         }
       />
 

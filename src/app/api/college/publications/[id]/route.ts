@@ -273,16 +273,25 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await requireCollegeMember("R_AND_D");
+    const session = await requireCollegeMember(...PUBLICATION_ELIGIBLE_ROLES);
     const { id } = await params;
 
     const db = getAdminDb();
     const ref = db.collection("colleges").doc(session.collegeId).collection("publications").doc(id);
     const snap = await ref.get();
     if (!snap.exists) {
-      return NextResponse.json({ error: "Publication not found" }, { status: 404 });
+      return NextResponse.json({ error: "Publication not found. It may have been deleted." }, { status: 404 });
     }
-    const pub = snap.data() as { title?: string; uid?: string };
+    const pub = snap.data() as { title?: string; uid?: string; status?: PublicationStatus };
+
+    // R&D may delete any record; anyone else only the one they submitted themselves (for
+    // example one of two copies the repeat warning pointed out). A verified co-author's
+    // profile also lists the record, but it belongs to whoever submitted it.
+    const isRnD = holdsRole(session, "R_AND_D");
+    const isSubmitter = !!pub.uid && pub.uid === session.uid;
+    if (!isRnD && !isSubmitter) {
+      return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+    }
 
     await ref.delete();
     let actorName = "Unknown";
@@ -290,7 +299,7 @@ export async function DELETE(
       const actorSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
       actorName = (actorSnap.data() as { name?: string } | undefined)?.name ?? "Unknown";
     } catch { /* best-effort */ }
-    await writeAuditLogSafe(db, session.collegeId, { action: "RD_PUBLICATION_DELETED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { title: pub.title, uid: pub.uid } });
+    await writeAuditLogSafe(db, session.collegeId, { action: "RD_PUBLICATION_DELETED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { title: pub.title, uid: pub.uid, status: pub.status ?? "APPROVED", ...(isSubmitter && !isRnD ? { self: true } : {}) } });
     return NextResponse.json({ ok: true });
   } catch (err) {
     const badBody = badBodyResponse(err);

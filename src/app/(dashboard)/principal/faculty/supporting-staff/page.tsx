@@ -13,6 +13,7 @@ import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { FACULTY_STATUS_VARIANTS, JoiningLine, type FacultyListRow } from "@/components/faculty/facultyListCells";
 import { toast } from "@/hooks/useToast";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { staffEmployeeCategoryLabel } from "@/lib/supportingStaff/employeeCategory";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, FACULTY_STATUS_LABELS, STAFF_CATEGORY_LABELS } from "@/types";
 import type { FacultyStatus, SupportingStaffCategory, SupportingStaffMember } from "@/types";
 import { useListUrlSync } from "@/hooks/useListUrlSync";
@@ -130,6 +131,7 @@ function PrincipalSupportingStaffViewContent() {
       render: (row) => (
         <div className="space-y-0.5">
           <p className="text-sm font-medium">{roleLabel(row)}</p>
+          {row.employeeCategory && <p className="text-xs text-muted-foreground">{staffEmployeeCategoryLabel(row.employeeCategory)}</p>}
           {row.highestQualification && <p className="text-xs text-muted-foreground">{row.highestQualification}</p>}
         </div>
       ),
