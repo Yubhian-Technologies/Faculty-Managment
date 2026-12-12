@@ -34,6 +34,10 @@ export function CounsellingPeriodsButton({ sectionId, days, periods, onChanged }
   const [check, setCheck] = useState<Precheck | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [convert, setConvert] = useState<{ cells: number; removedSlots: number; retiredAssignments: number } | null>(null);
+  const [convertPartial, setConvertPartial] = useState<string | null>(null);
+  const [convertConfirmed, setConvertConfirmed] = useState(false);
+  const [convertError, setConvertError] = useState("");
 
   const load = useCallback(async () => {
     try { setView((await call<{ view: PeriodsView | null }>(undefined, `?sectionId=${encodeURIComponent(sectionId)}`)).view); }
@@ -69,6 +73,24 @@ export function CounsellingPeriodsButton({ sectionId, days, periods, onChanged }
     try { await call(send("DELETE", { sectionId, day: d, periodNumber: p })); toast({ title: "Counselling period removed." }); await load(); onChanged(); }
     catch (err) { fail(err); } finally { setBusy(false); }
   }
+  // Counselling set up the old way (an ordinary subject): preview, confirm if some students have no counsellor, convert.
+  async function previewConvert() {
+    setBusy(true); setConvertError(""); setConvertPartial(null); setConvertConfirmed(false);
+    try {
+      setConvert(await call(send("POST", { sectionId, action: "convert", dryRun: true, confirmPartial: true })));
+      const full = await call(send("POST", { sectionId, action: "convert", dryRun: true })).catch((e: { body?: { code?: string; error?: string } }) => e);
+      if (full instanceof Error && (full as { body?: { code?: string } }).body?.code === "PARTIAL") setConvertPartial(full.message);
+    } catch (err) { setConvert(null); setConvertError(err instanceof Error ? err.message : "Unable to complete the request."); }
+    finally { setBusy(false); }
+  }
+  async function doConvert() {
+    setBusy(true);
+    try {
+      await call(send("POST", { sectionId, action: "convert", confirmPartial: convertConfirmed }));
+      toast({ variant: "success", title: "Counselling periods created from the old Counselling periods." });
+      setConvert(null); await load(); onChanged();
+    } catch (err) { fail(err); } finally { setBusy(false); }
+  }
   async function refresh() {
     setBusy(true);
     try { await call(send("PATCH", { sectionId })); toast({ title: "Counselling periods updated." }); await load(); onChanged(); }
@@ -102,6 +124,32 @@ export function CounsellingPeriodsButton({ sectionId, days, periods, onChanged }
               </p>
             )}
           </div>
+
+          {view.oldPeriods.length > 0 && (
+            <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+              <p>
+                Counselling is on this timetable as an ordinary subject ({view.oldPeriods.map((p) => `${DAY_LABELS[p.day as DayOfWeek] ?? p.day} P${p.periodNumber}`).join(", ")}{view.oldPeriods[0]?.teacher ? `, ${view.oldPeriods[0].teacher}` : ""}).
+                Convert it to Counselling periods: each counsellor then takes attendance of their own students, using the counsellors already assigned.
+              </p>
+              {!convert && !convertError && <Button size="sm" variant="outline" disabled={busy} onClick={() => void previewConvert()}>Convert to Counselling Periods</Button>}
+              {convertError && <p className="rounded-md bg-red-50 p-2 text-red-700">{convertError}</p>}
+              {convert && (
+                <div className="space-y-2">
+                  <p>This will create {convert.cells} Counselling period{convert.cells === 1 ? "" : "s"}, remove {convert.removedSlots} old timetable period{convert.removedSlots === 1 ? "" : "s"} and retire the old Counselling teaching assignment{convert.retiredAssignments === 1 ? "" : "s"}. Attendance already taken is kept.</p>
+                  {convertPartial && (
+                    <label className="flex items-start gap-2 rounded-md bg-amber-50 p-2 text-amber-900">
+                      <input type="checkbox" className="mt-0.5" checked={convertConfirmed} onChange={(e) => setConvertConfirmed(e.target.checked)} />
+                      <span>{convertPartial} Convert anyway.</span>
+                    </label>
+                  )}
+                  <div className="flex gap-2">
+                    <Button size="sm" disabled={busy || (!!convertPartial && !convertConfirmed)} onClick={() => void doConvert()}>Convert</Button>
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConvert(null)}>Cancel</Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label>Counselling periods of this section</Label>

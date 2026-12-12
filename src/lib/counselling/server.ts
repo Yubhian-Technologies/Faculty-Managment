@@ -9,6 +9,8 @@ import { loadTimingLookup } from "@/lib/timetable/facultyOverlap";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { pinSlotWithChecks } from "@/lib/timetable/pinSlot";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { draftFacultyIds } from "@/lib/timetable/draftAccess";
+import type { DraftSlot } from "@/types";
 import { notify } from "@/lib/notify";
 import {
   counsellingPeriodsOn, groupByCounsellor, planSync, precheckAdd,
@@ -84,6 +86,9 @@ export async function loadCells(db: Firestore, collegeId: string, ctx: Counselli
 
 type SlotDoc = { id: string; kind?: string; counsellorUid?: string; day: string; periodNumber: number; semester?: number | null; academicYear?: string | null; assignmentId: string };
 
+/** Counselling placed the old way: an ordinary slot of a subject named Counselling (no `kind`). */
+const isOldCounsellingSlot = (s: { kind?: string; subjectName?: string }) => !s.kind && /counsel/i.test(s.subjectName ?? "");
+
 async function liveSectionSlots(db: Firestore, collegeId: string, ctx: CounsellingContext): Promise<SlotDoc[]> {
   const snap = await collegeRef(db, collegeId).collection("timetableSlots").where("sectionId", "==", ctx.section.id).get();
   return snap.docs
@@ -98,14 +103,18 @@ export interface PeriodsView {
   counsellors: { uid: string; name: string; students: number }[];
   students: number;
   unassigned: { id: string; name: string; rollNumber: string }[];
+  /** Counselling still on the timetable as an ordinary subject (not yet a Counselling period): can be converted. */
+  oldPeriods: { day: string; periodNumber: number; teacher: string }[];
 }
 
 export async function describePeriods(db: Firestore, collegeId: string, sectionId: string): Promise<PeriodsView | null> {
   const ctx = await loadContext(db, collegeId, sectionId);
   if (!ctx) return null;
-  const [section, cells] = await Promise.all([loadSectionCounsellors(db, collegeId, ctx), loadCells(db, collegeId, ctx)]);
+  const [section, cells, slots] = await Promise.all([loadSectionCounsellors(db, collegeId, ctx), loadCells(db, collegeId, ctx), liveSectionSlots(db, collegeId, ctx)]);
+  const old = slots.filter(isOldCounsellingSlot) as (SlotDoc & { facultyName?: string })[];
   return {
     enabled: counsellingPeriodsOn(collegeId),
+    oldPeriods: old.map((s) => ({ day: s.day, periodNumber: Number(s.periodNumber), teacher: s.facultyName ?? "" })).sort((a, b) => a.day.localeCompare(b.day) || a.periodNumber - b.periodNumber),
     subject: ctx.subject ? { id: ctx.subject.id, name: ctx.subject.name } : null,
     cells,
     counsellors: section.counsellors,
@@ -318,4 +327,65 @@ export async function syncForStudents(
   } catch (err) {
     console.error("[counselling/syncForStudents]", err);
   }
+}
+
+export type ConvertOutcome =
+  | { ok: true; dryRun: boolean; cells: CounsellingCell[]; removedSlots: number; retiredAssignments: number; added: number }
+  | { ok: false; code: string; message: string; needsConfirm?: { unassigned: number; counsellors: number; students: number } };
+
+/**
+ * Moves a section from Counselling-as-a-subject to Counselling periods: the days / periods of the old subject's slots
+ * become Counselling cells, the old slots are removed, the old assignments are retired (isPast - their attendance and
+ * history stay attached), the section's draft no longer places them, and each counsellor (the students' existing
+ * mentorUid) gets a slot per cell. Needs counsellors assigned, like adding a period. `dryRun` only reports.
+ */
+export async function convertOldCounselling(
+  db: Firestore, collegeId: string, sectionId: string,
+  opts: { dryRun: boolean; confirmPartial: boolean; actor: { uid: string; name: string } }
+): Promise<ConvertOutcome> {
+  const ctx = await loadContext(db, collegeId, sectionId);
+  if (!ctx) return { ok: false, code: "NOT_FOUND", message: "Section not found. It may have been deleted." };
+  const [section, existingCells, slots] = await Promise.all([loadSectionCounsellors(db, collegeId, ctx), loadCells(db, collegeId, ctx), liveSectionSlots(db, collegeId, ctx)]);
+  const old = slots.filter(isOldCounsellingSlot);
+  if (old.length === 0) return { ok: false, code: "NOTHING_TO_CONVERT", message: "This section has no Counselling periods set up the old way." };
+  const check = precheckAdd({ enabled: counsellingPeriodsOn(collegeId), subjectFound: !!ctx.subject, sectionName: ctx.section.name, cellOccupied: false, alreadyCounselling: false, section });
+  if (!check.ok) return { ok: false, code: check.code, message: check.message };
+  if (check.unassigned > 0 && !opts.confirmPartial) {
+    return {
+      ok: false, code: "PARTIAL",
+      message: `${check.unassigned} of ${check.students} students in ${ctx.section.name} have no counsellor yet. They will have no Counselling attendance until one is assigned.`,
+      needsConfirm: { unassigned: check.unassigned, counsellors: check.counsellors, students: check.students },
+    };
+  }
+  const seen = new Set<string>();
+  const cells: CounsellingCell[] = [];
+  for (const c of [...existingCells, ...old.map((s) => ({ day: s.day, periodNumber: Number(s.periodNumber) }))]) {
+    const k = `${c.day}:${c.periodNumber}`;
+    if (!seen.has(k)) { seen.add(k); cells.push(c); }
+  }
+  const assignmentIds = [...new Set(old.map((s) => s.assignmentId))];
+  if (opts.dryRun) return { ok: true, dryRun: true, cells, removedSlots: old.length, retiredAssignments: assignmentIds.length, added: 0 };
+
+  const col = collegeRef(db, collegeId);
+  // Cells first: if anything below stops half way, Refresh Counsellors finishes the job from the saved cells.
+  await col.collection(COUNSELLING_PERIODS).doc(sectionId).set({
+    collegeId, sectionId, semester: ctx.semester, academicYear: ctx.academicYear, subjectId: ctx.subject!.id,
+    cells, updatedBy: opts.actor.uid, updatedAt: new Date(),
+  });
+  for (const s of old) await col.collection("timetableSlots").doc(s.id).delete();
+  for (const id of assignmentIds) await col.collection("teachingAssignments").doc(id).update({ isPast: true, updatedAt: new Date() });
+  // A draft that still places the old subject would clash with the new period when published.
+  const drafts = await col.collection("timetableDrafts").where("sectionId", "==", sectionId).get();
+  const gone = new Set(assignmentIds);
+  for (const d of drafts.docs) {
+    const draftSlots = ((d.data() as { slots?: DraftSlot[] }).slots ?? []);
+    const kept = draftSlots.filter((s) => !gone.has(s.assignmentId));
+    if (kept.length !== draftSlots.length) await d.ref.update({ slots: kept, facultyIds: draftFacultyIds(kept), updatedAt: new Date() });
+  }
+  const sync = await syncCounsellingSlots(db, collegeId, sectionId, opts.actor);
+  await writeAuditLogSafe(db, collegeId, {
+    action: "COUNSELLING_PERIOD_CONVERTED", performedBy: opts.actor.uid, performedByName: opts.actor.name, targetId: sectionId,
+    details: { sectionName: ctx.section.name, cells: cells.length, removedSlots: old.length, retiredAssignments: assignmentIds.length, added: sync.added },
+  });
+  return { ok: true, dryRun: false, cells, removedSlots: old.length, retiredAssignments: assignmentIds.length, added: sync.added };
 }

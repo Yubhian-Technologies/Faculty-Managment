@@ -6,7 +6,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { actorOf } from "@/lib/audit/actorOf";
 import { COUNSELLING_EDITOR_ROLES, denyUnlessTimetableEditor } from "@/lib/counselling/access";
-import { addCounsellingPeriod, checkAdd, describePeriods, removeCounsellingPeriod, syncCounsellingSlots } from "@/lib/counselling/server";
+import { addCounsellingPeriod, checkAdd, convertOldCounselling, describePeriods, removeCounsellingPeriod, syncCounsellingSlots } from "@/lib/counselling/server";
 import type { DayOfWeek } from "@/types";
 
 const DAYS: DayOfWeek[] = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
@@ -57,15 +57,24 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember(...COUNSELLING_EDITOR_ROLES);
-    const body = (await readJsonBody(request)) as { sectionId?: string; day?: unknown; periodNumber?: unknown; dryRun?: unknown; confirmPartial?: unknown };
+    const body = (await readJsonBody(request)) as { sectionId?: string; day?: unknown; periodNumber?: unknown; dryRun?: unknown; confirmPartial?: unknown; action?: unknown };
     const sectionId = body.sectionId?.trim();
-    const cell = readCell(body);
     if (!sectionId) return NextResponse.json({ error: "Select a section." }, { status: 400 });
-    if (!cell) return NextResponse.json({ error: "Pick a day and a period." }, { status: 400 });
     const found = await loadSectionFor(sectionId, session.collegeId);
     if (!found) return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 404 });
     const denied = await denyUnlessTimetableEditor(found.db, session, found.section);
     if (denied) return denied;
+
+    // Counselling set up the old way (an ordinary subject) -> Counselling periods.
+    if (body.action === "convert") {
+      const actor = await actorOf(found.db, session.collegeId, session.uid, session.email);
+      const out = await convertOldCounselling(found.db, session.collegeId, sectionId, { dryRun: body.dryRun === true, confirmPartial: body.confirmPartial === true, actor: { uid: session.uid, name: actor.name } });
+      if (!out.ok) return NextResponse.json({ error: out.message, code: out.code, ...(out.needsConfirm ? { needsConfirm: out.needsConfirm } : {}) }, { status: out.code === "PARTIAL" ? 409 : 400 });
+      return NextResponse.json(out);
+    }
+
+    const cell = readCell(body);
+    if (!cell) return NextResponse.json({ error: "Pick a day and a period." }, { status: 400 });
 
     if (body.dryRun === true) {
       const { check } = await checkAdd(found.db, session.collegeId, sectionId, cell);

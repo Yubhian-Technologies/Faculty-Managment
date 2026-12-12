@@ -8,7 +8,7 @@ vi.mock("@/lib/college/semester", async (orig) => ({
   resolveSectionCurrentSemester: async () => 1,
 }));
 
-import { addCounsellingPeriod, removeCounsellingPeriod, syncCounsellingSlots, describePeriods } from "./server";
+import { addCounsellingPeriod, convertOldCounselling, removeCounsellingPeriod, syncCounsellingSlots, describePeriods } from "./server";
 
 const C = "colleges/c1";
 const actor = { uid: "hod1", name: "HOD" };
@@ -85,5 +85,43 @@ describe("Counselling periods", () => {
     expect(await removeCounsellingPeriod(fs.firestore, "c1", "sec1", { day: "FRI", periodNumber: 3 }, actor)).toEqual({ ok: true, removed: 2 });
     expect(counsellingSlots()).toHaveLength(0);
     expect((await describePeriods(fs.firestore, "c1", "sec1"))?.cells).toEqual([]);
+  });
+  describe("converting Counselling set up as an ordinary subject", () => {
+    const seedOld = () => {
+      fs.db.docs.set(`${C}/teachingAssignments/old1`, { sectionId: "sec1", facultyId: "fx", subjectId: "sub1", subjectName: "Counselling", timetableSemester: 1 });
+      fs.db.docs.set(`${C}/timetableSlots/o1`, { sectionId: "sec1", day: "TUE", periodNumber: 6, assignmentId: "old1", facultyId: "fx", facultyName: "Old Teacher", subjectId: "sub1", subjectName: "Counselling", semester: 1, academicYear: "2026-27" });
+      fs.db.docs.set(`${C}/timetableSlots/o2`, { sectionId: "sec1", day: "THU", periodNumber: 6, assignmentId: "old1", facultyId: "fx", facultyName: "Old Teacher", subjectId: "sub1", subjectName: "Counselling", semester: 1, academicYear: "2026-27" });
+      fs.db.docs.set(`${C}/timetableDrafts/sec1`, { sectionId: "sec1", slots: [{ assignmentId: "old1", facultyId: "fx", day: "TUE", periodNumber: 6 }, { assignmentId: "maths", facultyId: "fm", day: "MON", periodNumber: 1 }] });
+    };
+
+    it("lists the old periods, then replaces them with Counselling periods for the students' existing counsellors", async () => {
+      seedOld();
+      expect((await describePeriods(fs.firestore, "c1", "sec1"))?.oldPeriods).toEqual([
+        { day: "THU", periodNumber: 6, teacher: "Old Teacher" }, { day: "TUE", periodNumber: 6, teacher: "Old Teacher" },
+      ]);
+      const dry = await convertOldCounselling(fs.firestore, "c1", "sec1", { dryRun: true, confirmPartial: true, actor });
+      expect(dry).toMatchObject({ ok: true, dryRun: true, removedSlots: 2, retiredAssignments: 1 });
+      expect(slots().filter((s) => s.assignmentId === "old1")).toHaveLength(2); // dry run wrote nothing
+
+      const r = await convertOldCounselling(fs.firestore, "c1", "sec1", { dryRun: false, confirmPartial: true, actor });
+      expect(r).toMatchObject({ ok: true, dryRun: false, removedSlots: 2, retiredAssignments: 1, added: 4 });
+      expect(slots().some((s) => s.assignmentId === "old1")).toBe(false);
+      expect(assignments().find((a) => a.id.endsWith("/old1"))?.isPast).toBe(true);
+      expect(counsellingSlots()).toHaveLength(4); // two counsellors x two periods
+      expect((fs.db.docs.get(`${C}/timetableDrafts/sec1`) as { slots: { assignmentId: string }[] }).slots.map((x) => x.assignmentId)).toEqual(["maths"]);
+      expect((await describePeriods(fs.firestore, "c1", "sec1"))?.oldPeriods).toEqual([]);
+    });
+
+    it("asks first when some students have no counsellor, and refuses when nobody has one", async () => {
+      seedOld();
+      expect(await convertOldCounselling(fs.firestore, "c1", "sec1", { dryRun: false, confirmPartial: false, actor })).toMatchObject({ ok: false, code: "PARTIAL" });
+      expect(slots().filter((s) => s.assignmentId === "old1")).toHaveLength(2);
+      for (const id of ["s1", "s2"]) delete fs.db.docs.get(`${C}/students/${id}`)!.mentorUid;
+      expect(await convertOldCounselling(fs.firestore, "c1", "sec1", { dryRun: false, confirmPartial: true, actor })).toMatchObject({ ok: false, code: "NO_COUNSELLORS" });
+    });
+
+    it("has nothing to convert once converted", async () => {
+      expect(await convertOldCounselling(fs.firestore, "c1", "sec1", { dryRun: false, confirmPartial: true, actor })).toMatchObject({ ok: false, code: "NOTHING_TO_CONVERT" });
+    });
   });
 });
