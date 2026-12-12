@@ -1,6 +1,6 @@
 import qrcode from "qrcode-generator";
 import { EXAM_HEADER_STYLE, examHeaderHTML } from "@/lib/pdf/examHeader";
-import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
+import { renderHtmlToPdf, renderHtmlToPdfBlob } from "@/lib/pdf/htmlToPdf";
 import type { StudentProfile } from "@/lib/studentProfile/assemble";
 
 // The Student Profile PDF (A4 portrait, built in the browser). Layout:
@@ -186,6 +186,12 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     ${p.missing.length ? `<p class="none">Not available when this profile was made: ${esc(p.missing.join(", "))}.</p>` : ""}
     <div class="foot">Generated on ${istDateTime(p.generatedAt)} by ${esc(d.issuedBy.name)} (${esc(d.issuedBy.role)}). Verify at ${esc(d.verification.url)}. This profile is confidential to the college and the student.</div>
   </body></html>`;
+}
+
+/** The same profile PDF as the download, shown in the browser's own viewer instead of being saved. */
+export async function viewStudentProfile(d: StudentProfilePdfData, win: Window) {
+  const blob = await renderHtmlToPdfBlob(studentProfileHTML(d), { pageNumbers: true });
+  win.location.href = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
 }
 
 export async function downloadStudentProfile(d: StudentProfilePdfData) {

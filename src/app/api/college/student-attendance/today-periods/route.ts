@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { draftIsForOtherBatch } from "@/lib/studentAttendance/draftBatch";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { NextResponse } from "next/server";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
@@ -133,7 +134,12 @@ export async function GET(request: Request) {
         // Where "now" sits against the period: not started yet, running, or over.
         const phase: "UPCOMING" | "OPEN" | "ENDED" = isOpen ? "OPEN" : unavailableReason || nowMinutes < toMinutes(startTime) ? "UPCOMING" : "ENDED";
         const id = `${slot.assignmentId}_${date}_${slot.periodNumber}`;
-        const sess = sessionMap.get(id) ?? null;
+        const stored = sessionMap.get(id) ?? null;
+        const nowBatch = effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null;
+        // A DRAFT opened under another lab batch (the class in-charge changed which batch this lab takes after it was
+        // opened) holds the wrong students. It is not handed to the page as it is: the page then opens the period
+        // again (POST), which re-reads the roster for the batch in force and keeps the marks of students still on it.
+        const sess = draftIsForOtherBatch(stored, nowBatch) ? null : stored;
         const assignment = assignMap.get(slot.assignmentId);
         return {
           assignmentId: slot.assignmentId,
@@ -153,10 +159,10 @@ export async function GET(request: Request) {
           classroom: slot.classroom ?? null,
           sessionId: id,
           session: sess,
-          sessionStatus: sess?.status ?? null,
+          sessionStatus: stored?.status ?? null,
           isOpen,
           phase,
-          labBatch: effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null,
+          labBatch: nowBatch,
           allocated,
           // Taken over from a colleague ("Adjust / Swap a Class") - shown on the period card.
           adjustedFrom: adjustedFrom ? { facultyName: adjustedFrom.fromFacultyName, subjectName: adjustedFrom.fromSubjectName, onLeave: adjustedFrom.adjustmentId === "LEAVE" } : null,

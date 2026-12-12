@@ -6,7 +6,7 @@ import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Plus, Trash2, Upload, Download, Search, Users, Pencil, KeyRound, FileText } from "lucide-react";
+import { Plus, Upload, Download, Search, Users, Pencil, KeyRound, FileText } from "lucide-react";
 import { StudentsPageHeader } from "@/components/students/StudentsPageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -849,9 +849,6 @@ function OfficeStudentsContent() {
             <Button variant="outline" size="sm" onClick={() => setPasswordDialog({ kind: "bulk" })} loading={isBulkCreatingLogins}>
               <KeyRound className="h-4 w-4 mr-2" />Create Logins
             </Button>
-            <Button variant="destructive" size="sm" onClick={() => setBulkDeleteOpen(true)}>
-              <Trash2 className="h-4 w-4 mr-2" />Delete Selected
-            </Button>
           </div>
         </div>
       )}
@@ -977,13 +974,6 @@ function OfficeStudentsContent() {
                           title="Edit student"
                         >
                           <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setDeleteTarget(s); }}
-                          className="p-1.5 rounded-md hover:bg-red-100 text-red-600 transition-colors"
-                          title="Remove student"
-                        >
-                          <Trash2 className="h-4 w-4" />
                         </button>
                       </td>
                     </tr>
