@@ -21,7 +21,7 @@ import type { ClassAdjustment, ClassAdjustmentLeg } from "@/types";
 // the same day. The colleague accepts or declines here; an HOD can arrange it for their department's faculty.
 
 type Row = ClassAdjustment & { id: string; createdAt: string | null };
-interface ListResponse { myFacultyId: string; mine: Row[]; isHod: boolean; department: Row[]; departmentFaculty: { id: string; name: string; department: string }[] }
+interface ListResponse { myFacultyId: string; mine: Row[]; isHod: boolean; canArrange?: boolean; department: Row[]; departmentFaculty: { id: string; name: string; department: string }[] }
 
 interface SwapOption { slotId: string; periodNumber: number; startTime: string; endTime: string; sectionName: string; subjectName: string; myAssignments: { id: string; subjectName: string }[]; blocked: string | null }
 interface CandidateOption { facultyId: string; name: string; department: string; assignments: { id: string; subjectName: string }[]; busy: string | null; swaps: SwapOption[] }
@@ -67,7 +67,7 @@ function RowCard({ r, actions }: { r: Row; actions?: React.ReactNode }) {
         </Badge>
         <span className="text-sm font-medium">{niceDate(r.date)}</span>
         <Badge variant="outline" className={cn("text-[11px]", STATUS_CLASS[r.status])}>{STATUS_LABEL[r.status]}</Badge>
-        {r.createdBy === "HOD" && <span className="text-xs text-muted-foreground">Arranged by {r.createdByName}</span>}
+        {r.createdBy !== "FACULTY" && <span className="text-xs text-muted-foreground">Arranged by {r.createdByName}</span>}
       </div>
       {r.legs.map((l, i) => <p key={i} className="text-sm">{legText(l)}</p>)}
       {r.reason && <p className="text-xs text-muted-foreground">Reason: {r.reason}</p>}
@@ -190,7 +190,7 @@ export function ClassAdjustmentsPanel() {
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap justify-end gap-2">
-          {data?.isHod && data.departmentFaculty.some((f) => f.id !== data.myFacultyId) && (
+          {data?.canArrange && data.departmentFaculty.some((f) => f.id !== data.myFacultyId) && (
             <Button size="sm" variant="outline" onClick={() => setBulkOpen(true)}><CalendarRange className="h-4 w-4 mr-1.5" />Arrange for a Day or Week</Button>
           )}
           <Button size="sm" onClick={() => setOpen(true)}><CalendarClock className="h-4 w-4 mr-1.5" />Adjust or Swap</Button>
@@ -219,10 +219,10 @@ export function ClassAdjustmentsPanel() {
                 ) : undefined} />
               ))}
             </section>
-            {data?.isHod && (
+            {data?.canArrange && (
               <section className="space-y-2">
-                <h3 className="text-sm font-semibold">Department Class Adjustments</h3>
-                {deptOnly.length === 0 ? <p className="text-sm text-muted-foreground">No class adjustments in your department in the last 30 days.</p> : groupByBatch(deptOnly).map((g) => (
+                <h3 className="text-sm font-semibold">Department and Class Adjustments</h3>
+                {deptOnly.length === 0 ? <p className="text-sm text-muted-foreground">No class adjustments in your department or class in the last 30 days.</p> : groupByBatch(deptOnly).map((g) => (
                   g.batchId && g.rows.length > 1 ? (
                     <GroupCard key={g.batchId} rows={g.rows} canCancel={canCancel} onCancelAll={() => { setNote(""); setCancelGroupFor({ batchId: g.batchId!, rows: g.rows }); }} />
                   ) : g.rows.map((r) => (
@@ -242,7 +242,7 @@ export function ClassAdjustmentsPanel() {
           onClose={() => setOpen(false)}
           onDone={() => { setOpen(false); load(); }}
           myFacultyId={data.myFacultyId}
-          departmentFaculty={data.isHod ? data.departmentFaculty : []}
+          departmentFaculty={data.canArrange ? data.departmentFaculty : []}
           initialSlotId={presetSlotId ?? ""}
         />
       )}
