@@ -56,6 +56,13 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
     return out;
   }, [sessions]);
 
+  // Of those, the ones a permission that PROVIDES attendance holds PRESENT (shown as a tag, not a gate pass).
+  const permissionCells = useMemo(() => {
+    const out = new Set<string>();
+    for (const [pn, sess] of Object.entries(sessions)) for (const e of sess.entries) if (e.locked === "PERMISSION") out.add(`${e.studentId}:${pn}`);
+    return out;
+  }, [sessions]);
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -218,6 +225,8 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
                           <td key={n} className="px-3 py-2.5 text-center border-l whitespace-nowrap">
                             {draft[s.studentId]?.[n] === "ON_DUTY" ? (
                               <span title="Approved permission (locked)" className="inline-flex rounded-full border px-2 py-0.5 text-xs font-medium">On Duty</span>
+                            ) : permissionCells.has(`${s.studentId}:${n}`) ? (
+                              <span title="Approved permission that provides attendance: counted present, locked" className="inline-flex rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">Permission - Present</span>
                             ) : (
                               // A gate pass: the switch is left unmarked and disabled, with a "Gate Pass" label beside it.
                               // (The server records the period as Absent and refuses any change to it.)

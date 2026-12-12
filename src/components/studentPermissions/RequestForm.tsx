@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -80,6 +81,8 @@ export function RequestForm({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [venue, setVenue] = useState("");
+  // Faculty requests only: ask for the periods to count PRESENT instead of being left out of the percentage.
+  const [provideAttendance, setProvideAttendance] = useState(false);
   const [fromDate, setFromDate] = useState(todayISO());
   const [toDate, setToDate] = useState(todayISO());
   const [allPeriods, setAllPeriods] = useState(true);
@@ -220,7 +223,7 @@ export function RequestForm({
         ...(perDayActive ? { periodsByDate: Object.fromEntries(dayList.map((d) => [d, byDate[d]])) } : {}),
         proof,
         ...(mode === "faculty"
-          ? { studentIds: students.map((s) => s.id) }
+          ? { studentIds: students.map((s) => s.id), ...(provideAttendance ? { provideAttendance: true } : {}) }
           : {}),
       });
       toast({
@@ -237,6 +240,7 @@ export function RequestForm({
       setVenue("");
       setProof([]);
       setStudents([]);
+      setProvideAttendance(false);
       setPeriods([]);
       setByDate({});
       setPerDay(false);
@@ -278,7 +282,11 @@ export function RequestForm({
             ? "Request Permission"
             : "Request Permission for Students"}
         </CardTitle>
-        <CardDescription>Once approved, the selected periods are shown as Permission in the students&apos; attendance and are excluded from the attendance percentage.</CardDescription>
+        <CardDescription>
+          {mode === "faculty" && provideAttendance
+            ? "Once approved, the selected periods are shown as Permission in the students' attendance and counted as present."
+            : "Once approved, the selected periods are shown as Permission in the students' attendance and are excluded from the attendance percentage."}
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-2 sm:space-y-5 sm:p-6 sm:pt-3">
         <Section>1 · Permission Type</Section>
@@ -647,6 +655,18 @@ export function RequestForm({
             onChange={setStudents}
             max={limits?.maxStudentsPerRequest ?? 100}
           />
+        )}
+
+        {mode === "faculty" && (
+          <label className="flex cursor-pointer items-start gap-3 rounded-md border p-3">
+            <Checkbox className="mt-0.5" checked={provideAttendance} onCheckedChange={(c) => setProvideAttendance(!!c)} />
+            <span className="text-sm">
+              <span className="font-medium">Provide attendance</span>
+              <span className="mt-0.5 block text-muted-foreground">
+                Count these periods as present for the students, instead of leaving them out of the attendance percentage. The approver sees this request and decides.
+              </span>
+            </span>
+          </label>
         )}
 
         {/* On a phone the Send button stays pinned to the bottom of the screen with the reason it is disabled. */}

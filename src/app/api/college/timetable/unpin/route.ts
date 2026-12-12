@@ -55,7 +55,9 @@ export async function POST(request: Request) {
       const [draftSnap, liveSnap] = await Promise.all([tx.get(dRef), tx.get(slotsCol.where("sectionId", "==", sectionId))]);
       const pinned = liveSnap.docs
         .map((d) => ({ id: d.id, ref: d.ref, data: d.data() as TimetableSlot }))
-        .filter((s) => s.data.source !== "GENERATED" && matchesCurrentSemester(s.data.semester, ctx.currentSemester));
+        // An elective batch's period stays pinned: it is one placement shared by every section the batch sits in and it
+        // carries the tags attendance / the student timetable read - the draft would copy it into this section only, untagged.
+        .filter((s) => s.data.source !== "GENERATED" && !s.data.electiveGroupId && matchesCurrentSemester(s.data.semester, ctx.currentSemester));
       if (pinned.length === 0) return { unlocked: 0 };
 
       // A lab block's 2nd..Nth period is the only field needing recomputing.

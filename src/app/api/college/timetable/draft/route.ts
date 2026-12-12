@@ -414,6 +414,11 @@ export async function PATCH(request: Request) {
         if (!assignment) {
           return { ok: false, status: 404, error: "That teaching assignment is not on this section" };
         }
+        // An elective batch is one placement for every section its students sit in, with the tags attendance reads -
+        // only the pinned placement (timetable-slots POST) can make it; a draft copy would reach this section alone.
+        if ((assignment as { electiveGroupId?: string }).electiveGroupId && (assignment as { electiveBatch?: string }).electiveBatch) {
+          return { ok: false, status: 409, error: "This page is out of date. Reload it and add the elective again." };
+        }
         // A lent-in faculty can't be placed by the requesting side until the lending
         // department has shared their busy periods and closed the request. The
         // lender's own placing flow (callerIsLender) is not held back.

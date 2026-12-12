@@ -4,7 +4,8 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ApprovalError } from "@/lib/approvals";
-import { authenticate, failure } from "@/lib/studentPermissions/http";
+import { authenticate, failure, readJson } from "@/lib/studentPermissions/http";
+import { findStudentsByRolls, MAX_PASTED_ROLLS, parseRolls } from "@/lib/studentPermissions/rollLookup";
 import { FACULTY_RAISER_ROLES } from "@/lib/studentPermissions/service";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import type { Section, StudentRecord } from "@/types";
@@ -19,6 +20,22 @@ const MAX_ROSTER = 300;
 const pick = (id: string, s: StudentRecord) => ({
   id, rollNumber: s.rollNumber, name: s.name, department: s.department, year: s.year, section: s.section, hasLogin: !!s.uid,
 });
+
+// POST { text }: Regd. Nos pasted as a list (one a line, or separated by spaces / commas). Answers the regular students found
+// plus the Regd. Nos that matched nobody and the students who are not regular, so the page can show what to fix. Writes nothing.
+export async function POST(request: Request) {
+  try {
+    const session = await authenticate(...FACULTY_RAISER_ROLES);
+    const body = (await readJson(request)) as { text?: unknown };
+    const { rolls, repeated } = parseRolls(typeof body.text === "string" ? body.text.slice(0, 40_000) : "");
+    if (rolls.length === 0) throw new ApprovalError("INVALID", "Paste at least one Regd. No.", 400);
+    if (rolls.length > MAX_PASTED_ROLLS) throw new ApprovalError("INVALID", `Paste at most ${MAX_PASTED_ROLLS} Regd. Nos at a time.`, 400);
+    const result = await findStudentsByRolls(getAdminDb(), session.collegeId, rolls);
+    return NextResponse.json({ ...result, repeated, total: rolls.length });
+  } catch (err) {
+    return failure(err, "college/student-permissions/student-lookup POST");
+  }
+}
 
 export async function GET(request: Request) {
   try {

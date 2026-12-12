@@ -26,7 +26,7 @@ import { splitCapLifted } from "@/lib/openElectives/splitCap";
 // pointing at it - and re-running a publish is idempotent.
 
 export type PublishOutcome =
-  | { ok: true; published: number; replaced: number; droppedStaleAssignments: number; slotIds: string[] }
+  | { ok: true; published: number; replaced: number; droppedStaleAssignments: number; droppedSubjects: string[]; slotIds: string[] }
   | { ok: false; status: number; error: string; issues?: string[] };
 
 export interface PublishInput {
@@ -91,18 +91,35 @@ export async function publishSectionDraft(input: PublishInput): Promise<PublishO
     // the HOD believed was removed back onto the live timetable. Drop them
     // here, the one place every draft->live transition goes through,
     // regardless of how the draft ended up stale.
-    const validAssignmentIds = new Set(assignmentsSnap.docs.map((d) => d.id));
+    // An elective batch's periods are placed pinned, once for every section (timetable-slots POST) and carry the
+    // elective tags attendance reads - the draft never owns them, so a placement of one here (an old draft, or a slot
+    // adopted by an earlier "unlock") is left out and the live, tagged slot is kept as it is.
+    const electiveAssignmentIds = new Set(
+      assignmentsSnap.docs.filter((d) => !!d.get("electiveGroupId") && !!d.get("electiveBatch")).map((d) => d.id),
+    );
+    const validAssignmentIds = new Set(assignmentsSnap.docs.map((d) => d.id).filter((id) => !electiveAssignmentIds.has(id)));
     // The same assignment twice in one cell is one placement recorded twice (it would get the
     // same slot id), so keep the first rather than refusing the whole publish over it.
     const seenPlacements = new Set<string>();
+    // Named back to the caller: a placement left out here never reaches the published timetable, and
+    // "Timetable published" alone would not say so.
+    const droppedSubjects = new Set<string>();
+    let electiveLeftOut = 0;
     const publishable = draft.slots.filter((s) => {
-      if (!validAssignmentIds.has(s.assignmentId)) return false;
+      if (electiveAssignmentIds.has(s.assignmentId)) {
+        electiveLeftOut += 1;
+        return false;
+      }
+      if (!validAssignmentIds.has(s.assignmentId)) {
+        droppedSubjects.add(s.subjectName || s.subjectId);
+        return false;
+      }
       const key = `${cellOf(s.day, s.periodNumber)}:${s.assignmentId}`;
       if (seenPlacements.has(key)) return false;
       seenPlacements.add(key);
       return true;
     });
-    const droppedCount = draft.slots.length - publishable.length;
+    const droppedCount = draft.slots.length - publishable.length - electiveLeftOut;
     if (publishable.length === 0) {
       return {
         ok: false, status: 400,
@@ -114,9 +131,11 @@ export async function publishSectionDraft(input: PublishInput): Promise<PublishO
     const own = ownSlotsSnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as object) }) as TimetableSlot)
       .filter((s) => input.isLiveSlot(s));
-    const stale = own.filter((s) => s.source === "GENERATED");
+    // An elective batch's slot is never the draft's to replace, even one an earlier "unlock" marked GENERATED.
+    const isElectiveSlot = (s: TimetableSlot) => !!s.electiveGroupId && !!s.electiveBatch;
+    const stale = own.filter((s) => s.source === "GENERATED" && !isElectiveSlot(s));
     // Slots written before `source` existed are manual by definition.
-    const pinned = own.filter((s) => s.source !== "GENERATED");
+    const pinned = own.filter((s) => s.source !== "GENERATED" || isElectiveSlot(s));
 
     // ── Re-validate the section's cells (F-23) ──────────────────────────────
     const issues: string[] = [];
@@ -213,6 +232,6 @@ export async function publishSectionDraft(input: PublishInput): Promise<PublishO
     });
     bumpGuards(tx, guards, input.writer);
 
-    return { ok: true, published: publishable.length, replaced: stale.length, droppedStaleAssignments: droppedCount, slotIds: newIds };
+    return { ok: true, published: publishable.length, replaced: stale.length, droppedStaleAssignments: droppedCount, droppedSubjects: [...droppedSubjects], slotIds: newIds };
   });
 }

@@ -84,6 +84,7 @@ export interface QualifyingRow {
   institution: RecordFieldView;
   yearOfPass: RecordFieldView;
   board: RecordFieldView;
+  marks: RecordFieldView;
   percentage: RecordFieldView;
 }
 

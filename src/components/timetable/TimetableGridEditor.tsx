@@ -479,7 +479,11 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   // Pinned periods (placed straight onto the live timetable, outside any draft) would show locked and
   // could not be moved or removed here. Pressing Edit moves them into the draft as ordinary periods,
   // once per edit session; the banner below does the same on demand. See api/college/timetable/unpin.
-  const pinnedCount = slots.filter((x) => x.source !== "GENERATED").length;
+  // An elective batch's period is always pinned (placed once for every section; the draft never owns it).
+  const electiveAssignmentIds = new Set(assignments.filter((a) => a.electiveGroupId && a.electiveBatch).map((a) => a.id));
+  const isPinnedSlot = (x: TimetableSlot) => x.source !== "GENERATED" || !!x.electiveGroupId;
+  // Unlockable pinned periods: electives stay pinned (the unlock leaves them as they are).
+  const pinnedCount = slots.filter((x) => x.source !== "GENERATED" && !x.electiveGroupId).length;
   const [unlocking, setUnlocking] = useState(false);
   const unlockPinned = useCallback(async (quiet: boolean) => {
     setUnlocking(true);
@@ -571,11 +575,12 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
     return slots.filter((s) => s.day === day && s.periodNumber === period);
   }
   function draftSlotsFor(day: DayOfWeek, period: number) {
-    return draft?.slots.filter((s) => s.day === day && s.periodNumber === period) ?? [];
+    // An elective batch's period is shown from the live (pinned) timetable; a copy an older draft holds is not shown or published.
+    return draft?.slots.filter((s) => s.day === day && s.periodNumber === period && !electiveAssignmentIds.has(s.assignmentId)) ?? [];
   }
   /** Pinned slots stay visible in draft mode - the generator scheduled around them. */
   function pinnedSlotsFor(day: DayOfWeek, period: number) {
-    return slots.filter((s) => s.day === day && s.periodNumber === period && s.source !== "GENERATED");
+    return slots.filter((s) => s.day === day && s.periodNumber === period && isPinnedSlot(s));
   }
   /**
    * Everything ACTUALLY occupying a cell, for whichever mode is showing -
@@ -592,7 +597,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
    */
   function rawCellEntriesFor(day: DayOfWeek, period: number): { slot: TimetableSlot | DraftSlot; isPinned: boolean }[] {
     if (mode !== "draft") {
-      return publishedSlotsFor(day, period).map((slot) => ({ slot, isPinned: slot.source !== "GENERATED" }));
+      return publishedSlotsFor(day, period).map((slot) => ({ slot, isPinned: isPinnedSlot(slot) }));
     }
     const pinned = pinnedSlotsFor(day, period);
     const pinnedAssignmentIds = new Set(pinned.map((s) => s.assignmentId));
@@ -705,6 +710,20 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
    */
   async function placeOne(assignment: TeachingAssignment, flags: { coTeach: boolean; allowSplit: boolean }, displayCode?: string): Promise<string | null> {
     if (!addingAt) return "No cell selected";
+    // An elective batch is placed once for EVERY section its students sit in, as a pinned period carrying the elective
+    // tags attendance and the student timetable read - never through the draft (which would reach this section only).
+    if (assignment.electiveGroupId && assignment.electiveBatch) {
+      const pinRes = await fetch("/api/college/timetable-slots", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assignmentId: assignment.id, day: addingAt.day, periodNumber: addingAt.period }),
+      });
+      const pinJson = (await pinRes.json().catch(() => ({}))) as { error?: string };
+      if (!pinRes.ok) return pinJson.error ?? "Cannot add here";
+      await loadAll();
+      toast({ title: "Elective period placed", description: "It is placed in every section of this batch and is live now." });
+      return null;
+    }
     const res = await fetch("/api/college/timetable/draft", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -866,12 +885,20 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sectionId, effectiveDate, ...semesterBody }),
       });
-      const json = (await res.json()) as { issues?: string[]; error?: string; published?: number };
+      const json = (await res.json()) as { issues?: string[]; error?: string; published?: number; droppedStaleAssignments?: number; droppedSubjects?: string[] };
       if (!res.ok) {
         toast({ variant: "destructive", title: json.error ?? "Publish failed", description: json.issues?.slice(0, 2).join(" ") });
         return;
       }
       toast({ variant: "success", title: "Timetable published", description: "Now visible to the Principal, Vice Principal and faculty." });
+      // Placements whose teaching assignment is no longer on this section are left out of the published timetable.
+      if ((json.droppedStaleAssignments ?? 0) > 0) {
+        toast({
+          variant: "destructive",
+          title: `${json.droppedStaleAssignments} placement${json.droppedStaleAssignments === 1 ? " was" : "s were"} not published`,
+          description: `${(json.droppedSubjects ?? []).join(", ") || "Some subjects"} - the teaching assignment for ${json.droppedSubjects?.length === 1 ? "it is" : "them is"} no longer on this section. Assign ${json.droppedSubjects?.length === 1 ? "it" : "them"} again, place ${json.droppedSubjects?.length === 1 ? "it" : "them"} in the timetable and publish.`,
+        });
+      }
       setIsEditing(false);
       setSelected(null);
       await loadAll();

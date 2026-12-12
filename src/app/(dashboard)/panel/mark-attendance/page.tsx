@@ -56,7 +56,7 @@ interface TodayPeriod {
   /** Leave substitute in a section they don't teach: attendance only (class work not needed). */
   attendanceOnly?: boolean;
   // The period's student list, kept on the phone for marking with no internet (today-periods?withRosters=1).
-  roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; locked?: "GATE_PASS"; detained?: true }[] | null;
+  roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; locked?: "GATE_PASS" | "PERMISSION"; detained?: true }[] | null;
 }
 
 interface LabAllocationSummary {
@@ -276,7 +276,7 @@ function offlinePhase(p: TodayPeriod): Pick<TodayPeriod, "isOpen" | "phase"> {
 
 // A period opened from the saved day: its attendance doesn't exist on the server yet - the queue creates it on sync.
 function offlineSessionFor(p: TodayPeriod, date: string): StudentAttendanceSession {
-  const entries = (p.roster ?? []).map((r) => ({ studentId: r.studentId, rollNumber: r.rollNumber, name: r.name, status: r.locked ? "ABSENT" as const : r.status, ...(r.locked ? { locked: r.locked } : {}), ...(r.detained ? { detained: true as const } : {}) }));
+  const entries = (p.roster ?? []).map((r) => ({ studentId: r.studentId, rollNumber: r.rollNumber, name: r.name, status: r.locked === "PERMISSION" ? "PRESENT" as const : r.locked ? "ABSENT" as const : r.status, ...(r.locked ? { locked: r.locked } : {}), ...(r.detained ? { detained: true as const } : {}) }));
   return {
     id: p.sessionId, assignmentId: p.assignmentId, date, periodNumber: p.periodNumber, sectionName: p.sectionName, subjectName: p.subjectName,
     status: "DRAFT", entries, totalStudents: entries.length, presentCount: 0, classNotes: "",
@@ -566,7 +566,8 @@ export default function MarkAttendancePage() {
           if (sessEntry?.status === "ON_DUTY") {
             initialDraft[st.studentId][p.periodNumber] = "ON_DUTY";
           } else if (sessEntry?.locked) {
-            initialDraft[st.studentId][p.periodNumber] = "ABSENT"; // a gate pass: counted absent, not changeable
+            // a gate pass: counted absent; a permission that provides attendance: counted present. Neither can be changed.
+            initialDraft[st.studentId][p.periodNumber] = sessEntry.locked === "PERMISSION" ? "PRESENT" : "ABSENT";
           } else if (existing != null) {
             initialDraft[st.studentId][p.periodNumber] = existing;
           } else {
@@ -599,7 +600,7 @@ export default function MarkAttendancePage() {
             if (sessEntry?.status === "ON_DUTY" || prev[st.studentId]?.[p.periodNumber] === "ON_DUTY") {
               nextDraft[st.studentId][p.periodNumber] = "ON_DUTY";
             } else if (sessEntry?.locked) {
-              nextDraft[st.studentId][p.periodNumber] = "ABSENT";
+              nextDraft[st.studentId][p.periodNumber] = sessEntry.locked === "PERMISSION" ? "PRESENT" : "ABSENT";
             } else {
               nextDraft[st.studentId][p.periodNumber] = defaultFillFor(next);
             }
@@ -1125,11 +1126,14 @@ export default function MarkAttendancePage() {
                         const meaning = checkedMeaningFor(mode);
                         const isChecked = status === meaning;
                         const isOnDuty = status === "ON_DUTY";
-                        const isGatePass = lockedCells.has(`${st.studentId}:${pNum}`);
+                        const isLockedCell = lockedCells.has(`${st.studentId}:${pNum}`);
+                        // A permission that provides attendance shows the Permission tag (details on select); a gate pass keeps its switch + label.
+                        const isPermissionLock = isLockedCell && groupSessions[pNum]?.entries.find((e) => e.studentId === st.studentId)?.locked === "PERMISSION";
+                        const isGatePass = isLockedCell && !isPermissionLock;
 
                         return (
                           <td key={pNum} className="px-3 py-2.5 text-center border-l whitespace-nowrap">
-                            {isOnDuty ? (
+                            {isOnDuty || isPermissionLock ? (
                               <OnDutyTag studentId={st.studentId} studentName={st.name} date={dateStr} periodNumber={pNum} />
                             ) : isReadOnly ? (
                               <span className={`text-xs font-semibold ${status === "ABSENT" ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>

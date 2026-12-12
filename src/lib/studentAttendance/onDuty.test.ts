@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyOnDutyToEntries, coverOf, coversPeriod, gatePassSourceId, isGatePassSource, liftStaleGatePassLocks, mergeMarkUpdates, presentCountOf, releaseEntry } from "./onDuty";
+import { applyOnDutyToEntries, coverOf, coversPeriod, gatePassSourceId, isGatePassSource, liftStaleGatePassLocks, mergeMarkUpdates, presentCountOf, presentSourceId, releaseEntry } from "./onDuty";
 import type { StudentAttendanceEntry } from "@/types";
 
 const e = (studentId: string, status: StudentAttendanceEntry["status"], extra: Partial<StudentAttendanceEntry> = {}): StudentAttendanceEntry =>
@@ -183,5 +183,32 @@ describe("mergeMarkUpdates (ON_DUTY is locked)", () => {
   });
   it("leaves unmentioned students alone", () => {
     expect(mergeMarkUpdates(entries, new Map()).map((x) => x.status)).toEqual(["ON_DUTY", null, "PRESENT", "ABSENT"]);
+  });
+});
+
+describe("permission that provides attendance", () => {
+  const src = presentSourceId("permission:r1");
+  const e = (status: StudentAttendanceEntry["status"]): StudentAttendanceEntry => ({ studentId: "s1", rollNumber: "R1", name: "A", status });
+  const day = { byStudent: { s1: { [src]: [2] as number[] } } };
+
+  it("counts PRESENT, locked, remembering the earlier mark", () => {
+    const [out] = applyOnDutyToEntries([e("ABSENT")], day, 2);
+    expect(out).toMatchObject({ status: "PRESENT", locked: "PERMISSION", previousStatus: "ABSENT" });
+    expect(presentCountOf([out])).toBe(1);
+    expect(applyOnDutyToEntries([out], day, 2)[0]).toBe(out);
+  });
+  it("leaves other periods alone and cannot be changed by a marking save", () => {
+    expect(applyOnDutyToEntries([e(null)], day, 3)[0].status).toBeNull();
+    const [out] = applyOnDutyToEntries([e(null)], day, 2);
+    expect(mergeMarkUpdates([out], new Map([["s1", "ABSENT" as const]]))[0].status).toBe("PRESENT");
+  });
+  it("outranks a gate pass and is never ON_DUTY", () => {
+    expect(coverOf({ [src]: [2], [gatePassSourceId("g")]: [2] }, 2)).toBe("PRESENT");
+    expect(coverOf({ [src]: [2] }, 2)).toBe("PRESENT");
+  });
+  it("is released once nothing provides it any more", () => {
+    const [locked] = applyOnDutyToEntries([e("ABSENT")], day, 2);
+    expect(liftStaleGatePassLocks([locked], { byStudent: {} }, 2, true)?.[0]).toMatchObject({ status: "ABSENT" });
+    expect(liftStaleGatePassLocks([locked], day, 2, true)).toBeNull();
   });
 });
