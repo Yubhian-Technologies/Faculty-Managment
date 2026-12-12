@@ -110,6 +110,24 @@ describe("buildNotPostedIndex - split labs only count against their own batch", 
   it("counts the total", () => expect(index.total).toBe(3));
 });
 
+describe("buildNotPostedIndex - a Counselling period is owed only by that counsellor's students", () => {
+  const index = buildNotPostedIndex([
+    { key: "k1", date: "2026-10-05", periodNumber: 1, assignmentId: "a1", subjectId: "maths" },
+    { key: "k2", date: "2026-10-06", periodNumber: 3, assignmentId: "c1", subjectId: "counselling", counsellorUid: "u1" },
+    { key: "k3", date: "2026-10-06", periodNumber: 3, assignmentId: "c2", subjectId: "counselling", counsellorUid: "u2" },
+  ]);
+  it("a student of u1 owes u1's period only", () => {
+    expect(Object.fromEntries(index.forStudent({ mentorUid: "u1" }))).toEqual({ maths: 1, counselling: 1 });
+  });
+  it("a student with no counsellor owes none of them", () => {
+    expect(Object.fromEntries(index.forStudent({}))).toEqual({ maths: 1 });
+    expect(Object.fromEntries(index.forStudent({ mentorUid: "nobody" }))).toEqual({ maths: 1 });
+  });
+  it("a late joiner keeps the counsellor rule", () => {
+    expect(Object.fromEntries(index.forStudent({ mentorUid: "u2", joinedOn: "2026-10-06" }))).toEqual({ counselling: 1 });
+  });
+});
+
 describe("withNotPosted", () => {
   it("adds not-posted periods to held without touching attended", () => {
     expect(withNotPosted({ held: 8, attended: 6 }, 2)).toEqual({ held: 10, attended: 6, percentage: 60 });

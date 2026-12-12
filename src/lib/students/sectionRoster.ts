@@ -22,6 +22,9 @@ export interface SectionIdentity {
   // (theory periods, section-wide reports), which still see the whole roster
   // unfiltered, exactly as before this field existed.
   labBatch?: string;
+  // When set (a Counselling period), narrows the roster to the students whose counsellor is this login uid
+  // (StudentRecord.mentorUid). Absent for every other caller.
+  counsellorUid?: string;
 }
 
 function normalizeLabBatch(value: string | undefined | null): string {
@@ -73,6 +76,7 @@ export async function fetchSectionStudents(
     if ((d.data() as { status?: string }).status === "GRADUATED") continue;
     students.push({ id: d.id, ...d.data() } as StudentRecord & { id: string });
   }
+  if (identity.counsellorUid) return students.filter((s) => s.mentorUid === identity.counsellorUid);
   if (identity.labBatch) {
     const wanted = normalizeLabBatch(identity.labBatch);
     return students.filter((s) => normalizeLabBatch(s.labBatch) === wanted);
@@ -165,7 +169,7 @@ export async function fetchSectionStudentsOn(
 ): Promise<(StudentRecord & { id: string; formerMember?: boolean })[]> {
   const current = await fetchSectionStudents(collegeRef, identity);
   // A lab-batch roster is by the batch they were set in, which leaving the section cleared.
-  if (identity.labBatch) return current;
+  if (identity.labBatch || identity.counsellorUid) return current;
   const have = new Set(current.map((s) => s.id));
   const former = await loadFormerMembers(collegeRef, identity, have, (_id, data) => {
     const left = leftSectionOn(data);

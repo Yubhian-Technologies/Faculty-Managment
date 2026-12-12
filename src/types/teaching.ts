@@ -257,6 +257,9 @@ export interface TeachingAssignment {
   assignmentSemester?: string;
   passPercentage?: number;
   studentFeedback?: number;   // average student feedback rating for this teaching period, as a %
+  /** A Counselling assignment (lib/counselling): the faculty member is the counsellor `counsellorUid` of the section's students and takes attendance of those only. */
+  counselling?: boolean;
+  counsellorUid?: string;
   isNonTeachingLoad?: boolean;
   excludeFromResume?: boolean;
 

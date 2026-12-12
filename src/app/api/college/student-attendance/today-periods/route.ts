@@ -182,8 +182,9 @@ export async function GET(request: Request) {
         const a = assignMap.get(p.assignmentId);
         if (!a) return null;
         const sec = a.sectionId ? sections.get(a.sectionId) : null;
+        const counsellor = a.counselling === true && a.counsellorUid ? { counsellorUid: a.counsellorUid } : {};
         const where = sec
-          ? { department: sec.department, sectionName: sec.name, year: sec.year, courseId: sec.courseId, labBatch: p.labBatch ?? undefined }
+          ? { department: sec.department, sectionName: sec.name, year: sec.year, courseId: sec.courseId, labBatch: p.labBatch ?? undefined, ...counsellor }
           : a.section?.trim() ? { department: a.department, sectionName: a.section.trim(), year: undefined, courseId: undefined, labBatch: p.labBatch ?? undefined } : null;
         if (!where) return null;
         const students = sortStudentsForList(await fetchSectionStudentsCached(collegeRef, where)).filter((st) => joinedBy(st, date));

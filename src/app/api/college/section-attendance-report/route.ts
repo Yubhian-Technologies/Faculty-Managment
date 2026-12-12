@@ -397,7 +397,7 @@ export async function GET(request: Request) {
           const bySubject: Record<string, Cell & { alt?: Cell & { mode: HeldDenominatorMode } }> = {};
           const joinedOn = effectiveJoiningDate(stu);
           const tallies = withBroughtForward(tallyStudentBySubject(indexedInRange, stu.id, joinedOn), bfSection.get(stu.id), bfRange);
-          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, joinedOn });
+          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, mentorUid: stu.mentorUid, joinedOn });
           let aHeld = 0, aAttend = 0;
           for (const sub of subjects) {
             const { main, alt } = denominatorNumbers(tallies.get(sub.subjectId), owed?.get(sub.subjectId) ?? 0, denominator);
@@ -541,7 +541,7 @@ export async function GET(request: Request) {
           const bySubject: Record<string, Cell & { alt?: Cell & { mode: HeldDenominatorMode } }> = {};
           const joinedOn = effectiveJoiningDate(stu);
           const tallies = withBroughtForward(tallyStudentBySubject(indexedRange, stu.id, joinedOn), bfSectionB.get(stu.id), bfRangeB);
-          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, joinedOn });
+          const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, mentorUid: stu.mentorUid, joinedOn });
           for (const s of subjects) {
             const { main, alt } = denominatorNumbers(tallies.get(s.subjectId), owed?.get(s.subjectId) ?? 0, denominator);
             bySubject[s.subjectId] = { ...main, ...(compare ? { alt } : {}) };
@@ -602,7 +602,13 @@ export async function GET(request: Request) {
       // own stored roster size rather than today's roster - robust to
       // students joining/leaving mid-range, same approach as the Faculty
       // Attendance Report's subject-percentage feature).
-      const totalPeriodsHeld = subjects.reduce((sum, s) => sum + (sessionsBySubject.get(s.subjectId)?.length ?? 0), 0);
+      // A Counselling period is held by every counsellor of the section at once: one class, however many sessions.
+      const totalPeriodsHeld = subjects.reduce((sum, s) => {
+        const list = sessionsBySubject.get(s.subjectId) ?? [];
+        const counselling = list.filter((x) => (x as { counselling?: boolean }).counselling);
+        const onceEach = new Set(counselling.map((x) => `${x.date}|${x.periodNumber ?? ""}`)).size;
+        return sum + (list.length - counselling.length) + onceEach;
+      }, 0);
       // Summed from the per-student rows above, so the footer uses the same rule as every row:
       // on-duty periods are in neither number and the percentage is calcPercent's 2 decimals.
       const totalPresentMarks = allRows.reduce((sum, s) => sum + s.overall.attended, 0);

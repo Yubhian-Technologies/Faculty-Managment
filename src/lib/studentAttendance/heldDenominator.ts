@@ -109,7 +109,7 @@ export async function loadNotPostedIndex(args: {
   for (const d of slotsSnap.docs) {
     const s = d.data() as {
       subjectName?: string;
-      assignmentId: string; subjectId: string; day: DayOfWeek; periodNumber: number; labBatch?: string; midScope?: number;
+      assignmentId: string; subjectId: string; day: DayOfWeek; periodNumber: number; labBatch?: string; midScope?: number; counsellorUid?: string;
       semester?: number | null; academicYear?: string | null; courseId: string; year: number; createdAt?: unknown;
     };
     if (!isLive(s)) continue;
@@ -118,7 +118,7 @@ export async function loadNotPostedIndex(args: {
     const interval = periodInterval(lookup(s.courseId, s.year), s.periodNumber);
     if (s.midScope != null && midScopedSemester === undefined) midScopedSemester = s.semester ?? null;
     slots.push({
-      assignmentId: s.assignmentId, subjectId: s.subjectId, day: s.day, periodNumber: s.periodNumber, labBatch: s.labBatch,
+      assignmentId: s.assignmentId, subjectId: s.subjectId, day: s.day, periodNumber: s.periodNumber, labBatch: s.labBatch, counsellorUid: s.counsellorUid,
       activeFromISO: toISTDate(s.createdAt),
       endTime: interval ? formatInterval(interval).split("-")[1] : null,
       ...(s.midScope != null ? { midScope: s.midScope } : {}),

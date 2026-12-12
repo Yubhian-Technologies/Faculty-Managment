@@ -178,7 +178,9 @@ export async function POST(request: Request) {
     );
     // The same lab shared by several faculty (whole section, or the same lab batch) is one class: a colleague already
     // holds it, so that session is handed back to correct - a second copy would count the period twice.
-    if (sectionId) {
+    // A Counselling period: each counsellor's students are their own class - no shared-class hand-back (lib/counselling).
+    const counsellorUid = assignment.counselling === true && assignment.counsellorUid ? assignment.counsellorUid : undefined;
+    if (sectionId && !counsellorUid) {
       const opened = await collegeRef.collection("studentAttendance")
         .where("sectionId", "==", sectionId).where("date", "==", date).where("periodNumber", "==", periodNumber).limit(10).get();
       const other = opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
@@ -186,7 +188,7 @@ export async function POST(request: Request) {
       if (other) return NextResponse.json({ session: { ...(other.data() as StudentAttendanceSession), id: other.id } });
     }
     // Correcting an earlier day: a student who joined after it (Date of Joining) is not on that day's list.
-    const students = sortStudentsForList(await fetchSectionStudentsOn(collegeRef, { department, sectionName, year, courseId, labBatch }, date))
+    const students = sortStudentsForList(await fetchSectionStudentsOn(collegeRef, { department, sectionName, year, courseId, labBatch, ...(counsellorUid ? { counsellorUid } : {}) }, date))
       .filter((st) => joinedBy(st, date));
 
     const markerSnap = await collegeRef.collection("users").doc(session.uid).get();
@@ -237,6 +239,7 @@ export async function POST(request: Request) {
       date,
       periodNumber,
       ...(labBatch ? { labBatch } : {}),
+      ...(counsellorUid ? { counselling: true, counsellorUid } : {}),
       status: "DRAFT" as const,
       entries: roster,
       totalStudents: students.length,

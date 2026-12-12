@@ -9,6 +9,7 @@ import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { loadHodStudentScope } from "@/lib/mentoring/access";
 import { announceMentorChange, resolveMentorForHod } from "@/lib/mentoring/assignMentor";
 import { syncForStudents } from "@/lib/counselling/server";
+import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
 import { type StudentRecord } from "@/types";
 
@@ -74,6 +75,8 @@ export async function POST(request: Request) {
       assigned.push(snap.id);
     }
     await writer.commit();
+    // Counselling rosters are saved for the day: a changed counsellor must show at once.
+    invalidateSectionRosterCache(session.collegeId);
 
     await announceMentorChange(db, session, { mentorUid, mentorName, studentIds: assigned, movedFrom: Object.fromEntries(movedFrom) });
     // A Counselling period gives each counsellor of the section a slot: follow the change.
