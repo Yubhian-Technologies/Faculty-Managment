@@ -93,7 +93,7 @@ export function HodDashboardHome() {
   const hour = Number(new Date().toLocaleString("en-IN", { hour: "numeric", hour12: false, timeZone: "Asia/Kolkata" }));
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
-  const day = useQuery({ queryKey: ["hdash", "today", today], queryFn: () => getJson<TodayData>("/api/college/hod/dashboard?part=today"), staleTime: 60_000, refetchInterval: 5 * 60_000 });
+  const day = useQuery({ queryKey: ["hdash", "today", today], queryFn: () => getJson<TodayData>("/api/college/hod/dashboard?part=today"), staleTime: 3 * 60_000, refetchInterval: 10 * 60_000 });
   const sem = useQuery({ queryKey: ["hdash", "semester"], queryFn: () => getJson<SemesterData>("/api/college/hod/dashboard?part=semester"), staleTime: 10 * 60_000 });
   const strength = useQuery({ queryKey: ["hdash", "strength"], queryFn: () => getJson<StrengthPayload>("/api/college/student-strength"), staleTime: 10 * 60_000, enabled: shown("/hod/students") });
   const roster = useQuery({ queryKey: ["hdash", "roster", today], queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${today}`).then((d) => d.roster ?? []), staleTime: 2 * 60_000 });
