@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Avatar } from "@/components/shared/Avatar";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { FACULTY_STATUS_VARIANTS, JoiningLine, type FacultyListRow } from "@/components/faculty/facultyListCells";
@@ -43,6 +44,19 @@ function roleLabel(row: StaffRow): string {
 }
 
 const LIST_PATH = "/principal/faculty/supporting-staff";
+const ALL = "__all__"; // sentinel - Radix Select rejects "" as a value
+
+function FilterSelect({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger className="h-9 w-auto min-w-[150px] max-w-[260px] rounded-full text-sm"><SelectValue placeholder={label} /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value={ALL}>All {label}s</SelectItem>
+        {options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
 
 function PrincipalSupportingStaffViewContent() {
   const router = useRouter();
@@ -66,7 +80,33 @@ function PrincipalSupportingStaffViewContent() {
       .finally(() => setIsLoading(false));
   }, []);
 
-  const visible = useMemo(() => (category ? staff.filter((s) => s.staffCategory === category) : staff), [staff, category]);
+  const [fDept, setFDept] = useState(ALL);
+  const [fGender, setFGender] = useState(ALL);
+  const [fQual, setFQual] = useState(ALL);
+  const [fDesig, setFDesig] = useState(ALL);
+  const [fStatus, setFStatus] = useState(ALL);
+
+  // Filter options come from the records in the chosen category tab.
+  const inCategory = useMemo(() => (category ? staff.filter((s) => s.staffCategory === category) : staff), [staff, category]);
+  const uniq = (vals: (string | undefined | null)[]) => Array.from(new Set(vals.filter((v): v is string => !!v && !!v.trim()))).sort((a, b) => a.localeCompare(b));
+  const deptOptions = useMemo(() => uniq(inCategory.map((s) => s.department)), [inCategory]);
+  const qualOptions = useMemo(() => uniq(inCategory.map((s) => s.highestQualification)), [inCategory]);
+  const desigOptions = useMemo(() => uniq(inCategory.map((s) => roleLabel(s))), [inCategory]);
+  const statusOptions = useMemo(() => uniq(inCategory.map((s) => s.status)), [inCategory]);
+  const visible = useMemo(
+    () =>
+      inCategory.filter(
+        (s) =>
+          (fDept === ALL || s.department === fDept) &&
+          (fGender === ALL || s.gender === fGender) &&
+          (fQual === ALL || s.highestQualification === fQual) &&
+          (fDesig === ALL || roleLabel(s) === fDesig) &&
+          (fStatus === ALL || s.status === fStatus)
+      ),
+    [inCategory, fDept, fGender, fQual, fDesig, fStatus]
+  );
+  const anyFilter = [fDept, fGender, fQual, fDesig, fStatus].some((v) => v !== ALL);
+  const resetFilters = () => { setFDept(ALL); setFGender(ALL); setFQual(ALL); setFDesig(ALL); setFStatus(ALL); };
   const countOf = (key: "" | SupportingStaffCategory) => (key ? staff.filter((s) => s.staffCategory === key).length : staff.length);
 
   const columns: Column<StaffRow>[] = [
@@ -162,6 +202,20 @@ function PrincipalSupportingStaffViewContent() {
             {tab.label} <span className="opacity-70">({countOf(tab.key)})</span>
           </button>
         ))}
+      </div>
+
+      <div className="flex gap-2 flex-wrap items-center">
+        <FilterSelect label="Department" value={fDept} onChange={setFDept} options={deptOptions.map((v) => ({ value: v, label: v }))} />
+        <FilterSelect label="Gender" value={fGender} onChange={setFGender} options={["Male", "Female", "Other"].map((v) => ({ value: v, label: v }))} />
+        <FilterSelect label="Qualification" value={fQual} onChange={setFQual} options={qualOptions.map((v) => ({ value: v, label: v }))} />
+        <FilterSelect label="Designation" value={fDesig} onChange={setFDesig} options={desigOptions.map((v) => ({ value: v, label: v }))} />
+        <FilterSelect
+          label="Status"
+          value={fStatus}
+          onChange={setFStatus}
+          options={statusOptions.map((v) => ({ value: v, label: FACULTY_STATUS_LABELS[v as FacultyStatus] ?? v }))}
+        />
+        {anyFilter && <Button variant="ghost" size="sm" onClick={resetFilters}>Reset</Button>}
       </div>
 
       <DataTable
