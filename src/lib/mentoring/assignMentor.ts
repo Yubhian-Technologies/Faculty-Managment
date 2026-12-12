@@ -86,7 +86,7 @@ export async function resolveMentorForHod(
 export async function announceMentorChange(
   db: Firestore,
   session: { collegeId: string; uid: string; email?: string },
-  change: { mentorUid: string | null; mentorName: string; studentIds: string[] }
+  change: { mentorUid: string | null; mentorName: string; studentIds: string[]; /** Change Counsellor: the counsellors the students were moved from (uid -> students). */ movedFrom?: Record<string, number> }
 ): Promise<void> {
   if (change.studentIds.length === 0) return;
   const actor = await actorOf(db, session.collegeId, session.uid, session.email);
@@ -95,7 +95,7 @@ export async function announceMentorChange(
     performedBy: session.uid,
     performedByName: actor.name,
     targetId: change.mentorUid ?? undefined,
-    details: { mentorName: change.mentorName || undefined, students: change.studentIds.length, studentIds: change.studentIds.slice(0, 50) },
+    details: { mentorName: change.mentorName || undefined, students: change.studentIds.length, studentIds: change.studentIds.slice(0, 50), ...(change.movedFrom && Object.keys(change.movedFrom).length ? { movedFrom: change.movedFrom } : {}) },
   });
   if (change.mentorUid && change.mentorUid !== session.uid) {
     const n = change.studentIds.length;
@@ -103,6 +103,16 @@ export async function announceMentorChange(
       db, session.collegeId, change.mentorUid, "MENTEES_ASSIGNED",
       "Students assigned to you for counselling",
       `${n} student${n === 1 ? "" : "s"} ${n === 1 ? "has" : "have"} been assigned to you as counselee${n === 1 ? "" : "s"}.`,
+      "/panel/counselling"
+    );
+  }
+  // The counsellors who lost students to this change are told (never the HOD themselves, never the new counsellor).
+  for (const [fromUid, n] of Object.entries(change.movedFrom ?? {})) {
+    if (fromUid === session.uid || fromUid === change.mentorUid) continue;
+    await notify(
+      db, session.collegeId, fromUid, "MENTEES_ASSIGNED",
+      "Students moved to another counsellor",
+      `${n} student${n === 1 ? " is" : "s are"} no longer with you for counselling${change.mentorName ? ` - ${change.mentorName} is now their counsellor` : ""}.`,
       "/panel/counselling"
     );
   }

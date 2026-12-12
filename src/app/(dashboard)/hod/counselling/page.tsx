@@ -118,6 +118,8 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
   const [search, setSearch] = useState("");
   const [mentorFilter, setMentorFilter] = useState<MentorFilter>("unassigned");
   const [sortKey, setSortKey] = useState<SortKey>("roll");
+  // Change Counsellor: also tick students who already have one and move them to the counsellor picked.
+  const [moveAssigned, setMoveAssigned] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [assigning, setAssigning] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -186,7 +188,8 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
     return sortedBy(list, sortKey, (s) => nameFor("mentoring", { uid: s.mentorUid }, s.mentorName ?? ""));
   }, [students, search, mentorFilter, sortKey, nameFor]);
 
-  const pickable = useMemo(() => shown.filter((s) => !s.mentorUid), [shown]);
+  const pickable = useMemo(() => shown.filter((s) => moveAssigned || !s.mentorUid), [shown, moveAssigned]);
+  const withoutCounsellor = useMemo(() => (students ?? []).filter((s) => !s.mentorUid).length, [students]);
   const allTicked = pickable.length > 0 && pickable.every((s) => picked.has(s.id));
   const teachingMentors = mentors.filter((m) => m.teaches);
   const otherMentors = mentors.filter((m) => !m.teaches);
@@ -230,7 +233,7 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
     if (!mentorUid || picked.size === 0) return;
     setAssigning(true);
     try {
-      const d = await post({ mentorUid, studentIds: [...picked] });
+      const d = await post({ mentorUid, studentIds: [...picked], ...(moveAssigned ? { replace: true } : {}) });
       const n = d.assigned?.length ?? 0;
       const skipped = d.skipped?.length ?? 0;
       toast({
@@ -332,6 +335,21 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
             <SortControl value={sortKey} onChange={setSortKey} />
           </div>
 
+          <div className={`flex flex-wrap items-center gap-3 rounded-md border px-3 py-2 text-sm ${withoutCounsellor > 0 ? "border-amber-300 bg-amber-50 text-amber-900" : "border-green-300 bg-green-50 text-green-900"}`}>
+            <span>
+              {withoutCounsellor > 0
+                ? `${withoutCounsellor} of ${students.length} student${students.length === 1 ? "" : "s"} in this section ${withoutCounsellor === 1 ? "has" : "have"} no counsellor.`
+                : "Every student in this section has a counsellor."}
+            </span>
+            {withoutCounsellor > 0 && mentorFilter !== "unassigned" && (
+              <Button size="sm" variant="outline" onClick={() => { setMentorFilter("unassigned"); setMoveAssigned(false); }}>Show Only These</Button>
+            )}
+            <label className="ml-auto flex items-center gap-2 text-xs">
+              <Checkbox checked={moveAssigned} onCheckedChange={(v) => { setMoveAssigned(v === true); setPicked(new Set()); }} aria-label="Move students who already have a counsellor" />
+              Change Counsellor: also move students who already have one
+            </label>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">{shown.length} of {students.length} student{students.length === 1 ? "" : "s"} · {picked.size} selected</p>
             <Button onClick={() => void assign()} loading={assigning} disabled={!mentorUid || picked.size === 0 || assigning} title={mentorUid ? undefined : "Pick the counsellor first"}>
@@ -347,7 +365,7 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
                 <table className="w-full text-sm">
                   <thead><tr className="text-left text-muted-foreground border-b">
                     <th className="py-2 pr-3 w-8">
-                      <Checkbox checked={allTicked} disabled={pickable.length === 0} onCheckedChange={toggleAll} aria-label="Select all shown without a counsellor" />
+                      <Checkbox checked={allTicked} disabled={pickable.length === 0} onCheckedChange={toggleAll} aria-label={moveAssigned ? "Select all shown" : "Select all shown without a counsellor"} />
                     </th>
                     <th className="py-2 pr-3 font-medium">Regd. No</th>
                     <th className="py-2 pr-3 font-medium">Name</th>
@@ -357,7 +375,7 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
                     {shown.map((s) => (
                       <tr key={s.id} className="border-b last:border-0">
                         <td className="py-2 pr-3">
-                          <Checkbox checked={picked.has(s.id)} disabled={!!s.mentorUid} onCheckedChange={() => toggle(s.id)} aria-label={`Select ${s.name}`} />
+                          <Checkbox checked={picked.has(s.id)} disabled={!!s.mentorUid && !moveAssigned} onCheckedChange={() => toggle(s.id)} aria-label={`Select ${s.name}`} />
                         </td>
                         <td className="py-2 pr-3 tabular-nums">{s.rollNumber || "—"}</td>
                         <td className="py-2 pr-3">

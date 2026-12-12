@@ -19,7 +19,9 @@ const MAX_STUDENTS_PER_CALL = 200;
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("HOD");
-    const body = (await readJsonBody(request)) as { mentorUid?: string | null; studentIds?: unknown };
+    const body = (await readJsonBody(request)) as { mentorUid?: string | null; studentIds?: unknown; replace?: unknown };
+    // Change counsellor: a student who already has a different counsellor is moved instead of skipped.
+    const replace = body.replace === true;
     const mentorUid = typeof body.mentorUid === "string" && body.mentorUid.trim() ? body.mentorUid.trim() : null;
     const studentIds = Array.isArray(body.studentIds)
       ? [...new Set(body.studentIds.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim()))]
@@ -47,6 +49,8 @@ export async function POST(request: Request) {
     const writer = new ChunkedBatch(db);
     const assigned: string[] = [];
     const skipped: { id: string; reason: string }[] = [];
+    // Counsellors the moved students leave (uid -> how many), told afterwards.
+    const movedFrom = new Map<string, number>();
 
     for (const snap of snaps) {
       if (!snap.exists) { skipped.push({ id: snap.id, reason: "Student not found" }); continue; }
@@ -59,7 +63,10 @@ export async function POST(request: Request) {
       // A student who already has a mentor is not offered to another one: the mentor is removed
       // first, then the new one assigned. Removing only clears the mentor fields - the record
       // (notes, entries, semester sheets) hangs off the student and stays for the next mentor.
-      if (mentorUid && student.mentorUid) { skipped.push({ id: snap.id, reason: "Already has a counsellor - remove the current counsellor first" }); continue; }
+      if (mentorUid && student.mentorUid) {
+        if (!replace) { skipped.push({ id: snap.id, reason: "Already has a counsellor - remove the current counsellor first, or use Change Counsellor" }); continue; }
+        movedFrom.set(student.mentorUid, (movedFrom.get(student.mentorUid) ?? 0) + 1);
+      }
       writer.update(snap.ref, mentorUid
         ? { mentorUid, mentorName, mentorAssignedBy: session.uid, mentorAssignedAt: now }
         : { mentorUid: FieldValue.delete(), mentorName: FieldValue.delete(), mentorAssignedBy: FieldValue.delete(), mentorAssignedAt: FieldValue.delete() });
@@ -67,7 +74,7 @@ export async function POST(request: Request) {
     }
     await writer.commit();
 
-    await announceMentorChange(db, session, { mentorUid, mentorName, studentIds: assigned });
+    await announceMentorChange(db, session, { mentorUid, mentorName, studentIds: assigned, movedFrom: Object.fromEntries(movedFrom) });
 
     return NextResponse.json({ assigned, skipped });
   } catch (err) {
