@@ -7,7 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { actorName } from "@/lib/fees/http";
 import { cleanCalendar, resolveSemester, type AcademicCalendar } from "@/lib/college/academicCalendar";
-import { fromStored, outsideSessionError, planSemesterWrite, sameSemesterDates, withSemester, type SemesterDates } from "@/lib/college/semesterDates";
+import { fromStored, outsideSessionError, planSemesterWrite, sameSemesterDates, withSemesters, type SemesterDates } from "@/lib/college/semesterDates";
 import { parseAcademicYearStart, resolveTimetableAcademicYear } from "@/lib/college/academicSession";
 import type { CourseYearTiming, Department } from "@/types";
 
@@ -143,11 +143,10 @@ async function apply(db: FirebaseFirestore.Firestore, session: Awaited<ReturnTyp
     const department = deptName.get(t.departmentId) ?? courseId;
     const stored = fromStored(t.semesters);
     if (sameSemesterDates(stored.filter((s) => dates.some((d) => d.semester === s.semester)), dates)) { unchanged.push(department); continue; }
-    let list = stored;
-    let failedWith = "";
-    for (const d of dates) { const w = withSemester(list, d); if (!w.ok) { failedWith = w.error; break; } list = w.semesters; }
-    if (failedWith) { problems.push(`${department}: ${failedWith}`); continue; }
-    plans.push({ ref: college.collection("courseYearTimings").doc(t.id), department, write: planSemesterWrite(t, list, cur?.label) });
+    // All the calendar's semesters replace the stored ones together, and only the result is checked.
+    const w = withSemesters(stored, dates);
+    if (!w.ok) { problems.push(`${department}: ${w.error}`); continue; }
+    plans.push({ ref: college.collection("courseYearTimings").doc(t.id), department, write: planSemesterWrite(t, w.semesters, cur?.label) });
   }
   if (problems.length) return NextResponse.json({ error: problems[0], problems }, { status: 400 });
 
