@@ -5,10 +5,10 @@ import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
-import { downloadCSV, parseCSVWithRowNumbers, parseExcelFileWithRowNumbers, readFileAsText, toCSV } from "@/lib/utils/csv";
+import { downloadCSV, parseCSVWithRowNumbers, parseExcelWorkbook, readFileAsText, toCSV } from "@/lib/utils/csv";
 import { dmy } from "@/lib/utils";
 import { ROMAN, semestersOfYear, templateRows, type CalendarSemester } from "@/lib/college/academicCalendar";
-import { IMPORT_HEADERS, parseCalendarSheet, type CalendarImport as Parsed, type ImportedSemester } from "@/lib/college/academicCalendarImport";
+import { IMPORT_HEADERS, parseCalendarWorkbook, type CalendarImport as Parsed, type ImportedSemester } from "@/lib/college/academicCalendarImport";
 
 // Academic Calendar > Import: fills the calendar's rows from a sheet (Semester | Description | From | To) instead of
 // typing each line. The rows replace those of the semesters in the file on screen only - nothing is saved until the
@@ -17,7 +17,7 @@ export function CalendarImport({ year, programme, academicYear, current, onApply
   year: number; programme: string; academicYear: string; current: CalendarSemester[]; onApply: (imported: ImportedSemester[]) => void;
 }) {
   const [fileName, setFileName] = useState("");
-  const [parsed, setParsed] = useState<Parsed | null>(null);
+  const [parsed, setParsed] = useState<(Parsed & { sheet?: string }) | null>(null);
   const [busy, setBusy] = useState(false);
 
   function downloadTemplate() {
@@ -34,9 +34,11 @@ export function CalendarImport({ year, programme, academicYear, current, onApply
     try {
       const lower = file.name.toLowerCase();
       if (lower.endsWith(".xls")) throw new Error("Legacy .xls files are not supported. Save the file as .xlsx or .csv and try again.");
-      const { rows, rowNumbers } = lower.endsWith(".csv") ? parseCSVWithRowNumbers(await readFileAsText(file)) : await parseExcelFileWithRowNumbers(file);
+      const sheets = lower.endsWith(".csv")
+        ? [{ name: file.name, ...parseCSVWithRowNumbers(await readFileAsText(file)) }]
+        : await parseExcelWorkbook(file);
       setFileName(file.name);
-      setParsed(parseCalendarSheet(rows, rowNumbers, year, academicYear));
+      setParsed(parseCalendarWorkbook(sheets, year, academicYear));
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to read that file." });
     } finally {
@@ -55,14 +57,14 @@ export function CalendarImport({ year, programme, academicYear, current, onApply
           <span className="inline-flex h-9 cursor-pointer items-center rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted"><Upload className="mr-1.5 h-4 w-4" />Import From Excel</span>
         </label>
         <Button type="button" variant="ghost" size="sm" onClick={downloadTemplate}><Download className="mr-1 h-4 w-4" />Download Template</Button>
-        <span className="text-xs text-muted-foreground">Columns: Semester, Description, From, To (DD/MM/YYYY). Nothing is saved until you press Save Calendar.</span>
+        <span className="text-xs text-muted-foreground">Reads the Semester / Description / From / To table (any sheet) or the printed calendar layout. Nothing is saved until you press Save Calendar.</span>
       </div>
 
       <Dialog open={!!parsed} onOpenChange={(o) => { if (!o) setParsed(null); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{ok ? "Import the Calendar Rows?" : "The File Could Not Be Imported"}</DialogTitle>
-            <DialogDescription className="flex items-center gap-1.5"><FileSpreadsheet className="h-4 w-4" />{fileName}</DialogDescription>
+            <DialogDescription className="flex items-center gap-1.5"><FileSpreadsheet className="h-4 w-4" />{fileName}{parsed?.sheet && parsed.sheet !== fileName ? ` - sheet "${parsed.sheet}"` : ""}</DialogDescription>
           </DialogHeader>
           {parsed && !ok && (
             <div className="space-y-2">
