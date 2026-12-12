@@ -8,6 +8,7 @@ import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { getInChunks } from "@/lib/firestore/inQuery";
 import { loadHodStudentScope } from "@/lib/mentoring/access";
 import { announceMentorChange, resolveMentorForHod } from "@/lib/mentoring/assignMentor";
+import { syncForStudents } from "@/lib/counselling/server";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
 import {
   ROLL_ASSIGN_MAX, classifyRoll, parseRollNumbers, summarizeRollPlan, type RollPlanItem, type RollStudent,
@@ -78,6 +79,7 @@ export async function POST(request: Request) {
     }
     await writer.commit();
     await announceMentorChange(db, session, { mentorUid, mentorName: mentor.name, studentIds: assigned });
+    await syncForStudents(db, session.collegeId, plan.filter((i) => i.status === "ASSIGN" && i.studentId).map((i) => studentByRoll.get(i.roll)!.data), { uid: session.uid });
     return NextResponse.json({ ok, mode, mentor: mentorSummary, plan, counts });
   } catch (err) {
     return mentoringErrorResponse(err, "[college/counselling/assign-by-roll POST]");

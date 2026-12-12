@@ -8,6 +8,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { loadHodStudentScope } from "@/lib/mentoring/access";
 import { announceMentorChange, resolveMentorForHod } from "@/lib/mentoring/assignMentor";
+import { syncForStudents } from "@/lib/counselling/server";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
 import { type StudentRecord } from "@/types";
 
@@ -75,6 +76,9 @@ export async function POST(request: Request) {
     await writer.commit();
 
     await announceMentorChange(db, session, { mentorUid, mentorName, studentIds: assigned, movedFrom: Object.fromEntries(movedFrom) });
+    // A Counselling period gives each counsellor of the section a slot: follow the change.
+    const changed = new Set(assigned);
+    await syncForStudents(db, session.collegeId, snaps.filter((s) => s.exists && changed.has(s.id)).map((s) => s.data() as StudentRecord), { uid: session.uid });
 
     return NextResponse.json({ assigned, skipped });
   } catch (err) {
