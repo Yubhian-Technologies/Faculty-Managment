@@ -65,8 +65,9 @@ export default function TeachingLoadPage() {
     void (async () => {
       setIsLoading(true);
       try {
+        const qs = currentTab === "weekly" ? `week=${isoDateKey(weekStart)}` : "declared=1";
         const [assignRes, coursesRes, deptsRes] = await Promise.all([
-          fetch(`/api/college/teaching-assignments?week=${isoDateKey(weekStart)}`),
+          fetch(`/api/college/teaching-assignments?${qs}`),
           fetch("/api/college/courses"),
           fetchDepartments(),
         ]);
@@ -124,7 +125,7 @@ export default function TeachingLoadPage() {
         setIsLoading(false);
       }
     })();
-  }, [weekStart, refreshKey]);
+  }, [weekStart, currentTab, refreshKey]);
 
   const nonTeachingAssignmentIds = new Set(
     assignments
@@ -172,18 +173,24 @@ export default function TeachingLoadPage() {
   const { collegeInfo } = useCollegeInfo();
   const college = collegeInfo ?? undefined;
   const [isExportingPdf, setIsExportingPdf] = useState(false);
-  // Current / Upcoming / Past, and the "include upcoming timetable?" question before a PDF download.
+  // Current / Upcoming / Past, Weekly / Semester under Current, and the "include upcoming timetable?" question before a PDF download.
   const [view, setView] = useState<"current" | "upcoming" | "past">("current");
+  const [currentTab, setCurrentTab] = useState<"weekly" | "semester">("weekly");
   const [askDownload, setAskDownload] = useState(false);
   const [isExportingXlsx, setIsExportingXlsx] = useState(false);
 
   // The sheet as it downloads and prints: letterhead, grid, class list and signatures. Also what the page shows.
-  function buildSheetHtml() {
-    const semesterSlots = allTimetableSlots
-      .filter((s) => !s.id.startsWith("substitute_"))
+  // Weekly Timetable keeps substitutions/adjustments (`substitute_*`); Semester Timetable is the declared base timetable.
+  function activeCurrentSlots() {
+    return allTimetableSlots
+      .filter((s) => currentTab === "weekly" || !s.id.startsWith("substitute_"))
       .filter((s) => !nonTeachingAssignmentIds.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad)
       .filter((s) => typeFilter === "ALL" || s.subjectType === typeFilter);
-    const semesterNums = Array.from(new Set(semesterSlots.map((sl) => sl.semester).filter((n): n is number => n != null))).sort((a, b) => a - b);
+  }
+
+  function buildSheetHtml() {
+    const slots = activeCurrentSlots();
+    const semesterNums = Array.from(new Set(slots.map((sl) => sl.semester).filter((n): n is number => n != null))).sort((a, b) => a - b);
     return buildFacultyTimetablePdfHtml({
       facultyName: nameFor("individualTimetable", { uid: user?.uid }, user?.name ?? ""),
       departmentName: user?.department,
@@ -192,7 +199,7 @@ export default function TeachingLoadPage() {
       weekEnd: weekDates[weekDates.length - 1],
       days: DAYS,
       periods,
-      slots: semesterSlots,
+      slots,
       assignmentById,
       periodTimeFor,
       breakAfter: breakAfterFor,
@@ -220,7 +227,9 @@ export default function TeachingLoadPage() {
         toast({ title: "Nothing to download", description: "No classes are running this week and no upcoming semester is placed yet." });
         return;
       }
-      const file = `Faculty-Teaching-Load-${isoDateKey(weekStart)}.pdf`;
+      const file = currentTab === "weekly"
+        ? `Weekly-Timetable-${isoDateKey(weekStart)}.pdf`
+        : "Semester-Timetable.pdf";
       if (htmls.length === 1) await renderHtmlToPdf(htmls[0], file);
       else await renderMultiHtmlToPdf(htmls, file);
       toast({ title: "Timetable downloaded", description: `Saved as PDF${upcoming.length ? ` (with ${upcoming.length} upcoming)` : ""}` });
@@ -236,12 +245,12 @@ export default function TeachingLoadPage() {
     if (periods.length === 0) return;
     setIsExportingXlsx(true);
     try {
-      const semesterSlots = allTimetableSlots
-        .filter((s) => !s.id.startsWith("substitute_"))
-        .filter((s) => !nonTeachingAssignmentIds.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad)
-        .filter((s) => typeFilter === "ALL" || s.subjectType === typeFilter);
-      const semesterNums = Array.from(new Set(semesterSlots.map((s) => s.semester).filter((n): n is number => n != null))).sort((a, b) => a - b);
+      const slots = activeCurrentSlots();
+      const semesterNums = Array.from(new Set(slots.map((s) => s.semester).filter((n): n is number => n != null))).sort((a, b) => a - b);
       const courseCodeById = new Map(courses.map((c) => [c.id, c.code || c.name]));
+      const file = currentTab === "weekly"
+        ? `Weekly-Timetable-${isoDateKey(weekStart)}.xlsx`
+        : "Semester-Timetable.xlsx";
       await downloadFacultyTimetableXlsx(
         {
           facultyName: nameFor("individualTimetable", { uid: user?.uid }, user?.name ?? ""),
@@ -250,7 +259,7 @@ export default function TeachingLoadPage() {
           weekEnd: weekDates[weekDates.length - 1],
           days: DAYS,
           periods,
-          slots: semesterSlots,
+          slots,
           assignmentById,
           periodTimeFor,
           courseCodeById,
@@ -259,7 +268,7 @@ export default function TeachingLoadPage() {
           departmentName: user?.department,
           college,
         },
-        `Semester-Timetable-${isoDateKey(weekStart)}.xlsx`
+        file
       );
       toast({ title: "Timetable exported", description: "Saved as Excel spreadsheet" });
     } catch (err) {
@@ -312,46 +321,58 @@ export default function TeachingLoadPage() {
         onChange={(k) => setView(k as typeof view)}
       />
 
-      {view === "current" && (filteredSlots.length === 0 ? (
-        <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No classes are running for you this week. Semesters that have not started are under Upcoming, and those whose class work has ended are under Past.
-          <div className="mt-3">
-            <Button size="sm" variant="outline" onClick={() => setAskDownload(true)} disabled={isExportingPdf}>
-              <FileDown className="h-3.5 w-3.5 mr-1.5" />
-              {isExportingPdf ? "Generating PDF..." : "Download PDF (with upcoming)"}
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <WeekNavigator weekStart={weekStart} onChange={setWeekStart} />
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Show:</span>
-            {(["ALL", "THEORY", "PRACTICAL"] as const).map((t) => (
-              <Button key={t} size="sm" variant={typeFilter === t ? "default" : "outline"} onClick={() => setTypeFilter(t)}>
-                {t === "ALL" ? "All" : t === "THEORY" ? "Theory" : "Practical"}
-              </Button>
-            ))}
+      {view === "current" && (
+        <div className="space-y-4">
+          <SegmentedTabs
+            options={[{ key: "weekly", label: "Weekly Timetable" }, { key: "semester", label: "Semester Timetable" }]}
+            value={currentTab}
+            onChange={(k) => setCurrentTab(k as typeof currentTab)}
+          />
 
-            <LoadButton dirty={false} loading={isLoading} onClick={() => setRefreshKey((k) => k + 1)} className="h-9 px-3 text-xs" />
-            <Button size="sm" variant="outline" onClick={() => setAskDownload(true)} disabled={isExportingPdf}>
-              <FileDown className="h-3.5 w-3.5 mr-1.5" />
-              {isExportingPdf ? "Generating PDF..." : "PDF"}
-            </Button>
-            <Button size="sm" variant="outline" onClick={downloadXlsx} disabled={isExportingXlsx}>
-              <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
-              {isExportingXlsx ? "Exporting Excel..." : "Excel"}
-            </Button>
-            <Button size="sm" variant="outline" onClick={handlePrint}>
-              <Printer className="h-3.5 w-3.5 mr-1.5" />
-              Print
-            </Button>
-          </div>
+          {filteredSlots.length === 0 ? (
+            <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+              {currentTab === "weekly"
+                ? "No classes are running for you this week. Semesters that have not started are under Upcoming, and those whose class work has ended are under Past."
+                : "No semester timetable is declared for you yet. Semesters that have not started are under Upcoming, and those whose class work has ended are under Past."}
+              <div className="mt-3">
+                <Button size="sm" variant="outline" onClick={() => setAskDownload(true)} disabled={isExportingPdf}>
+                  <FileDown className="h-3.5 w-3.5 mr-1.5" />
+                  {isExportingPdf ? "Generating PDF..." : "Download PDF (with upcoming)"}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {currentTab === "weekly" ? <WeekNavigator weekStart={weekStart} onChange={setWeekStart} /> : <div />}
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">Show:</span>
+                  {(["ALL", "THEORY", "PRACTICAL"] as const).map((t) => (
+                    <Button key={t} size="sm" variant={typeFilter === t ? "default" : "outline"} onClick={() => setTypeFilter(t)}>
+                      {t === "ALL" ? "All" : t === "THEORY" ? "Theory" : "Practical"}
+                    </Button>
+                  ))}
+
+                  <LoadButton dirty={false} loading={isLoading} onClick={() => setRefreshKey((k) => k + 1)} className="h-9 px-3 text-xs" />
+                  <Button size="sm" variant="outline" onClick={() => setAskDownload(true)} disabled={isExportingPdf}>
+                    <FileDown className="h-3.5 w-3.5 mr-1.5" />
+                    {isExportingPdf ? "Generating PDF..." : "PDF"}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={downloadXlsx} disabled={isExportingXlsx}>
+                    <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
+                    {isExportingXlsx ? "Exporting Excel..." : "Excel"}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={handlePrint}>
+                    <Printer className="h-3.5 w-3.5 mr-1.5" />
+                    Print
+                  </Button>
+                </div>
+              </div>
+              <TimetableSheetPreview html={buildSheetHtml()} title={currentTab === "weekly" ? "Weekly Timetable" : "Semester Timetable"} />
+            </>
+          )}
         </div>
-        <TimetableSheetPreview html={buildSheetHtml()} title="My Time Table" />
-        </>
-      ))}
+      )}
 
       {view === "upcoming" && <UpcomingSemesterTimetables emptyText="No upcoming semester timetable is placed for you yet. It appears here once the HOD places your periods for a semester that has not started." />}
 
