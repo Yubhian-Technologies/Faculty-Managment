@@ -228,6 +228,12 @@ function RequestCard({
               <dd className="min-w-0 break-words">{p.venue}</dd>
             </div>
           )}
+          <div className="flex min-w-0 gap-1.5">
+            <dt className="shrink-0 text-muted-foreground">Attendance</dt>
+            <dd className={`min-w-0 break-words ${p.provideAttendance ? "font-medium text-emerald-700" : ""}`}>
+              {p.provideAttendance ? "Counted as present" : "Left out of the percentage"}
+            </dd>
+          </div>
         </dl>
 
         {p.students.length > 0 && (

@@ -41,6 +41,7 @@ export function OnDutyTag({ studentId, studentName, date, periodNumber }: { stud
             <dl key={i} className="space-y-2 rounded-md border p-3 text-sm">
               <div><dt className="text-xs text-muted-foreground">Permission</dt><dd className="font-medium">{d.title ?? "Details unavailable"}{d.category && d.category !== d.title ? ` (${d.category})` : ""}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Permission granted by</dt><dd className="font-medium">{d.grantedBy ? `${d.grantedBy.name}${d.grantedBy.role ? ` (${d.grantedBy.role})` : ""}` : "Not available"}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Attendance</dt><dd>{d.providesAttendance ? "Counted as present" : "Left out of the attendance percentage"}</dd></div>
               {d.fromDate && <div><dt className="text-xs text-muted-foreground">Dates</dt><dd>{d.fromDate === d.toDate ? d.fromDate : `${d.fromDate} to ${d.toDate}`}</dd></div>}
             </dl>
           ))}

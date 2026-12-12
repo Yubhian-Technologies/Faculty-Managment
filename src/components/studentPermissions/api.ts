@@ -49,6 +49,15 @@ export const lookupSections = async () => (await call<{ sections: PickerSection[
 export const lookupRoster = async (sectionId: string) => (await call<{ students: PickerStudent[] }>(`${BASE}/student-lookup?mode=roster&sectionId=${sectionId}`)).students;
 export const lookupSearch = async (q: string) => (await call<{ students: PickerStudent[] }>(`${BASE}/student-lookup?mode=search&q=${encodeURIComponent(q)}`)).students;
 
+export interface PastedRollsResult {
+  found: PickerStudent[];
+  notFound: string[];
+  notRegular: { rollNumber: string; name: string; status: string }[];
+  repeated: string[];
+  total: number;
+}
+export const lookupRolls = (text: string) => call<PastedRollsResult>(`${BASE}/student-lookup`, { method: "POST", body: JSON.stringify({ text }) });
+
 export interface ConfigPayload {
   config: PermissionConfig;
   departments: string[];

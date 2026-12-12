@@ -100,11 +100,28 @@ describe("publishSectionDraft", () => {
     section(fake, "s1", 1, [ds("a1", "f1", "MON", 1)]);
     fake.seed(`${C}/timetableDrafts/s1`, { sectionId: "s1", courseId: "co1", year: 1, status: "DRAFT", slots: [ds("a1", "f1", "MON", 1), ds("gone", "f3", "TUE", 1)] });
     const r = await publishSectionDraft(input(fake, "s1", 1));
-    expect(r).toMatchObject({ ok: true, published: 1, droppedStaleAssignments: 1 });
+    expect(r).toMatchObject({ ok: true, published: 1, droppedStaleAssignments: 1, droppedSubjects: ["Sgone"] });
 
     const none = new FakeFirestore();
     none.seed(`${C}/timetableDrafts/s1`, { sectionId: "s1", status: "DRAFT", slots: [ds("gone", "f3", "TUE", 1)] });
     expect(await publishSectionDraft(input(none, "s1", 1))).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it("never publishes or replaces an elective batch's period: the live tagged slot stays, a draft copy is left out", async () => {
+    const fake = new FakeFirestore();
+    section(fake, "s1", 1, [ds("a1", "f1", "MON", 1)]);
+    // The batch's assignment in this section, with the elective tags.
+    fake.seed(`${C}/teachingAssignments/el1`, { sectionId: "s1", facultyId: "f5", electiveGroupId: "g1", electiveBatch: "B1" });
+    fake.seed(`${C}/timetableDrafts/s1`, { sectionId: "s1", courseId: "co1", year: 1, status: "DRAFT", slots: [ds("a1", "f1", "MON", 1), ds("el1", "f5", "TUE", 2)] });
+    // Pinned (as the elective schedule writes it) and one an earlier "unlock" marked GENERATED - both tagged.
+    liveSlot(fake, "elPinned", { sectionId: "s1", facultyId: "f5", assignmentId: "el1", day: "WED", periodNumber: 3, source: "MANUAL", electiveGroupId: "g1", electiveBatch: "B1" });
+    liveSlot(fake, "elUnlocked", { sectionId: "s1", facultyId: "f5", assignmentId: "el1", day: "THU", periodNumber: 3, source: "GENERATED", electiveGroupId: "g1", electiveBatch: "B1" });
+    const r = await publishSectionDraft(input(fake, "s1", 1));
+    // The draft's elective copy is not a "dropped" placement - nothing for the HOD to redo.
+    expect(r).toMatchObject({ ok: true, published: 1, replaced: 0, droppedStaleAssignments: 0, droppedSubjects: [] });
+    const slots = slotsIn(fake, "s1");
+    expect(slots.map((s) => `${s.day}:${s.periodNumber}`).sort()).toEqual(["MON:1", "THU:3", "WED:3"]);
+    expect(slots.find((s) => s.id === "elUnlocked")).toMatchObject({ electiveGroupId: "g1", electiveBatch: "B1" });
   });
 
   it("reports a missing or empty draft with the same statuses as before", async () => {

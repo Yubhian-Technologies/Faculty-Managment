@@ -275,6 +275,11 @@ export interface TeachingAssignment {
   // Cell color picked in the timetable editor (key of SUBJECT_COLORS); absent = default.
   cellColor?: string;
 
+  // Set on the per-section copies of an elective batch assignment (lib/openElectives): the elective group and the
+  // batch (one faculty, students of several sections). Such a period is placed pinned, once for every section.
+  electiveGroupId?: string;
+  electiveBatch?: string;
+
   // Who taught it before each "Replace Faculty" (lib/teaching/replaceFaculty.ts), oldest first. The assignment, its
   // timetable and its attendance stay; classes marked before `at` keep the earlier faculty's name on them.
   facultyHistory?: { facultyId: string; facultyName: string; replacedBy: string; replacedByName: string; at: string; reason?: string }[];
@@ -431,6 +436,10 @@ export interface TimetableSlot {
   mergeWithNext?: boolean;
   /** Which of the subject's short codes this period shows (picked when it was placed). */
   displayCode?: string;
+  /** An elective batch's period (placed once for every section its students sit in): attendance, the student timetable
+   *  and marks read these. Only the pinned placement (timetable-slots POST) writes them - never the draft / publish. */
+  electiveGroupId?: string;
+  electiveBatch?: string;
   source?: TimetableSlotSource; // absent on rows written before this field existed - treat as MANUAL
   isPinned?: boolean;
   // Which of the course-year's configured semesters (CourseYearTiming.

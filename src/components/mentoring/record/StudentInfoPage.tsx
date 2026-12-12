@@ -160,7 +160,7 @@ function lockProfile(p: MentoringRecordProfile): MentoringRecordProfile {
     ...p,
     missingCount: 0,
     groups: p.groups.map((g) => ({ ...g, fields: g.fields.map(lock) })),
-    qualifying: p.qualifying.map((q) => ({ ...q, institution: lock(q.institution), yearOfPass: lock(q.yearOfPass), board: lock(q.board), percentage: lock(q.percentage) })),
+    qualifying: p.qualifying.map((q) => ({ ...q, institution: lock(q.institution), yearOfPass: lock(q.yearOfPass), board: lock(q.board), marks: lock(q.marks), percentage: lock(q.percentage) })),
   };
 }
 
@@ -173,7 +173,7 @@ export function StudentInfoPage({ api, entries, editor, readOnly }: { api: strin
   const [saving, setSaving] = useState(false);
 
   const allFields = useMemo(
-    () => data ? [...data.groups.flatMap((g) => g.fields), ...data.qualifying.flatMap((q) => [q.institution, q.yearOfPass, q.board, q.percentage])] : [],
+    () => data ? [...data.groups.flatMap((g) => g.fields), ...data.qualifying.flatMap((q) => [q.institution, q.yearOfPass, q.board, q.marks, q.percentage])] : [],
     [data]
   );
   // Only what differs from what is stored is sent.
@@ -216,7 +216,7 @@ export function StudentInfoPage({ api, entries, editor, readOnly }: { api: strin
   const qualificationNow = (drafts.previousQualification ?? qualificationField?.value ?? "").trim();
   const qualifyingRows = (data?.qualifying ?? []).filter((q) => {
     if (q.prefix === "ssc" || !qualificationNow) return true;
-    if ([q.institution, q.yearOfPass, q.board, q.percentage].some((x) => x.value)) return true;
+    if ([q.institution, q.yearOfPass, q.board, q.marks, q.percentage].some((x) => x.value)) return true;
     return q.prefix === (qualificationNow.startsWith("Diploma") ? "diploma" : "inter");
   });
 
@@ -278,6 +278,7 @@ export function StudentInfoPage({ api, entries, editor, readOnly }: { api: strin
                 <th className="py-2 pr-3 font-medium">Name of the institution</th>
                 <th className="py-2 pr-3 font-medium w-28">Year of passing</th>
                 <th className="py-2 pr-3 font-medium w-40">Board</th>
+                <th className="py-2 pr-3 font-medium w-28">Marks</th>
                 <th className="py-2 font-medium w-28">% of marks</th>
               </tr>
             </thead>
@@ -285,7 +286,7 @@ export function StudentInfoPage({ api, entries, editor, readOnly }: { api: strin
               {qualifyingRows.map((q) => (
                 <tr key={q.prefix} className="border-b last:border-0 align-top">
                   <td className="py-2 pr-3 font-medium">{q.exam}</td>
-                  {[q.institution, q.yearOfPass, q.board, q.percentage].map((f) => (
+                  {[q.institution, q.yearOfPass, q.board, q.marks, q.percentage].map((f) => (
                     <td key={f.key} className="py-2 pr-3 last:pr-0">
                       <QualifyingCell field={f} draft={drafts[f.key]} setDraft={setDraft} />
                       {(f.source === "MENTOR" || f.source === "HOD") && <div className="mt-0.5"><SourceTag field={f} /></div>}

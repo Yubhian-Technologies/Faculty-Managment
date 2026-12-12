@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 
-interface Row { id: string; rollNumber: string; name: string; sectionId: string; status: string | null; onDuty?: boolean }
+interface Row { id: string; rollNumber: string; name: string; sectionId: string; status: string | null; onDuty?: boolean; lock?: "ON_DUTY" | "PERMISSION" | "GATE_PASS" }
 
 const PHASE_LABEL = { UPCOMING: "Not started", OPEN: "Open", ENDED: "Ended" } as const;
 
@@ -99,7 +99,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
                       <tr key={r.id} className="border-b">
                         <td className="p-2">{r.rollNumber || "-"}</td><td className="p-2">{r.name}</td>
                         <td className="space-x-2 p-2">
-                          {r.onDuty ? <span className="text-xs text-muted-foreground">Permission</span> : (["PRESENT", "ABSENT"] as const).map((m) => (
+                          {r.onDuty ? <span className="text-xs text-muted-foreground">{r.lock === "PERMISSION" ? "Permission - Present" : r.lock === "GATE_PASS" ? "Approved Exit - Absent" : "Permission"}</span> : (["PRESENT", "ABSENT"] as const).map((m) => (
                             <Button key={m} size="sm" disabled={!p.isOpen} variant={marks[r.id] === m ? "default" : "outline"} onClick={() => setMarks((x) => ({ ...x, [r.id]: m }))}>
                               {m === "PRESENT" ? "Present" : "Absent"}
                             </Button>

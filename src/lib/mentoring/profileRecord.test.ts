@@ -49,6 +49,14 @@ describe("buildRecordProfile", () => {
     expect(p.qualifying[0].percentage.value).toBe("95");
     expect(p.qualifying[1].institution).toMatchObject({ value: "", editable: false });
   });
+  it("shows marks in the qualifying table and not a second time under Previous Education", () => {
+    const withMarks = buildRecordProfile({ ...student, sscMarks: "480", interMarks: "975" });
+    expect(withMarks.qualifying[0].marks.value).toBe("480");
+    expect(withMarks.qualifying[1].marks.value).toBe("975");
+    const rows = withMarks.otherGroups.find((g) => g.title === "Previous Education")?.rows ?? [];
+    expect(rows.map((r) => r.label)).not.toContain("SSC Marks");
+    expect(rows.map((r) => r.label)).not.toContain("Inter Marks");
+  });
   it("never lets a mentor's or HOD's entry replace what the record holds, even an older one", () => {
     const old = buildRecordProfile(student, { motherName: "P. Lakshmi", fatherName: "Someone else", hod_fatherName: "Other" });
     expect(field(old, "father", "fatherName")).toMatchObject({ value: "P. Ramesh", source: "STUDENT", editable: false });

@@ -72,11 +72,19 @@ async function load(
   return { db, collegeRef, assignments, assignmentOfSection, students, now, academicYear, subject: assignments[0] };
 }
 
-/** Ids of the batch's students on an approved permission (or a gate pass) for this period. */
-async function onDutyIds(db: Firestore, collegeId: string, date: string, periodNumber: number, students: BatchStudent[], day?: Awaited<ReturnType<typeof loadOnDutyDay>>) {
+/**
+ * The batch's students the system sets for this period - On Duty (left out of the percentage), a permission that provides
+ * attendance (counted present), or a gate pass (absent) - with the mark each one gets. Nobody marks these.
+ */
+async function lockedMarks(db: Firestore, collegeId: string, date: string, periodNumber: number, students: BatchStudent[], day?: Awaited<ReturnType<typeof loadOnDutyDay>>) {
   const onDutyDay = day === undefined ? await loadOnDutyDay(db, collegeId, date) : day;
   const probe = students.map((s) => ({ studentId: s.id, rollNumber: s.rollNumber, name: s.name, status: null as null }));
-  return new Set(applyOnDutyToEntries(probe, onDutyDay, periodNumber).filter((e) => e.status === "ON_DUTY").map((e) => e.studentId));
+  const out = new Map<string, { status: string | null; lock: "ON_DUTY" | "PERMISSION" | "GATE_PASS" }>();
+  for (const e of applyOnDutyToEntries(probe, onDutyDay, periodNumber)) {
+    if (e.status === "ON_DUTY") out.set(e.studentId, { status: "ON_DUTY", lock: "ON_DUTY" });
+    else if (e.locked) out.set(e.studentId, { status: e.status, lock: e.locked });
+  }
+  return out;
 }
 
 // ?groupId&batch&periodNumber&date -> the batch's students and any marks already saved for that date.
@@ -90,7 +98,7 @@ export async function GET(request: Request) {
     const date = url.searchParams.get("date") ?? "";
     const ctx = await load(session, groupId, batch, periodNumber, date);
     if ("error" in ctx) return NextResponse.json({ error: ctx.error, code: "code" in ctx ? ctx.code : undefined }, { status: ctx.status });
-    const onDuty = await onDutyIds(ctx.db, session.collegeId, date, periodNumber, ctx.students);
+    const locked = await lockedMarks(ctx.db, session.collegeId, date, periodNumber, ctx.students);
     const saved = new Map<string, string | null>();
     for (const a of ctx.assignments) {
       const snap = await ctx.collegeRef.collection("studentAttendance").doc(electiveSessionId(a.id, date, periodNumber)).get();
@@ -99,7 +107,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       subjectName: ctx.subject.subjectName, subjectCode: ctx.subject.subjectCode, periodNumber,
       submitted: saved.size > 0,
-      students: ctx.students.map((s) => ({ ...s, status: onDuty.has(s.id) ? "ON_DUTY" : (saved.get(s.id) ?? null), onDuty: onDuty.has(s.id) })),
+      students: ctx.students.map((s) => ({ ...s, status: locked.get(s.id) ? locked.get(s.id)!.status : (saved.get(s.id) ?? null), onDuty: locked.has(s.id), ...(locked.get(s.id) ? { lock: locked.get(s.id)!.lock } : {}) })),
     });
   } catch (err) {
     return errorResponse(err, "[open-elective-attendance GET]");
@@ -121,7 +129,7 @@ export async function POST(request: Request) {
 
     // Students on an approved permission / gate pass this period are set by the system: nobody marks them.
     const onDutyDay = await loadOnDutyDay(ctx.db, session.collegeId, date);
-    const onDuty = await onDutyIds(ctx.db, session.collegeId, date, periodNumber, ctx.students, onDutyDay);
+    const onDuty = new Set((await lockedMarks(ctx.db, session.collegeId, date, periodNumber, ctx.students, onDutyDay)).keys());
     const marks: Record<string, unknown> = Object.fromEntries(Object.entries(rawMarks).filter(([id]) => !onDuty.has(id)));
     const bad = marksError(ctx.students.filter((s) => !onDuty.has(s.id)), marks);
     if (bad) return NextResponse.json({ error: bad }, { status: 400 });
