@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canSetSemesterDates, fromStored, outsideSessionError, planSemesterWrite, readSemesterDates, sameSemesterDates, semesterLabel,
-  semesterListError, supersededSemesters, toStored, withSemester, type SemesterDates,
+  semesterListError, supersededSemesters, toStored, withSemester, withSemesters, type SemesterDates,
 } from "./semesterDates";
 
 const sem = (semester: number, start: string, end: string, cw?: [string, string], academicYear?: string): SemesterDates =>
@@ -94,5 +94,27 @@ describe("who sets semester dates", () => {
     expect(canSetSemesterDates({ role: "VICE_PRINCIPAL" })).toBe(false);
     expect(canSetSemesterDates({ role: "HOD", roles: ["HOD"] })).toBe(false);
     expect(canSetSemesterDates(null)).toBe(false);
+  });
+});
+
+describe("replacing both semesters of a year together", () => {
+  // VWU first year: Semester 2 was stored as 14/12/2026 - 09/01/2027 when the calendar moved Semester 1 to end on 06/02/2027.
+  const stored = [sem(1, "2026-07-20", "2026-12-12"), sem(2, "2026-12-14", "2027-01-09")];
+  const next = [sem(1, "2026-08-24", "2027-02-06", ["2026-08-24", "2027-01-02"]), sem(2, "2027-02-08", "2027-07-24", ["2027-02-08", "2027-06-26"])];
+
+  it("one at a time, the half-way state is refused (the bug)", () => {
+    const first = withSemester(stored, next[0]);
+    expect(first).toEqual({ ok: false, error: "Semester 2 must start after Semester 1 ends." });
+  });
+
+  it("together, only the result is judged, and it replaces both", () => {
+    const r = withSemesters(stored, next);
+    expect(r).toEqual({ ok: true, semesters: next });
+  });
+
+  it("still refuses a result that is wrong, and keeps a semester the list does not mention", () => {
+    expect(withSemesters(stored, [sem(1, "2026-08-24", "2027-03-01"), sem(2, "2027-02-08", "2027-07-24")])).toEqual({ ok: false, error: "Semester 2 must start after Semester 1 ends." });
+    const kept = withSemesters([sem(3, "2026-07-01", "2026-11-30"), sem(4, "2026-12-16", "2027-05-08")], [sem(4, "2026-12-20", "2027-05-08")]);
+    expect(kept).toEqual({ ok: true, semesters: [sem(3, "2026-07-01", "2026-11-30"), sem(4, "2026-12-20", "2027-05-08")] });
   });
 });

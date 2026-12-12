@@ -2,6 +2,7 @@
 
 import { FacultyTimetableLookup } from "@/components/timetable/FacultyTimetableLookup";
 import { AttendanceAssigneeDialog } from "@/components/timetable/AttendanceAssigneeDialog";
+import { CounsellingPeriodsButton } from "@/components/timetable/CounsellingPeriodsButton";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -1206,6 +1207,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
               >
                 <PencilLine className="h-4 w-4 mr-1.5" />Edit
               </Button>
+              <CounsellingPeriodsButton sectionId={sectionId} days={days} periods={rows.flatMap((r) => (r.kind === "period" ? [r.period] : []))} onChanged={() => void loadAll()} />
             </div>
           )}
           {mode === "draft" && (
@@ -1243,6 +1245,9 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                   </Button>
                 </>
               ))}
+              {!isCrossDepartment && (
+                <CounsellingPeriodsButton sectionId={sectionId} days={days} periods={rows.flatMap((r) => (r.kind === "period" ? [r.period] : []))} onChanged={() => void loadAll()} />
+              )}
               <Button size="sm" variant={isEditing ? "default" : "outline"} onClick={() => { setIsEditing((v) => !v); setSelected(null); }}>
                 {isEditing ? <><X className="h-4 w-4 mr-1.5" />Done editing</> : "Edit"}
               </Button>

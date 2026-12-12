@@ -119,6 +119,6 @@ export async function GET(request: Request) {
     const mentors = await arrangeFacultyRows(db, session.collegeId, listed, (m) => ({ department: m.department, facultyId: facultyIdByUid.get(m.uid), group: !!m.teaches }));
     return NextResponse.json({ mentors });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/mentors GET]");
+    return mentoringErrorResponse(err, "[college/counselling/counsellors GET]");
   }
 }

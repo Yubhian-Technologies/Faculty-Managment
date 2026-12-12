@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic";
 
-import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { NextResponse } from "next/server";
+import { draftIsForOtherBatch } from "@/lib/studentAttendance/draftBatch";
+import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -15,6 +16,7 @@ import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
 import { enrolledStudentIds, onlyEnrolled } from "@/lib/openElectives/rosterFilter";
 import { electivePeriodsFrom, isElectiveSlot, type DayPeriodLike } from "@/lib/openElectives/groupPeriods";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
+import { findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "@/lib/studentAttendance/labClash";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import type { Section, StudentAttendanceEntry, StudentAttendanceSession, TeachingAssignment } from "@/types";
@@ -125,15 +127,59 @@ export async function GET(request: Request) {
 
     // A lab the section's faculty incharge set to "no batch" shows (and rosters) as the whole section.
     const labModes = await loadLabBatchModes(db, session.collegeId, slots.map((s) => ({ sectionId: s.slot.sectionId, subjectId: s.slot.subjectId })));
+    const unsubmittedSectionIds = slots
+      .filter((s) => sessionMap.get(`${s.slot.assignmentId}_${date}_${s.slot.periodNumber}`)?.status !== "SUBMITTED" && !!s.slot.sectionId && !(s.slot as { electiveBatch?: string }).electiveBatch)
+      .map((s) => s.slot.sectionId!);
+    const sharedSubmitted = await loadSubmittedForSectionsOnDate(db, session.collegeId, unsubmittedSectionIds, date);
+    // Match co-faculty SUBMITTED sessions and fetch their full docs (read-only) so both faculty can view the attendance.
+    const sharedBySlotId = new Map<string, { id: string; facultyName: string }>();
+    for (const { slot } of slots) {
+      const id = `${slot.assignmentId}_${date}_${slot.periodNumber}`;
+      if (sessionMap.get(id)?.status === "SUBMITTED") continue;
+      const labBatch = effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null;
+      const shared = findSharedSubmittedSession({
+        assignmentId: slot.assignmentId,
+        subjectId: slot.subjectId,
+        sectionId: slot.sectionId,
+        periodNumber: slot.periodNumber,
+        labBatch,
+        electiveBatch: (slot as { electiveBatch?: string }).electiveBatch,
+      }, sharedSubmitted);
+      if (shared) {
+        sharedBySlotId.set(id, {
+          id: `${shared.assignmentId}_${date}_${shared.periodNumber}`,
+          facultyName: shared.facultyName || "another faculty member",
+        });
+      }
+    }
+    const sharedDocIds = [...new Set([...sharedBySlotId.values()].map((x) => x.id).filter((docId) => !sessionMap.has(docId)))];
+    if (sharedDocIds.length > 0) {
+      const sharedSnaps = await db.getAll(...sharedDocIds.map((docId) => collegeRef.collection("studentAttendance").doc(docId)));
+      const loadedShared: (StudentAttendanceSession & { id: string })[] = [];
+      for (const snap of sharedSnaps) {
+        if (snap.exists) {
+          const item = { ...(snap.data() as StudentAttendanceSession), id: snap.id };
+          sessionMap.set(snap.id, item);
+          loadedShared.push(item);
+        }
+      }
+      for (const s of await healStaleGatePassLocks(db, session.collegeId, date, loadedShared)) sessionMap.set(s.id, s);
+    }
     const periods = await Promise.all(
       slots.map(async ({ slot, startTime, endTime, closeTime, unavailableReason, allocated, ...rest }) => {
         const adjustedFrom = "adjustedFrom" in rest ? rest.adjustedFrom : undefined;
-        // An allocated lab period is open all day on its allocated dates.
-        const isOpen = allocated || (!unavailableReason && nowMinutes >= toMinutes(startTime) && nowMinutes < toMinutes(closeTime));
-        // Where "now" sits against the period: not started yet, running, or over.
-        const phase: "UPCOMING" | "OPEN" | "ENDED" = isOpen ? "OPEN" : unavailableReason || nowMinutes < toMinutes(startTime) ? "UPCOMING" : "ENDED";
         const id = `${slot.assignmentId}_${date}_${slot.periodNumber}`;
-        const sess = sessionMap.get(id) ?? null;
+        const shared = sharedBySlotId.get(id);
+        const nowBatch = effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null;
+        const stored = shared ? (sessionMap.get(shared.id) ?? null) : (sessionMap.get(id) ?? null);
+        // A DRAFT opened under another lab batch (the class in-charge changed which batch this lab takes after it was
+        // opened) holds the wrong students. It is not handed to the page as it is: the page then opens the period
+        // again (POST), which re-reads the roster for the batch in force and keeps the marks of students still on it.
+        const sess = !shared && draftIsForOtherBatch(stored, nowBatch) ? null : stored;
+        // An allocated lab period is open all day on its allocated dates (unless already submitted by a co-faculty).
+        const isOpen = !shared && (allocated || (!unavailableReason && nowMinutes >= toMinutes(startTime) && nowMinutes < toMinutes(closeTime)));
+        // Where "now" sits against the period: not started yet, running, or over.
+        const phase: "UPCOMING" | "OPEN" | "ENDED" = shared ? "ENDED" : isOpen ? "OPEN" : unavailableReason || nowMinutes < toMinutes(startTime) ? "UPCOMING" : "ENDED";
         const assignment = assignMap.get(slot.assignmentId);
         return {
           assignmentId: slot.assignmentId,
@@ -153,10 +199,11 @@ export async function GET(request: Request) {
           classroom: slot.classroom ?? null,
           sessionId: id,
           session: sess,
-          sessionStatus: sess?.status ?? null,
+          sessionStatus: shared ? "SUBMITTED" : (stored?.status ?? null),
+          sharedSubmittedBy: shared ? shared.facultyName : null,
           isOpen,
           phase,
-          labBatch: effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null,
+          labBatch: nowBatch,
           allocated,
           // Taken over from a colleague ("Adjust / Swap a Class") - shown on the period card.
           adjustedFrom: adjustedFrom ? { facultyName: adjustedFrom.fromFacultyName, subjectName: adjustedFrom.fromSubjectName, onLeave: adjustedFrom.adjustmentId === "LEAVE" } : null,
@@ -189,8 +236,9 @@ export async function GET(request: Request) {
         const a = assignMap.get(p.assignmentId);
         if (!a) return null;
         const sec = a.sectionId ? sections.get(a.sectionId) : null;
+        const counsellor = a.counselling === true && a.counsellorUid ? { counsellorUid: a.counsellorUid } : {};
         const where = sec
-          ? { department: sec.department, sectionName: sec.name, year: sec.year, courseId: sec.courseId, labBatch: p.labBatch ?? undefined }
+          ? { department: sec.department, sectionName: sec.name, year: sec.year, courseId: sec.courseId, labBatch: p.labBatch ?? undefined, ...counsellor }
           : a.section?.trim() ? { department: a.department, sectionName: a.section.trim(), year: undefined, courseId: undefined, labBatch: p.labBatch ?? undefined } : null;
         if (!where) return null;
         const enrolled = await enrolledStudentIds(db, session.collegeId, {

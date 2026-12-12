@@ -249,7 +249,10 @@ export interface CreateInput {
 }
 
 /** asHod: arranged by an HOD - in force at once; every period must be in `hodDepartments`. quiet: no per-adjustment notices (a bulk run sends one summary). */
-export interface Actor { uid: string; name: string; asHod: boolean; hodDepartments?: string[]; quiet?: boolean }
+export interface Actor { uid: string; name: string; asHod: boolean; hodDepartments?: string[]; /** Sections the actor is class in-charge of: they may arrange periods in these too. */ inchargeSectionIds?: string[]; quiet?: boolean }
+
+/** Who arranged it, for notices and the record: the HOD, else the class in-charge. */
+const roleLabel = (actor: Actor) => (actor.hodDepartments?.length ? "HOD" : "class in-charge");
 
 function legOf(p: PeriodOption, from: Faculty, to: Faculty, toAssignment: { id: string; subjectName: string }, toSubjectId: string,
   slot: FacultyPeriodOnDate): ClassAdjustmentLeg {
@@ -306,8 +309,8 @@ export async function createAdjustment(db: Firestore, c: string, actor: Actor, i
   }
 
   if (actor.asHod) {
-    const outside = legs.find((l) => !(actor.hodDepartments ?? []).includes(l.department));
-    if (outside) throw new AdjustmentError(`${outside.sectionName} is not in your department, so you can't arrange this.`, 403);
+    const outside = legs.find((l) => !(actor.hodDepartments ?? []).includes(l.department) && !(actor.inchargeSectionIds ?? []).includes(l.sectionId));
+    if (outside) throw new AdjustmentError(`${outside.sectionName} is not in your department or your class, so you can't arrange this.`, 403);
   }
 
   const now = new Date();
@@ -320,7 +323,7 @@ export async function createAdjustment(db: Firestore, c: string, actor: Actor, i
     facultyIds: [requester.id, to.id],
     departmentNames: [...new Set(legs.map((l) => l.department).filter(Boolean))],
     legs, ...(reason ? { reason } : {}), ...(actor.asHod && input.batchId ? { batchId: input.batchId } : {}),
-    createdByUid: actor.uid, createdByName: actor.name, createdBy: actor.asHod ? "HOD" : "FACULTY",
+    createdByUid: actor.uid, createdByName: actor.name, createdBy: actor.asHod ? (actor.hodDepartments?.length ? "HOD" : "INCHARGE") : "FACULTY",
     ...(actor.asHod ? { respondedAt: now, respondedByName: actor.name } : {}),
     createdAt: now, updatedAt: now,
   };
@@ -340,7 +343,7 @@ export async function createAdjustment(db: Firestore, c: string, actor: Actor, i
   const what = describe(doc);
   if (actor.quiet) return { id: ref.id, status };
   if (actor.asHod) {
-    for (const f of [requester, to]) await notifyFaculty(db, c, f.id, "CLASS_ADJUSTMENT_ARRANGED", "Class adjusted by HOD", `${actor.name} arranged: ${what}.`);
+    for (const f of [requester, to]) await notifyFaculty(db, c, f.id, "CLASS_ADJUSTMENT_ARRANGED", `Class adjusted by ${roleLabel(actor)}`, `${actor.name} arranged: ${what}.`);
   } else {
     await notifyFaculty(db, c, to.id, "CLASS_ADJUSTMENT_REQUEST", input.kind === "SWAP" ? "Class swap request" : "Class adjustment request",
       `${requester.name} asks you to ${input.kind === "SWAP" ? "swap" : "take"}: ${what}. Accept or decline on Work Adjustments.`);
@@ -373,7 +376,7 @@ export type Action = "ACCEPT" | "DECLINE" | "CANCEL";
 
 export async function actOn(
   db: Firestore, c: string, id: string, action: Action,
-  who: { uid: string; name: string; facultyId: string; hodDepartments: string[] },
+  who: { uid: string; name: string; facultyId: string; hodDepartments: string[]; inchargeSectionIds?: string[] },
   reasonIn?: string,
   /** A bulk cancel sends one summary instead of a notice per adjustment. */
   quiet = false,
@@ -385,7 +388,8 @@ export async function actOn(
   const reason = (reasonIn ?? "").trim().slice(0, MAX_REASON);
   const isCounterpart = a.counterpartFacultyId === who.facultyId;
   const isRequester = a.requesterFacultyId === who.facultyId;
-  const isHod = a.departmentNames.some((d) => who.hodDepartments.includes(d));
+  const isHod = a.departmentNames.some((d) => who.hodDepartments.includes(d))
+    || a.legs.some((l) => (who.inchargeSectionIds ?? []).includes(l.sectionId));
 
   if (action === "ACCEPT" || action === "DECLINE") {
     if (!isCounterpart) throw new AdjustmentError("Only the colleague asked can accept or decline this.", 403);
@@ -506,4 +510,25 @@ export async function departmentFaculty(db: Firestore, c: string, departments: s
   }
   // A department's faculty in its arranged order (Arrange Order on Staff Profiles).
   return arrangeFacultyRows(db, c, out.sort((a, b) => a.name.localeCompare(b.name)), (f) => ({ department: f.department, facultyId: f.id }));
+}
+
+/** Faculty with a current assignment in these sections (for a class in-charge's "arrange for"). */
+export async function inchargeFaculty(db: Firestore, c: string, sectionIds: string[]): Promise<{ id: string; name: string; department: string }[]> {
+  const ids = new Set<string>();
+  for (let i = 0; i < sectionIds.length; i += 30) {
+    const snap = await col(db, c).collection("teachingAssignments").where("sectionId", "in", sectionIds.slice(i, i + 30)).get();
+    for (const d of snap.docs) { const a = d.data() as TeachingAssignment; if (!a.isPast && a.facultyId) ids.add(a.facultyId); }
+  }
+  const people = await loadFaculty(db, c, [...ids]);
+  return [...people.values()].map((f) => ({ id: f.id, name: f.name, department: "" })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Adjustments in any of these sections, from 30 days back. */
+export async function listForSections(db: Firestore, c: string, sectionIds: string[]): Promise<AdjustmentRow[]> {
+  if (!sectionIds.length) return [];
+  const set = new Set(sectionIds);
+  const from = new Date(`${todayIST()}T00:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - 30);
+  const snap = await col(db, c).collection("classAdjustments").where("date", ">=", from.toISOString().slice(0, 10)).get();
+  return sortRows(snap.docs.map((d) => plain(d.data() as ClassAdjustment, d.id)).filter((a) => a.legs.some((l) => set.has(l.sectionId)))).slice(0, 300);
 }

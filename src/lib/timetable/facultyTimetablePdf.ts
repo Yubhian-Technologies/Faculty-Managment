@@ -146,11 +146,12 @@ export function buildFacultyTimetablePdfHtml(opts: FacultyTimetablePdfOptions): 
       }
       const inner = cellSlots.map((slot, i) => {
         const assignment = assignmentById.get(slot.assignmentId);
+        const extra = slot as { courseName?: string; sectionName?: string; shortCode?: string; substituteForName?: string };
         // The class as "III B.Tech-CSBS-A" (year, course, branch and section) and the subject acronym under it; no subject code.
-        const subAcr = subjectAbbreviation(assignment?.subjectName || slot.subjectName, assignment?.shortCode);
-        const classCode = facultyClassLabel({ courseName: assignment?.courseName, year: assignment?.year ?? slot.year, sectionName: assignment?.sectionName, departmentName: assignment?.department }) || "—";
+        const subAcr = subjectAbbreviation(assignment?.subjectName || slot.subjectName, assignment?.shortCode || extra.shortCode);
+        const classCode = facultyClassLabel({ courseName: assignment?.courseName || extra.courseName, year: assignment?.year ?? slot.year, sectionName: assignment?.sectionName || extra.sectionName, departmentName: assignment?.department || slot.department }) || "—";
         const room = slot.classroom ? `Room: ${slot.classroom}` : null;
-        const sub = slot.substituteFacultyName ? `Sub: ${slot.substituteFacultyName}` : null;
+        const sub = slot.substituteFacultyName ? `Sub: ${slot.substituteFacultyName}` : extra.substituteForName ? `For: ${extra.substituteForName}` : null;
         const time = periodTimeFor(slot.courseId, slot.year, period);
         const lastTime = span > 1 ? periodTimeFor(slot.courseId, slot.year, periods[pi + span - 1]) : undefined;
         const timeLine = time ? `<div class="slot-time">${escapeHtml(formatTime12h(time.startTime))}&ndash;${escapeHtml(formatTime12h((lastTime ?? time).endTime))}</div>` : "";

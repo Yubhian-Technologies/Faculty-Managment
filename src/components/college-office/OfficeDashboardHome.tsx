@@ -53,7 +53,7 @@ export function OfficeDashboardHome() {
     queryFn: () => getJson<FeeDashboard>(`/api/college/fees/dashboard?academicYear=${encodeURIComponent(options.data!.academicYear)}`),
   });
   const strength = useQuery({ queryKey: ["odash", "strength"], staleTime: 10 * 60_000, queryFn: () => getJson<StrengthPayload>("/api/college/student-strength") });
-  const day = useQuery({ queryKey: ["odash", "today", today], staleTime: 60_000, refetchInterval: 5 * 60_000, queryFn: () => getJson<TodayData>("/api/college/principal/dashboard?part=today") });
+  const day = useQuery({ queryKey: ["odash", "today", today], staleTime: 3 * 60_000, refetchInterval: 10 * 60_000, queryFn: () => getJson<TodayData>("/api/college/principal/dashboard?part=today") });
   // The Office's own staff today (its unit's roster - no scope).
   const staff = useQuery({
     queryKey: ["odash", "staff", today], staleTime: 2 * 60_000, enabled: shown("/college-office/staff-attendance"),

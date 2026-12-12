@@ -35,7 +35,7 @@ export function recipientLabel(r: RecipientResolver): string {
   switch (r.kind) {
     case "ROLE": return APPROVER_ROLES.find((x) => x.role === r.role)?.label ?? r.role;
     case "STUDENT_DEPARTMENT_HOD": return "HOD of the student's department";
-    case "STUDENT_MENTOR": return "Student's mentor";
+    case "STUDENT_MENTOR": return "Student's counsellor";
     case "CLASS_INCHARGE": return "Class in-charge";
     case "USER": return r.name;
   }

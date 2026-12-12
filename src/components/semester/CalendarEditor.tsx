@@ -15,6 +15,8 @@ import {
 import { parseAcademicYearStart } from "@/lib/college/academicSession";
 import type { SemesterDates } from "@/lib/college/semesterDates";
 import { downloadAcademicCalendarPdf } from "@/lib/pdf/downloadAcademicCalendar";
+import { CalendarImport } from "@/components/semester/CalendarImport";
+import type { ImportedSemester } from "@/lib/college/academicCalendarImport";
 
 // The calendar form (Semester Changeover > Academic Calendar and Semester Configuration): the printed calendar's rows per
 // semester (Description, From, To, Duration - worked out from the dates, editable), then WHERE the four semester dates
@@ -99,6 +101,13 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
     ...s, rows: s.rows.filter((r) => r.id !== id),
     // A mapping that pointed at the deleted row is cleared, never left pointing at nothing.
     map: Object.fromEntries(Object.entries(s.map).filter(([, ref]) => !(ref && "rowId" in ref && ref.rowId === id))),
+  }));
+  // Import: the file's rows replace those of its semesters (on screen only); the dates are suggested again from them.
+  const applyImport = (imported: ImportedSemester[]) => setSems((all) => all.map((s) => {
+    const hit = imported.find((i) => i.semester === s.semester);
+    if (!hit) return s;
+    const rows = hit.rows.map((r) => ({ ...r, id: newId() }));
+    return { ...s, rows, map: suggestMap(rows) };
   }));
   const setMap = (n: number, key: MapKey, ref: DateRef | undefined) => setSem(n, (s) => {
     const map = { ...s.map };
@@ -196,6 +205,8 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
         <div className="space-y-1"><Label className="text-xs">Reference No.</Label><Input value={refNo} disabled={!canEdit} maxLength={60} placeholder="VIT/AS/ACD//2026" onChange={(e) => setRefNo(e.target.value)} /></div>
         <div className="space-y-1"><Label className="text-xs">Calendar Date</Label><Input type="date" value={issuedOn} disabled={!canEdit} onChange={(e) => setIssuedOn(e.target.value)} /></div>
       </div>
+      {canEdit && <CalendarImport year={year} programme={programme.name} academicYear={academicYear} current={sems} onApply={applyImport} />}
+
       {sharedWith > 0 && <p className="rounded-md border border-amber-300/60 bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">This department follows a calendar shared with {sharedWith} other department{sharedWith === 1 ? "" : "s"}. Saving gives this department its own copy; the shared calendar stays as it is.</p>}
 
       {sems.map((s) => (

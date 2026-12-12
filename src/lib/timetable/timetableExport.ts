@@ -326,7 +326,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
         const notes = [
           s.labBatch,
           s.classroom ? (/^room/i.test(s.classroom.trim()) ? s.classroom.trim() : `ROOM NO: ${s.classroom.trim()}`) : undefined,
-          s.substituteFacultyName ? `Sub: ${s.substituteFacultyName}` : undefined,
+          s.substituteFacultyName ? `Sub: ${s.substituteFacultyName}` : (s as { substituteForName?: string }).substituteForName ? `For: ${(s as { substituteForName?: string }).substituteForName}` : undefined,
         ].filter((v): v is string => !!v);
         const initials = facultyInitials(s.facultyName);
         richText.push({ text: slotShortCode(s, subjectMap), font: { size: 10 } });
