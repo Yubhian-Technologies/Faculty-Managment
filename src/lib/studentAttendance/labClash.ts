@@ -82,3 +82,58 @@ export async function findLabClash(
     (id) => types.get(id),
   );
 }
+
+export interface SharedSessionInfo {
+  assignmentId: string;
+  subjectId: string;
+  sectionId?: string;
+  periodNumber: number;
+  labBatch?: string | null;
+  status?: string;
+  facultyName?: string;
+}
+
+/**
+ * Finds whether another faculty's assignment already submitted attendance for
+ * the same class (sectionId + periodNumber + subjectId + labBatch) on the same
+ * date. Matches the exact rule in POST /api/college/student-attendance.
+ */
+export function findSharedSubmittedSession(
+  slot: { assignmentId: string; subjectId: string; sectionId?: string; periodNumber: number; labBatch?: string | null; electiveBatch?: string | null },
+  submittedForSectionDate: SharedSessionInfo[],
+): SharedSessionInfo | undefined {
+  if (!slot.sectionId || slot.electiveBatch) return undefined;
+  const wantBatch = String(slot.labBatch ?? "");
+  return submittedForSectionDate.find(
+    (s) =>
+      s.status === "SUBMITTED" &&
+      s.sectionId === slot.sectionId &&
+      s.periodNumber === slot.periodNumber &&
+      s.assignmentId !== slot.assignmentId &&
+      s.subjectId === slot.subjectId &&
+      String(s.labBatch ?? "") === wantBatch,
+  );
+}
+
+/** Loads SUBMITTED session summaries for the given sections on one date (uses the status+sectionId+date index). */
+export async function loadSubmittedForSectionsOnDate(
+  db: Firestore,
+  collegeId: string,
+  sectionIds: string[],
+  date: string,
+): Promise<SharedSessionInfo[]> {
+  const unique = [...new Set(sectionIds.filter(Boolean))];
+  if (unique.length === 0) return [];
+  const col = db.collection("colleges").doc(collegeId).collection("studentAttendance");
+  const snaps = await Promise.all(
+    unique.map((sectionId) =>
+      col
+        .where("sectionId", "==", sectionId)
+        .where("date", "==", date)
+        .where("status", "==", "SUBMITTED")
+        .select("assignmentId", "sectionId", "periodNumber", "subjectId", "labBatch", "status", "facultyName")
+        .get(),
+    ),
+  );
+  return snaps.flatMap((snap) => snap.docs.map((d) => d.data() as SharedSessionInfo));
+}

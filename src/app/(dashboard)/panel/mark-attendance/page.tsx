@@ -47,6 +47,7 @@ interface TodayPeriod {
   sessionId: string;
   session: StudentAttendanceSession | null;
   sessionStatus: string | null;
+  sharedSubmittedBy?: string | null;
   isOpen: boolean;
   phase?: "UPCOMING" | "OPEN" | "ENDED";
   labBatch: string | null;
@@ -450,6 +451,10 @@ export default function MarkAttendancePage() {
   }, [syncPendingSubmissions]);
 
   const groups = useMemo(() => groupTodayPeriods(periods), [periods]);
+  const visibleGroups = useMemo(
+    () => groups.filter((g) => !g.periods.every((p: TodayPeriod) => p.session?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy)),
+    [groups]
+  );
 
   function overlayQueuedForSession(session: StudentAttendanceSession): Record<string, StudentAttendanceMark | null> {
     const queued = getQueue().find((q: QueuedSubmission) => q.sessionId === session.id);
@@ -783,6 +788,7 @@ export default function MarkAttendancePage() {
       }
     } else if (failedPeriods.length === 0) {
       toast({ variant: "success", title: `Attendance submitted for ${expandedGroup.periodNumbers.length} period${expandedGroup.periodNumbers.length > 1 ? "s" : ""}` });
+      setExpandedGroupId(null);
     } else {
       toast({ variant: "destructive", title: "Some periods failed to submit", description: failedPeriods.join(" | ") });
     }
@@ -893,18 +899,20 @@ export default function MarkAttendancePage() {
 
       {isLoadingPeriods ? (
         <div className="h-40 rounded-lg border bg-muted/30 animate-pulse" />
-      ) : groups.length === 0 ? (
+      ) : visibleGroups.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-sm text-muted-foreground">
             <CalendarClock className="mx-auto mb-3 h-8 w-8 text-muted-foreground/60" />
-            {viewDate ? (noClassReason ? `No classes on this date - ${noClassReason}.` : "No allocated lab period falls on this date.") : noClassReason ? `No classes today - ${noClassReason}.` : "No class assigned for today."}
+            {groups.length > 0
+              ? (viewDate ? "All allocated lab periods for this date have already been marked." : "All classes for today have already been marked.")
+              : (viewDate ? (noClassReason ? `No classes on this date - ${noClassReason}.` : "No allocated lab period falls on this date.") : noClassReason ? `No classes today - ${noClassReason}.` : "No class assigned for today.")}
           </CardContent>
         </Card>
       ) : (
         <Card className="overflow-hidden">
           {/* Mobile view */}
           <div className="divide-y sm:hidden">
-            {groups.map((g: TodayPeriodGroup) => {
+            {visibleGroups.map((g: TodayPeriodGroup) => {
               const isSubmitted = g.periods.every((p: TodayPeriod) => p.session?.status === "SUBMITTED");
               const isPending = g.periods.some((p: TodayPeriod) => queuedIds.has(p.sessionId));
               const periodLabel = g.periodNumbers.length > 1 ? `Periods ${g.periodNumbers.join(", ")}` : `P${g.periodNumbers[0]}`;
@@ -950,7 +958,7 @@ export default function MarkAttendancePage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {groups.map((g: TodayPeriodGroup) => {
+                {visibleGroups.map((g: TodayPeriodGroup) => {
                   const isSubmitted = g.periods.every((p: TodayPeriod) => p.session?.status === "SUBMITTED");
                   const isPending = g.periods.some((p: TodayPeriod) => queuedIds.has(p.sessionId));
                   const periodLabel = g.periodNumbers.length > 1 ? `Periods ${g.periodNumbers.join(", ")}` : `P${g.periodNumbers[0]}`;
