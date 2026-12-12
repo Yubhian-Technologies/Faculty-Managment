@@ -54,6 +54,6 @@ export async function GET() {
 
     return NextResponse.json({ overview: buildMentoringOverview(students, entries, istDateKey()) });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/overview GET]");
+    return mentoringErrorResponse(err, "[college/counselling/overview GET]");
   }
 }

@@ -7,7 +7,7 @@ describe("isOfficeViewPath", () => {
       "/principal", "/principal/day-report", "/principal/faculty", "/principal/faculty/d1/f1", "/principal/faculty/d1/f1/personal",
       "/principal/faculty/profile-completion", "/principal/attendance-report", "/principal/attendance-report/u1",
       "/principal/attendance-reports", "/principal/courses", "/principal/timetable", "/principal/holiday-calendar",
-      "/principal/mentoring", "/principal/mentoring/s1", "/principal/student-permissions", "/principal/mid-timetable",
+      "/principal/counselling", "/principal/counselling/s1", "/principal/student-permissions", "/principal/mid-timetable",
       "/principal/internal-marks", "/principal/results-analysis", "/principal/circulars", "/principal/audit-logs",
     ]) expect(isOfficeViewPath(p), p).toBe(true);
   });

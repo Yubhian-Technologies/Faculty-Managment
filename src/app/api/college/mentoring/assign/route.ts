@@ -55,11 +55,11 @@ export async function POST(request: Request) {
       if (!(await canAssign(student))) { skipped.push({ id: snap.id, reason: "Outside your department" }); continue; }
       if ((student.mentorUid ?? null) === mentorUid) { assigned.push(snap.id); continue; }
       // A mentor from another department takes only students of the sections they teach.
-      if (mentorUid && !covers(student)) { skipped.push({ id: snap.id, reason: "This mentor doesn't teach the student's section" }); continue; }
+      if (mentorUid && !covers(student)) { skipped.push({ id: snap.id, reason: "This counsellor doesn't teach the student's section" }); continue; }
       // A student who already has a mentor is not offered to another one: the mentor is removed
       // first, then the new one assigned. Removing only clears the mentor fields - the record
       // (notes, entries, semester sheets) hangs off the student and stays for the next mentor.
-      if (mentorUid && student.mentorUid) { skipped.push({ id: snap.id, reason: "Already has a mentor - remove the current mentor first" }); continue; }
+      if (mentorUid && student.mentorUid) { skipped.push({ id: snap.id, reason: "Already has a counsellor - remove the current counsellor first" }); continue; }
       writer.update(snap.ref, mentorUid
         ? { mentorUid, mentorName, mentorAssignedBy: session.uid, mentorAssignedAt: now }
         : { mentorUid: FieldValue.delete(), mentorName: FieldValue.delete(), mentorAssignedBy: FieldValue.delete(), mentorAssignedAt: FieldValue.delete() });
@@ -71,6 +71,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ assigned, skipped });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/assign POST]");
+    return mentoringErrorResponse(err, "[college/counselling/assign POST]");
   }
 }

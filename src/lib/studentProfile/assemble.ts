@@ -114,7 +114,7 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
       .map((d) => d.data() as { action: string; at: unknown; by?: { name?: string }; reason?: string; year?: number; department?: string; section?: string })
       .map((e) => ({ action: e.action, at: iso(e.at), byName: e.by?.name ?? "", reason: e.reason ?? "", year: e.year ?? null, department: e.department ?? "", section: e.section ?? "" }))
       .sort((a, b) => a.at.localeCompare(b.at)), [] as StudentProfile["lifecycle"]),
-    safe("Mentoring record", async () => {
+    safe("Counselling record", async () => {
       const entries = visibleToStudent((await entriesCol(db, collegeId, student.id).limit(1000).get()).docs.map(toEntry), { self: true });
       return { mentorName: student.mentorName ?? null, meetings: entries.filter((e) => e.section === "meetings").length, sections: entryTables(entries) };
     }, { mentorName: student.mentorName ?? null, meetings: 0, sections: [] }),

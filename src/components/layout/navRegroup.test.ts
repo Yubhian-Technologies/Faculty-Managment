@@ -17,7 +17,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/internal-marks",
     "/principal/results-analysis",
     "/principal/subject-feedback",
-    "/principal/mentoring",
+    "/principal/counselling",
     "/certificates",
     "/principal/faculty/profile-completion",
     "/principal/faculty",
@@ -62,7 +62,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/internal-marks",
     "/principal/results-analysis",
     "/principal/subject-feedback",
-    "/principal/mentoring",
+    "/principal/counselling",
     "/certificates",
     "/principal/faculty/profile-completion",
     "/principal/faculty",
@@ -100,7 +100,7 @@ const EXPECTED: Record<string, string[]> = {
     "/hod",
     "/hod/faculty",
     "/hod/sections",
-    "/hod/mentoring",
+    "/hod/counselling",
     "/hod/subject-feedback",
     "/hod/meetings",
     "/hod/monthly-report",
@@ -162,7 +162,7 @@ const EXPECTED: Record<string, string[]> = {
     "/panel/event-requests",
     "/panel/monthly-records",
     "/panel/topics-covered",
-    "/panel/mentoring",
+    "/panel/counselling",
     "/panel/section",
     "/panel/fees",
     "/panel/students",
@@ -196,7 +196,7 @@ const EXPECTED: Record<string, string[]> = {
     "/student/fee-notifications",
     "/student/mentor-meetings",
     "/student/peer-learning",
-    "/student/mentoring",
+    "/student/counselling",
     "/student/library",
     "/student/shows",
     "/student/documents",
@@ -263,7 +263,7 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
     const { groupNavItems } = await import("./navGroups");
     const { hiddenItemsFromMovedModules } = await import("./navConfig");
     expect(groupNavItems(getNavItemsForRole("STUDENT")).map((g) => g.title))
-      .toEqual([null, "Academic", "Examinations", "Fees Payment", "Permission Management", "Mentorship", "Campus Life", "Personal"]);
+      .toEqual([null, "Academic", "Examinations", "Fees Payment", "Permission Management", "Counselling", "Campus Life", "Personal"]);
     expect(hiddenItemsFromMovedModules("STUDENT", ["Resources"]).sort())
       .toEqual(["/student/certificates", "/student/documents", "/student/library", "/student/profile", "/student/shows"]);
     expect(migrateHiddenModules("STUDENT", ["Academics"])).toEqual(["Academics"]);
@@ -277,7 +277,7 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
     expect(hod).not.toContain("/hod/students");
     expect(hod).not.toContain("/hod/faculty");
     // HOD hid "Department": Faculty / Students pages moved out of it stay hidden; Department's own setup stays hidden as a group.
-    expect(hiddenItemsFromMovedModules("HOD", ["Department"])).toEqual(expect.arrayContaining(["/hod/students", "/hod/mentoring", "/hod/faculty"]));
+    expect(hiddenItemsFromMovedModules("HOD", ["Department"])).toEqual(expect.arrayContaining(["/hod/students", "/hod/counselling", "/hod/faculty"]));
     expect(migrateHiddenModules("HOD", ["Department"])).toContain("Department");
     // Principal hid "Staff & HR": Faculty, Profile Completion and Circulars stay hidden; Role Assignments does not.
     const pr = hiddenItemsFromMovedModules("PRINCIPAL", ["Staff & HR"]);
@@ -292,7 +292,7 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
     const { hiddenItemsFromMovedModules, isPathHidden } = await import("./navConfig");
     const OLD: Record<string, Record<string, string[]>> = {
       HOD: {
-        Department: ["/hod/faculty", "/hod/faculty/profile-completion", "/hod/sections", "/hod/students", "/hod/mentoring", "/hod/settings/sub-departments", "/hod/settings/designations", "/hod/settings", "/hod/settings/department-office"],
+        Department: ["/hod/faculty", "/hod/faculty/profile-completion", "/hod/sections", "/hod/students", "/hod/counselling", "/hod/settings/sub-departments", "/hod/settings/designations", "/hod/settings", "/hod/settings/department-office"],
         Approvals: ["/hod/leave-approvals", "/hod/leave-history", "/hod/student-permissions", "/hod/certificate-requests", "/hod/incident-record"],
         "Attendance & Leave": ["/hod/faculty-attendance", "/hod/attendance-reports", "/hod/student-attendance-import", "/hod/leave/profiles"],
       },

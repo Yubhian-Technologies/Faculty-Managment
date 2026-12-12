@@ -29,6 +29,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const answer = await readOnlyRecordPart(db, session.collegeId, student, part, searchParams);
     return answer ?? NextResponse.json({ error: "part must be summary, record, semesters, sheet or entries" }, { status: 400 });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/college-students/[id] GET]");
+    return mentoringErrorResponse(err, "[college/counselling/college-students/[id] GET]");
   }
 }

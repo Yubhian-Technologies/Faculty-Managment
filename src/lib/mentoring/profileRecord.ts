@@ -269,7 +269,7 @@ export function buildRecordProfile(student: Source, overrides: Record<string, st
     .map((g) => (g.title === "Previous Education" ? { ...g, rows: g.rows.filter((r) => r.value) } : g))
     .filter((g) => g.rows.length > 0);
   const legacy = LEGACY_OVERRIDE_LABELS.filter(([k]) => text(overrides[k])).map(([k, label]) => ({ label, value: text(overrides[k]) }));
-  if (legacy.length > 0) otherGroups.push({ title: "Earlier entries by the mentor (no longer asked)", rows: legacy });
+  if (legacy.length > 0) otherGroups.push({ title: "Earlier entries by the counsellor (no longer asked)", rows: legacy });
   return { groups, qualifying, otherGroups, missingCount: missing.length };
 }
 

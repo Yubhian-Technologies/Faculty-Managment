@@ -98,7 +98,7 @@ export async function requestState(deps: { store: GatePassReader; directory: App
   const others = (uid?: string) => !!uid && uid !== user.uid;
   const hods = (await deps.directory.hodUidsOf(user.collegeId, owner.department)).filter((u) => u !== user.uid);
   if (!others(owner.inchargeUid) && !others(student.mentorUid) && hods.length === 0) {
-    return blocked({ code: "NO_APPROVER", title: "No Approver Available", message: "No HOD, class in-charge or mentor is available to approve a pass for your class. Contact your College Office." });
+    return blocked({ code: "NO_APPROVER", title: "No Approver Available", message: "No HOD, class in-charge or counsellor is available to approve a pass for your class. Contact your College Office." });
   }
   return { blocker: null, periods };
 }
