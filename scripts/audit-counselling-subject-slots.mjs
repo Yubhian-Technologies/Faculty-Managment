@@ -19,7 +19,7 @@ for (const c of (await db.collection("colleges").get()).docs) {
   if (!wanted.some((w) => name.toLowerCase().includes(w.trim()))) continue;
   const slots = (await c.ref.collection("timetableSlots").get()).docs
     .map((d) => ({ id: d.id, ...d.data() }))
-    .filter((s) => /counsel/i.test(s.subjectName ?? "") && !s.kind);
+    .filter((s) => /counsel|mentor/i.test(s.subjectName ?? "") && !s.kind); // Counselling / Counseling / Mentoring
   const bySection = new Map();
   for (const s of slots) bySection.set(s.sectionId, [...(bySection.get(s.sectionId) ?? []), s]);
   const cells = new Map((await c.ref.collection("counsellingPeriods").get()).docs.map((d) => [d.id, d.get("cells") ?? []]));

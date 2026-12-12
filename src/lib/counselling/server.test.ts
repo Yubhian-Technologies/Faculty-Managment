@@ -124,4 +124,23 @@ describe("Counselling periods", () => {
       expect(await convertOldCounselling(fs.firestore, "c1", "sec1", { dryRun: false, confirmPartial: true, actor })).toMatchObject({ ok: false, code: "NOTHING_TO_CONVERT" });
     });
   });
+
+  describe("a college that named the subject Mentoring (or Counseling)", () => {
+    it("finds the semester's subject and converts the old periods", async () => {
+      // This section's semester has "Mentoring" assigned, not "Counselling".
+      fs.db.docs.set(`${C}/subjectSemesterAssignments/a1`, { courseId: "course1", year: 2, semester: 1, subjectId: "subM", subjectName: "Mentoring", subjectCode: "MENTORING" });
+      fs.db.docs.set(`${C}/subjects/subM`, { type: "NON_TEACHING", name: "Mentoring" });
+      fs.db.docs.set(`${C}/teachingAssignments/oldM`, { sectionId: "sec1", facultyId: "fx", subjectId: "subM", subjectName: "Mentoring", timetableSemester: 1 });
+      fs.db.docs.set(`${C}/timetableSlots/m1`, { sectionId: "sec1", day: "SAT", periodNumber: 8, assignmentId: "oldM", facultyId: "fx", facultyName: "T", subjectId: "subM", subjectName: "Mentoring", semester: 1, academicYear: "2026-27" });
+      expect((await describePeriods(fs.firestore, "c1", "sec1"))).toMatchObject({ subject: { id: "subM", name: "Mentoring" }, oldPeriods: [{ day: "SAT", periodNumber: 8 }] });
+      const r = await convertOldCounselling(fs.firestore, "c1", "sec1", { dryRun: false, confirmPartial: true, actor });
+      expect(r).toMatchObject({ ok: true, removedSlots: 1, added: 2 });
+      expect(counsellingSlots().every((s) => s.day === "SAT" && s.periodNumber === 8)).toBe(true);
+    });
+
+    it("prefers a Counselling-named subject when a semester has both", async () => {
+      fs.db.docs.set(`${C}/subjectSemesterAssignments/a2`, { courseId: "course1", year: 2, semester: 1, subjectId: "subM", subjectName: "Mentoring", subjectCode: "M" });
+      expect((await describePeriods(fs.firestore, "c1", "sec1"))?.subject?.id).toBe("sub1");
+    });
+  });
 });

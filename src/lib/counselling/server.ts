@@ -25,6 +25,8 @@ import {
 export const COUNSELLING_PERIODS = "counsellingPeriods";
 const IN_LIMIT = 30;
 
+const isCounsellingName = (name: string | undefined) => /counsel/i.test(name ?? "");
+
 interface SectionInfo { id: string; name: string; department: string; courseId: string; year: number }
 export interface CounsellingContext {
   section: SectionInfo;
@@ -55,9 +57,10 @@ export async function loadContext(db: Firestore, collegeId: string, sectionId: s
     const rows = await col.collection("subjectSemesterAssignments").where("courseId", "in", courseIds.slice(i, i + IN_LIMIT)).get();
     for (const d of rows.docs) assigned.push(d.data() as (typeof assigned)[number]);
   }
-  const hit = assigned.find((a) => /counsel/i.test(a.subjectName ?? "")
-    && (semester == null || Number(a.semester) === Number(semester))
-    && (a.year == null || Number(a.year) === section.year));
+  // Counselling went by other names in the curriculum ("Mentoring", "Counseling"): the semester's one subject of that
+  // kind is the Counselling subject, a name with "counsel" first.
+  const inSemester = assigned.filter((a) => (semester == null || Number(a.semester) === Number(semester)) && (a.year == null || Number(a.year) === section.year));
+  const hit = inSemester.find((a) => isCounsellingName(a.subjectName)) ?? inSemester.find((a) => /mentor/i.test(a.subjectName ?? ""));
   let subject: CounsellingContext["subject"] = null;
   if (hit) {
     const master = await col.collection("subjects").doc(hit.subjectId).get();
@@ -86,8 +89,8 @@ export async function loadCells(db: Firestore, collegeId: string, ctx: Counselli
 
 type SlotDoc = { id: string; kind?: string; counsellorUid?: string; day: string; periodNumber: number; semester?: number | null; academicYear?: string | null; assignmentId: string };
 
-/** Counselling placed the old way: an ordinary slot of a subject named Counselling (no `kind`). */
-const isOldCounsellingSlot = (s: { kind?: string; subjectName?: string }) => !s.kind && /counsel/i.test(s.subjectName ?? "");
+/** Counselling placed the old way: an ordinary slot of a subject named Counselling / Counseling / Mentoring (no `kind`). */
+const isOldCounsellingSlot = (s: { kind?: string; subjectName?: string }) => !s.kind && /counsel|mentor/i.test(s.subjectName ?? "");
 
 async function liveSectionSlots(db: Firestore, collegeId: string, ctx: CounsellingContext): Promise<SlotDoc[]> {
   const snap = await collegeRef(db, collegeId).collection("timetableSlots").where("sectionId", "==", ctx.section.id).get();
