@@ -1,5 +1,5 @@
 import { logoSrc } from "@/lib/pdf/logo";
-import { ROMAN, semesterHeading, durationLabel, type AcademicCalendar, type CalendarRow } from "@/lib/college/academicCalendar";
+import { ROMAN, semesterHeading, durationLabel, isBoldRow, type AcademicCalendar } from "@/lib/college/academicCalendar";
 
 // Print-ready HTML (A4 portrait) for an Academic Calendar, laid out like the college's printed sheet: letterhead,
 // Ref.No. / Date, "ACADEMIC CALENDAR FOR II B.TECH", the intro line, then ONE table - a banner row per semester,
@@ -9,8 +9,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const dmy = (d: string) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "");
 // As on the printed sheet: the commencement rows, holidays and vacations are bold. Decided by the row's wording only -
 // the editor no longer asks for a type, so the stored one can't be relied on.
-const BOLD_WORDS = /commencement|holiday|vacation/i;
-const isBold = (r: CalendarRow) => BOLD_WORDS.test(r.description);
+const isBold = isBoldRow;
 
 /** "Bachelor of Technology" -> "B.Tech" (a programme already written short is left as it is). */
 const SHORT_PROGRAMMES: [RegExp, string][] = [
@@ -52,6 +51,8 @@ export function getAcademicCalendarHTML(d: {
 }): string {
   const c = { ...d.calendar, programme: programmeShort(d.calendar.programme) };
   const yr = `${ROMAN[c.year] ?? c.year} ${c.programme}`.trim();
+  const semNos = [...c.semesters].map((x) => x.semester).sort((a, b) => a - b);
+  const semLabel = `${semNos.map((n) => ROMAN[n] ?? n).join(" &amp; ")} Semester`;
   const rows = [...c.semesters].sort((a, b) => a.semester - b.semester).map((s) => `
     <tr class="banner"><td colspan="4">${esc(semesterHeading(c, s.semester))}</td></tr>
     <tr class="head"><th class="desc">Description</th><th class="dt">From</th><th class="dt">To</th><th class="dur">Duration<br/>(Weeks)</th></tr>
@@ -63,7 +64,7 @@ export function getAcademicCalendarHTML(d: {
     </div></div>
     <div class="meta"><span>Ref.No. ${esc(c.refNo ?? "")}</span><span>Date: ${dmy(c.issuedOn ?? "")}</span></div>
     <h2>ACADEMIC CALENDAR FOR ${esc(yr.toUpperCase())}${d.department ? ` &ndash; ${esc(d.department.toUpperCase())}` : ""}</h2>
-    <p class="intro">The Academic Calendar for ${esc(yr)} -I &amp; II Semester for the Academic Year ${esc(c.academicYear)}.</p>
+    <p class="intro">The Academic Calendar for ${esc(yr)} - ${semLabel} for the Academic Year ${esc(c.academicYear)}.</p>
     <table>${rows}</table>
     <div class="sign">PRINCIPAL</div>
   </div></body></html>`;
