@@ -60,6 +60,7 @@ export default function TeachingLoadPage() {
   // DAYS above, labelling each column with its actual date.
   const [weekStart, setWeekStart] = useState<Date>(() => currentWeekDates()[0]);
   const weekDates = useMemo(() => currentWeekDates(weekStart), [weekStart]);
+  const [currentTab, setCurrentTab] = useState<"weekly" | "semester">("weekly");
 
   useEffect(() => {
     void (async () => {
@@ -175,7 +176,6 @@ export default function TeachingLoadPage() {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   // Current / Upcoming / Past, Weekly / Semester under Current, and the "include upcoming timetable?" question before a PDF download.
   const [view, setView] = useState<"current" | "upcoming" | "past">("current");
-  const [currentTab, setCurrentTab] = useState<"weekly" | "semester">("weekly");
   const [askDownload, setAskDownload] = useState(false);
   const [isExportingXlsx, setIsExportingXlsx] = useState(false);
 
