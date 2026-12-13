@@ -4,6 +4,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { cachedValue } from "@/lib/firestore/sharedReads";
 import { getHodDepartmentScope, canHodEditDepartmentId, canHodViewDepartmentId, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
@@ -40,8 +41,13 @@ export async function GET(request: Request) {
       query = query.where("courseId", "in", courseIds.slice(0, 30));
     }
 
-    const snap = await query.get();
-    let timings = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as (CourseYearTiming & { id: string })[];
+    // Faculty / staff pages ask for these timings (and the courses / departments / timings the inheritance below needs)
+    // on every open; they change only when the office edits them, so the people who READ them share one copy per server
+    // instance for 60 s. The roles that edit them always read fresh, so a save shows at once.
+    const cacheMs = ["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD", "COLLEGE_OFFICE", "ACADEMICS"].includes(session.role) ? 0 : 60_000;
+    const readDocs = async (key: string, q: FirebaseFirestore.Query) =>
+      (await cachedValue(`course-year-timings/${session.collegeId}/${key}`, cacheMs, async () => (await q.get()).docs.map((d) => ({ id: d.id, ...d.data() })))).map((d) => ({ ...d }));
+    let timings = (await readDocs(`main/${courseIds.slice().sort().join(",")}`, query)) as unknown as (CourseYearTiming & { id: string })[];
 
     // Read access is wider than PATCH's write restriction below: a true
     // sub-department with no Course doc of its own (e.g. "CSE [AI&ML]" under
@@ -114,14 +120,14 @@ export async function GET(request: Request) {
     // department merely missing its own year stays unconfigured, as before.
     if (courseIds.length > 0) {
       const collegeRef = db.collection("colleges").doc(session.collegeId);
-      const [coursesSnap, deptsSnap, allTimingsSnap] = await Promise.all([
-        collegeRef.collection("courses").get(),
-        collegeRef.collection("departments").get(),
-        collegeRef.collection("courseYearTimings").get(),
+      const [courseDocs, deptDocs, allTimingDocs] = await Promise.all([
+        readDocs("courses", collegeRef.collection("courses")),
+        readDocs("departments", collegeRef.collection("departments")),
+        readDocs("all-timings", collegeRef.collection("courseYearTimings")),
       ]);
-      const courses = coursesSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as Course[];
-      const departments = deptsSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as (Department & { id: string })[];
-      const allTimings = allTimingsSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as (CourseYearTiming & { id: string })[];
+      const courses = courseDocs as unknown as Course[];
+      const departments = deptDocs as unknown as (Department & { id: string })[];
+      const allTimings = allTimingDocs as unknown as (CourseYearTiming & { id: string })[];
       const structure = structureFromDepartments(departments);
       const commonIds = getFreshmanDepartmentIds(departments);
       const sharedDeptIds = new Set(
