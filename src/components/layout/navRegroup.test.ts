@@ -139,6 +139,7 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/attendance",
     "/hod/leave",
     "/hod/holidays",
+    "/hod/academic-calendar",
     "/payslips",
     "/visitor-passes",
     "/leave/adjustments",
@@ -174,6 +175,7 @@ const EXPECTED: Record<string, string[]> = {
     "/leave/adjustments",
     "/panel/attendance",
     "/panel/holidays",
+    "/panel/academic-calendar",
     "/panel/profile",
     "/payslips",
     "/visitor-passes"
@@ -184,6 +186,7 @@ const EXPECTED: Record<string, string[]> = {
     "/student/timetable",
     "/student/mid-timetable",
     "/student/holidays",
+    "/student/academic-calendar",
     "/student/attendance",
     "/student/results",
     "/student/cea",
