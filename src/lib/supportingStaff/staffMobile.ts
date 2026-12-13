@@ -138,8 +138,19 @@ export async function findStaffLoginByEmployeeId(db: Firestore, employeeId: stri
   try {
     docs = (await db.collectionGroup("supportingStaff").where("employeeId", "in", variants).limit(5).get()).docs;
   } catch (err) {
-    console.warn("[staffMobile] Employee ID lookup for staff failed (is the supportingStaff.employeeId index deployed?)", err);
-    return null;
+    // The cross-college query needs the supportingStaff.employeeId collection-group index. Until it is deployed, ask
+    // each college on its own (a single-college query needs no extra index), so sign-in never depends on a deploy.
+    console.warn("[staffMobile] collection-group Employee ID lookup failed (index not deployed?) - asking each college", err);
+    try {
+      const colleges = await db.collection("colleges").listDocuments();
+      const perCollege = await Promise.all(
+        colleges.map((c) => c.collection("supportingStaff").where("employeeId", "in", variants).limit(5).get()),
+      );
+      docs = perCollege.flatMap((s) => s.docs);
+    } catch (err2) {
+      console.warn("[staffMobile] per-college Employee ID lookup for staff failed", err2);
+      return null;
+    }
   }
   const withLogin = docs.filter((d) => typeof d.get("userUid") === "string" && d.get("userUid"));
   const uids = new Set(withLogin.map((d) => d.get("userUid") as string));

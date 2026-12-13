@@ -1,6 +1,5 @@
 import { subjectAbbreviation } from "@/lib/timetable/subjectAbbreviation";
 import type { Department, DayOfWeek, PeriodTiming, TeachingAssignment, TimetableSlot } from "@/types";
-import { DAY_LABELS } from "@/types";
 import { resolveLogoUrl } from "./logoAsset";
 import { facultySpans } from "./facultySpans";
 import { resolveSignatureRows } from "./signatureAuthority";
@@ -47,6 +46,38 @@ export function romanYear(year: number): string {
 }
 
 const EN_DASH = "–";
+
+export const SHORT_DAY_LABELS: Record<DayOfWeek, string> = {
+  MON: "Mon",
+  TUE: "Tue",
+  WED: "Wed",
+  THU: "Thu",
+  FRI: "Fri",
+  SAT: "Sat",
+};
+
+/** Approximate width in ems so each cell line is sized accurately to the column width without clipping or overflowing. */
+function estimateTextEm(text: string, bold: boolean): number {
+  let em = 0;
+  for (const ch of text) {
+    if (ch === "W" || ch === "M") em += bold ? 0.96 : 0.9;
+    else if (ch === "w" || ch === "m") em += bold ? 0.78 : 0.72;
+    else if (ch >= "A" && ch <= "Z") em += ch === "I" ? 0.32 : bold ? 0.74 : 0.68;
+    else if ("iltfr.,:;-–| ".includes(ch)) em += 0.36;
+    else em += bold ? 0.62 : 0.56;
+  }
+  return Math.max(1, em);
+}
+
+function fitCellTextStyle(text: string, cellWidthMm: number, opts: { maxPt: number; minPt: number; bold: boolean }): string {
+  const em = estimateTextEm(text, opts.bold);
+  const fitPt = (cellWidthMm * 0.92) / (em * 0.3528);
+  if (fitPt >= opts.minPt) {
+    const pt = Math.min(opts.maxPt, fitPt);
+    return `font-size:${pt.toFixed(1)}pt;white-space:nowrap;`;
+  }
+  return `font-size:${opts.minPt.toFixed(1)}pt;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;
+}
 
 export interface FacultyTimetablePdfOptions {
   facultyName: string;
@@ -113,18 +144,18 @@ export function buildFacultyTimetablePdfHtml(opts: FacultyTimetablePdfOptions): 
   // "true" time for a whole column. Each occupied cell prints its OWN clock
   // time instead (resolved from its own slot's course/year), same as the
   // on-screen Teaching Load grid.
-  const headerCells = periods
-    .map((period) => `<th class="cell"><div class="fx"><div class="head-label">Period ${period}</div></div></th>`)
-    .join("");
+  const DAY_MM = 14;
+  const PAGE_CONTENT_MM = 198;
+  const periodMm = periods.length > 0 ? (PAGE_CONTENT_MM - DAY_MM) / periods.length : 20;
+  const singleCellWidthMm = Math.max(8, periodMm - 1.6);
 
-  const DAY_MM = 24;
-  const periodMm = periods.length > 0 ? (190 - DAY_MM) / periods.length : 20;
-  // A code sized to its cell's actual width (merged cells get the combined
-  // width of every period they span) so "NSS/SPORTS" fits on one line
-  // instead of wrapping mid-word - same formula sectionTimetablePdf.ts uses.
-  const UPPERCASE_EM_MM = 0.65 * 0.3528;
-  const codeFontSize = (code: string, widthMm: number) =>
-    Math.max(6, Math.min(8, (widthMm * 0.92) / (Math.max(1, code.length) * UPPERCASE_EM_MM)));
+  const headerCells = periods
+    .map((period) => {
+      const label = `Period ${period}`;
+      const headStyle = fitCellTextStyle(label, singleCellWidthMm, { maxPt: 8.5, minPt: 6, bold: true });
+      return `<th class="cell"><div class="fx"><div class="head-label" style="${headStyle}">${label}</div></div></th>`;
+    })
+    .join("");
 
   const bodyRows = days.map((day) => {
     // Cells merged in the class timetable editor (a lab spanning several
@@ -140,6 +171,7 @@ export function buildFacultyTimetablePdfHtml(opts: FacultyTimetablePdfOptions): 
     const cells = periods.map((period, pi) => {
       if (skipped.has(pi)) return "";
       const span = spans.get(pi) ?? 1;
+      const cellWidthMm = Math.max(8, periodMm * span - 1.6);
       const cellSlots = slots.filter((s) => s.day === day && s.periodNumber === period);
       if (cellSlots.length === 0) {
         return `<td class="cell"><div class="fx"><span class="empty-dash">${EN_DASH}</span></div></td>`;
@@ -154,19 +186,22 @@ export function buildFacultyTimetablePdfHtml(opts: FacultyTimetablePdfOptions): 
         const sub = slot.substituteFacultyName ? `Sub: ${slot.substituteFacultyName}` : extra.substituteForName ? `For: ${extra.substituteForName}` : null;
         const time = periodTimeFor(slot.courseId, slot.year, period);
         const lastTime = span > 1 ? periodTimeFor(slot.courseId, slot.year, periods[pi + span - 1]) : undefined;
-        const timeLine = time ? `<div class="slot-time">${escapeHtml(formatTime12h(time.startTime))}&ndash;${escapeHtml(formatTime12h((lastTime ?? time).endTime))}</div>` : "";
-        const codePt = codeFontSize(classCode, periodMm * span);
+        const timeText = time ? `${formatTime12h(time.startTime)}${EN_DASH}${formatTime12h((lastTime ?? time).endTime)}` : "";
+        const timeStyle = timeText ? fitCellTextStyle(timeText, cellWidthMm, { maxPt: 6.5, minPt: 4.8, bold: true }) : "";
+        const timeLine = timeText ? `<div class="slot-time" style="${timeStyle}">${escapeHtml(timeText)}</div>` : "";
+        const classStyle = fitCellTextStyle(classCode, cellWidthMm, { maxPt: 7.5, minPt: 4.8, bold: true });
+        const acrStyle = subAcr ? fitCellTextStyle(subAcr, cellWidthMm, { maxPt: 7.5, minPt: 4.8, bold: true }) : "";
         return `<div class="slot"${i > 0 ? ' style="border-top:1px dashed #999;margin-top:3px;padding-top:3px;"' : ""}>
           ${timeLine}
-          <div class="slot-code" style="font-size:${codePt.toFixed(1)}pt;white-space:nowrap;">${escapeHtml(classCode)}</div>
-          ${subAcr ? `<div class="slot-code" style="font-size:${codePt.toFixed(1)}pt;white-space:nowrap;">${escapeHtml(subAcr)}</div>` : ""}
+          <div class="slot-code" style="${classStyle}">${escapeHtml(classCode)}</div>
+          ${subAcr ? `<div class="slot-code" style="${acrStyle}">${escapeHtml(subAcr)}</div>` : ""}
           ${room ? `<div class="slot-note">${escapeHtml(room)}</div>` : ""}
           ${sub ? `<div class="slot-note">${escapeHtml(sub)}</div>` : ""}
         </div>`;
       }).join("");
       return `<td class="cell"${span > 1 ? ` colspan="${span}"` : ""}><div class="fx">${inner}</div></td>`;
     }).join("");
-    return `<tr><th class="cell day-cell"><div class="fx fx-left">${escapeHtml(DAY_LABELS[day] ?? day)}</div></th>${cells}</tr>`;
+    return `<tr><th class="cell day-cell"><div class="fx">${escapeHtml(SHORT_DAY_LABELS[day] ?? day)}</div></th>${cells}</tr>`;
   }).join("");
 
   const gridHtml = `
@@ -222,24 +257,24 @@ export function buildFacultyTimetablePdfHtml(opts: FacultyTimetablePdfOptions): 
     .faculty-line { text-align: center; font-size: 11pt; font-weight: 700; margin: 16px 0 4px; }
 
     table.grid, table.allocation { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border-top: 1px solid #555; border-left: 1px solid #555; margin-top: 8px; }
-    .cell { border-right: 1px solid #555; border-bottom: 1px solid #555; padding: 0; text-align: center; vertical-align: middle; line-height: 1.2; overflow-wrap: anywhere; }
-    .fx { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-height: 30px; padding: 2px 3px; }
+    .cell { border-right: 1px solid #555; border-bottom: 1px solid #555; padding: 0; text-align: center; vertical-align: middle; line-height: 1.2; overflow: hidden; overflow-wrap: anywhere; }
+    .fx { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-width: 0; min-height: 30px; padding: 2px 2px; overflow: hidden; }
     .fx-left { align-items: flex-start; text-align: left; padding: 2px 6px; }
     th.cell { font-weight: 700; font-size: 8.5pt; background: #fff; }
     th.cell > .fx { min-height: 30px; }
     .head-label { font-size: 8.5pt; font-weight: 700; }
 
-    /* Same width the period columns are worked out from (DAY_MM), wide enough for "Wednesday" on one line. */
-    .col-day { width: 24mm; }
+    /* Short weekday names ("Mon", "Tue", ...) fit cleanly in DAY_MM, giving period columns extra width. */
+    .col-day { width: ${DAY_MM}mm; }
     th.day-cell { font-weight: 700; font-size: 8.5pt; white-space: nowrap; overflow-wrap: normal; }
-    th.day-cell > .fx { min-height: 36px; padding: 2px 3px 2px 5px; }
+    th.day-cell > .fx { min-height: 36px; padding: 2px 3px; }
 
     .empty-dash { color: #999; font-weight: 700; font-size: 10pt; }
-    .slot { text-align: center; }
-    .slot-time { font-size: 6.5pt; font-weight: 600; color: #333; white-space: nowrap; line-height: 1.2; }
+    .slot { width: 100%; min-width: 0; text-align: center; }
+    .slot-time { font-size: 6.5pt; font-weight: 600; color: #333; line-height: 1.2; }
     .slot-class { font-size: 6.5pt; font-weight: 700; text-transform: uppercase; color: #333; overflow-wrap: anywhere; line-height: 1.2; }
-    .slot-code { font-size: 8pt; font-weight: 800; margin-top: 1px; overflow-wrap: anywhere; line-height: 1.2; }
-    .slot-note { font-size: 6.5pt; color: #333; margin-top: 1px; overflow-wrap: anywhere; line-height: 1.2; }
+    .slot-code { font-size: 7.5pt; font-weight: 700; margin-top: 1px; overflow-wrap: anywhere; line-height: 1.2; }
+    .slot-note { font-size: 6pt; color: #333; margin-top: 1px; overflow-wrap: anywhere; word-break: break-word; line-height: 1.2; }
 
     table.allocation { border: 0; }
     table.workload { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 10px; font-size: 9pt; }

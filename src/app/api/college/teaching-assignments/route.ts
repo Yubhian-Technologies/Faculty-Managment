@@ -359,6 +359,14 @@ export async function GET(request: Request) {
         assignments.push({ id: d.id, ...d.data(), accessLevel: "primary" } as TeachingAssignment & { id: string; accessLevel: "primary" | "secondary" });
       }
     }
+    const colorByAssignment = new Map<string, string>();
+    const colorBySectionSubject = new Map<string, string>();
+    for (const a of assignments) {
+      if (a.cellColor) {
+        colorByAssignment.set(a.id, a.cellColor);
+        if (a.sectionId && a.subjectId) colorBySectionSubject.set(`${a.sectionId}_${a.subjectId}`, a.cellColor);
+      }
+    }
     if (requestedSemester != null) {
       assignments = assignments.filter((a) => matchesCurrentSemester(a.timetableSemester, requestedSemester));
     }
@@ -425,7 +433,17 @@ export async function GET(request: Request) {
     const semesterStatus = assignmentSemesterClassifier(db, session.collegeId);
     const ended = await Promise.all(assignments.map(async (a) => (await semesterStatus(a)) === "ENDED" && !a.isPast));
     assignments = assignments.map((a, i) => ({ ...a, subjectType: a.subjectId ? subjectTypeById.get(a.subjectId) : undefined, ...(ended[i] ? { semesterEnded: true } : {}) })) as typeof assignments;
-    timetableSlots = timetableSlots.map((s) => ({ ...s, subjectType: s.subjectId ? subjectTypeById.get(s.subjectId) : undefined }));
+    timetableSlots = timetableSlots.map((s) => {
+      const cellColor =
+        s.cellColor ??
+        colorByAssignment.get(s.assignmentId) ??
+        (s.sectionId && s.subjectId ? colorBySectionSubject.get(`${s.sectionId}_${s.subjectId}`) : undefined);
+      return {
+        ...s,
+        ...(cellColor ? { cellColor } : {}),
+        subjectType: s.subjectId ? subjectTypeById.get(s.subjectId) : undefined,
+      };
+    });
 
     // The faculty's own elective group periods (their batches only) - an extra key; `assignments` / `timetableSlots`
     // are untouched, so teaching load never counts them. Only for periods of a semester still running.
