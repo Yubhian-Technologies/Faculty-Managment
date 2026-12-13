@@ -152,7 +152,8 @@ export async function GET(request: Request) {
     const substitutions = await getActiveSubstitutionsForDates(
       db,
       session.collegeId,
-      currentWeekDateKeys(weekParam ?? undefined)
+      currentWeekDateKeys(weekParam ?? undefined),
+      { sectionIds: Array.from(new Set(rawSlots.map((s) => s.sectionId).filter(Boolean))) }
     );
     const substitutionBySlotId = new Map(substitutions.map((s) => [s.timetableSlotId, s]));
     const slots = rawSlots.map((s) => {
