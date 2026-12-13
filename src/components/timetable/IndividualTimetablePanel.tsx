@@ -92,6 +92,8 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
       .filter((f) => !filters || !designation || String(f.designation ?? "").trim() === designation)
       .filter((f) => !q || `${facultyDisplayName(f)} ${f.employeeId ?? ""}`.toLowerCase().includes(q))
       .sort((a, b) => facultyDisplayName(a).localeCompare(facultyDisplayName(b)));
+    // By name, except that a department the HOD / Principal arranged (Arrange Order on Staff Profiles) shows in that order.
+    return arrangeByDepartmentOrder(byName, (f) => ({ department: f.department, rank: (f as { orderRank?: unknown }).orderRank }));
   }, [active, query, filters, department, designation]);
 
   async function loadShared(): Promise<SharedData> {
@@ -103,8 +105,6 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
     return {
       courses: coursesRes.ok ? ((await coursesRes.json()) as { courses?: Course[] }).courses ?? [] : [],
       departments: deptsRes.ok ? ((await deptsRes.json()) as { departments?: Department[] }).departments ?? [] : [],
-    // By name, except that a department the HOD / Principal arranged (Arrange Order on Staff Profiles) shows in that order.
-    return arrangeByDepartmentOrder(byName, (f) => ({ department: f.department, rank: (f as { orderRank?: unknown }).orderRank }));
       allTimings: allTimingsRes.ok ? ((await allTimingsRes.json()) as { timings?: CourseYearTiming[] }).timings ?? [] : [],
     };
   }
