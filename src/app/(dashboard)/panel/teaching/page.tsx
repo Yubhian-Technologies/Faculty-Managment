@@ -61,7 +61,6 @@ export default function TeachingLoadPage() {
   const [weekStart, setWeekStart] = useState<Date>(() => currentWeekDates()[0]);
   const [currentTab, setCurrentTab] = useState<"weekly" | "semester">("weekly");
   const weekDates = useMemo(() => currentWeekDates(weekStart), [weekStart]);
-  const [currentTab, setCurrentTab] = useState<"weekly" | "semester">("weekly");
 
   useEffect(() => {
     void (async () => {
