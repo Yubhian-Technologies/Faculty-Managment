@@ -215,6 +215,29 @@ export async function tallyReadyFrom(db: Firestore, collegeId: string): Promise<
   return value;
 }
 
+// A range that starts BEFORE readyFrom (the student dashboard asks for the whole academic year, which begins months
+// before the first backfilled day) can still be answered from the tally when no class session exists before readyFrom:
+// those earlier days then hold nothing, so starting at readyFrom gives the same figures. Checked with one cheap read
+// per college (any session dated before readyFrom), cached; if one exists, or the check fails, the caller scans as before.
+const earlierCache = new Map<string, { at: number; none: boolean }>();
+async function noSessionsBefore(db: Firestore, collegeId: string, readyFrom: string): Promise<boolean> {
+  const key = `${collegeId}|${readyFrom}`;
+  const hit = earlierCache.get(key);
+  if (hit && Date.now() - hit.at < READY_TTL_MS * 2) return hit.none;
+  const snap = await db.collection("colleges").doc(collegeId).collection("studentAttendance").where("date", "<", readyFrom).limit(1).get();
+  const none = snap.empty;
+  earlierCache.set(key, { at: Date.now(), none });
+  return none;
+}
+
+/** The date a tally read may start from for a range that starts at `from`, or null when the tally can't answer it. */
+export async function tallyStartFor(db: Firestore, collegeId: string, from: string): Promise<string | null> {
+  const readyFrom = await tallyReadyFrom(db, collegeId);
+  if (!readyFrom) return null;
+  if (from >= readyFrom) return from;
+  return (await noSessionsBefore(db, collegeId, readyFrom)) ? readyFrom : null;
+}
+
 export async function setTallyReadyFrom(db: Firestore, collegeId: string, date: string): Promise<void> {
   await db.collection("colleges").doc(collegeId).collection("settings").doc("attendanceTally").set({ readyFrom: date }, { merge: true });
   readyCache.delete(collegeId);
