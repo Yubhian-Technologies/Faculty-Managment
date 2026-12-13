@@ -22,8 +22,9 @@ import { cn, formatDate } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { LEVEL_LABELS, ROLE_LABELS, ROLE_LEVEL, type UserRole } from "@/types/core";
 import type { OutgoingHolderAction, RoleSeat, RoleSeatHistoryEntry } from "@/types/roleSeats";
+import { arrangeByDepartmentOrder } from "@/lib/faculty/listOrder";
 
-interface Person { uid: string; name: string; email: string; role: string; storedRole?: string; department: string; facultyExited?: boolean }
+interface Person { uid: string; name: string; email: string; role: string; storedRole?: string; department: string; facultyExited?: boolean; orderRank?: number }
 interface Dept { id: string; name: string; parentDepartmentId?: string }
 
 // Role Assignments: who sits in each seat (Principal, a department's HOD, Vice
@@ -331,9 +332,11 @@ function AssignDialog({
       : eligible;
     const scoped = inDepartment.length > 0 ? inDepartment : eligible;
 
-    return scoped
-      .filter((p) => !q || p.name.toLowerCase().includes(q) || p.email.toLowerCase().includes(q))
-      .slice(0, 100);
+    // By name, except that a department the HOD / Principal arranged (Arrange Order on Staff Profiles) lists its people in that order.
+    return arrangeByDepartmentOrder(
+      scoped.filter((p) => !q || p.name.toLowerCase().includes(q) || p.email.toLowerCase().includes(q)),
+      (p) => ({ department: p.department, rank: p.orderRank }),
+    ).slice(0, 100);
   }, [people, search, seat, departmentNames]);
 
   if (!seat) return null;

@@ -623,7 +623,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
                           </span>
                         )}
                       </span>
-                      {l.uncovered > 0 ? <Tag tone="crit">{l.uncovered} without substitute</Tag> : l.isHod ? <Tag tone="warn">HOD</Tag> : <Tag tone="good">Covered</Tag>}
+                      {l.uncovered > 0 ? <Tag tone="crit">{l.uncovered} without substitute</Tag> : l.isHod ? <Tag tone="warn">HOD</Tag> : <Tag tone="good">Completed</Tag>}
                     </li>
                   ))}
                 </ul>

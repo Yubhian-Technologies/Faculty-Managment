@@ -6,6 +6,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { editableDepartmentNames, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { getInChunks } from "@/lib/firestore/inQuery";
 import { loadHodStudentScope } from "@/lib/mentoring/access";
 import { resolveSelfMentor } from "@/lib/mentoring/selfMentor";
@@ -104,7 +105,7 @@ export async function GET(request: Request) {
 
     // Office-Only Faculty don't mentor (lib/faculty/officeOnly.ts) - left out of the picker.
     const officeOnly = await officeOnlySetOrNone(db, session.collegeId);
-    const mentors: MentorOption[] = [...byUid.values()]
+    const listed: MentorOption[] = [...byUid.values()]
       .filter((m) => m.uid === session.uid || !officeOnly.uids.has(m.uid))
       .map((m) => ({
         ...m,
@@ -114,6 +115,8 @@ export async function GET(request: Request) {
         ...(otherDepartment.has(m.uid) ? { otherDepartment: true } : {}),
       }))
       .sort((a, b) => Number(b.teaches ?? false) - Number(a.teaches ?? false) || a.name.localeCompare(b.name));
+    // Teachers of the class stay first; inside each group a department's people follow its arranged order (Arrange Order on Staff Profiles).
+    const mentors = await arrangeFacultyRows(db, session.collegeId, listed, (m) => ({ department: m.department, facultyId: facultyIdByUid.get(m.uid), group: !!m.teaches }));
     return NextResponse.json({ mentors });
   } catch (err) {
     return mentoringErrorResponse(err, "[college/counselling/counsellors GET]");

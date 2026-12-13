@@ -14,6 +14,7 @@ import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { displayNameFor, readDisplayNameSettings } from "@/lib/faculty/displayNameSettings";
 import { currentWeekDates, formatDMY } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
+import { arrangeByDepartmentOrder } from "@/lib/faculty/listOrder";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { renderHtmlToPdf, renderHtmlToPdfBlob, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { buildFacultyTimetablePdfHtml } from "@/lib/timetable/facultyTimetablePdf";
@@ -86,11 +87,13 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return active
+    const byName = active
       .filter((f) => !filters || !department || String(f.department ?? "").trim() === department)
       .filter((f) => !filters || !designation || String(f.designation ?? "").trim() === designation)
       .filter((f) => !q || `${facultyDisplayName(f)} ${f.employeeId ?? ""}`.toLowerCase().includes(q))
       .sort((a, b) => facultyDisplayName(a).localeCompare(facultyDisplayName(b)));
+    // By name, except that a department the HOD / Principal arranged (Arrange Order on Staff Profiles) shows in that order.
+    return arrangeByDepartmentOrder(byName, (f) => ({ department: f.department, rank: (f as { orderRank?: unknown }).orderRank }));
   }, [active, query, filters, department, designation]);
 
   async function loadShared(): Promise<SharedData> {

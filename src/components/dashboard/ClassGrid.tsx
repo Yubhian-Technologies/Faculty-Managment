@@ -4,7 +4,7 @@ import { cellFacultyLabel, cellPartLabel } from "@/lib/dashboard/hodDashboard";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import type { ClassCell } from "@/lib/dashboard/hodDashboard";
-import { acronym, hhmm12, Legend, SHORT } from "@/components/dashboard/DashboardParts";
+import { acronym, Legend, SHORT } from "@/components/dashboard/DashboardParts";
 
 // Today's class grid (sections x periods) shared by the HOD dashboard and the Principal / VP dashboard: posted cells
 // show present / marked (click for the absentees), running / not posted / later today / substitute are coloured, a
@@ -95,10 +95,9 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
                   const counted = c.status === "POSTED" && !!c.total;
                   const low = counted && (c.present ?? 0) / c.total! < SHORT / 100;
                   const key = `${s.id}|${p}`;
-                  const title = `${s.label} · P${p}${c.start ? ` (${hhmm12(c.start)})` : ""} · ${c.subject} · ${cellFacultyLabel(c)} · ${covered ? "Substitute / adjusted · " : ""}${counted ? `${c.present} present of ${c.total} · ${c.total! - c.present!} absent` : look.label}${c.parts ? `\n${c.parts.map(cellPartLabel).join("\n")}` : ""}`;
                   if (counted) {
                     return (
-                      <td key={p} title={title} className="p-0">
+                      <td key={p} className="p-0">
                         <button type="button" onClick={() => setPicked(picked === key ? null : key)}
                           className={cn("w-full rounded-md px-1 text-center font-semibold tabular-nums", roomy ? "h-9 min-w-16 text-xs" : "h-7 min-w-12 text-[11px]",
                             low ? "bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-300" : "bg-emerald-500 text-white",
@@ -109,7 +108,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
                     );
                   }
                   return (
-                    <td key={p} title={title}
+                    <td key={p}
                       className={cn("rounded-md text-center font-semibold", roomy ? "h-9 min-w-16" : "h-7 min-w-12", covered ? "bg-amber-400 text-amber-950" : look.cls)}>
                       {covered ? "⇄" : look.mark}
                     </td>
@@ -125,7 +124,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
               {data.periods.map((p) => {
                 const cs = inDept.map((sec) => data.cells[`${sec.id}|${p}`]).filter((c) => c?.status === "POSTED" && c.total);
                 const pr = cs.reduce((n, c) => n + (c!.present ?? 0), 0), tot = cs.reduce((n, c) => n + (c!.total ?? 0), 0);
-                return <td key={p} className="pt-1 text-center text-[11px] font-semibold tabular-nums text-foreground/80" title={tot ? `${cs.length} section${cs.length === 1 ? "" : "s"} posted` : "Nothing posted yet"}>{tot ? `${pr}/${tot}` : "–"}</td>;
+                return <td key={p} className="pt-1 text-center text-[11px] font-semibold tabular-nums text-foreground/80">{tot ? `${pr}/${tot}` : "–"}</td>;
               })}
             </tr>
           </tfoot>

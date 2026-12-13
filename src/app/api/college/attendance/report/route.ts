@@ -4,6 +4,7 @@ import { checkInHowOf, type CheckInHow } from "@/lib/attendance/checkInHow";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
@@ -421,7 +422,9 @@ export async function GET(request: Request) {
     }
 
     roster.sort((a, b) => a.name.localeCompare(b.name));
-    return NextResponse.json({ date: docSuffix, roster });
+    // The department's arranged faculty order (Arrange Order on the HOD / Principal Staff Profiles page).
+    const arrangedRoster = await arrangeFacultyRows(db, session.collegeId, roster, (r) => ({ department: r.department, facultyId: uidToFacultyMemberId.get(r.uid) }));
+    return NextResponse.json({ date: docSuffix, roster: arrangedRoster });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareDefaultFacultyOrder, internalExperienceYears, seatRank } from "./listOrder";
+import { compareDefaultFacultyOrder, internalExperienceYears, seatRank, arrangeByDepartmentOrder } from "./listOrder";
 
 // Today is fixed by the dates below being far from it: a joining date earlier = more internal experience.
 const person = (legalName: string, joiningDate: string | undefined, seatRoleCodes?: string[], extra: Record<string, unknown> = {}) => ({
@@ -82,5 +82,47 @@ describe("compareDefaultFacultyOrder", () => {
     const once = order(rows);
     expect(JSON.stringify(rows)).toBe(copy);
     expect(order(rows.slice().reverse())).toEqual(once);
+  });
+});
+
+describe("arrangeByDepartmentOrder (every other faculty list)", () => {
+  type P = { n: string; department?: string; orderRank?: number };
+  const p = (n: string, department: string | undefined, orderRank?: number): P => ({ n, department, orderRank });
+  const run = (rows: P[]) => arrangeByDepartmentOrder(rows, (r) => ({ department: r.department, rank: r.orderRank })).map((r) => r.n);
+
+  it("changes nothing while no department has an arrangement", () => {
+    const rows = [p("zed", "ECE"), p("amy", "CSE"), p("bob", "CSE")];
+    expect(run(rows)).toEqual(["zed", "amy", "bob"]);
+  });
+
+  it("puts an arranged department's people in the arranged order, with unnamed people after the named ones", () => {
+    const rows = [p("amy", "CSE", 2), p("bob", "CSE", 0), p("cat", "CSE", 3), p("dan", "CSE", 1)];
+    expect(run(rows)).toEqual(["bob", "dan", "amy", "cat"]);
+    // rank 3 = "not named" for a 3-person order: ties keep the list's own (name) order
+    expect(run([p("zed", "CSE", 1), p("amy", "CSE", 1), p("first", "CSE", 0)])).toEqual(["first", "zed", "amy"]);
+  });
+
+  it("reads department by department once one is arranged; other departments keep their own order", () => {
+    const rows = [p("e2", "ECE"), p("c-b", "CSE", 1), p("e1", "ECE"), p("c-a", "CSE", 0), p("none", undefined)];
+    expect(run(rows)).toEqual(["c-a", "c-b", "e2", "e1", "none"]);
+  });
+
+  it("is stable, never mutates its input, and a row with no rank in an arranged department goes last", () => {
+    const rows = [p("x", "CSE"), p("a", "CSE", 0)];
+    const copy = JSON.stringify(rows);
+    expect(run(rows)).toEqual(["a", "x"]);
+    expect(JSON.stringify(rows)).toBe(copy);
+    expect(run(rows)).toEqual(run(rows));
+  });
+});
+
+describe("arrangeByDepartmentOrder with groups (lists that keep their own priority)", () => {
+  type P = { n: string; department: string; orderRank?: number; first: boolean };
+  const p = (n: string, first: boolean, orderRank?: number): P => ({ n, department: "CSE", orderRank, first });
+  it("never lets people of different groups trade places - the arrangement applies inside each group", () => {
+    // "teaches this subject" people first, then the rest; the arranged order is c, a, b, d
+    const rows = [p("a", true, 1), p("d", true, 3), p("b", false, 2), p("c", false, 0)];
+    const out = arrangeByDepartmentOrder(rows, (r) => ({ department: r.department, rank: r.orderRank, group: r.first })).map((r) => r.n);
+    expect(out).toEqual(["a", "d", "c", "b"]);
   });
 });
