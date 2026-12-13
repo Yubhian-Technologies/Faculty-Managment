@@ -1,6 +1,7 @@
 import { mapLimit } from "@/lib/firestore/sharedReads";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
+import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
 import { getFacultyPeriodsForDate, type FacultyPeriodOnDate, type TimingCache } from "@/lib/timetable/currentPeriod";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
 import { partCovers } from "@/lib/leave/leaveDayParts";
@@ -117,9 +118,13 @@ export async function missedPeriods(
   const college = db.collection("colleges").doc(collegeId);
   const cache: TimingCache = new Map();
   const permDocs = (await college.collection("permissionRequests").where("uid", "==", who.uid).get()).docs;
+  const dates = lateMarkDates(today, days);
+  // The college's approved leaves are loaded ONCE for the whole window (each day below would otherwise reload them: 30 days
+  // meant 30 reads of every approved leave of the college); the days that follow find them cached.
+  await getActiveSubstitutionsForDates(db, collegeId, dates, { substituteFacultyId: who.facultyMemberId }).catch(() => []);
   // The days are looked at several at a time (they don't depend on each other) - one after another, 30 days of
   // timetable / leave / check-in / session reads took ~10 s. The list keeps the days' order.
-  const perDay = await mapLimit(lateMarkDates(today, days), 6, async (date): Promise<MissedPeriod[]> => {
+  const perDay = await mapLimit(dates, 6, async (date): Promise<MissedPeriod[]> => {
     const periods = (await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, date, cache, { semesterOnDate: date !== today, now }))
       .filter((p) => !p.unavailableReason && (date !== today || nowMinutes >= toMin(p.closeTime)));
     if (periods.length === 0) return [];

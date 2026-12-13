@@ -1,5 +1,5 @@
 import { bfSubjectRows, loadStudentBroughtForward, type BfRange } from "./broughtForward";
-import { readStudentTally, tallyMode, tallyReadyFrom } from "./dayTally";
+import { readStudentTally, tallyMode, tallyStartFor } from "./dayTally";
 import type { Firestore } from "firebase-admin/firestore";
 import type { StudentAttendanceSession } from "@/types";
 import { indexSessions, isOnDutyMark, tallyStudentBySubject, type HeldAttend } from "./counting";
@@ -102,9 +102,9 @@ export async function computeStudentAttendanceHistory(
   const mode = tallyMode();
   if (mode !== "off" && range.from && range.to && !range.year && !range.month) {
     try {
-      const readyFrom = await tallyReadyFrom(db, collegeId);
-      if (readyFrom && range.from >= readyFrom) {
-        const rows = await readStudentTally(db, collegeId, studentId, range.from, range.to);
+      const tallyFrom = await tallyStartFor(db, collegeId, range.from);
+      if (tallyFrom) {
+        const rows = await readStudentTally(db, collegeId, studentId, tallyFrom, range.to);
         if (mode === "on") {
           return assemble(db, collegeId, rows.map((r) => ({ subjectId: r.subjectId, subjectName: r.subjectName, subjectCode: r.subjectCode, held: r.held, attended: r.attended })), await bfFor(db, collegeId, studentId, asked));
         }

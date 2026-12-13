@@ -153,6 +153,8 @@ function HodStudentsContent() {
   const orderedIds = useRef<string[]>([]);
   const rowCache = useRef(new Map<string, StudentRow>());
   const pageSizeRef = useRef(restored.pageSize);
+  // Set after the page changes a student / section, so the next list read skips the short server-side roster cache.
+  const freshNext = useRef(false);
   // The page the first load of a restored list opens on; every later load
   // starts from page 1 again. Cleared once a load has succeeded (not when it
   // starts), so a repeated effect run still asks for the same page.
@@ -329,6 +331,7 @@ function HodStudentsContent() {
       params.set("page", String(targetPage));
       params.set("pageSize", String(targetSize));
       if (applied?.search) params.set("search", applied.search);
+      if (freshNext.current) { params.set("fresh", "1"); freshNext.current = false; }
       const res = await fetch(`/api/college/students?${params.toString()}`);
       const json = await res.json() as { students?: StudentRow[]; total?: number; unassignedTotal?: number; orderedIds?: string[]; page?: number; error?: string; mentorOptions?: MentorOptions };
       if (seq !== requestSeq.current) return; // a newer search/filter/refresh superseded this one
@@ -454,6 +457,7 @@ function HodStudentsContent() {
   // After a change to a student/section: fetch the current page again (the
   // order, the total and the section counts may all have moved).
   async function reload() {
+    freshNext.current = true;
     await Promise.all([
       hasLoaded ? executeLoad(page, pageSizeRef.current) : Promise.resolve(),
       loadSections(),
