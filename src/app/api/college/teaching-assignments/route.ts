@@ -245,7 +245,18 @@ export async function GET(request: Request) {
       // Only ever the week actually being viewed (weekParam, defaulting to
       // this week) - a substitution dated for a different week simply isn't
       // in this set, so it never shows up under the wrong day.
-      const substitutions = upcomingOnly ? [] : await getActiveSubstitutionsForDates(db, session.collegeId, currentWeekDateKeys(weekParam ?? undefined));
+      // Only what this view uses: periods in the sections of the faculty's own slots (marked "covered by someone"), and
+      // the periods they cover for others (wherever those are) - not every section with a leave in force.
+      const weekKeys = currentWeekDateKeys(weekParam ?? undefined);
+      const substitutions = upcomingOnly ? [] : await (async () => {
+        const [inOwnSections, coveredByMe] = await Promise.all([
+          getActiveSubstitutionsForDates(db, session.collegeId, weekKeys, { sectionIds: Array.from(new Set(ownSlots.map((s) => s.sectionId).filter(Boolean))) }),
+          getActiveSubstitutionsForDates(db, session.collegeId, weekKeys, { substituteFacultyId: facultyId }),
+        ]);
+        const merged = new Map(inOwnSections.map((s) => [s.timetableSlotId, s]));
+        for (const s of coveredByMe) if (!merged.has(s.timetableSlotId)) merged.set(s.timetableSlotId, s);
+        return [...merged.values()];
+      })();
       const substitutionBySlotId = new Map(substitutions.map((s) => [s.timetableSlotId, s]));
       timetableSlots = ownSlots.map((s) => {
         const sub = substitutionBySlotId.get(s.id);

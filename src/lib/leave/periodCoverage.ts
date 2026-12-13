@@ -630,7 +630,7 @@ const substitutionCache = new Map<string, { at: number; value: Promise<DateSubst
 export function invalidateSubstitutionCache(collegeId?: string): void {
   if (!collegeId) { substitutionCache.clear(); activeRawCache.clear(); return; }
   for (const key of substitutionCache.keys()) if (key.startsWith(`${collegeId}|`)) substitutionCache.delete(key);
-  for (const key of activeRawCache.keys()) if (key.startsWith(`${collegeId}|`)) activeRawCache.delete(key);
+  activeRawCache.delete(collegeId);
 }
 
 export async function getActiveSubstitutionsForDates(
@@ -639,16 +639,17 @@ export async function getActiveSubstitutionsForDates(
   dateISOs: string[],
   // `sectionIds`: only these sections' substitutions are resolved (a student's own timetable needs its section's and
   // nobody else's), so the slot read below covers those sections instead of every section with a leave in force.
-  opts: { fresh?: boolean; sectionIds?: string[] } = {}
+  // `substituteFacultyId`: only the periods this faculty member covers (what a faculty member's own day needs).
+  opts: { fresh?: boolean; sectionIds?: string[]; substituteFacultyId?: string } = {}
 ): Promise<DateSubstitution[]> {
   const only = opts.sectionIds ? Array.from(new Set(opts.sectionIds)).sort() : null;
-  const key = `${collegeId}|${[...dateISOs].sort().join(",")}${only ? `|${only.join(",")}` : ""}`;
+  const key = `${collegeId}|${[...dateISOs].sort().join(",")}${only ? `|${only.join(",")}` : ""}${opts.substituteFacultyId ? `|sub:${opts.substituteFacultyId}` : ""}`;
   const now = Date.now();
   if (!opts.fresh) {
     const hit = substitutionCache.get(key);
     if (hit && now - hit.at < SUBSTITUTION_CACHE_TTL_MS) return hit.value;
   }
-  const value = loadActiveSubstitutions(db, collegeId, dateISOs, { fresh: opts.fresh, sectionIds: only });
+  const value = loadActiveSubstitutions(db, collegeId, dateISOs, { fresh: opts.fresh, sectionIds: only, substituteFacultyId: opts.substituteFacultyId });
   if (substitutionCache.size >= SUBSTITUTION_CACHE_MAX) {
     for (const [k, v] of substitutionCache) if (now - v.at >= SUBSTITUTION_CACHE_TTL_MS) substitutionCache.delete(k);
     if (substitutionCache.size >= SUBSTITUTION_CACHE_MAX) substitutionCache.clear();
@@ -695,29 +696,39 @@ async function loadApprovedLeaves(collegeRef: FirebaseFirestore.DocumentReferenc
 
 type ActiveSubstitution = { req: { uid: string; employeeName: string }; sub: PeriodSubstitution };
 
-// The leaves / adjustments in force for these dates are the same for every section, so one cached copy serves every
-// caller (a student of any section, a faculty member, the sweep); only the slot read after it is per section.
-const activeRawCache = new Map<string, { at: number; value: Promise<ActiveSubstitution[]> }>();
+// The leaves / adjustments in force are the same for every section and every viewer, so ONE pool per college serves
+// every caller: all substitution entries dated from POOL_LOOKBACK_DAYS ago onward (a week's timetable, or a faculty
+// member's Late Marking days, look back a few days). Callers filter it by date in memory - asking day by day used to
+// re-read every approved leave of the college once per day.
+const POOL_LOOKBACK_DAYS = 10;
+const activeRawCache = new Map<string, { at: number; start: string; value: Promise<ActiveSubstitution[]> }>();
 
-function loadActiveRawCached(db: Firestore, collegeId: string, dateISOs: string[], fresh?: boolean): Promise<ActiveSubstitution[]> {
-  const key = `${collegeId}|${[...dateISOs].sort().join(",")}`;
-  const now = Date.now();
-  if (!fresh) {
-    const hit = activeRawCache.get(key);
-    if (hit && now - hit.at < SUBSTITUTION_CACHE_TTL_MS) return hit.value;
-  }
-  const value = loadActiveRaw(db, collegeId, dateISOs);
-  if (activeRawCache.size >= 50) activeRawCache.clear();
-  activeRawCache.set(key, { at: now, value });
-  value.catch(() => { if (activeRawCache.get(key)?.value === value) activeRawCache.delete(key); });
-  return value;
+function istDaysAgo(days: number): string {
+  const d = new Date(Date.now() + 330 * 60_000 - days * 86_400_000);
+  return d.toISOString().slice(0, 10);
 }
 
-async function loadActiveRaw(db: Firestore, collegeId: string, dateISOs: string[]): Promise<ActiveSubstitution[]> {
+async function loadActiveRawCached(db: Firestore, collegeId: string, dateISOs: string[], fresh?: boolean): Promise<ActiveSubstitution[]> {
+  if (dateISOs.length === 0) return [];
+  const wantedStart = [...dateISOs].sort()[0] < istDaysAgo(POOL_LOOKBACK_DAYS) ? [...dateISOs].sort()[0] : istDaysAgo(POOL_LOOKBACK_DAYS);
+  const now = Date.now();
+  const hit = activeRawCache.get(collegeId);
+  let pool: Promise<ActiveSubstitution[]>;
+  if (!fresh && hit && now - hit.at < SUBSTITUTION_CACHE_TTL_MS && hit.start <= wantedStart) {
+    pool = hit.value;
+  } else {
+    pool = loadActiveRaw(db, collegeId, wantedStart);
+    activeRawCache.set(collegeId, { at: now, start: wantedStart, value: pool });
+    pool.catch(() => { if (activeRawCache.get(collegeId)?.value === pool) activeRawCache.delete(collegeId); });
+  }
   const dateSet = new Set(dateISOs);
+  return (await pool).filter((a) => dateSet.has(a.sub.date));
+}
+
+async function loadActiveRaw(db: Firestore, collegeId: string, startISO: string): Promise<ActiveSubstitution[]> {
   const collegeRef = db.collection("colleges").doc(collegeId);
   const [snap, adjustmentsSnap] = await Promise.all([
-    loadApprovedLeaves(collegeRef, dateISOs),
+    loadApprovedLeaves(collegeRef, [startISO]),
     collegeRef.collection("staffAdjustments").where("status", "==", "ACTIVE").get(),
   ]);
 
@@ -730,13 +741,13 @@ async function loadActiveRaw(db: Firestore, collegeId: string, dateISOs: string[
     const r = doc.data() as LeaveRequest;
     if (!r.periodSubstitutions?.length) continue;
     for (const p of r.periodSubstitutions) {
-      if (dateSet.has(p.date) && substitutionInForce(r, p)) active.push({ req: r, sub: p });
+      if (p.date >= startISO && substitutionInForce(r, p)) active.push({ req: r, sub: p });
     }
   }
   for (const doc of adjustmentsSnap.docs) {
     const a = doc.data() as StaffAdjustment;
     for (const p of a.periodSubstitutions ?? []) {
-      if (dateSet.has(p.date)) active.push({ req: { uid: a.subjectUid, employeeName: a.subjectName }, sub: p });
+      if (p.date >= startISO) active.push({ req: { uid: a.subjectUid, employeeName: a.subjectName }, sub: p });
     }
   }
   return active;
@@ -746,12 +757,13 @@ async function loadActiveSubstitutions(
   db: Firestore,
   collegeId: string,
   dateISOs: string[],
-  opts: { fresh?: boolean; sectionIds?: string[] | null } = {}
+  opts: { fresh?: boolean; sectionIds?: string[] | null; substituteFacultyId?: string } = {}
 ): Promise<DateSubstitution[]> {
   const collegeRef = db.collection("colleges").doc(collegeId);
   const everyActive = await loadActiveRawCached(db, collegeId, dateISOs, opts.fresh);
   const wanted = opts.sectionIds ? new Set(opts.sectionIds) : null;
-  const active = wanted ? everyActive.filter((a) => wanted.has(a.sub.sectionId)) : everyActive;
+  const mineOnly = opts.substituteFacultyId;
+  const active = everyActive.filter((a) => (!wanted || wanted.has(a.sub.sectionId)) && (!mineOnly || a.sub.substituteFacultyId === mineOnly));
   if (active.length === 0) return [];
 
   const sectionIds = Array.from(new Set(active.map((a) => a.sub.sectionId)));
@@ -816,7 +828,7 @@ export async function resolveSubstituteSlotsForDate(
   dateISO: string,
   opts: { fresh?: boolean } = {},
 ): Promise<Map<string, { originalFacultyId: string; originalFacultyName: string }>> {
-  const subs = await getActiveSubstitutionsForDates(db, collegeId, [dateISO], opts);
+  const subs = await getActiveSubstitutionsForDates(db, collegeId, [dateISO], { ...opts, substituteFacultyId });
   const map = new Map<string, { originalFacultyId: string; originalFacultyName: string }>();
   for (const s of subs) {
     if (s.substituteFacultyId !== substituteFacultyId) continue;
