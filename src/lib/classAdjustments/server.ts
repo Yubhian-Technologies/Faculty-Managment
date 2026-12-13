@@ -12,6 +12,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { invalidateClassAdjustmentCache } from "./inForce";
 import { clashWith, dateProblem, MAX_REASON, periodLabel, slotLockId } from "./rules";
 import { dmy } from "@/lib/utils";
+import { arrangeFacultyRows, arrangeWithOrders, loadArrangedOrdersSafe } from "@/lib/faculty/facultyOrder";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
 
 // "Adjust / Swap a Class" - server side (types/classAdjustment.ts). The colleague who takes a period teaches their
@@ -145,8 +146,8 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
   const noClass = await getNoClassReason(db, c, date);
   if (noClass) return { requester, periods: [], noClassReason: noClass };
 
-  const [{ periods: myPeriods, busy: myBusy }, locked, substituted] = await Promise.all([
-    busyOf(db, c, requester, date), openLockedSlots(db, c, date), substitutedSlotIds(db, c, date),
+  const [{ periods: myPeriods, busy: myBusy }, locked, substituted, arrangedOrders] = await Promise.all([
+    busyOf(db, c, requester, date), openLockedSlots(db, c, date), substitutedSlotIds(db, c, date), loadArrangedOrdersSafe(db, c),
   ]);
   const mine = myPeriods.filter((p) => giveable(p, requesterId));
   if (!mine.length) return { requester, periods: [] };
@@ -220,10 +221,12 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
       });
     }
     candidates.sort((a, b) => Number(!!a.busy) - Number(!!b.busy) || a.name.localeCompare(b.name));
+    // Free colleagues before busy ones, as before; inside each, a department's people in its arranged order (Arrange Order on Staff Profiles).
+    const arrangedCandidates = arrangeWithOrders(candidates, arrangedOrders, (x) => ({ department: x.department, facultyId: x.facultyId, group: !!x.busy }));
     out.push({
       slotId: p.slot.id, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
       sectionId: p.slot.sectionId, sectionName, department: p.slot.department, subjectName: p.slot.subjectName,
-      assignmentId: p.slot.assignmentId, blocked, candidates,
+      assignmentId: p.slot.assignmentId, blocked, candidates: arrangedCandidates,
     });
   }
   return { requester, periods: out };
@@ -505,7 +508,8 @@ export async function departmentFaculty(db: Firestore, c: string, departments: s
       out.push({ id: d.id, name: facultyDisplayName(f), department: f.department ?? "" });
     }
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name));
+  // A department's faculty in its arranged order (Arrange Order on Staff Profiles).
+  return arrangeFacultyRows(db, c, out.sort((a, b) => a.name.localeCompare(b.name)), (f) => ({ department: f.department, facultyId: f.id }));
 }
 
 /** Faculty with a current assignment in these sections (for a class in-charge's "arrange for"). */

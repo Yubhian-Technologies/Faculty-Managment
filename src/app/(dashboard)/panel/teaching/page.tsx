@@ -59,6 +59,7 @@ export default function TeachingLoadPage() {
   // defaulting to this calendar week. weekDates pairs positionally with
   // DAYS above, labelling each column with its actual date.
   const [weekStart, setWeekStart] = useState<Date>(() => currentWeekDates()[0]);
+  const [currentTab, setCurrentTab] = useState<"weekly" | "semester">("weekly");
   const weekDates = useMemo(() => currentWeekDates(weekStart), [weekStart]);
   const [currentTab, setCurrentTab] = useState<"weekly" | "semester">("weekly");
 

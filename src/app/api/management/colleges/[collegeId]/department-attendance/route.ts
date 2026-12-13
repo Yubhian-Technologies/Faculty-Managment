@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireManagement } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
 import { istMidnightUTC, parseISTDateParam } from "@/lib/attendance/istTime";
@@ -83,6 +84,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
       };
     });
 
+    // Faculty id of each person on the roster - the id the department's arranged order is kept by.
+    const uidToFacultyMemberId = new Map<string, string>();
     if (roster.length > 0) {
       const rosterByUid = new Map(roster.map((r) => [r.uid, r]));
       const recordsSnap = await collegeRef.collection("attendanceRecords")
@@ -140,7 +143,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
       }
 
       const facultyMembersSnap = await collegeRef.collection("facultyMembers").where("department", "==", department).get();
-      const uidToFacultyMemberId = new Map<string, string>();
       for (const doc of facultyMembersSnap.docs) {
         const fm = doc.data() as { userUid?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
         if (!fm.userUid) continue;
@@ -189,7 +191,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     }
 
     roster.sort((a, b) => a.name.localeCompare(b.name));
-    return NextResponse.json({ date: docSuffix, roster });
+    // The department's arranged faculty order (Arrange Order on the HOD / Principal Staff Profiles page).
+    const arrangedRoster = await arrangeFacultyRows(db, collegeId, roster, (r) => ({ department, facultyId: uidToFacultyMemberId.get(r.uid) }));
+    return NextResponse.json({ date: docSuffix, roster: arrangedRoster });
   } catch (err) {
     if (err instanceof Error && err.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

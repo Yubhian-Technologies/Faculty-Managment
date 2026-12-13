@@ -1,4 +1,5 @@
 import { closeMissedCheckouts, toAttendanceDate } from "./closeMissedCheckouts";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { fillMissingDays } from "./fillMissingDays";
 import { resolveFaceRegisteredAt } from "./registration";
 import { istMonthBounds } from "./istTime";
@@ -239,5 +240,6 @@ export async function buildRosterMonthlySummary(
   }
 
   rows.sort((a, b) => a.department.localeCompare(b.department) || a.facultyName.localeCompare(b.facultyName));
-  return rows;
+  // Each department's people in its arranged order (Arrange Order on the HOD / Principal Staff Profiles page); `facultyId` here is the login uid.
+  return arrangeFacultyRows(db, collegeId, rows, (r) => ({ department: r.department, userUid: r.facultyId }));
 }

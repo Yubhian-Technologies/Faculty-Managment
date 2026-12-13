@@ -72,7 +72,7 @@ export async function GET() {
       slotVisibleToStudent({ labBatch: effectiveLabBatch(s.labBatch, labModes, section.id, s.subjectId, s.facultyId, s.batchPinned, s) }, student.labBatch));
 
     // A substitution belongs to one calendar date - only today's applies to today's list.
-    const subs = slots.length > 0 ? await getActiveSubstitutionsForDates(db, session.collegeId, [today]) : [];
+    const subs = slots.length > 0 ? await getActiveSubstitutionsForDates(db, session.collegeId, [today], { sectionIds: Array.from(new Set(slots.map((s) => s.sectionId).filter(Boolean))) }) : [];
     const subBySlot = new Map(subs.filter((s) => s.date === today).map((s) => [s.timetableSlotId, s]));
 
     const subjectIds = Array.from(new Set(slots.map((s) => s.subjectId).filter(Boolean)));
