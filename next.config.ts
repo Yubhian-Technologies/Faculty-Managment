@@ -22,6 +22,7 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: "10mb",
     },
+    turbopackGc: true,
   },
   // Baseline response headers. A full Content-Security-Policy is trialled report-only below: the app
   // loads map tiles, fonts, Firebase and face-model assets from several hosts. The rest are safe to enforce today.
