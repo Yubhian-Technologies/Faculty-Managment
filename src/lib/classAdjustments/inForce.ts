@@ -7,6 +7,10 @@ import type { LegInForce } from "./rules";
 // them. One equality query per date; identical reads within 15 s share one result (the write gate passes `fresh`).
 
 const TTL_MS = 15_000;
+// A day already over: no adjustment can be added to it any more, so the read is shared for longer (Missed Classes looks back
+// a month of days, each of which used to be read again every 15 s).
+const PAST_TTL_MS = 5 * 60_000;
+const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const MAX_KEYS = 200;
 const cache = new Map<string, { at: number; value: Promise<LegInForce[]> }>();
 
@@ -31,7 +35,7 @@ export async function classAdjustmentLegsOn(db: Firestore, collegeId: string, da
   const now = Date.now();
   if (!opts.fresh) {
     const hit = cache.get(key);
-    if (hit && now - hit.at < TTL_MS) return hit.value;
+    if (hit && now - hit.at < (date < istToday() ? PAST_TTL_MS : TTL_MS)) return hit.value;
   }
   const value = load(db, collegeId, date);
   if (cache.size >= MAX_KEYS) cache.clear();

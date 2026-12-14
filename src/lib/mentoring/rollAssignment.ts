@@ -53,10 +53,10 @@ export function classifyRoll(roll: string, student: RollStudent | undefined, men
   // A student of another department is not named - the HOD only learns that the roll is not theirs.
   if (!manageable) return { roll, status: "OUTSIDE_DEPARTMENT", message: "Not a student of your department." };
   if (student.status === "GRADUATED") return { ...base, status: "GRADUATED", message: "Already graduated." };
-  if (student.mentorUid === mentorUid) return { ...base, status: "ALREADY_MENTEE", message: "Already with this mentor - left as it is." };
-  if (!mentorTeaches) return { ...base, status: "MENTOR_NOT_TEACHING", message: "This mentor is from another department and doesn't teach this student's section." };
+  if (student.mentorUid === mentorUid) return { ...base, status: "ALREADY_MENTEE", message: "Already with this counsellor - left as it is." };
+  if (!mentorTeaches) return { ...base, status: "MENTOR_NOT_TEACHING", message: "This counsellor is from another department and doesn't teach this student's section." };
   if (student.mentorUid) {
-    return { ...base, status: "HAS_OTHER_MENTOR", message: `Already mentored by ${student.mentorName || "another faculty member"} - remove that mentor first.` };
+    return { ...base, status: "HAS_OTHER_MENTOR", message: `Already counselled by ${student.mentorName || "another faculty member"} - remove that counsellor first.` };
   }
   return { ...base, status: "ASSIGN" };
 }

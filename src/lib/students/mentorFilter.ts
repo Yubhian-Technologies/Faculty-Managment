@@ -22,7 +22,7 @@ export function mentorOptionsOf(rows: WithMentor[]): { mentors: MentorOption[]; 
   for (const s of rows) {
     const uid = typeof s.mentorUid === "string" ? s.mentorUid : "";
     if (!uid) { noMentor += 1; continue; }
-    const cur = by.get(uid) ?? { uid, name: String(s.mentorName ?? "").trim() || "Mentor", count: 0 };
+    const cur = by.get(uid) ?? { uid, name: String(s.mentorName ?? "").trim() || "Counsellor", count: 0 };
     cur.count += 1;
     by.set(uid, cur);
   }

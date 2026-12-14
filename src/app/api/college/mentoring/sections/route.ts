@@ -40,6 +40,6 @@ export async function GET(request: Request) {
       .sort((a, b) => a.courseName.localeCompare(b.courseName) || a.year - b.year || a.name.localeCompare(b.name));
     return NextResponse.json({ sections });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/sections GET]");
+    return mentoringErrorResponse(err, "[college/counselling/sections GET]");
   }
 }

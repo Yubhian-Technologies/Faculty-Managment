@@ -9,12 +9,16 @@ import { loadOwnTheatreStudent, theatreError } from "@/lib/theatre/http";
 import type { TheatreShow } from "@/types/theatre";
 
 // Open shows for THIS student's gender only. A non-hosteller (or a record with no gender) gets none and the reason.
-export async function GET() {
+// With `?eligibilityOnly=true`, returns just `{ hosteller: boolean }` so the student nav can hide Movie Shows from day scholars.
+export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("STUDENT");
     const db = getAdminDb();
     const own = await loadOwnTheatreStudent(db, session.collegeId, session.uid);
     if (!own.ok) return own.response;
+    if (new URL(request.url).searchParams.get("eligibilityOnly") === "true") {
+      return NextResponse.json({ hosteller: own.student.hosteller === true });
+    }
     if (!own.eligibility.ok) return NextResponse.json({ shows: [], notice: own.eligibility.message });
 
     const snap = await theatreCol(db, session.collegeId, "theatreShows")

@@ -1,6 +1,7 @@
 import { getApps, initializeApp, cert, getApp, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { getStorage, type Storage } from "firebase-admin/storage";
+import { installReadCounter } from "@/lib/firebase/readCounter";
 
 function getAdminApp(): App {
   if (getApps().length > 0) return getApp();
@@ -25,6 +26,8 @@ export async function getAdminAuth() {
 
 export function getAdminDb(): Firestore {
   const db = getFirestore(getAdminApp());
+  // FIRESTORE_READ_LOG=1 only: logs which API routes read how many documents (lib/firebase/readCounter.ts).
+  if (process.env.FIRESTORE_READ_LOG === "1") void installReadCounter();
   try {
     db.settings({ ignoreUndefinedProperties: true });
   } catch {

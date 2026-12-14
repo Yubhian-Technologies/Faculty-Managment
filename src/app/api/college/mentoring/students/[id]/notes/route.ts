@@ -37,7 +37,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     });
     return NextResponse.json({ notes });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/students/[id]/notes GET]");
+    return mentoringErrorResponse(err, "[college/counselling/students/[id]/notes GET]");
   }
 }
 
@@ -65,6 +65,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       note: { id: ref.id, text, authorUid: session.uid, authorName: actor.name, createdAt: now.toISOString(), mine: true },
     }, { status: 201 });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/students/[id]/notes POST]");
+    return mentoringErrorResponse(err, "[college/counselling/students/[id]/notes POST]");
   }
 }

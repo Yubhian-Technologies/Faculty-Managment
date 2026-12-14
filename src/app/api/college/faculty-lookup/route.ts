@@ -5,6 +5,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 
 // Looks up an internal author's name by Employee ID, within the caller's own
 // college only - used when recording a publication's Internal author (see
@@ -23,14 +24,17 @@ export async function GET(request: Request) {
     // colleague who has since left can still be named as a co-author of work done here.
     if (params.get("list") === "1") {
       const all = await db.collection("colleges").doc(session.collegeId).collection("facultyMembers").get();
-      const faculty = all.docs
-        .map((d) => d.data() as { employeeId?: string; legalName?: string; honorific?: string; department?: string; status?: string })
-        .filter((f) => f.employeeId && f.department)
-        .map((f) => ({
-          employeeId: f.employeeId as string, name: facultyDisplayName(f), department: f.department as string,
+      const sorted = all.docs
+        .map((d) => ({ id: d.id, f: d.data() as { employeeId?: string; legalName?: string; honorific?: string; department?: string; status?: string } }))
+        .filter(({ f }) => f.employeeId && f.department)
+        .map(({ id, f }) => ({
+          id, employeeId: f.employeeId as string, name: facultyDisplayName(f), department: f.department as string,
           former: f.status === "RESIGNED" || f.status === "RETIRED",
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
+      // Each department's people in its arranged order (Arrange Order on the HOD / Principal Staff Profiles page).
+      const arranged = await arrangeFacultyRows(db, session.collegeId, sorted, (r) => ({ department: r.department, facultyId: r.id }));
+      const faculty = arranged.map((r) => ({ employeeId: r.employeeId, name: r.name, department: r.department, former: r.former }));
       return NextResponse.json({ faculty });
     }
 

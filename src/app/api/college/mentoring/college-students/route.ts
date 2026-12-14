@@ -72,6 +72,6 @@ export async function GET(request: Request) {
     matches.sort(compareStudentsForList);
     return NextResponse.json({ students: matches.map(toMenteeSummary), nextCursor: exhausted ? null : last });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/college-students GET]");
+    return mentoringErrorResponse(err, "[college/counselling/college-students GET]");
   }
 }

@@ -14,7 +14,7 @@ export const OFFICE_VIEW_PAGES = [
   "/principal/courses",
   "/principal/timetable",
   "/principal/holiday-calendar",
-  "/principal/mentoring",
+  "/principal/counselling",
   "/principal/student-permissions",
   "/principal/mid-timetable",
   "/principal/internal-marks",

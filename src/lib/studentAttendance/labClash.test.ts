@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clashingSlots, labClashMessage, sharedSessionMessage } from "./labClash";
+import { clashingSlots, findSharedSubmittedSession, labClashMessage, sharedSessionMessage } from "./labClash";
 
 const types: Record<string, "THEORY" | "PRACTICAL"> = { phyLab: "PRACTICAL", chemLab: "PRACTICAL", maths: "THEORY", elective: "THEORY" };
 const typeOf = (id: string) => types[id];
@@ -41,5 +41,28 @@ describe("labClashMessage", () => {
 describe("sharedSessionMessage", () => {
   it("names who is marking it", () => {
     expect(sharedSessionMessage("Idea Lab", "CS", "Dr. S Kumar")).toContain("Idea Lab for CS in this period is already being marked by Dr. S Kumar.");
+  });
+});
+
+describe("findSharedSubmittedSession", () => {
+  const baseSlot = { assignmentId: "a2", subjectId: "sub1", sectionId: "sec1", periodNumber: 3, labBatch: null };
+
+  it("finds a SUBMITTED session by a co-faculty for the same section, subject, period and batch", () => {
+    const match = findSharedSubmittedSession(baseSlot, [
+      { assignmentId: "a1", subjectId: "sub1", sectionId: "sec1", periodNumber: 3, labBatch: null, status: "SUBMITTED", facultyName: "Dr. A" },
+    ]);
+    expect(match?.assignmentId).toBe("a1");
+  });
+
+  it("ignores DRAFT sessions, other lab batches, other periods, and elective batches", () => {
+    const sessions = [
+      { assignmentId: "a1", subjectId: "sub1", sectionId: "sec1", periodNumber: 3, labBatch: null, status: "DRAFT", facultyName: "Dr. A" },
+      { assignmentId: "a3", subjectId: "sub1", sectionId: "sec1", periodNumber: 3, labBatch: "B1", status: "SUBMITTED", facultyName: "Dr. B" },
+      { assignmentId: "a4", subjectId: "sub1", sectionId: "sec1", periodNumber: 4, labBatch: null, status: "SUBMITTED", facultyName: "Dr. C" },
+    ];
+    expect(findSharedSubmittedSession(baseSlot, sessions)).toBeUndefined();
+    expect(findSharedSubmittedSession({ ...baseSlot, electiveBatch: "E1" }, [
+      { assignmentId: "a1", subjectId: "sub1", sectionId: "sec1", periodNumber: 3, labBatch: null, status: "SUBMITTED" },
+    ])).toBeUndefined();
   });
 });

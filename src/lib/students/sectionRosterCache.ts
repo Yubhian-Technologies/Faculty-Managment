@@ -32,7 +32,7 @@ interface CacheEntry { at: number; students: (StudentRecord & { id: string })[] 
 const cache = new Map<string, CacheEntry>();
 
 function keyFor(collegeId: string, identity: SectionIdentity): string {
-  return `${collegeId}/${identity.department}/${identity.sectionName}/${identity.year ?? ""}/${identity.courseId ?? ""}/${identity.labBatch ?? ""}`;
+  return `${collegeId}/${identity.department}/${identity.sectionName}/${identity.year ?? ""}/${identity.courseId ?? ""}/${identity.labBatch ?? ""}/${identity.counsellorUid ?? ""}`;
 }
 
 /** Forget a college's saved rosters - a student moved out of / into a section (detained, placed, discontinued) must not stay on today's marking lists. */

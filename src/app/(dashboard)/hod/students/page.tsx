@@ -153,6 +153,8 @@ function HodStudentsContent() {
   const orderedIds = useRef<string[]>([]);
   const rowCache = useRef(new Map<string, StudentRow>());
   const pageSizeRef = useRef(restored.pageSize);
+  // Set after the page changes a student / section, so the next list read skips the short server-side roster cache.
+  const freshNext = useRef(false);
   // The page the first load of a restored list opens on; every later load
   // starts from page 1 again. Cleared once a load has succeeded (not when it
   // starts), so a repeated effect run still asks for the same page.
@@ -329,6 +331,7 @@ function HodStudentsContent() {
       params.set("page", String(targetPage));
       params.set("pageSize", String(targetSize));
       if (applied?.search) params.set("search", applied.search);
+      if (freshNext.current) { params.set("fresh", "1"); freshNext.current = false; }
       const res = await fetch(`/api/college/students?${params.toString()}`);
       const json = await res.json() as { students?: StudentRow[]; total?: number; unassignedTotal?: number; orderedIds?: string[]; page?: number; error?: string; mentorOptions?: MentorOptions };
       if (seq !== requestSeq.current) return; // a newer search/filter/refresh superseded this one
@@ -454,6 +457,7 @@ function HodStudentsContent() {
   // After a change to a student/section: fetch the current page again (the
   // order, the total and the section counts may all have moved).
   async function reload() {
+    freshNext.current = true;
     await Promise.all([
       hasLoaded ? executeLoad(page, pageSizeRef.current) : Promise.resolve(),
       loadSections(),
@@ -1220,7 +1224,7 @@ function HodStudentsContent() {
     // From the overview (the same figures as the HOD dashboard): today's mark, semester %, mentor, mobile.
     { key: "today", header: "Today", excludeFromCsv: true, render: (r) => <TodayMark t={overviewRows?.[r.id]?.t} /> },
     { key: "attendancePct", header: "Attendance", excludeFromCsv: true, render: (r) => <PctCell p={overviewRows?.[r.id]?.p} /> },
-    { key: "mentor", header: "Mentor", hideOnMobile: true, excludeFromCsv: true, render: (r) => !overviewRows ? <span className="text-muted-foreground/40">-</span> : overviewRows[r.id]?.m ? <span className="text-sm">{overviewRows[r.id]!.m}</span> : <Missing>Not assigned</Missing> },
+    { key: "mentor", header: "Counsellor", hideOnMobile: true, excludeFromCsv: true, render: (r) => !overviewRows ? <span className="text-muted-foreground/40">-</span> : overviewRows[r.id]?.m ? <span className="text-sm">{overviewRows[r.id]!.m}</span> : <Missing>Not assigned</Missing> },
     { key: "mobile", header: "Mobile", hideOnMobile: true, excludeFromCsv: true, render: (r) => !overviewRows ? <span className="text-muted-foreground/40">-</span> : overviewRows[r.id]?.mob ? <span className="text-sm tabular-nums">{overviewRows[r.id]!.mob}</span> : <Missing>Missing</Missing> },
     {
       key: "status",

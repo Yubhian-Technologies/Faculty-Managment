@@ -239,3 +239,6 @@ export function compareWithStored(calendarDates: SemesterDates, stored: Semester
   const k = (s: SemesterDates) => `${s.start}|${s.classWorkStart}|${s.classWorkEnd}|${s.end}`;
   return k(calendarDates) === k(stored) ? "SAME" : "DIFFERS";
 }
+
+/** As on the printed sheet: commencement, holiday and vacation rows are bold. Decided by the row's wording only (the editor no longer asks for a type). */
+export const isBoldRow = (r: Pick<CalendarRow, "description">) => /commencement|holiday|vacation/i.test(r.description);

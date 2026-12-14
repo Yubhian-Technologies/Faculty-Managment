@@ -44,6 +44,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const saved = await loadProfileOverrides(db, session.collegeId, id);
     return NextResponse.json({ via: access.via, ...buildRecordProfile(student, saved, isHod) });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/students/[id]/record/profile PATCH]");
+    return mentoringErrorResponse(err, "[college/counselling/students/[id]/record/profile PATCH]");
   }
 }

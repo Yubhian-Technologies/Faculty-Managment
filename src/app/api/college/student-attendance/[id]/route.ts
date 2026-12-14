@@ -191,11 +191,12 @@ export async function PATCH(
         }
         const classNotes = ((update.classNotes as string | undefined) ?? fresh.classNotes ?? "").trim();
         if (!classNotes) {
-          // A leave substitute in a section they don't teach marks attendance only - no class work to record.
-          if (!fresh.attendanceOnly) {
+          // A leave substitute in a section they don't teach marks attendance only - no class work to record;
+          // a Counselling period has no syllabus topic either.
+          if (!fresh.attendanceOnly && !fresh.counselling) {
             return { error: { message: "Record of the Class Work is required before submitting attendance", status: 400 } };
           }
-          update.classNotes = `Attendance only - substitute: ${fresh.facultyName || "covering faculty"}`;
+          update.classNotes = fresh.counselling ? "Counselling" : `Attendance only - substitute: ${fresh.facultyName || "covering faculty"}`;
         }
         update.status = "SUBMITTED";
         update.submittedAt = now;

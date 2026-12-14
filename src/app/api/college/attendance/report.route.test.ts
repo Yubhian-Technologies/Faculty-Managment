@@ -1,0 +1,155 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/testing/fakeFirestore.testutil";
+
+const h = vi.hoisted(() => ({
+  db: null as unknown as FakeFirestore,
+  role: "PRINCIPAL" as string,
+  uid: "principal1",
+}));
+
+vi.mock("@/lib/auth/verifySession", () => ({
+  requireCollegeMember: async () => ({ collegeId: "c1", uid: h.uid, role: h.role }),
+}));
+vi.mock("@/lib/firebase/admin", () => ({ getAdminDb: () => h.db }));
+vi.mock("@/lib/departments/scope", () => ({
+  getHodDepartmentScope: async () => ({
+    departmentName: "IT",
+    departmentId: "d-it",
+    ownDepartmentNames: ["IT"],
+    ownDepartmentIds: ["d-it"],
+    childDepartmentNames: [],
+    childDepartmentIds: [],
+    managedDepartmentNames: [],
+    managedDepartmentIds: [],
+  }),
+}));
+vi.mock("@/lib/attendance/closeMissedCheckouts", () => ({
+  closeMissedCheckouts: async () => {},
+  toAttendanceDate: (v: unknown) => (v instanceof Date ? v : v ? new Date(String(v)) : null),
+}));
+vi.mock("@/lib/attendance/dateKeys", () => ({
+  attendanceDateKeysReady: async () => false,
+}));
+vi.mock("@/lib/faculty/facultyOrder", () => ({
+  arrangeFacultyRows: async (_db: unknown, _cid: string, rows: unknown[]) => rows,
+}));
+vi.mock("@/lib/roles/findUsersByRoles", () => ({
+  findUsersByRoles: async (db: FakeFirestore, collegeId: string) => {
+    const users = db.collection("colleges").doc(collegeId).collection("users");
+    const [byPrimary, bySeat] = await Promise.all([
+      users.where("role", "==", "HOD").get(),
+      users.where("seatRoles", "array-contains", "HOD").get(),
+    ]);
+    const seen = new Set<string>();
+    const out: typeof byPrimary.docs = [];
+    for (const d of [...byPrimary.docs, ...bySeat.docs]) {
+      if (seen.has(d.id)) continue;
+      seen.add(d.id);
+      if ((d.data() as { isActive?: boolean }).isActive === false) continue;
+      out.push(d);
+    }
+    return out;
+  },
+}));
+
+import { GET } from "./report/route";
+
+describe("GET /api/college/attendance/report - seat-holding HODs", () => {
+  beforeEach(() => {
+    h.db = new FakeFirestore({
+      "colleges/c1/users/srilakshmi": {
+        name: "Sri Lakshmi",
+        role: "PANEL_MEMBER",
+        seatRoles: ["HOD"],
+        department: "IT",
+        departments: ["IT"],
+      },
+      "colleges/c1/facultyMembers/fm-sri": {
+        userUid: "srilakshmi",
+        department: "IT",
+        faceEmbedding: [0.1, 0.2],
+      },
+      "colleges/c1/users/fac1": {
+        name: "Dr. Rao",
+        role: "PANEL_MEMBER",
+        department: "IT",
+      },
+      "colleges/c1/facultyMembers/fm-rao": {
+        userUid: "fac1",
+        department: "IT",
+        faceEmbedding: [0.3, 0.4],
+      },
+      "colleges/c1/users/legacyHod": {
+        name: "Legacy CSE HOD",
+        role: "HOD",
+        department: "CSE",
+        faceEmbedding: [0.5, 0.6],
+      },
+      "colleges/c1/roleSeats/seat-it": {
+        role: "HOD",
+        departmentId: "d-it",
+        departmentName: "IT",
+        holderUid: "srilakshmi",
+        holderName: "Sri Lakshmi",
+        isActive: true,
+      },
+    });
+  });
+
+  it("shows a faculty member holding an HOD seat under HOD (not duplicated in Faculty) in the college-wide report", async () => {
+    h.role = "PRINCIPAL";
+    h.uid = "principal1";
+
+    const res = await GET(new Request("http://localhost/api/college/attendance/report?date=2026-12-12&scope=college"));
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      roster: { uid: string; name: string; role: string; department: string; departments?: string[]; registered: boolean }[];
+    };
+
+    const sriEntries = data.roster.filter((r) => r.uid === "srilakshmi");
+    expect(sriEntries).toHaveLength(1);
+    expect(sriEntries[0]).toMatchObject({
+      uid: "srilakshmi",
+      name: "Sri Lakshmi",
+      role: "HOD",
+      departments: ["IT"],
+      registered: true,
+    });
+
+    const hods = data.roster.filter((r) => r.role === "HOD");
+    expect(hods.map((x) => x.uid).sort()).toEqual(["legacyHod", "srilakshmi"]);
+
+    const faculty = data.roster.filter((r) => r.role === "PANEL_MEMBER");
+    expect(faculty.map((x) => x.uid)).toEqual(["fac1"]);
+  });
+
+  it("includes an HOD seat holder from roleSeats even if seatRoles/departments were absent on their user doc", async () => {
+    h.db.docs.set("colleges/c1/users/srilakshmi", {
+      name: "Sri Lakshmi",
+      role: "PANEL_MEMBER",
+      department: "CSE",
+    });
+    h.role = "PRINCIPAL";
+    h.uid = "principal1";
+
+    const res = await GET(new Request("http://localhost/api/college/attendance/report?date=2026-12-12&scope=college"));
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      roster: { uid: string; role: string; departments?: string[] }[];
+    };
+    const sri = data.roster.find((r) => r.uid === "srilakshmi");
+    expect(sri?.role).toBe("HOD");
+    expect(sri?.departments).toContain("IT");
+  });
+
+  it("still lists IT faculty (including Sri Lakshmi) when viewed as HOD of IT", async () => {
+    h.role = "HOD";
+    h.uid = "srilakshmi";
+
+    const res = await GET(new Request("http://localhost/api/college/attendance/report?date=2026-12-12"));
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { roster: { uid: string; role: string }[] };
+    expect(data.roster.map((r) => r.uid).sort()).toEqual(["fac1", "srilakshmi"]);
+    expect(data.roster.every((r) => r.role === "PANEL_MEMBER")).toBe(true);
+  });
+});

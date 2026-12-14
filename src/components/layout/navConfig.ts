@@ -253,7 +253,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Monthly Report", href: "/principal/monthly-report", iconName: "FileText", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   // HOD meeting requests (accept / decline / propose a time) and the college meeting history - components/meetings.
   { label: "Meetings", href: "/principal/meetings", iconName: "Users", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
-  { label: "Mentoring", href: "/principal/mentoring", iconName: "UserCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Academics", "Academic Management"] },
+  { label: "Counselling", href: "/principal/counselling", iconName: "UserCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Academics", "Academic Management"] },
   { label: "Student Permissions", href: "/principal/student-permissions", iconName: "ShieldCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Academic Management"] },
   // The shared certificate workspace (approve / issue / register / setup of the configurable certificates).
   { label: "Certificates", href: "/certificates", iconName: "FileCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Academics", "Academic Management"] },
@@ -323,7 +323,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Monthly Report", href: "/hod/monthly-report", iconName: "FileText", roles: ["HOD"] },
   { label: "Meetings", href: "/hod/meetings", iconName: "Users", roles: ["HOD"] },
   { label: "Import Student Attendance", href: "/hod/student-attendance-import", iconName: "Upload", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
-  { label: "Mentoring", href: "/hod/mentoring", iconName: "UserCheck", roles: ["HOD"], module: "students", movedFrom: ["Department"] },
+  { label: "Counselling", href: "/hod/counselling", iconName: "UserCheck", roles: ["HOD"], module: "students", movedFrom: ["Department"] },
   { label: "Subject Feedback", href: "/hod/subject-feedback", iconName: "MessageSquare", roles: ["HOD"], module: "students" },
   // Parents' WhatsApp report (attendance + Mid marks), sent by the HOD on demand - only where switched on
   // (by the Super Admin, per college - lib/whatsapp/midReportConfig.ts; college/settings/nav-visibility hides it elsewhere).
@@ -344,6 +344,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Leave Register", href: "/hod/leave-history", iconName: "History", roles: ["HOD"], module: "leave-approvals", movedFrom: ["Approvals"] },
   { label: "Leave Balances", href: "/hod/leave/profiles", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Subjects", href: "/hod/subjects", iconName: "Library", roles: ["HOD"], section: "Academics", legacyModule: "Department" },
+  { label: "Academic Calendar", href: "/hod/academic-calendar", iconName: "CalendarRange", roles: ["HOD"] },
   { label: "Subject Allocation", href: "/hod/teaching-assignments", iconName: "BookOpen", roles: ["HOD"], module: "timetable-incharge", legacyModule: "Department" },
   // No separate "Assignment Requests" item: it is a button on the Teaching Assignments page.
   // Sits directly below Teaching Assignments: subjects are assigned there first,
@@ -428,7 +429,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Profile Completion", href: "/principal/faculty/profile-completion", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
-  { label: "Mentoring", href: "/principal/mentoring", iconName: "UserCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Counselling", href: "/principal/counselling", iconName: "UserCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Student Permissions", href: "/principal/student-permissions", iconName: "ShieldCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Mid Timetable", href: "/principal/mid-timetable", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Internal Marks", href: "/principal/internal-marks", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
@@ -541,6 +542,7 @@ export const NAV_ITEMS: NavItem[] = [
   // visible per college via the Nav Visibility settings (filterVisibleNavItems).
   { label: "Dashboard", href: "/panel", iconName: "LayoutDashboard", roles: ["PANEL_MEMBER"] },
   { label: "My Timetable", href: "/panel/teaching", iconName: "BookOpen", roles: ["PANEL_MEMBER"], section: "Academics", module: "teaching-load", legacyModule: "My Work" },
+  { label: "Academic Calendar", href: "/panel/academic-calendar", iconName: "CalendarRange", roles: ["PANEL_MEMBER"] },
   { label: "Internal Marks", href: "/panel/internal-exam", iconName: "ClipboardList", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   { label: "CIE Marks", href: "/panel/cea", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   { label: "Meetings", href: "/panel/meetings", iconName: "Users", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
@@ -561,7 +563,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Class Fees", href: "/panel/fees", iconName: "IndianRupee", roles: ["PANEL_MEMBER"], module: "students", legacyModule: ["My Work", "Students & Attendance"] },
   { label: "Students", href: "/panel/students", iconName: "GraduationCap", roles: ["PANEL_MEMBER"], module: "students", legacyModule: ["My Work", "Students & Attendance"] },
   // Students the HOD assigned to this login for mentoring (empty state otherwise).
-  { label: "Mentoring", href: "/panel/mentoring", iconName: "UserCheck", roles: ["PANEL_MEMBER"], module: "students", legacyModule: ["My Work", "Students & Attendance"] },
+  { label: "Counselling", href: "/panel/counselling", iconName: "UserCheck", roles: ["PANEL_MEMBER"], module: "students", legacyModule: ["My Work", "Students & Attendance"] },
   // Dividing a section's own roster into lab sub-groups (StudentRecord.
   // labBatch) - only meaningful once this login is Faculty Incharge of at
   // least one section (see Section.facultyInchargeUid); the page itself shows
@@ -630,6 +632,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/student", iconName: "LayoutDashboard", roles: ["STUDENT"] },
   // movedFrom: a college that had hidden the old "Academics" / "Resources" group keeps these pages hidden.
   { label: "Timetable", href: "/student/timetable", iconName: "CalendarDays", roles: ["STUDENT"], section: "Academic", movedFrom: ["Academics"] },
+  { label: "Academic Calendar", href: "/student/academic-calendar", iconName: "CalendarRange", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Attendance", href: "/student/attendance", iconName: "TrendingUp", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Holidays", href: "/student/holidays", iconName: "CalendarDays", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Library", href: "/student/library", iconName: "BookOpen", roles: ["STUDENT"], movedFrom: ["Resources"] },
@@ -647,8 +650,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Gate Pass", href: "/student/gate-pass", iconName: "DoorOpen", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Certificates", href: "/student/certificates", iconName: "FileCheck", roles: ["STUDENT"], movedFrom: ["Resources"] },
   { label: "Documents", href: "/student/documents", iconName: "FileText", roles: ["STUDENT"], movedFrom: ["Resources"] },
-  { label: "Mentoring", href: "/student/mentoring", iconName: "UserCheck", roles: ["STUDENT"], section: "Mentorship", movedFrom: ["Academics"] },
-  { label: "Mentor Meeting Requests", href: "/student/mentor-meetings", iconName: "CalendarDays", roles: ["STUDENT"] },
+  { label: "Counselling", href: "/student/counselling", iconName: "UserCheck", roles: ["STUDENT"], section: "Counselling", movedFrom: ["Academics"] },
+  { label: "Counsellor Meeting Requests", href: "/student/mentor-meetings", iconName: "CalendarDays", roles: ["STUDENT"] },
   { label: "Peer Learning Request", href: "/student/peer-learning", iconName: "UserCheck", roles: ["STUDENT"] },
   { label: "Hostel Representative", href: "/student/hostel-rep", iconName: "Building2", roles: ["STUDENT"], section: "Campus Life" },
   { label: "Movie Shows", href: "/student/shows", iconName: "CalendarCheck", roles: ["STUDENT"], section: "Campus Life", movedFrom: ["Resources"] },
@@ -997,7 +1000,7 @@ export function filterVisibleNavItems(
     if (realRole && item.hideForRealRoles?.includes(realRole)) return;
     if (item.showOnlyForRealRoles && !(realRole && item.showOnlyForRealRoles.includes(realRole))) return;
     if (excludeTopBarItems && (isProfileNavItem(item) || isSettingsNavItem(item))) return;
-    if (hiddenItems.includes(item.href)) return;
+    if (isHrefHidden(hiddenItems, item.href)) return;
     const moduleName = computeItemModule(working, i);
     if (hiddenModules.includes(moduleName)) return;
     kept.push({ item, module: moduleName });
@@ -1100,13 +1103,25 @@ export function getProfileHref(role: UserRole, realRole?: UserRole): string | nu
 // True if a role's Nav Visibility settings hide the item/module a pathname
 // belongs to. Mirrors isNavItemActive's exact-match-then-prefix resolution
 // so a hidden parent (e.g. a hidden "Budget" item) also hides its sub-routes.
+// Mentoring became Counselling and its pages moved: a college that had hidden the old Mentoring item (stored by its
+// old href in Navigation Visibility) keeps it hidden under the new href.
+const RENAMED_HREFS: Record<string, string> = {
+  "/hod/counselling": "/hod/mentoring",
+  "/panel/counselling": "/panel/mentoring",
+  "/principal/counselling": "/principal/mentoring",
+  "/student/counselling": "/student/mentoring",
+};
+function isHrefHidden(hiddenItems: readonly string[], href: string): boolean {
+  return hiddenItems.includes(href) || (!!RENAMED_HREFS[href] && hiddenItems.includes(RENAMED_HREFS[href]));
+}
+
 export function isPathHidden(
   pathname: string,
   role: UserRole,
   hiddenModules: string[],
   hiddenItems: string[]
 ): boolean {
-  if (hiddenItems.includes(pathname)) return true;
+  if (isHrefHidden(hiddenItems, pathname)) return true;
   const items = getNavItemsForRole(role);
   let idx = items.findIndex((item) => item.href === pathname);
   if (idx === -1) {

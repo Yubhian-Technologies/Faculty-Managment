@@ -105,6 +105,17 @@ export const VWU_TEMPLATE_TEXT: Partial<Record<MessageKind, { template: string; 
     body: "Dear Parent,\n\nThis is to inform you that your ward {{1}} (Regd. No: {{2}}), {{3}}, Section {{4}}, was absent for {{5}} class(es) on {{6}}.\n\nAbsent periods: {{7}}\n\nKindly ensure your ward attends classes regularly. For any queries, please contact the class in-charge.\n\nRegards,\n{{8}}\n\nThank you.",
   },
 };
+/** VIT's approved Period-wise Absence Alert (same text as VWU's, signed with the college name). The Channel ID is VIT's own
+ *  and is entered by the Super Admin - "Use Approved VIT Template" keeps whatever is already in that box. */
+export const VIT_TEMPLATE_TEXT: Partial<Record<MessageKind, { template: string; templateId: string; header: string; body: string; footer: string }>> = {
+  ABSENT_TODAY: {
+    template: "period_wise_absence_alert_vit",
+    templateId: "207f1366-b101-4680-903c-22e905000496",
+    header: "",
+    footer: "",
+    body: "Dear Parent,\n\nThis is to inform you that your ward {{1}} (Regd. No: {{2}}), {{3}}, Section {{4}}, was absent for {{5}} class(es) on {{6}}.\n\nAbsent periods: {{7}}\n\nKindly ensure your ward attends classes regularly. For any queries, please contact the class in-charge.\n\nRegards,\n{{8}}\n\nThank you.",
+  },
+};
 const LANGUAGE = /^[a-z]{2,3}(_[A-Z]{2})?$/;
 
 /** The Super Admin's template list, checked. Returns the problem, or the cleaned value. */

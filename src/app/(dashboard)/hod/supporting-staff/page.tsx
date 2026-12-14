@@ -55,13 +55,9 @@ export default function HODSupportingStaffPage() {
   async function load() {
     setIsLoading(true);
     try {
-      // Not scope=own: the importer accepts any department this HOD may edit
-      // (their own, their sub-departments, and the branches those manage - see
-      // canHodEditDepartment in supporting-staff/import), so restricting the
-      // list to the HOD's own department alone meant staff they had just
-      // imported into a managed branch were accepted and then invisible here,
-      // reading as "the import didn't work". The list now covers the same
-      // scope the importer allows, which is also what the HOD can already edit.
+      // Not scope=own: the department's own staff plus its sub-departments' (the same set Add / Import accept).
+      // The branches a sub-department only MANAGES are not included - a department's supporting staff belong to
+      // that department alone.
       const res = await fetch("/api/college/supporting-staff");
       const data = await res.json() as { staff: StaffRow[] };
       setStaff(data.staff ?? []);

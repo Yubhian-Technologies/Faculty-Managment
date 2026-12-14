@@ -31,6 +31,6 @@ export async function GET() {
     sections.sort((a, b) => a.department.localeCompare(b.department) || a.year - b.year || a.name.localeCompare(b.name));
     return NextResponse.json({ departments, sections });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/college-students/options GET]");
+    return mentoringErrorResponse(err, "[college/counselling/college-students/options GET]");
   }
 }

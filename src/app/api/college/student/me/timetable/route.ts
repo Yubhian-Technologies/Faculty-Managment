@@ -108,7 +108,10 @@ export async function GET(request: Request) {
     const substitutions = await getActiveSubstitutionsForDates(
       db,
       session.collegeId,
-      currentWeekDateKeys(weekParam ?? undefined)
+      currentWeekDateKeys(weekParam ?? undefined),
+      // Only the sections whose periods this student sees (their own, plus any elective section) - not every section
+      // with a leave in force.
+      { sectionIds: Array.from(new Set(rawSlots.map((s) => s.sectionId).filter(Boolean))) }
     );
     const substitutionBySlotId = new Map(substitutions.map((s) => [s.timetableSlotId, s]));
     const slots = rawSlots.map((s) => {

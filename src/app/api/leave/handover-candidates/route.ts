@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { officeOnlySetOrNone } from "@/lib/faculty/officeOnly";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
@@ -40,7 +41,9 @@ export async function GET(request: Request) {
     const exited = await exitedFacultyUidsOrNone(db, session.collegeId);
     // Office-Only Faculty take over no academic duties (lib/faculty/officeOnly.ts).
     const officeOnly = await officeOnlySetOrNone(db, session.collegeId);
-    return NextResponse.json({ candidates: candidates.filter((c) => !exited.has(c.uid) && !officeOnly.uids.has(c.uid)).map((c) => ({ uid: c.uid, name: c.name, department: c.department })) });
+    const pickable = candidates.filter((c) => !exited.has(c.uid) && !officeOnly.uids.has(c.uid)).map((c) => ({ uid: c.uid, name: c.name, department: c.department }));
+    // A department's faculty in its arranged order (Arrange Order on Staff Profiles); others stay as the pool lists them.
+    return NextResponse.json({ candidates: await arrangeFacultyRows(db, session.collegeId, pickable, (c) => ({ department: c.department, userUid: c.uid })) });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

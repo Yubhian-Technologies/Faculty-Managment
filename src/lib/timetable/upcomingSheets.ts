@@ -27,8 +27,17 @@ async function getJson<T>(url: string): Promise<T> {
   return d as T;
 }
 
-/** Sheets for every upcoming semester of the person, earliest start first. [] when nothing is placed for a coming semester. */
-export async function fetchUpcomingSheetHtmls(o: UpcomingSheetOptions): Promise<string[]> {
+export interface UpcomingSheetData {
+  key: string;
+  courseId: string;
+  year: number;
+  semester: number;
+  from: string;
+  pdfOptions: Parameters<typeof buildFacultyTimetablePdfHtml>[0];
+}
+
+/** Structured sheet inputs for every upcoming semester of the person, earliest start first. [] when nothing is placed. */
+export async function fetchUpcomingSheetData(o: UpcomingSheetOptions): Promise<UpcomingSheetData[]> {
   const who = o.facultyId ? `facultyId=${encodeURIComponent(o.facultyId)}` : "myAssignments=true";
   const data = await getJson<{ assignments?: (TeachingAssignment & { id: string })[]; timetableSlots?: Slot[] }>(`/api/college/teaching-assignments?${who}&upcoming=1`);
   const slots = (data.timetableSlots ?? []).filter((s) => !s.id.startsWith("substitute_") && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad);
@@ -39,10 +48,10 @@ export async function fetchUpcomingSheetHtmls(o: UpcomingSheetOptions): Promise<
     ? (await getJson<{ timings?: CourseYearTiming[] }>(`/api/college/course-year-timings?courseId=${courseIds.join(",")}`).catch(() => ({ timings: [] as CourseYearTiming[] }))).timings ?? []
     : [];
 
-  const groups = new Map<string, { courseId: string; year: number; semester: number; from: string; slots: Slot[] }>();
+  const groups = new Map<string, { key: string; courseId: string; year: number; semester: number; from: string; slots: Slot[] }>();
   for (const s of slots) {
     const key = `${s.courseId}|${s.year}|${s.semester}`;
-    const g = groups.get(key) ?? { courseId: s.courseId, year: s.year, semester: Number(s.semester), from: s.upcomingFrom ?? "", slots: [] };
+    const g = groups.get(key) ?? { key, courseId: s.courseId, year: s.year, semester: Number(s.semester), from: s.upcomingFrom ?? "", slots: [] };
     g.slots.push(s);
     groups.set(key, g);
   }
@@ -59,23 +68,36 @@ export async function fetchUpcomingSheetHtmls(o: UpcomingSheetOptions): Promise<
       for (const b of timing?.shortBreaks ?? []) breaks.add(b.afterPeriod);
       const maxPeriod = g.slots.reduce((m, s) => Math.max(m, s.periodNumber), periodList.length);
       const start = new Date(`${g.from}T00:00:00`);
-      return buildFacultyTimetablePdfHtml({
-        facultyName: o.name,
-        departmentName: o.department,
-        semesterLabel: String(g.semester),
-        weekStart: start,
-        weekEnd: start,
-        days: DAYS,
-        periods: Array.from({ length: maxPeriod }, (_, i) => i + 1),
-        slots: g.slots,
-        assignmentById,
-        periodTimeFor: (_c, _y, period) => periodList.find((p) => p.period === period),
-        breakAfter: () => breaks,
-        courseCodeById,
-        departments: o.departments,
-        formatDMY,
-        college: o.college,
-        title: `Time Table : ${romanYear(g.year)} Year Semester ${g.semester} (Upcoming) - classes start ${formatDMY(start)}`,
-      });
+      return {
+        key: g.key,
+        courseId: g.courseId,
+        year: g.year,
+        semester: g.semester,
+        from: g.from,
+        pdfOptions: {
+          facultyName: o.name,
+          departmentName: o.department,
+          semesterLabel: String(g.semester),
+          weekStart: start,
+          weekEnd: start,
+          days: DAYS,
+          periods: Array.from({ length: maxPeriod }, (_, i) => i + 1),
+          slots: g.slots,
+          assignmentById,
+          periodTimeFor: (_c, _y, period) => periodList.find((p) => p.period === period),
+          breakAfter: () => breaks,
+          courseCodeById,
+          departments: o.departments,
+          formatDMY,
+          college: o.college,
+          title: `Time Table : ${romanYear(g.year)} Year Semester ${g.semester} (Upcoming) - classes start ${formatDMY(start)}`,
+        },
+      };
     });
+}
+
+/** Sheets for every upcoming semester of the person, earliest start first. [] when nothing is placed for a coming semester. */
+export async function fetchUpcomingSheetHtmls(o: UpcomingSheetOptions): Promise<string[]> {
+  const sheets = await fetchUpcomingSheetData(o);
+  return sheets.map((s) => buildFacultyTimetablePdfHtml(s.pdfOptions));
 }
