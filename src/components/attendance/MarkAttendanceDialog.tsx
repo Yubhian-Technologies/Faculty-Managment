@@ -14,6 +14,7 @@ import {
 } from "@/lib/attendance/faceMatch";
 import { bestDistance } from "@/lib/attendance/faceThreshold";
 import { checkCampusGeofence, type CampusLocation } from "@/lib/attendance/geofence";
+import { fixQuality, poorLocationMessage, shouldTakeFix, type LocationFix } from "@/lib/attendance/locationFix";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { PasskeyAttendanceDialog } from "@/components/attendance/PasskeyAttendanceDialog";
@@ -63,7 +64,8 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
   const [stage, setStage] = useState<Stage>("init");
   const [errorMsg, setErrorMsg] = useState("");
   const [resultTime, setResultTime] = useState("");
-  const coordsRef = useRef<{ latitude: number; longitude: number; accuracy: number } | null>(null);
+  const coordsRef = useRef<LocationFix | null>(null);
+  const [userAccuracy, setUserAccuracy] = useState<number | null>(null);
   // The college's Late cut-off (Attendance Timings), from campus-location; null until known = 09:05.
   const lateAfterRef = useRef<string | null>(null);
   // The face descriptor captured for this attempt and when - sent to the server,
@@ -127,15 +129,26 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
     if (!navigator.geolocation) { locationErrorRef.current = "Geolocation is not supported by this browser."; return; }
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
-        const next = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy };
-        if (!coordsRef.current || next.accuracy <= coordsRef.current.accuracy) {
+        const next: LocationFix = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() };
+        if (shouldTakeFix(coordsRef.current, next)) {
           coordsRef.current = next;
           setUserCoords({ latitude: next.latitude, longitude: next.longitude });
+          setUserAccuracy(next.accuracy);
         }
       },
       () => { locationErrorRef.current = "Unable to get your location. Check location permissions and try again."; },
-      { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 },
     );
+  }
+
+  // Starts the location watch again from nothing - what a person does after turning Precise location on.
+  function retryLocation() {
+    if (watchIdRef.current != null && navigator.geolocation) navigator.geolocation.clearWatch(watchIdRef.current);
+    watchIdRef.current = null;
+    coordsRef.current = null;
+    setUserCoords(null);
+    setUserAccuracy(null);
+    startLocation();
   }
 
   // Waits (up to LOCATION_WAIT_MS) for a precise fix; returns whatever is best by then.
@@ -474,11 +487,18 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
           const geofence = checkCampusGeofence(userCoords.latitude, userCoords.longitude, campusLocation);
           return (
             <div className="space-y-2">
-              <p className={`text-sm font-medium flex items-center gap-1.5 ${geofence.withinBounds ? "text-green-600" : "text-destructive"}`}>
-                <MapPin className="h-4 w-4" />
-                {geofence.withinBounds ? "You're within the campus boundary" : (geofence.message ?? "You appear to be outside the campus boundary")}
-              </p>
-              <CampusBoundaryMap campusLocation={campusLocation} userLocation={userCoords} className="h-40 w-full rounded-lg border" />
+              {fixQuality(userAccuracy) === "poor" ? (
+                <div className="space-y-1.5">
+                  <p className="text-sm font-medium flex items-start gap-1.5 text-amber-700"><MapPin className="mt-0.5 h-4 w-4 shrink-0" />{poorLocationMessage(userAccuracy as number)}</p>
+                  <Button type="button" size="sm" variant="outline" onClick={retryLocation}>Retry Location</Button>
+                </div>
+              ) : (
+                <p className={`text-sm font-medium flex items-center gap-1.5 ${geofence.withinBounds ? "text-green-600" : "text-destructive"}`}>
+                  <MapPin className="h-4 w-4" />
+                  {geofence.withinBounds ? "You're within the campus boundary" : (geofence.message ?? "You appear to be outside the campus boundary")}
+                </p>
+              )}
+              <CampusBoundaryMap campusLocation={campusLocation} userLocation={userCoords} accuracyMeters={userAccuracy} className="h-40 w-full rounded-lg border" />
             </div>
           );
         })()}

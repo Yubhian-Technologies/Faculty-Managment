@@ -11,6 +11,7 @@ import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
 import { chunkValues, getInChunks } from "@/lib/firestore/inQuery";
 import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import type { Course, Department } from "@/types";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 
 // Everything the preflight and the solver need for one section, loaded once.
 // Kept server-side (takes an admin Firestore) so the solver itself stays pure.
@@ -237,7 +238,7 @@ export async function loadTimetableContext(
   // Slots written before `source` existed are manual by definition - the only
   // way to create one back then was the per-faculty picker. Treat them as pinned
   // so an upgrade never silently discards someone's hand-built timetable.
-  const isPinned = (s: TimetableSlot) => s.source !== "GENERATED";
+  const isPinned = (s: TimetableSlot) => s.source !== "GENERATED" && !isOverlaySlot(s);
 
   const pinnedSlots = allSlots.filter((s) => s.sectionId === sectionId && isPinned(s));
 

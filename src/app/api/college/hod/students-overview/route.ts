@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { sharedGet, sharedSet } from "@/lib/cache/sharedCache";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -66,8 +67,14 @@ export async function GET(request: Request) {
     const pick = (await cookies()).get(ACTIVE_HOD_DEPT_COOKIE)?.value ?? "";
     // College-wide: one answer per college + filter (every Principal / VP sees the same), kept 5 minutes.
     const cacheKey = collegeWide ? `${session.collegeId}|college|${params.toString()}` : `${session.collegeId}|${session.uid}|${pick}|${params.toString()}`;
+    const ttlMs = collegeWide ? 300_000 : 60_000;
     const hit = cache.get(cacheKey);
-    if (hit && Date.now() - hit.at < (collegeWide ? 300_000 : 60_000) && !process.env.FIRESTORE_EMULATOR_HOST) return NextResponse.json(hit.body);
+    if (hit && Date.now() - hit.at < ttlMs && !process.env.FIRESTORE_EMULATOR_HOST) return NextResponse.json(hit.body);
+    // Another server instance may already have built it (this answer reads the whole roster): shared across instances.
+    if (!process.env.FIRESTORE_EMULATOR_HOST) {
+      const shared = await sharedGet<unknown>(cacheKey);
+      if (shared) { cache.set(cacheKey, { at: Date.now(), body: shared }); return NextResponse.json(shared); }
+    }
     const [all, sectionSnap] = await Promise.all([
       collegeWide ? collegeStudentsForOverview(db, session.collegeId, params) : hodStudentsForOverview(db, session, params),
       db.collection("colleges").doc(session.collegeId).collection("sections").select("name", "department", "year", "courseId", "courseName", "facultyInchargeName").get(),
@@ -141,6 +148,7 @@ export async function GET(request: Request) {
 
     const body = { kpis: k, sections, students: rows, order: students.map((s) => s.id) };
     cache.set(cacheKey, { at: Date.now(), body });
+    void sharedSet(cacheKey, body, ttlMs, [`students:${session.collegeId}`]);
     if (cache.size > 200) cache.delete(cache.keys().next().value!);
     return NextResponse.json(body);
   } catch (err) {

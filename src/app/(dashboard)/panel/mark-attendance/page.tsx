@@ -29,6 +29,8 @@ const BOUNDARY_WINDOW_MS = 5 * 60_000;
 const WAKE_EARLY_MS = 2 * 60_000;
 
 interface TodayPeriod {
+  /** A Campus Recruitment Training period (lib/crt). */
+  crt?: boolean;
   assignmentId: string;
   periodNumber: number;
   startTime: string;
@@ -82,6 +84,7 @@ interface TodayPeriodsResponse {
 function selfAttendancePath(role: string | undefined): string {
   if (role === "HOD") return "/hod/attendance";
   if (role === "PRINCIPAL" || role === "VICE_PRINCIPAL") return "/principal/attendance";
+  if (role === "COLLEGE_STAFF") return "/college-staff/attendance";
   return "/panel/attendance";
 }
 
@@ -184,7 +187,8 @@ function nextPollDelayMs(todayPeriods: TodayPeriod[]): number | null {
   return Math.max(PERIOD_POLL_MS, nextBoundary - nowMs - WAKE_EARLY_MS);
 }
 
-// Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch)
+// Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch). CRT periods have one
+// assignment each, so back-to-back CRT periods of a section group by being CRT; each still saves under its own.
 export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
   if (!periods || periods.length === 0) return [];
 
@@ -202,7 +206,7 @@ export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
     // section, another year's timings) sits between a lab's periods in time order and used to split the lab apart.
     const lastGroup = groups.find((g) => {
       const last = g.periods[g.periods.length - 1];
-      return last.assignmentId === p.assignmentId
+      return (last.assignmentId === p.assignmentId || (!!last.crt && !!p.crt))
         && (last.labBatch ?? null) === (p.labBatch ?? null)
         && last.sectionId === p.sectionId
         && p.periodNumber === last.periodNumber + 1;
@@ -365,7 +369,8 @@ export default function MarkAttendancePage() {
   }, [refreshQueue]);
 
   // With internet: keep a copy of this page on the phone so it opens with no internet later (public/sw.js).
-  useEffect(() => { void keepPageForOffline("/panel/mark-attendance"); }, []);
+  // (Only at its own address: the service worker serves just that page offline; supporting staff open it from /college-staff.)
+  useEffect(() => { if (window.location.pathname === "/panel/mark-attendance") void keepPageForOffline("/panel/mark-attendance"); }, []);
 
   useEffect(() => {
     const handler = () => void syncPendingSubmissions();
@@ -821,7 +826,8 @@ export default function MarkAttendancePage() {
         </div>
       )}
 
-      {!viewDate && <MissedClassesCard />}
+      {/* Late Marking is for faculty; supporting staff post their CRT period on the day. */}
+      {!viewDate && useAuthStore.getState().user?.role !== "COLLEGE_STAFF" && <MissedClassesCard />}
 
       {/* Elective batch classes of today (students of several sections, one list) - marked here like any class. */}
       {!viewDate && <ElectiveAttendanceMarker periods={electivePeriods} onSaved={() => void fetchTodayPeriods()} />}

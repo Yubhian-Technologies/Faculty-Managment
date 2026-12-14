@@ -11,7 +11,7 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
+import { resolveSlotOwnerId } from "@/lib/faculty/resolveFacultyMemberId";
 import { checkFacultyPeriodWindow, periodWindowMessage } from "@/lib/timetable/currentPeriod";
 import type { AdjustedFrom } from "@/lib/classAdjustments/rules";
 import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
@@ -27,6 +27,7 @@ import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { CRT_COLLECTION } from "@/lib/crt/mirror";
 import { findLabClash, labClashMessage, sharedSessionMessage } from "@/lib/studentAttendance/labClash";
 import type { FacultyMember, Section, StudentAttendanceEntry, StudentAttendanceSession, TeachingAssignment } from "@/types";
 
@@ -34,7 +35,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER");
+    // COLLEGE_STAFF (supporting staff) may post only a CRT period they were given - checked right after the assignment loads.
+    const session = await requireCollegeMember("PANEL_MEMBER", "COLLEGE_STAFF");
     const body = (await readJsonBody(request)) as { assignmentId?: string; date?: string; periodNumber?: number; offline?: unknown; lateMark?: unknown };
     const assignmentId = body.assignmentId?.trim();
     const date = body.date?.trim();
@@ -59,7 +61,7 @@ export async function POST(request: Request) {
     const [closedReason, assignmentSnap, facultyMemberId] = await Promise.all([
       getNoClassReason(db, session.collegeId, date),
       collegeRef.collection("teachingAssignments").doc(assignmentId).get(),
-      resolveFacultyMemberId(db, session.collegeId, session.uid),
+      resolveSlotOwnerId(db, session.collegeId, session.uid),
     ]);
     if (closedReason) {
       return NextResponse.json({ error: lateMarkIn ? `No classes that day - ${closedReason}.` : `No classes today - ${closedReason}.` }, { status: 403 });
@@ -71,6 +73,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Teaching assignment not found. It may have been deleted." }, { status: 404 });
     }
     const assignment = assignmentSnap.data() as TeachingAssignment;
+    // A CRT period (lib/crt): taken by the person it was given to, who may be supporting staff. A supporting-staff login
+    // can post nothing else.
+    const crt = assignment.crt === true;
+    if (session.role === "COLLEGE_STAFF" && !(crt && assignment.markerUid === session.uid)) {
+      return NextResponse.json({ error: "You are not assigned to teach this subject" }, { status: 403 });
+    }
     // teachingAssignments.facultyId is the facultyMembers doc id, not the
     // login uid (see resolveFacultyMemberId) — resolve before comparing.
     if (assignment.isPast) {
@@ -189,7 +197,8 @@ export async function POST(request: Request) {
     }
     // Check-in for classes (per college, lib/attendance/checkInRule.ts): marked only on a day the faculty member is
     // present. A lab an HOD / Incharge allocated for an earlier date is that HOD's call, not judged here.
-    if (!(viaAllocation && date < istDateKey(now))) {
+    // Supporting staff have no faculty check-in to judge.
+    if (!(viaAllocation && date < istDateKey(now)) && session.role !== "COLLEGE_STAFF") {
       const gate = await checkMarkGate(db, session.collegeId, { uid: session.uid, role: session.role }, date,
         lateMark ? "LATE" : offline ? "OFFLINE" : "LIVE", { startTime: windowCheck.startTime }, now);
       if (!gate.ok) return NextResponse.json({ error: gate.message, code: gate.code }, { status: 403 });
@@ -217,7 +226,8 @@ export async function POST(request: Request) {
     // is simply never looked up again - orphaned, not migrated, same as
     // this codebase's other doc-id scheme changes.
     const id = `${assignmentId}_${date}_${periodNumber}`;
-    const ref = collegeRef.collection("studentAttendance").doc(id);
+    // A CRT session lives apart from the class sessions, so nothing that counts attendance ever reads it (lib/crt/mirror.ts).
+    const ref = collegeRef.collection(crt ? CRT_COLLECTION : "studentAttendance").doc(id);
 
     // A split lab period (TimetableSlot.labBatch set) only rosters the
     // students carrying the matching StudentRecord.labBatch - each batch's
@@ -236,7 +246,7 @@ export async function POST(request: Request) {
     // A Counselling period: every counsellor of the section marks their OWN students in the same period, so neither the
     // lab-clash nor the shared-class rules apply (lib/counselling).
     const counsellorUid = assignment.counselling === true && assignment.counsellorUid ? assignment.counsellorUid : undefined;
-    if (!labBatch && sectionId && !counsellorUid) {
+    if (!labBatch && sectionId && !counsellorUid && !crt) {
       const covered = (windowCheck.slot as CoverSlot).handedOverFrom;
       const clash = await findLabClash(db, session.collegeId, windowCheck.slot, date,
         adjustedFrom?.fromFacultyId ?? covered?.facultyId, adjustedFrom?.fromSubjectName ?? covered?.subjectName);
@@ -244,7 +254,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: labClashMessage(sectionName, clash, inchargeName), code: "LAB_BATCHES_NEEDED" }, { status: 409 });
       }
     }
-    if (sectionId && !counsellorUid) {
+    // A CRT period shares the cell with the regular subject on purpose, so it is never "the same class" as the subject.
+    if (sectionId && !counsellorUid && !crt) {
       const opened = await collegeRef.collection("studentAttendance")
         .where("sectionId", "==", sectionId).where("date", "==", date).where("periodNumber", "==", windowCheck.slot.periodNumber)
         .select("assignmentId", "subjectId", "labBatch", "facultyName", "subjectName").limit(10).get();
@@ -315,7 +326,7 @@ export async function POST(request: Request) {
           if (lifted) {
             const presentNow = presentCountOf(lifted);
             tx.update(ref, { entries: lifted, presentCount: presentNow, updatedAt: now });
-            applyTallyDeltaInTx(tx, db, session.collegeId, existing, { ...existing, entries: lifted });
+            if (!crt) applyTallyDeltaInTx(tx, db, session.collegeId, existing, { ...existing, entries: lifted });
             resultSession = { ...existing, id, entries: lifted, presentCount: presentNow } as StudentAttendanceSession & { id: string };
             resultStatus = 200;
             return;
@@ -422,11 +433,13 @@ export async function POST(request: Request) {
         periodNumber: windowCheck.slot.periodNumber,
         ...(labBatch ? { labBatch } : {}),
         ...(counsellorUid ? { counselling: true, counsellorUid } : {}),
+        // Topic CRT; it never counts on its own (lib/crt) - the subject's session carries the marks when they mirror.
+        ...(crt ? { crt: true } : {}),
         status: "DRAFT" as const,
         entries,
         totalStudents: entries.length,
         presentCount: 0,
-        classNotes: "",
+        classNotes: crt ? "CRT" : "",
         submittedAt: null,
         createdAt: now,
         updatedAt: now,
@@ -440,7 +453,7 @@ export async function POST(request: Request) {
 
     // Warn-only (not enforced): another assignment already has a session for this very class and
     // period, so both would count as held. Logged so the data can be checked before enforcing.
-    if (resultStatus === 201 && sectionId) {
+    if (resultStatus === 201 && sectionId && !crt) {
       try {
         const clash = await collegeRef.collection("studentAttendance")
           .where("sectionId", "==", sectionId).where("date", "==", date).where("periodNumber", "==", periodNumber).limit(5).get();

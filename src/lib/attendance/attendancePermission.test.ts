@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { isLateCheckIn } from "./lateStatus";
 import {
   cleanPermissionInput, correctionWindowStart, coveredDates, coversDate, lateAfterWith, lateCountChange, overlaps, permissionPhase, weekdaysLabel,
+  type PermissionStatus,
 } from "./attendancePermission";
 import { permittedToLeave } from "./earlyCheckOut";
 
 const ctx = { today: "2026-12-05", lateAfter: "08:10", endTime: "16:30" };
 const good = { from: "2026-12-01", to: "2027-03-31", weekdays: [1, 2, 3, 4, 5, 6], checkInBy: "08:30", checkOutFrom: "", reason: "Small child" };
-const P = (o: Partial<{ from: string; to: string; weekdays: number[]; status: "ACTIVE" | "REVOKED" }> = {}) =>
-  ({ status: "ACTIVE" as const, from: "2026-12-01", to: "2026-12-31", weekdays: [1, 2, 3, 4, 5, 6], ...o });
+const P = (o: Partial<{ from: string; to: string; weekdays: number[]; status: PermissionStatus }> = {}) =>
+  ({ status: "ACTIVE" as PermissionStatus, from: "2026-12-01", to: "2026-12-31", weekdays: [1, 2, 3, 4, 5, 6], ...o });
 
 describe("cleanPermissionInput", () => {
   it("accepts a normal grant, back to the 1st of the month", () => {
@@ -24,6 +25,10 @@ describe("cleanPermissionInput", () => {
   });
   it("an edit may keep its own older From date", () => {
     expect(cleanPermissionInput({ ...good, from: "2026-11-10" }, { ...ctx, keepFrom: "2026-11-10" }).ok).toBe(true);
+  });
+  it("requester mode refuses any backdate before today", () => {
+    expect(cleanPermissionInput({ ...good, from: "2026-12-04" }, { ...ctx, noBackdate: true }).ok).toBe(false);
+    expect(cleanPermissionInput({ ...good, from: "2026-12-05" }, { ...ctx, noBackdate: true }).ok).toBe(true);
   });
   it("Check In By must be after the college cut-off; Check Out From before the End Time, and needs one", () => {
     expect(cleanPermissionInput({ ...good, checkInBy: "08:05" }, ctx).ok).toBe(false);
@@ -60,6 +65,9 @@ describe("days covered", () => {
     expect(permissionPhase(P(), "2026-12-05")).toBe("ACTIVE");
     expect(permissionPhase(P({ from: "2026-12-10" }), "2026-12-05")).toBe("UPCOMING");
     expect(permissionPhase(P({ to: "2026-12-04" }), "2026-12-05")).toBe("ENDED");
+    expect(permissionPhase(P({ status: "PENDING" }), "2026-12-05")).toBe("PENDING");
+    expect(permissionPhase(P({ status: "REJECTED" }), "2026-12-05")).toBe("REJECTED");
+    expect(permissionPhase(P({ status: "CANCELLED" }), "2026-12-05")).toBe("CANCELLED");
     expect(weekdaysLabel([1, 2, 3, 4, 5, 6])).toBe("Mon-Sat");
     expect(weekdaysLabel([5, 1, 3])).toBe("Mon, Wed, Fri");
   });

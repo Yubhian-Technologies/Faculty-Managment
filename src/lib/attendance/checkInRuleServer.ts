@@ -84,12 +84,12 @@ export type DayPeriod = FacultyPeriodOnDate & { allocated: boolean };
  */
 export async function facultyDayPeriods(
   db: Firestore, collegeId: string, facultyMemberId: string, date: string,
-  opts: { isToday: boolean; allocations?: Awaited<ReturnType<typeof loadFacultyAllocations>> },
+  opts: { isToday: boolean; allocations?: Awaited<ReturnType<typeof loadFacultyAllocations>>; includeOverlays?: boolean },
 ): Promise<DayPeriod[]> {
   const allocations = opts.allocations ?? await loadFacultyAllocations(db, collegeId, facultyMemberId);
   const [ownSlots, allocatedSlots] = await Promise.all([
     // A past date is only ever the allocated lab periods, never the day's ordinary classes.
-    opts.isToday ? getFacultyPeriodsForDate(db, collegeId, facultyMemberId, date, undefined, { lenient: true }) : Promise.resolve([]),
+    opts.isToday ? getFacultyPeriodsForDate(db, collegeId, facultyMemberId, date, undefined, { lenient: true, ...(opts.includeOverlays ? { includeOverlays: true } : {}) }) : Promise.resolve([]),
     getAllocatedPeriodsForDate(db, collegeId, facultyMemberId, allocations, date),
   ]);
   const allocatedKeys = new Set(allocatedSlots.map((a) => `${a.slot.assignmentId}_${a.slot.periodNumber}`));

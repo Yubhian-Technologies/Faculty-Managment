@@ -47,3 +47,12 @@ describe("read counter", () => {
     expect(seen).toEqual([4]);
   });
 });
+
+describe("routeKeyOf keeps long route names", () => {
+  it("only ids become :id", () => {
+    expect(routeKeyOf("GET", "/api/college/student-attendance/today-periods")).toBe("GET /api/college/student-attendance/today-periods");
+    expect(routeKeyOf("GET", "/api/leave/adjustment-requests")).toBe("GET /api/leave/adjustment-requests");
+    expect(routeKeyOf("GET", "/api/college/students/AbC123xyz456QwErTy78/lifecycle")).toBe("GET /api/college/students/:id/lifecycle");
+    expect(routeKeyOf("GET", "/api/college/students/12345")).toBe("GET /api/college/students/:id");
+  });
+});

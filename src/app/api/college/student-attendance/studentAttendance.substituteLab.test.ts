@@ -13,7 +13,7 @@ vi.mock("@/lib/auth/verifySession", () => ({
   requireCollegeMember: async () => ({ collegeId: "c1", uid: "uG", role: "PANEL_MEMBER" }),
 }));
 vi.mock("@/lib/firebase/admin", () => ({ getAdminDb: () => h.db }));
-vi.mock("@/lib/faculty/resolveFacultyMemberId", () => ({ resolveFacultyMemberId: async () => "fG" }));
+vi.mock("@/lib/faculty/resolveFacultyMemberId", () => ({ resolveFacultyMemberId: async () => "fG", resolveSlotOwnerId: async () => "fG" }));
 vi.mock("@/lib/studentAttendance/classDay", () => ({ getNoClassReason: async () => null, getNoClassReasonCached: async () => null, getTimetableDay: async () => null, sectionsOffOn: async () => new Map() }));
 vi.mock("@/lib/students/sectionRosterCache", () => ({
   fetchSectionStudentsCached: async (_ref: unknown, q: { labBatch?: string }) => h.roster.filter((s) => !q.labBatch || s.labBatch === q.labBatch),

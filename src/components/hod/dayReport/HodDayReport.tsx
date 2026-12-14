@@ -39,12 +39,16 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
   const tab = params.get("tab") === "history" ? "history" : "day";
   // Whole-college report: the dashboard's Course / Year / Branch filter (the older ?department= reads as the branch).
   const pickedCourse = collegeWide ? (params.get("course") ?? "") : "";
-  const pickedYear = collegeWide && /^[1-6]$/.test(params.get("year") ?? "") ? (params.get("year") as string) : "";
+  const pickedYear = /^[1-6]$/.test(params.get("year") ?? "") ? (params.get("year") as string) : "";
   const pickedDept = collegeWide ? (params.get("branch") ?? params.get("department") ?? "") : "";
   const filterQs = [pickedCourse && `course=${encodeURIComponent(pickedCourse)}`, pickedYear && `year=${pickedYear}`, pickedDept && `branch=${encodeURIComponent(pickedDept)}`].filter(Boolean).join("&");
   const choices = useQuery({
     queryKey: ["dayreport", "filters"], enabled: collegeWide, staleTime: 10 * 60_000,
     queryFn: () => getJson<{ combos: { course: string; year: number; branch: string }[]; codes: Record<string, string> }>("/api/college/principal/dashboard?part=filters"),
+  });
+  const ownYears = useQuery({
+    queryKey: ["dayreport", "years"], enabled: !collegeWide, staleTime: 10 * 60_000,
+    queryFn: () => getJson<{ years: number[] }>(`${api}?years=1`),
   });
   const [busy, setBusy] = useState(false);
   const queryClient = useQueryClient();
@@ -53,7 +57,7 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
   const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
   const department = collegeWide
     ? ([pickedCourse, pickedYear && `${ROMAN[Number(pickedYear)]} Year`, pickedDept].filter(Boolean).join(" · ") || "Whole College")
-    : ownDepartment;
+    : [ownDepartment, pickedYear && `${ROMAN[Number(pickedYear)]} Year`].filter(Boolean).join(" · ");
 
   const go = (next: { date?: string; tab?: string; course?: string; year?: string; branch?: string }) => {
     const sp = new URLSearchParams(params.toString());
@@ -151,6 +155,12 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
               className={cn("rounded-md px-4 py-1.5 font-medium", tab === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{l}</button>
           ))}
         </div>
+        {!collegeWide && (ownYears.data?.years.length ?? 0) > 1 && (
+          <select aria-label="Year" className={selectCls} value={pickedYear} onChange={(e) => go({ year: e.target.value })}>
+            <option value="">All Years</option>
+            {ownYears.data!.years.map((y) => <option key={y} value={String(y)}>{ROMAN[y] ?? y} Year</option>)}
+          </select>
+        )}
         {tab === "day" && (
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="icon" aria-label="Previous day" onClick={() => go({ date: addDays(date, -1) })}><ChevronLeft className="h-4 w-4" /></Button>

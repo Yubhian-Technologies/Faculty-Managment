@@ -208,9 +208,8 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
           {data.sections.map((s) => {
             const tone = BRANCH_TONES[branchIndex.get(s.department)! % BRANCH_TONES.length];
             const course = formatShortCourseName(s.courseName);
-            // Stored semesters may run across the course (III year = 5 / 6); the principal view shows I / II of that year.
-            const sem = s.semester && principalView ? semesterOfYear(s.semester) : s.semester;
-            const title = [toRoman(s.year), course, sem ? `${toRoman(sem)} Sem.` : "", s.name].filter(Boolean).join(" ");
+            // Stored semesters may run across the course (III year = 5 / 6); shown as I / II of that year.
+            const title = [toRoman(s.year), course, s.semester ? `${toRoman(semesterOfYear(s.semester))} Sem.` : "", s.name].filter(Boolean).join(" ");
             return (
             <button key={s.key} type="button" onClick={() => setSection((cur) => (cur === s.key ? null : s.key))}
               className={cn("flex flex-col gap-2 rounded-2xl border border-l-4 p-3.5 text-left shadow-sm transition hover:border-primary", tone.card, section === s.key && "border-primary ring-1 ring-primary")}>

@@ -17,6 +17,7 @@ export async function GET() {
     const own = await findOwnStudent(db, session.collegeId, session.uid);
     if (!own.ok) return NextResponse.json({ error: "Your login is not linked to a student record yet. Contact your College Office." }, { status: 404 });
     if (passwordChangeRequired(own.student)) return passwordChangeRequiredResponse();
+    if (own.student.year !== 1) return NextResponse.json({ error: "CIE Marks are available to 1st year students only." }, { status: 403 });
     return NextResponse.json({ subjects: await loadStudentCie(db, session.collegeId, own.student) });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

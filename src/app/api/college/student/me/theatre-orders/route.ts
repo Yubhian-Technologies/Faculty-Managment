@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
-import { placeFoodOrderOnce, theatreCol } from "@/lib/theatre/server";
+import { notifyAdminsOfOrder, placeFoodOrderOnce, theatreCol } from "@/lib/theatre/server";
 import { loadOwnTheatreStudent, theatreError } from "@/lib/theatre/http";
 
 export async function GET() {
@@ -34,6 +34,7 @@ export async function POST(request: Request) {
     const { order, replayed } = await placeFoodOrderOnce(db, session.collegeId, own.student, body.ticketId, body.lines, Date.now(), {
       idempotencyKey: request.headers.get("idempotency-key"),
     });
+    if (!replayed) await notifyAdminsOfOrder(db, session.collegeId, order, "PLACED");
     return NextResponse.json({ order, replayed }, { status: replayed ? 200 : 201 });
   } catch (err) {
     return theatreError(err, "college/student/me/theatre-orders POST");

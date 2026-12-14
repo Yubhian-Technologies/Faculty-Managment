@@ -1,3 +1,4 @@
+import { expireSharedTags } from "@/lib/cache/sharedCache";
 import type { StudentRecord } from "@/types";
 import { fetchSectionStudents, type SectionIdentity } from "@/lib/students/sectionRoster";
 
@@ -39,6 +40,9 @@ function keyFor(collegeId: string, identity: SectionIdentity): string {
 export function invalidateSectionRosterCache(collegeId?: string): void {
   if (!collegeId) { cache.clear(); return; }
   for (const k of Array.from(cache.keys())) if (k.startsWith(`${collegeId}/`)) cache.delete(k);
+  // Every route that adds, moves or removes students (or changes their counsellor) calls this, so the answers shared by
+  // all server instances (lib/cache/sharedCache.ts) are expired in the same place.
+  expireSharedTags([`students:${collegeId}`]);
 }
 
 export async function fetchSectionStudentsCached(

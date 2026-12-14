@@ -1,8 +1,11 @@
 "use client";
 
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { Check, ChevronsUpDown } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { MenteeList } from "@/components/mentoring/MenteeList";
@@ -88,6 +91,51 @@ export default function HodMentoringPage() {
       {view === "browse" && <BrowseView mentors={mentors} />}
       {view === "mine" && <MyMenteesView />}
     </div>
+  );
+}
+
+interface PickerGroup { heading?: string; options: { value: string; label: string }[] }
+
+/** The counsellor dropdown with a search box (matches the text shown: name, department). */
+function CounsellorPicker({ groups, value, onChange, disabled, placeholder }: {
+  groups: PickerGroup[]; value: string; onChange: (v: string) => void; disabled?: boolean; placeholder: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const selected = groups.flatMap((g) => g.options).find((o) => o.value === value);
+  const q = search.trim().toLowerCase();
+  const visible = groups
+    .map((g) => ({ ...g, options: g.options.filter((o) => o.label.toLowerCase().includes(q)) }))
+    .filter((g) => g.options.length > 0);
+
+  return (
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o) setSearch(""); }}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" role="combobox" aria-expanded={open} aria-label="Counsellor" disabled={disabled} className="w-full justify-between font-normal">
+          <span className={`truncate ${selected ? "" : "text-muted-foreground"}`}>{selected?.label ?? placeholder}</span>
+          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-96 max-w-[90vw] p-0" align="start">
+        <Command shouldFilter={false}>
+          <CommandInput placeholder="Search counsellor…" value={search} onValueChange={setSearch} autoFocus />
+          <CommandList className="max-h-64">
+            <CommandEmpty>No counsellor found.</CommandEmpty>
+            {visible.map((g, i) => (
+              <Fragment key={g.heading ?? i}>
+                {g.heading && <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{g.heading}</div>}
+                {g.options.map((o) => (
+                  <CommandItem key={o.value} value={o.value} onSelect={() => { onChange(o.value); setOpen(false); setSearch(""); }}>
+                    <Check className={`mr-2 h-4 w-4 shrink-0 ${o.value === value ? "opacity-100" : "opacity-0"}`} />
+                    <span>{o.label}</span>
+                  </CommandItem>
+                ))}
+              </Fragment>
+            ))}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -300,15 +348,16 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
             </div>
             <div className="w-full max-w-xs">
               <p className="text-xs text-muted-foreground mb-1">Counsellor</p>
-              <Select value={mentorUid} disabled={!sectionId} onValueChange={setMentorUid}>
-                <SelectTrigger><SelectValue placeholder={sectionId ? "Select" : "Select the section first"} /></SelectTrigger>
-                <SelectContent>
-                  {teachingMentors.length > 0 && <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Teaching this class</div>}
-                  {teachingMentors.map((m) => <SelectItem key={m.uid} value={m.uid}>{mentorLabel(m)}</SelectItem>)}
-                  {otherMentors.length > 0 && <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Other faculty of the department</div>}
-                  {otherMentors.map((m) => <SelectItem key={m.uid} value={m.uid}>{mentorLabel(m)}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <CounsellorPicker
+                value={mentorUid}
+                onChange={setMentorUid}
+                disabled={!sectionId}
+                placeholder={sectionId ? "Select" : "Select the section first"}
+                groups={[
+                  { heading: "Teaching this class", options: teachingMentors.map((m) => ({ value: m.uid, label: mentorLabel(m) })) },
+                  { heading: "Other faculty of the department", options: otherMentors.map((m) => ({ value: m.uid, label: mentorLabel(m) })) },
+                ]}
+              />
             </div>
           </div>
         </CardContent>
@@ -513,13 +562,15 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
             </div>
             <div className="w-56">
               <p className="text-xs text-muted-foreground mb-1">Counsellor</p>
-              <Select value={mentorUid} onValueChange={setMentorUid}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Any counsellor</SelectItem>
-                  {mentors.map((m) => <SelectItem key={m.uid} value={m.uid}>{`${nameFor("mentoring", { uid: m.uid }, m.name)}${m.isSelf ? " (You)" : ""}${m.otherDepartment && m.department ? ` (${m.department})` : ""} · ${m.menteeCount}`}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <CounsellorPicker
+                value={mentorUid}
+                onChange={setMentorUid}
+                placeholder="Any counsellor"
+                groups={[{ options: [
+                  { value: "all", label: "Any counsellor" },
+                  ...mentors.map((m) => ({ value: m.uid, label: `${nameFor("mentoring", { uid: m.uid }, m.name)}${m.isSelf ? " (You)" : ""}${m.otherDepartment && m.department ? ` (${m.department})` : ""} · ${m.menteeCount}` })),
+                ] }]}
+              />
             </div>
             <LoadButton dirty={false} loading={loading} onClick={() => { setFetched(null); setRefreshKey((k) => k + 1); }} />
           </div>

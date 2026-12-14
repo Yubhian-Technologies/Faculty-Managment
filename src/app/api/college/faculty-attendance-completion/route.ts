@@ -14,7 +14,7 @@ import { classRows, type OwnerCourse, type OwnerDepartment, type OwnerSection } 
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { isFacultyAvailable } from "@/types";
 import { whereIn } from "@/lib/firestore/inQuery";
-import { resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
+import { blockEffectiveEndTimes, resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
 import { aggregateNotPosted, type PeriodSlotWithStatus } from "@/lib/studentAttendance/notPostedAggregation";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { istDateFromParts, istDateKey } from "@/lib/attendance/istTime";
@@ -84,6 +84,18 @@ async function loadClassRows(collegeRef: FirebaseFirestore.DocumentReference, ho
   return rows.filter((r) => r.departments?.some((d) => mine.has(d)));
 }
 
+function blockEndTimesFor(slots: Periods): string[] {
+  return blockEffectiveEndTimes(
+    slots.map((p) => ({
+      assignmentId: p.slot.assignmentId,
+      sectionId: p.slot.sectionId,
+      labBatch: p.slot.labBatch,
+      periodNumber: p.slot.periodNumber,
+      endTime: p.endTime,
+    }))
+  );
+}
+
 /**
  * One row per period (status, late / offline / admin-updated stamps) - shared by the one-faculty and one-class views.
  * `department` is the class's (the assignment's section department), used to keep an HOD to their own classes.
@@ -93,9 +105,10 @@ async function periodRows(collegeRef: FirebaseFirestore.DocumentReference, date:
     Promise.all(slots.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`).get())),
     Promise.all(slots.map((p) => collegeRef.collection("teachingAssignments").doc(p.slot.assignmentId).get())),
   ]);
+  const effectiveEnds = blockEndTimesFor(slots);
   return slots.map((p, i) => {
     const attendanceSession = sessions[i].exists ? (sessions[i].data() as StudentAttendanceSession) : null;
-    const status = resolvePeriodCompletionStatus({ dateISO: date, endTime: p.endTime, session: attendanceSession });
+    const status = resolvePeriodCompletionStatus({ dateISO: date, endTime: effectiveEnds[i] ?? p.endTime, session: attendanceSession });
     const ta = assignments[i].exists ? (assignments[i].data() as TeachingAssignment) : null;
     return {
       assignmentId: p.slot.assignmentId,
@@ -239,9 +252,10 @@ export async function GET(request: Request) {
           const slotsR = await getFacultyPeriodsForDate(db, session.collegeId, facultyId, d);
           if (slotsR.length === 0) return null;
           const snaps = await Promise.all(slotsR.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${d}_${p.slot.periodNumber}`).get()));
+          const effectiveEnds = blockEndTimesFor(slotsR);
           const slotStatuses: PeriodSlotWithStatus[] = slotsR.map((p, i) => {
             const sess = snaps[i].exists ? (snaps[i].data() as StudentAttendanceSession) : null;
-            const status = resolvePeriodCompletionStatus({ dateISO: d, endTime: p.endTime, session: sess });
+            const status = resolvePeriodCompletionStatus({ dateISO: d, endTime: effectiveEnds[i] ?? p.endTime, session: sess });
             return { periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime, assignmentId: p.slot.assignmentId, status };
           });
           return { date: d, slotStatuses };
@@ -354,11 +368,12 @@ export async function GET(request: Request) {
               .filter((p) => !only || only.has(p.slot.assignmentId))
               .filter((p) => !classes || classes.assignmentIds.has(p.slot.assignmentId) || (!!p.slot.sectionId && classes.sectionIds.has(p.slot.sectionId)));
             const snaps = await Promise.all(slots.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${d}_${p.slot.periodNumber}`).get()));
+            const effectiveEnds = blockEndTimesFor(slots);
             slots.forEach((p, k) => {
               const sess = snaps[k].exists ? (snaps[k].data() as StudentAttendanceSession) : null;
               statuses.push({
                 periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime, assignmentId: p.slot.assignmentId,
-                status: resolvePeriodCompletionStatus({ dateISO: d, endTime: p.endTime, session: sess }),
+                status: resolvePeriodCompletionStatus({ dateISO: d, endTime: effectiveEnds[k] ?? p.endTime, session: sess }),
               });
             });
           }

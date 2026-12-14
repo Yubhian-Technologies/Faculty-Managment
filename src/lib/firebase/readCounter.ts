@@ -11,10 +11,14 @@ const MAX_ROUTES = 60;
 const FLUSH_MS = 60_000;
 const FLUSH_READS = 50_000;
 
+// A document id has a digit or a capital letter in it; a long route name made of lower-case words ("student-attendance",
+// "adjustment-requests") is a route, and stays readable in the log.
+const isIdSegment = (seg: string) => /^\d+$/.test(seg) || (/^[A-Za-z0-9_-]{15,}$/.test(seg) && /[A-Z0-9]/.test(seg));
+
 /** "GET" + "/api/college/students/AbC123xyz456QwErTy78/lifecycle" -> "GET /api/college/students/:id/lifecycle". */
 export function routeKeyOf(method: string | null | undefined, path: string | null | undefined): string {
   if (!path) return "(not an API request)";
-  const clean = path.split("?")[0].split("/").map((seg) => (/^[A-Za-z0-9_-]{15,}$/.test(seg) || /^\d+$/.test(seg) ? ":id" : seg)).join("/");
+  const clean = path.split("?")[0].split("/").map((seg) => (isIdSegment(seg) ? ":id" : seg)).join("/");
   return `${(method || "GET").toUpperCase()} ${clean}`;
 }
 

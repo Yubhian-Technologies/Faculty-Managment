@@ -142,7 +142,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
               {hodDetail ? (
                 <div className="space-y-1">
                   <p className="font-semibold">{sec?.label} | P{p} | {c.subject} | {cellFacultyLabel(c)}</p>
-                  <p className="font-medium">Present: {c.present} | Absent: {(c.total ?? 0) - (c.present ?? 0)} | Total: {c.total} students</p>
+                  <p className="font-medium">Present: {c.present} | Absent: {(c.total ?? 0) - (c.present ?? 0)}{c.onDuty ? <> | Permissions: {c.onDuty}</> : null} | Total: {c.total} students</p>
                 </div>
               ) : (
                 <p className="font-semibold">{sec?.label} · P{p} · {c.subject} · {cellFacultyLabel(c)} - {c.present} present of {c.total}, {(c.total ?? 0) - (c.present ?? 0)} absent</p>

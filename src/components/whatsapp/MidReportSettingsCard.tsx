@@ -27,6 +27,7 @@ const short = (id: string) => (id ? `${id.slice(0, 8)}…` : "-");
 export function MidReportSettingsCard() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [defaults, setDefaults] = useState<Defaults | null>(null);
+  const [vitDefaults, setVitDefaults] = useState<Defaults | null>(null);
   const [configured, setConfigured] = useState(true);
   const [edit, setEdit] = useState<Row | null>(null);
   const [form, setForm] = useState<MidReportConfig | null>(null);
@@ -35,8 +36,8 @@ export function MidReportSettingsCard() {
   const [testBusy, setTestBusy] = useState<"" | "send" | "check">("");
 
   const load = () => fetch("/api/admin/settings/whatsapp-mid-report", { cache: "no-store" })
-    .then((r) => (r.ok ? (r.json() as Promise<{ colleges: Row[]; configured: boolean; defaults: Defaults }>) : null))
-    .then((d) => { if (d) { setRows(d.colleges); setConfigured(d.configured); setDefaults(d.defaults); } })
+    .then((r) => (r.ok ? (r.json() as Promise<{ colleges: Row[]; configured: boolean; defaults: Defaults; vitDefaults?: Defaults }>) : null))
+    .then((d) => { if (d) { setRows(d.colleges); setConfigured(d.configured); setDefaults(d.defaults); setVitDefaults(d.vitDefaults ?? null); } })
     .catch(() => undefined);
   useEffect(() => { void load(); }, []);
   if (!rows) return null;
@@ -133,7 +134,10 @@ export function MidReportSettingsCard() {
                   <div><p className="text-sm font-medium">Switched On</p><p className="text-xs text-muted-foreground">HODs of this college see WhatsApp Notifications.</p></div>
                   <Switch checked={form.enabled} onCheckedChange={(v) => set({ enabled: v })} aria-label="Switched on" />
                 </div>
-                {defaults && <Button type="button" variant="outline" size="sm" onClick={() => set({ ...defaults })}>Use Approved VWU Template</Button>}
+                <div className="flex flex-wrap gap-2">
+                  {defaults && <Button type="button" variant="outline" size="sm" onClick={() => set({ ...defaults })}>Use Approved VWU Template</Button>}
+                  {vitDefaults && <Button type="button" variant="outline" size="sm" onClick={() => set({ ...vitDefaults, channelId: form.channelId })}>Use Approved VIT Template</Button>}
+                </div>
                 <div className="space-y-1.5"><Label>Template Name</Label><Input value={form.templateName} onChange={(e) => set({ templateName: e.target.value })} placeholder="student_attendance_mid_marks" className="font-mono text-xs" /></div>
                 <div className="space-y-1.5"><Label>Template ID</Label><Input value={form.templateId} onChange={(e) => set({ templateId: e.target.value })} placeholder="67febc47-aef4-4536-9c83-78d413e4832c" className="font-mono text-xs" /></div>
                 <div className="space-y-1.5"><Label>Channel ID</Label><Input value={form.channelId} onChange={(e) => set({ channelId: e.target.value })} placeholder="618e486b-7d85-442c-8b26-d654e9fc2564" className="font-mono text-xs" /></div>

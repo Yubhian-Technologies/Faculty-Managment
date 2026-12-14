@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlarmClock } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,30 +9,24 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
+import { groupMissedPeriods, type MissedClassGroup, type MissedPeriodLike } from "@/lib/studentAttendance/lateMark";
 import { dmy } from "@/lib/utils";
 import type { StudentAttendanceMark, StudentAttendanceSession } from "@/types";
 
-interface Missed {
-  date: string;
-  assignmentId: string;
-  periodNumber: number;
-  startTime: string;
-  endTime: string;
-  subjectName: string;
+interface Missed extends MissedPeriodLike {
   sectionName: string;
-  department: string;
-  year: number;
-  draft: boolean;
-  blocked?: string;
 }
 
-const keyOf = (p: Missed) => `${p.assignmentId}_${p.date}_${p.periodNumber}`;
+const keyOf = (g: MissedClassGroup<Missed>) => `${g.assignmentId}_${g.date}_${g.periodNumbers.join("-")}`;
+const periodLabelOf = (g: Pick<MissedClassGroup<Missed>, "periodNumbers">) =>
+  g.periodNumbers.length > 1 ? `Periods ${g.periodNumbers.join(", ")}` : `Period ${g.periodNumbers[0]}`;
 
 // Mark Attendance > Missed Classes (Late Marking, lib/studentAttendance/lateMark.ts): the faculty member's own
-// periods of the last few days whose posting closed without a submit. "Mark Late" asks the reason, opens the class
-// list (POST student-attendance with lateMark), and submits it (PATCH). The HOD of the class's department is told.
+// periods of the last few days whose posting closed without a submit. Consecutive lab periods are grouped so a
+// 3-period lab is marked and submitted at once. "Mark Late" asks the reason, opens the class list (POST
+// student-attendance with lateMark), and submits it (PATCH). The HOD of the class's department is told.
 export function MissedClassesCard() {
-  const [open, setOpen] = useState<Missed | null>(null);
+  const [open, setOpen] = useState<MissedClassGroup<Missed> | null>(null);
   const q = useQuery({
     queryKey: ["late-mark-missed"],
     queryFn: async () => {
@@ -42,8 +36,8 @@ export function MissedClassesCard() {
       return { days: d.days ?? 0, periods: d.periods ?? [] };
     },
   });
-  const periods = q.data?.periods ?? [];
-  if (!q.data || q.data.days <= 0 || periods.length === 0) return null;
+  const groups = useMemo(() => groupMissedPeriods(q.data?.periods ?? []), [q.data?.periods]);
+  if (!q.data || q.data.days <= 0 || groups.length === 0) return null;
 
   return (
     <Card className="border-amber-200 dark:border-amber-900">
@@ -55,75 +49,155 @@ export function MissedClassesCard() {
       </CardHeader>
       <CardContent className="p-0">
         <ul className="divide-y text-sm">
-          {periods.map((p) => (
-            <li key={keyOf(p)} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+          {groups.map((g) => (
+            <li key={keyOf(g)} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
               <div className="min-w-0">
                 <p className="font-medium">
-                  {dmy(p.date)} · Period {p.periodNumber} · {p.startTime}–{p.endTime}
-                  {p.draft && <span className="ml-2 rounded border px-1 text-[10px] font-normal text-muted-foreground">Draft saved</span>}
+                  {dmy(g.date)} · {periodLabelOf(g)} · {g.startTime}–{g.endTime}
+                  {g.draft && <span className="ml-2 rounded border px-1 text-[10px] font-normal text-muted-foreground">Draft saved</span>}
                 </p>
-                <p className="text-xs text-muted-foreground">{p.subjectName} · {[p.department, p.sectionName].filter(Boolean).join(" ")}</p>
-                {p.blocked && <p className="text-xs text-muted-foreground italic">{p.blocked}</p>}
+                <p className="text-xs text-muted-foreground">
+                  {g.subjectName} · {[g.department, g.sectionName].filter(Boolean).join(" ")}
+                  {g.labBatch ? ` · Batch ${g.labBatch}` : ""}
+                </p>
+                {g.blocked && <p className="text-xs text-muted-foreground italic">{g.blocked}</p>}
               </div>
-              {!p.blocked && <Button size="sm" variant="outline" onClick={() => setOpen(p)}>Mark Late</Button>}
+              {!g.blocked && <Button size="sm" variant="outline" onClick={() => setOpen(g)}>Mark Late</Button>}
             </li>
           ))}
         </ul>
       </CardContent>
-      {open && <LateMarkDialog period={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void q.refetch(); }} />}
+      {open && <LateMarkDialog group={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void q.refetch(); }} />}
     </Card>
   );
 }
 
-function LateMarkDialog({ period, onClose, onDone }: { period: Missed; onClose: () => void; onDone: () => void }) {
+type OpenedSession = StudentAttendanceSession & { id: string; periodNumber: number };
+
+function LateMarkDialog({ group, onClose, onDone }: { group: MissedClassGroup<Missed>; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sess, setSess] = useState<(StudentAttendanceSession & { id: string }) | null>(null);
+  const [sessions, setSessions] = useState<OpenedSession[] | null>(null);
+  const [submittedIds, setSubmittedIds] = useState<Set<string>>(() => new Set());
   const [marks, setMarks] = useState<Record<string, StudentAttendanceMark | null>>({});
   const [notes, setNotes] = useState("");
 
   async function openList() {
     setBusy(true); setError(null);
     try {
-      const res = await fetch("/api/college/student-attendance", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ assignmentId: period.assignmentId, date: period.date, periodNumber: period.periodNumber, lateMark: { reason: reason.trim() } }),
-      });
-      const d = (await res.json().catch(() => ({}))) as { session?: StudentAttendanceSession & { id: string }; error?: string };
-      if (!res.ok || !d.session) { setError(d.error ?? "Unable to open the class list. Try again."); return; }
-      if (d.session.status === "SUBMITTED") { toast({ title: "This class was already submitted." }); onDone(); return; }
-      setSess(d.session);
-      setMarks(Object.fromEntries(d.session.entries.map((e) => [e.studentId, e.status])));
-      setNotes(d.session.classNotes ?? "");
+      const results = await Promise.all(
+        group.periods.map(async (p) => {
+          const res = await fetch("/api/college/student-attendance", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ assignmentId: p.assignmentId, date: p.date, periodNumber: p.periodNumber, lateMark: { reason: reason.trim() } }),
+          });
+          const d = (await res.json().catch(() => ({}))) as { session?: StudentAttendanceSession & { id: string }; error?: string };
+          return { periodNumber: p.periodNumber, ok: res.ok, session: d.session, error: d.error };
+        }),
+      );
+      const failed = results.find((r) => !r.ok || !r.session);
+      if (failed) {
+        const prefix = group.periods.length > 1 ? `Period ${failed.periodNumber}: ` : "";
+        setError(`${prefix}${failed.error ?? "Unable to open the class list. Try again."}`);
+        return;
+      }
+      const openSessions: OpenedSession[] = results
+        .filter((r) => r.session!.status !== "SUBMITTED")
+        .map((r) => ({ ...r.session!, periodNumber: r.session!.periodNumber ?? r.periodNumber }))
+        .sort((a, b) => a.periodNumber - b.periodNumber);
+      if (openSessions.length === 0) {
+        toast({ title: "This class was already submitted." });
+        onDone();
+        return;
+      }
+
+      const initialMarks: Record<string, StudentAttendanceMark | null> = {};
+      for (const e of openSessions[0].entries) {
+        const entriesForStudent = openSessions.map((s) => s.entries.find((x) => x.studentId === e.studentId));
+        const allOnDuty = entriesForStudent.every((x) => x?.status === "ON_DUTY");
+        const allCovered = entriesForStudent.every((x) => x?.status === "ON_DUTY" || !!x?.locked);
+        if (allOnDuty) {
+          initialMarks[e.studentId] = "ON_DUTY";
+        } else if (allCovered) {
+          initialMarks[e.studentId] = "ABSENT";
+        } else {
+          const saved = entriesForStudent.find((x) => x && x.status !== "ON_DUTY" && !x.locked && (x.status === "PRESENT" || x.status === "ABSENT"));
+          initialMarks[e.studentId] = saved?.status ?? null;
+        }
+      }
+      setSessions(openSessions);
+      setSubmittedIds(new Set());
+      setMarks(initialMarks);
+      setNotes(openSessions.find((s) => s.classNotes?.trim())?.classNotes ?? "");
     } catch {
       setError("Unable to open the class list. Check the connection and try again.");
     } finally { setBusy(false); }
   }
 
+  const coverageFor = useMemo(() => {
+    const out = new Map<string, { allOnDuty: boolean; allCovered: boolean; odPeriods: number[]; lockedPeriods: number[] }>();
+    if (!sessions) return out;
+    for (const e of sessions[0].entries) {
+      const odPeriods: number[] = [];
+      const lockedPeriods: number[] = [];
+      for (const s of sessions) {
+        const match = s.entries.find((x) => x.studentId === e.studentId);
+        if (match?.status === "ON_DUTY") odPeriods.push(s.periodNumber);
+        else if (match?.locked) lockedPeriods.push(s.periodNumber);
+      }
+      out.set(e.studentId, {
+        allOnDuty: odPeriods.length === sessions.length,
+        allCovered: odPeriods.length + lockedPeriods.length === sessions.length,
+        odPeriods,
+        lockedPeriods,
+      });
+    }
+    return out;
+  }, [sessions]);
+
   function setAll(status: "PRESENT" | "ABSENT") {
-    setMarks((m) => Object.fromEntries(Object.entries(m).map(([id, v]) => [id, v === "ON_DUTY" ? v : status])));
+    setMarks((m) => Object.fromEntries(Object.entries(m).map(([id, v]) => [id, coverageFor.get(id)?.allCovered ? v : status])));
   }
 
-  const unmarked = sess ? sess.entries.filter((e) => !marks[e.studentId]).length : 0;
-  const needNotes = !!sess && !sess.attendanceOnly && !notes.trim();
+  const roster = sessions ? sessions[0].entries : [];
+  const unmarked = sessions ? roster.filter((e) => !coverageFor.get(e.studentId)?.allCovered && !marks[e.studentId]).length : 0;
+  const needNotes = !!sessions && sessions.some((s) => !s.attendanceOnly) && !notes.trim();
 
   async function submit() {
-    if (!sess) return;
+    if (!sessions) return;
     setBusy(true); setError(null);
+    const done = new Set(submittedIds);
     try {
-      const entries = sess.entries
-        .filter((e) => marks[e.studentId] !== "ON_DUTY")
-        .map((e) => ({ studentId: e.studentId, status: marks[e.studentId] ?? null }));
-      const res = await fetch(`/api/college/student-attendance/${sess.id}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ entries, classNotes: notes, submit: true }),
+      for (const s of sessions) {
+        if (done.has(s.id)) continue;
+        const entries = s.entries
+          .filter((e) => e.status !== "ON_DUTY" && !e.locked)
+          .map((e) => ({ studentId: e.studentId, status: marks[e.studentId] ?? null }));
+        const res = await fetch(`/api/college/student-attendance/${s.id}`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ entries, classNotes: notes, submit: true }),
+        });
+        const d = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          setSubmittedIds(done);
+          const prefix = sessions.length > 1 ? `Period ${s.periodNumber}: ` : "";
+          setError(`${prefix}${d.error ?? "Unable to submit the attendance. Try again."}`);
+          return;
+        }
+        done.add(s.id);
+      }
+      const presentCount = roster.filter((e) => marks[e.studentId] === "PRESENT").length;
+      const absentCount = roster.filter((e) => marks[e.studentId] === "ABSENT").length;
+      const periodSummary = sessions.length > 1 ? `Submitted ${sessions.length} periods (${sessions.map((s) => `P${s.periodNumber}`).join(", ")}). ` : "";
+      toast({
+        variant: "success",
+        title: "Attendance submitted.",
+        description: `${periodSummary}Presentees: ${presentCount}, Absentees: ${absentCount}. Marked late - your HOD has been told.`,
       });
-      const d = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) { setError(d.error ?? "Unable to submit the attendance. Try again."); return; }
-      toast({ variant: "success", title: "Attendance submitted.", description: `Presentees: ${sess.entries.filter((e) => marks[e.studentId] === "PRESENT").length}, Absentees: ${sess.entries.filter((e) => marks[e.studentId] === "ABSENT").length}. Marked late - your HOD has been told.` });
       onDone();
     } catch {
+      setSubmittedIds(done);
       setError("Unable to submit the attendance. Check the connection and try again.");
     } finally { setBusy(false); }
   }
@@ -134,11 +208,12 @@ function LateMarkDialog({ period, onClose, onDone }: { period: Missed; onClose: 
         <DialogHeader>
           <DialogTitle>Mark Class Late</DialogTitle>
           <DialogDescription>
-            {dmy(period.date)} · Period {period.periodNumber} ({period.startTime}–{period.endTime}) · {period.subjectName} · {[period.department, period.sectionName].filter(Boolean).join(" ")}
+            {dmy(group.date)} · {periodLabelOf(group)} ({group.startTime}–{group.endTime}) · {group.subjectName} · {[group.department, group.sectionName].filter(Boolean).join(" ")}
+            {group.labBatch ? ` · Batch ${group.labBatch}` : ""}
           </DialogDescription>
         </DialogHeader>
 
-        {!sess ? (
+        {!sessions ? (
           <div className="space-y-1.5">
             <Label htmlFor="late-reason">Reason for Marking Late</Label>
             <Textarea id="late-reason" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why the attendance was not posted on time" />
@@ -147,20 +222,37 @@ function LateMarkDialog({ period, onClose, onDone }: { period: Missed; onClose: 
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span>{sess.entries.length} students{unmarked ? ` · ${unmarked} not marked` : ""}</span>
+              <span>
+                {roster.length} students{unmarked ? ` · ${unmarked} not marked` : ""}
+                {sessions.length > 1 ? ` · Marks apply to ${periodLabelOf(group)} together` : ""}
+              </span>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" onClick={() => setAll("PRESENT")}>All Present</Button>
                 <Button size="sm" variant="outline" onClick={() => setAll("ABSENT")}>All Absent</Button>
               </div>
             </div>
             <ul className="max-h-72 divide-y overflow-y-auto rounded-md border text-sm">
-              {sess.entries.map((e, i) => {
+              {roster.map((e, i) => {
                 const m = marks[e.studentId];
+                const cov = coverageFor.get(e.studentId);
                 return (
                   <li key={e.studentId} className="flex items-center justify-between gap-2 px-3 py-1.5">
-                    <span className="min-w-0 truncate"><span className="mr-2 text-muted-foreground">{i + 1}.</span><span className="font-mono">{e.rollNumber || e.name}</span></span>
-                    {m === "ON_DUTY" ? (
+                    <span className="min-w-0 truncate">
+                      <span className="mr-2 text-muted-foreground">{i + 1}.</span>
+                      <span className="font-mono">{e.rollNumber || e.name}</span>
+                      {cov && !cov.allCovered && (cov.odPeriods.length > 0 || cov.lockedPeriods.length > 0) && (
+                        <span className="ml-2 text-[11px] text-muted-foreground">
+                          {[
+                            cov.odPeriods.length ? `OD: P${cov.odPeriods.join(", P")}` : "",
+                            cov.lockedPeriods.length ? `Exit: P${cov.lockedPeriods.join(", P")}` : "",
+                          ].filter(Boolean).join(" · ")}
+                        </span>
+                      )}
+                    </span>
+                    {cov?.allOnDuty ? (
                       <span className="text-xs text-muted-foreground">On Duty</span>
+                    ) : cov?.allCovered ? (
+                      <span className="text-xs text-muted-foreground">Approved Exit</span>
                     ) : (
                       <div className="flex shrink-0 gap-1">
                         <Button size="sm" variant={m === "PRESENT" ? "default" : "outline"} className="h-7 px-2" onClick={() => setMarks((x) => ({ ...x, [e.studentId]: "PRESENT" }))}>P</Button>
@@ -172,7 +264,7 @@ function LateMarkDialog({ period, onClose, onDone }: { period: Missed; onClose: 
               })}
             </ul>
             <div className="space-y-1.5">
-              <Label htmlFor="late-notes">Record of the Class Work{sess.attendanceOnly ? " (Optional)" : ""}</Label>
+              <Label htmlFor="late-notes">Record of the Class Work{sessions.every((s) => s.attendanceOnly) ? " (Optional)" : ""}</Label>
               <Textarea id="late-notes" rows={2} maxLength={5000} value={notes} onChange={(e) => setNotes(e.target.value)} />
             </div>
           </div>
@@ -182,10 +274,12 @@ function LateMarkDialog({ period, onClose, onDone }: { period: Missed; onClose: 
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          {!sess ? (
+          {!sessions ? (
             <Button onClick={() => void openList()} loading={busy} disabled={!reason.trim()}>Open Class List</Button>
           ) : (
-            <Button onClick={() => void submit()} loading={busy} disabled={unmarked > 0 || needNotes}>Submit Attendance</Button>
+            <Button onClick={() => void submit()} loading={busy} disabled={unmarked > 0 || needNotes}>
+              {sessions.length > 1 ? `Submit Attendance (${sessions.length} Periods)` : "Submit Attendance"}
+            </Button>
           )}
         </DialogFooter>
       </DialogContent>

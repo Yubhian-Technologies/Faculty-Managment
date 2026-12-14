@@ -1,3 +1,4 @@
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import type { SubjectType, TimetableSlot } from "@/types";
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
@@ -71,7 +72,7 @@ export async function findLabClash(
     .get();
   const inPeriod = snap.docs
     .map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string })
-    .filter((s) => s.periodNumber === slot.periodNumber && s.assignmentId !== slot.assignmentId);
+    .filter((s) => s.periodNumber === slot.periodNumber && s.assignmentId !== slot.assignmentId && !isOverlaySlot(s));
   // The class handed over is the giver's subject in this period - and the same subject given by the giver's co-teacher
   // (a lab two faculty teach together) is that same class, not a second one.
   // Matched by the giver's id AND by the subject's name: a substitution carries the giver's LOGIN uid while slots carry
