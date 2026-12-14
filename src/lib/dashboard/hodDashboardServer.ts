@@ -9,7 +9,7 @@ import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { whereIn } from "@/lib/firestore/inQuery";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { nowInIndia } from "@/lib/leave/dayCounter";
-import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
+import { approvedLeaveForDay, sessionsOfDay } from "@/lib/dashboard/dashboardReads";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
 import { isWorkingDayForRole } from "@/lib/attendance/workingDays";
@@ -47,11 +47,12 @@ export interface ScopedSection { id: string; name: string; label: string; depart
  *  study, a branch (section department). Narrows the sections - and so every class, attendance and shortage figure. */
 export interface DashFilter { course?: string; year?: number; department?: string }
 /** Whose dashboard: an HOD's department tree, or the whole college (Principal / VP / College Admin), optionally filtered. */
-export type DashScope = { kind: "hod"; uid: string } | { kind: "college"; filter?: DashFilter };
+export type DashScope = { kind: "hod"; uid: string; year?: number } | { kind: "college"; filter?: DashFilter };
 
 const normCourse = (n: string | undefined) => (n ?? "").trim().toUpperCase().replace(/\s+/g, " ");
 const activeFilter = (who: DashScope): DashFilter | null => {
-  if (who.kind !== "college" || !who.filter) return null;
+  if (who.kind === "hod") return who.year ? { year: who.year } : null;
+  if (!who.filter) return null;
   const f = who.filter;
   return f.course || f.year || f.department ? f : null;
 };
@@ -102,7 +103,7 @@ export async function cacheKey(collegeId: string, who: DashScope): Promise<strin
     const { cookies } = await import("next/headers");
     picked = decodeActiveHodDepartment((await cookies()).get(ACTIVE_HOD_DEPT_COOKIE)?.value, who.uid) ?? "";
   } catch { /* outside a request - no pick */ }
-  return `${collegeId}:${who.uid}:${picked}`;
+  return `${collegeId}:${who.uid}:${picked}${who.year ? `:y${who.year}` : ""}`;
 }
 
 export async function loadDashToday(db: Db, collegeId: string, who: DashScope) {
@@ -158,8 +159,8 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
       : facultyDepts!.length ? whereIn(collegeRef.collection("facultyMembers"), "department", facultyDepts!).get() : Promise.resolve(null),
     college ? Promise.resolve([] as FirebaseFirestore.QuerySnapshot[])
       : Promise.all(chunk([...sectionIds], 30).map((ids) => collegeRef.collection("teachingAssignments").where("sectionId", "in", ids).select("facultyId", "isPast").get())),
-    collegeRef.collection("studentAttendance").where("date", "==", today).where("status", "==", "SUBMITTED").get(),
-    REQUESTS_COL(collegeId, db).where("status", "==", "APPROVED").get(),
+    sessionsOfDay(db, collegeId, today, college ? null : [...sectionIds]),
+    approvedLeaveForDay(db, collegeId, today, college ? null : (facultyDepts ?? [])),
     college ? collegeRef.collection("departments").select("hodUid", "name", "code").get() : Promise.resolve(null),
   ]);
   const departmentCodes: Record<string, string> = Object.fromEntries((deptSnap?.docs ?? [])

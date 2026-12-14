@@ -36,6 +36,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     );
     return NextResponse.json({ remarks: remarks ? { text: remarks, byName: actor.name, at: now.toISOString() } : null });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/students/[id]/record/semester PATCH]");
+    return mentoringErrorResponse(err, "[college/counselling/students/[id]/record/semester PATCH]");
   }
 }

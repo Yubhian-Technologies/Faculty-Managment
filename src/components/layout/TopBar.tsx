@@ -11,6 +11,7 @@ import { useNotifications } from "@/hooks/useNotifications";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/store/authStore";
 import { CollegeSwitcher } from "@/components/layout/CollegeSwitcher";
+import { ReportBugButton } from "@/components/bugReports/ReportBugButton";
 
 
 interface TopBarProps {
@@ -58,6 +59,7 @@ export function TopBar({ title, hiddenItems }: TopBarProps) {
 
       <div className="flex items-center gap-2">
         <CollegeSwitcher />
+        <ReportBugButton />
         {!isClassLeader && (
           <Button
             variant="ghost"

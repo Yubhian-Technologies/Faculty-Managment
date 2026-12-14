@@ -1,3 +1,4 @@
+import { sharedCached } from "@/lib/cache/sharedCache";
 import type { Firestore } from "firebase-admin/firestore";
 import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 
@@ -28,7 +29,9 @@ export function getSectionStudentCounts(db: Firestore, collegeId: string, deptNa
   const hit = cache.get(key);
   if (hit && now - hit.at < TTL_MS) return hit.value;
 
-  const value = countStudents(db, collegeId, deptNames);
+  // Read once for the whole fleet (not once per server instance); every route that changes students expires it.
+  const value = sharedCached<[string, number][]>(`sectionCounts|${key}`, TTL_MS, async () => [...(await countStudents(db, collegeId, deptNames)).entries()], [`students:${collegeId}`], { localMs: 0 })
+    .then((entries) => new Map(entries));
   if (cache.size >= MAX_ENTRIES) {
     for (const [k, v] of cache) if (now - v.at >= TTL_MS) cache.delete(k);
     if (cache.size >= MAX_ENTRIES) cache.clear();

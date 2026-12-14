@@ -113,6 +113,6 @@ export function buildMentoringOverview(students: OverviewStudent[], entries: Ove
     weekly,
     // Department rows cover every student (unmentored ones just show no mentor); mentor rows only mentored ones.
     byDepartment: rollup((s) => ({ key: s.department || "-", label: s.department || "No department" })),
-    byMentor: rollup((s) => (s.mentorUid ? { key: s.mentorUid, label: s.mentorName || "Mentor" } : null)),
+    byMentor: rollup((s) => (s.mentorUid ? { key: s.mentorUid, label: s.mentorName || "Counsellor" } : null)),
   };
 }

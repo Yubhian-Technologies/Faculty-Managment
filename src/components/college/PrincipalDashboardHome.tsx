@@ -122,7 +122,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const fq = qs ? `&${qs}` : "";
   const filtered = !!qs;
   const choices = useQuery({ queryKey: ["pdash2", "filters"], queryFn: () => getJson<FilterChoices>("/api/college/principal/dashboard?part=filters"), staleTime: 10 * 60_000 });
-  const day = useQuery({ queryKey: ["pdash2", "today", today, qs], queryFn: () => getJson<TodayData>(`/api/college/principal/dashboard?part=today${fq}`), staleTime: 60_000, refetchInterval: 5 * 60_000 });
+  const day = useQuery({ queryKey: ["pdash2", "today", today, qs], queryFn: () => getJson<TodayData>(`/api/college/principal/dashboard?part=today${fq}`), staleTime: 3 * 60_000, refetchInterval: 10 * 60_000 });
   const sem = useQuery({ queryKey: ["pdash2", "semester", qs], queryFn: () => getJson<SemesterData>(`/api/college/principal/dashboard?part=semester${fq}`), staleTime: 10 * 60_000 });
   const insights = useQuery({ queryKey: ["pdash2", "insights", qs], queryFn: () => getJson<Insights>(`/api/college/principal/dashboard?part=insights${fq}`), staleTime: 10 * 60_000 });
   const register = useQuery({
@@ -623,7 +623,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
                           </span>
                         )}
                       </span>
-                      {l.uncovered > 0 ? <Tag tone="crit">{l.uncovered} without substitute</Tag> : l.isHod ? <Tag tone="warn">HOD</Tag> : <Tag tone="good">Covered</Tag>}
+                      {l.uncovered > 0 ? <Tag tone="crit">{l.uncovered} without substitute</Tag> : l.isHod ? <Tag tone="warn">HOD</Tag> : <Tag tone="good">Completed</Tag>}
                     </li>
                   ))}
                 </ul>

@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { TableSkeleton } from "@/components/shared/SkeletonLoader";
 import { toast } from "@/hooks/useToast";
 import { cn, dmy } from "@/lib/utils";
-import { ROMAN, semesterHeading, durationLabel, type AcademicCalendar } from "@/lib/college/academicCalendar";
+import { ROMAN, semesterHeading, durationLabel, isBoldRow, type AcademicCalendar } from "@/lib/college/academicCalendar";
 import { downloadAcademicCalendarPdf, downloadAcademicCalendarXlsx } from "@/lib/pdf/downloadAcademicCalendar";
 
 // The Academic Calendar as everyone else reads it (students, faculty, HOD, Principal / VP / College Admin, College Office,
@@ -89,7 +89,7 @@ export function AcademicCalendarView() {
                       <thead className="bg-muted/50 text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2 font-medium">Description</th><th className="px-3 py-2 font-medium">From</th><th className="px-3 py-2 font-medium">To</th><th className="px-3 py-2 font-medium">Duration (Weeks)</th></tr></thead>
                       <tbody className="divide-y">
                         {s.rows.map((r) => {
-                          const bold = r.kind === "END_EXAM" || r.kind === "COMMENCEMENT";
+                          const bold = isBoldRow(r);
                           return <tr key={r.id} className={cn(bold && "font-semibold")}><td className="px-3 py-2">{r.description}</td><td className="px-3 py-2 tabular-nums">{dmy(r.from)}</td><td className="px-3 py-2 tabular-nums">{r.to ? dmy(r.to) : ""}</td><td className="px-3 py-2">{durationLabel(r)}</td></tr>;
                         })}
                       </tbody>

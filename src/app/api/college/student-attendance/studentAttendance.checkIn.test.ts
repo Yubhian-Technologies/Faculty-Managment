@@ -16,7 +16,7 @@ vi.mock("@/lib/auth/verifySession", () => ({
   requireCollegeMember: async () => ({ collegeId: h.college, uid: "u1", role: "PANEL_MEMBER" }),
 }));
 vi.mock("@/lib/firebase/admin", () => ({ getAdminDb: () => h.db }));
-vi.mock("@/lib/faculty/resolveFacultyMemberId", () => ({ resolveFacultyMemberId: async () => "f1" }));
+vi.mock("@/lib/faculty/resolveFacultyMemberId", () => ({ resolveFacultyMemberId: async () => "f1", resolveSlotOwnerId: async () => "f1" }));
 vi.mock("@/lib/studentAttendance/classDay", () => ({ getNoClassReason: async () => null, sectionsOffOn: async () => new Map() }));
 vi.mock("@/lib/timetable/currentPeriod", () => ({
   checkFacultyPeriodWindow: async () => h.window,

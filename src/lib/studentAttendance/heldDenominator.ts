@@ -1,3 +1,4 @@
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import type { DayOfWeek } from "@/types";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -110,16 +111,19 @@ export async function loadNotPostedIndex(args: {
   for (const d of slotsSnap.docs) {
     const s = d.data() as {
       subjectName?: string;
-      assignmentId: string; subjectId: string; day: DayOfWeek; periodNumber: number; labBatch?: string; midScope?: number;
-      semester?: number | null; academicYear?: string | null; courseId: string; year: number; createdAt?: unknown;
+      assignmentId: string; subjectId: string; day: DayOfWeek; periodNumber: number; labBatch?: string; midScope?: number; counsellorUid?: string;
+      semester?: number | null; academicYear?: string | null; courseId: string; year: number; createdAt?: unknown; kind?: string;
     };
+    // A CRT overlay shares the cell with the subject; its attendance is kept apart and never counts as a held period
+    // of its own (the subject's period is the one that counts - lib/crt/mirror.ts).
+    if (isOverlaySlot(s)) continue;
     if (!isLive(s)) continue;
     if (args.requestedSemester != null && !matchesCurrentSemester(s.semester, args.requestedSemester)) continue;
     if (!subjects.has(s.subjectId)) subjects.set(s.subjectId, { subjectName: s.subjectName ?? "", subjectCode: "" });
     const interval = periodInterval(lookup(s.courseId, s.year), s.periodNumber);
     if (s.midScope != null && midScopedSemester === undefined) midScopedSemester = s.semester ?? null;
     slots.push({
-      assignmentId: s.assignmentId, subjectId: s.subjectId, day: s.day, periodNumber: s.periodNumber, labBatch: s.labBatch,
+      assignmentId: s.assignmentId, subjectId: s.subjectId, day: s.day, periodNumber: s.periodNumber, labBatch: s.labBatch, counsellorUid: s.counsellorUid,
       activeFromISO: toISTDate(s.createdAt),
       endTime: interval ? formatInterval(interval).split("-")[1] : null,
       ...(s.midScope != null ? { midScope: s.midScope } : {}),

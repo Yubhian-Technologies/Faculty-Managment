@@ -4,7 +4,10 @@ import { checkInHowOf, type CheckInHow } from "@/lib/attendance/checkInHow";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
+import { seatsCol } from "@/lib/roles/seats";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
@@ -254,36 +257,74 @@ export async function GET(request: Request) {
     }
 
     const usersSnap = await usersQuery.get();
+    const [hodDocs, hodSeatsSnap] = session.role !== "HOD"
+      ? await Promise.all([
+          findUsersByRoles(db, session.collegeId, ["HOD"], { exact: true }),
+          seatsCol(db, session.collegeId).where("role", "==", "HOD").get(),
+        ])
+      : [[], null];
+
+    const seatDeptNamesByUid = new Map<string, string[]>();
+    if (hodSeatsSnap) {
+      for (const d of hodSeatsSnap.docs) {
+        const s = d.data() as { isActive?: boolean; holderUid?: string | null; departmentName?: string };
+        if (s.isActive === false || !s.holderUid || !s.departmentName) continue;
+        const list = seatDeptNamesByUid.get(s.holderUid) ?? [];
+        if (!list.includes(s.departmentName)) list.push(s.departmentName);
+        seatDeptNamesByUid.set(s.holderUid, list);
+      }
+    }
+
+    const seenHodUids = new Set(hodDocs.map((d) => d.id));
+    const missingSeatHolderSnaps = session.role !== "HOD"
+      ? await Promise.all(
+          Array.from(seatDeptNamesByUid.keys())
+            .filter((uid) => !seenHodUids.has(uid))
+            .map((uid) => collegeRef.collection("users").doc(uid).get())
+        )
+      : [];
+    const allHodDocs = [
+      ...hodDocs,
+      ...missingSeatHolderSnaps.filter((d) => d.exists && (d.data() as { isActive?: boolean } | undefined)?.isActive !== false),
+    ];
+    const hodUids = new Set(allHodDocs.map((d) => d.id));
+
     // Office-Only Faculty (lib/faculty/officeOnly.ts) are the College Office's: not on the HOD's roster, badged elsewhere.
-    const roster: RosterEntry[] = usersSnap.docs.filter((d) => session.role !== "HOD" || !officeOnlyUids.has(d.id)).map((d) => {
-      const u = d.data() as { name?: string; department?: string };
-      return {
-        ...(officeOnlyUids.has(d.id) ? { officeOnly: true } : {}),
-        uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "PANEL_MEMBER" as const,
-        status: "NOT_MARKED", checkIn: null, checkOut: null, checkInVerified: false, checkOutVerified: false,
-        permittedCheckInTime: null,
-        registered: uidToRegistered.get(d.id) ?? false, remarks: null, lateReason: null,
-      };
-    });
+    // On the college-wide report (non-HOD caller), anyone currently holding an HOD seat appears in the HOD section
+    // rather than being duplicated in Faculty; on an HOD's own department report they stay in the department roster.
+    const roster: RosterEntry[] = usersSnap.docs
+      .filter((d) => (session.role !== "HOD" || !officeOnlyUids.has(d.id)) && (session.role === "HOD" || !hodUids.has(d.id)))
+      .map((d) => {
+        const u = d.data() as { name?: string; department?: string };
+        return {
+          ...(officeOnlyUids.has(d.id) ? { officeOnly: true } : {}),
+          uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "PANEL_MEMBER" as const,
+          status: "NOT_MARKED", checkIn: null, checkOut: null, checkInVerified: false, checkOutVerified: false,
+          permittedCheckInTime: null,
+          registered: uidToRegistered.get(d.id) ?? false, remarks: null, lateReason: null,
+        };
+      });
 
     // College-wide (Principal/VP/Super Admin) callers also need each
-    // department's HOD in the roster — the Principal's report shows the HOD
-    // alongside their department's faculty. HOD's own department view stays
-    // Faculty-only, unchanged. HOD registers directly on their own
-    // users/{uid} doc (no facultyMembers record), so no lookup needed here.
+    // department's HOD in the roster — both legacy role="HOD" logins and
+    // faculty sitting in an HOD role seat (seatRoles includes "HOD" /
+    // active HOD roleSeats).
     if (session.role !== "HOD") {
-      const hodsSnap = await collegeRef.collection("users").where("role", "==", "HOD").get();
-      for (const d of hodsSnap.docs) {
+      for (const d of allHodDocs) {
         const u = d.data() as { name?: string; department?: string; departments?: string[]; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
+        const seatDepts = seatDeptNamesByUid.get(d.id) ?? [];
+        const userDepts = u.departments && u.departments.length > 0 ? u.departments : [u.department].filter(Boolean) as string[];
+        const departments = Array.from(new Set([...seatDepts, ...userDepts].map((n) => n.trim()).filter(Boolean)));
         roster.push({
-          uid: d.id, name: u.name ?? "", department: u.department ?? "",
-          departments: u.departments && u.departments.length > 0 ? u.departments : [u.department].filter(Boolean) as string[],
+          uid: d.id, name: u.name ?? "", department: u.department ?? departments[0] ?? "",
+          departments,
           role: "HOD" as const,
           status: "NOT_MARKED", checkIn: null, checkOut: null, checkInVerified: false, checkOutVerified: false,
           permittedCheckInTime: null,
-          registered: Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0, remarks: null, lateReason: null,
+          registered: (uidToRegistered.get(d.id) ?? false) || (Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0),
+          remarks: null, lateReason: null,
         });
-        uidToRegisteredAt.set(d.id, u.faceRegisteredAt ? u.faceRegisteredAt.toDate() : null);
+        uidToRegisteredAt.set(d.id, uidToRegisteredAt.get(d.id) ?? (u.faceRegisteredAt ? u.faceRegisteredAt.toDate() : null));
       }
     }
 
@@ -421,7 +462,9 @@ export async function GET(request: Request) {
     }
 
     roster.sort((a, b) => a.name.localeCompare(b.name));
-    return NextResponse.json({ date: docSuffix, roster });
+    // The department's arranged faculty order (Arrange Order on the HOD / Principal Staff Profiles page).
+    const arrangedRoster = await arrangeFacultyRows(db, session.collegeId, roster, (r) => ({ department: r.department, facultyId: uidToFacultyMemberId.get(r.uid) }));
+    return NextResponse.json({ date: docSuffix, roster: arrangedRoster });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

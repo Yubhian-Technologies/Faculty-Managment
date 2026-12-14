@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle, ArrowRight, BookOpen, CalendarClock, CalendarDays, CheckCircle2, ClipboardCheck, Clock, FileText,
@@ -10,6 +10,9 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/store/authStore";
+import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
+import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
+import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDialog";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
 import { isPathHidden } from "@/components/layout/navConfig";
 import { ROLE_DASHBOARD_PATHS, ROLE_LABELS } from "@/types/core";
@@ -64,6 +67,10 @@ function useHomeQuery<T>(uid: string, key: string, url: string, enabled: boolean
 
 export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) {
   const user = useAuthStore((s) => s.user);
+  // RESIGNED / RETIRED: read only - no check-out here either.
+  const readOnly = useReadOnlyAccess();
+  const [checkOutOpen, setCheckOutOpen] = useState(false);
+  const [earlyReason, setEarlyReason] = useState<string | undefined>(undefined);
   const { hiddenModules, hiddenItems } = useNavVisibility();
   const hidden = (href: string) => !!user?.role && isPathHidden(href, user.role, hiddenModules, hiddenItems);
   const uid = user?.uid ?? "";
@@ -162,6 +169,10 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
           ) : myAtt.isSuccess ? (
             <Button asChild size="sm" variant="secondary"><Link href="/panel/attendance"><LogIn className="mr-1.5 h-4 w-4" />Check In</Link></Button>
           ) : null)}
+          {/* The same Check Out as Attendance: classes left / to mark and the early reason are asked first, then the face / phone check. */}
+          {show.attendance && !readOnly && todayRec?.checkIn && !todayRec.checkOut && (
+            <EarlyCheckOutButton variant="secondary" size="sm" onProceed={(r) => { setEarlyReason(r); setCheckOutOpen(true); }} />
+          )}
           {show.classes && periods.isSuccess && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm"><Clock className="h-4 w-4" />
               {todays.length ? `${todays.length} class${todays.length === 1 ? "" : "es"} today · ${done} marked` : periods.data?.noClassReason ? `No classes today - ${periods.data.noClassReason}` : "No classes today"}
@@ -169,6 +180,16 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
           )}
         </div>
       </div>
+
+      {checkOutOpen && (
+        <MarkAttendanceDialog
+          mode="check-out"
+          earlyReason={earlyReason}
+          open={checkOutOpen}
+          onOpenChange={setCheckOutOpen}
+          onSuccess={() => { void myAtt.refetch(); }}
+        />
+      )}
 
       {extraAttention}
 

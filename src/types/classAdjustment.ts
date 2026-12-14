@@ -61,8 +61,8 @@ export interface ClassAdjustment {
   batchId?: string;
   createdByUid: string;
   createdByName: string;
-  /** HOD = arranged by the HOD (in force at once); FACULTY = asked by the requester (needs the colleague's accept). */
-  createdBy: "FACULTY" | "HOD";
+  /** HOD / INCHARGE = arranged by the HOD / the section's class in-charge (in force at once); FACULTY = asked by the requester (needs the colleague's accept). */
+  createdBy: "FACULTY" | "HOD" | "INCHARGE";
   respondedAt?: unknown;
   respondedByName?: string;
   declineReason?: string;

@@ -5,6 +5,7 @@ import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { ROLE_DASHBOARD_PATHS } from "@/types/core";
 import { officeOnlySetOrNone } from "@/lib/faculty/officeOnly";
+import { getDepartmentHeadUids, notify, notifyRole } from "@/lib/notify";
 import { addDays, weekdayOf } from "./attendancePermission";
 
 // Who may give whom an Attendance Permission: the HOD - faculty (PANEL_MEMBER) of their OWN department and its
@@ -19,9 +20,21 @@ export async function grantScope(db: Firestore, collegeId: string, session: { ui
   return session.role === "HOD" ? getHodDepartmentScope(db, collegeId, session.uid) : null;
 }
 
-export function canGrantTo(session: { uid: string; role: string }, scope: Scope | null, target: { uid?: string; role?: string; department?: string }): boolean {
+export function canRequestPermission(user: { role?: string; seatRoles?: string[] }): boolean {
+  return user.role === "PANEL_MEMBER" || isHodOrUnitHead(user);
+}
+
+export function canGrantTo(
+  session: { uid: string; role: string },
+  scope: Scope | null,
+  target: { uid?: string; role?: string; department?: string },
+  officeOnlyUids?: Set<string> | null,
+): boolean {
   if (target.uid && target.uid === session.uid) return false; // never to oneself
-  if (session.role === "HOD") return target.role === "PANEL_MEMBER" && inOwnDepartments(scope, target.department);
+  if (session.role === "HOD") {
+    if (target.uid && officeOnlyUids?.has(target.uid)) return false;
+    return target.role === "PANEL_MEMBER" && inOwnDepartments(scope, target.department);
+  }
   if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
     return target.role === "PANEL_MEMBER" || isHodOrUnitHead(target as { role?: string; department?: string });
   }
@@ -47,11 +60,56 @@ function inOwnDepartments(scope: Scope | null, department: string | undefined): 
   return !!scope && !!department && facultyManageableDepartmentNames(scope).includes(department);
 }
 
-/** Whose permissions the caller sees in the list: the HOD - their own departments' faculty; the
+/** Whose permissions the caller sees in the list: the HOD - their own departments' faculty (excluding office-only); the
  *  Principal / VP - everyone. */
-export function canSeePermission(session: { uid: string; role: string }, scope: Scope | null, p: { department: string; role: string; grantedBy: string }): boolean {
+export function canSeePermission(
+  session: { uid: string; role: string },
+  scope: Scope | null,
+  p: { uid?: string; department: string; role: string; grantedBy: string },
+  officeOnlyUids?: Set<string> | null,
+): boolean {
   if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") return true;
+  if (p.uid && (p.uid === session.uid || officeOnlyUids?.has(p.uid))) return false;
   return p.role === "PANEL_MEMBER" && inOwnDepartments(scope, p.department);
+}
+
+/** Notify the right approver(s) when a faculty member, HOD, or unit head submits a permission request. */
+export async function notifyApproversOfRequest(
+  db: Firestore,
+  collegeId: string,
+  requester: { uid: string; name: string; role: string; department: string; isOfficeOnly: boolean },
+  title: string,
+  message: string,
+): Promise<void> {
+  if (requester.role === "PANEL_MEMBER" && !requester.isOfficeOnly && requester.department) {
+    const college = db.collection("colleges").doc(collegeId);
+    const uids = new Set(await getDepartmentHeadUids(db, collegeId, requester.department));
+    // Sub-departments: also notify the parent department's HOD(s), since they share approval scope.
+    try {
+      const deptSnap = await college.collection("departments").where("name", "==", requester.department).get();
+      for (const doc of deptSnap.docs) {
+        const parentId = (doc.data() as { parentDepartmentId?: string }).parentDepartmentId;
+        if (!parentId) continue;
+        const parentSnap = await college.collection("departments").doc(parentId).get();
+        const parentName = (parentSnap.data() as { name?: string } | undefined)?.name;
+        if (parentName) {
+          for (const h of await getDepartmentHeadUids(db, collegeId, parentName)) uids.add(h);
+        }
+      }
+    } catch { /* non-fatal */ }
+    uids.delete(requester.uid);
+    if (uids.size > 0) {
+      for (const hodUid of uids) {
+        await notify(db, collegeId, hodUid, "ATTENDANCE_PERMISSION", title, message, "/hod/faculty-attendance?tab=permissions");
+      }
+      return;
+    }
+  }
+  const link = "/principal/attendance-report?tab=permissions";
+  await Promise.all([
+    notifyRole(db, collegeId, "PRINCIPAL", "ATTENDANCE_PERMISSION", title, message, link),
+    notifyRole(db, collegeId, "VICE_PRINCIPAL", "ATTENDANCE_PERMISSION", title, message, link),
+  ]);
 }
 
 /** For the Check Out From warning: the person's classes that run after that time on the permission's weekdays (each

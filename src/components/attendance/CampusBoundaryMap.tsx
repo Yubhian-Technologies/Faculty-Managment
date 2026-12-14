@@ -7,6 +7,8 @@ import { checkCampusGeofence, type CampusLocation } from "@/lib/attendance/geofe
 interface CampusBoundaryMapProps {
   campusLocation: CampusLocation;
   userLocation: { latitude: number; longitude: number };
+  /** The phone's accuracy radius in metres, drawn around the dot (so a weak reading is visibly weak). */
+  accuracyMeters?: number | null;
   className?: string;
 }
 
@@ -14,7 +16,7 @@ interface CampusBoundaryMapProps {
 // faculty/HOD's own live position, color-coded green (inside) or red
 // (outside) - so they know before starting face verification, not after
 // wasting a minute on it only to get rejected at the last step.
-export function CampusBoundaryMap({ campusLocation, userLocation, className }: CampusBoundaryMapProps) {
+export function CampusBoundaryMap({ campusLocation, userLocation, accuracyMeters, className }: CampusBoundaryMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
 
@@ -45,6 +47,9 @@ export function CampusBoundaryMap({ campusLocation, userLocation, className }: C
         radius: 8, color: withinBounds ? "#16a34a" : "#dc2626", fillColor: withinBounds ? "#22c55e" : "#ef4444", fillOpacity: 1, weight: 2,
       }).addTo(map);
 
+      if (accuracyMeters != null && Number.isFinite(accuracyMeters) && accuracyMeters > 0) {
+        L.circle([userLocation.latitude, userLocation.longitude], { radius: accuracyMeters, color: "#64748b", weight: 1, fillColor: "#94a3b8", fillOpacity: 0.15, dashArray: "4" }).addTo(map);
+      }
       const bounds = L.featureGroup([boundaryLayer, userMarker]).getBounds();
       map.fitBounds(bounds, { padding: [24, 24] });
 
@@ -59,7 +64,7 @@ export function CampusBoundaryMap({ campusLocation, userLocation, className }: C
     // Deliberately re-created (not updated in place) whenever any input
     // changes - this map only re-renders on a fresh geolocation read, so a
     // full rebuild is simpler than diffing layers for no real cost.
-  }, [campusLocation, userLocation.latitude, userLocation.longitude]);
+  }, [campusLocation, userLocation.latitude, userLocation.longitude, accuracyMeters]);
 
   return <div ref={containerRef} className={className} />;
 }

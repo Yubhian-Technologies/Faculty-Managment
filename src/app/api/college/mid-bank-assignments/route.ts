@@ -19,6 +19,7 @@ import { ALL_BRANCHES, assignmentIdFor, checkAssignment, planSetterChanges, grou
 import { assignmentsCol, branchesOf, candidatesFor, loadFacultyIndex, loadFacultyIndexCached, hodMayAssign, loadAssignments, reviewDepartmentsForScope, startedByAssignment } from "@/lib/midBank/assignmentsServer";
 import { actorName, guardError, loadDeadline, loginUidsOf, MID_BANK_OVERSEERS, midBankRefs, bankTeachingFor, bankTeachingForCached, loadSubject } from "@/lib/midBank/server";
 import { departmentNamesById, ownerDepartmentNames } from "@/lib/subjects/ownerDepartment";
+import { arrangeWithOrders, loadArrangedOrdersSafe, orderRankOf } from "@/lib/faculty/facultyOrder";
 import type { MidBankAssignment, MidBankDeadline, MidPaperQuestion, MidQuestionBank, Subject } from "@/types";
 
 // "The HOD assigns" colleges: who prepares each subject's bank / papers for one deadline.
@@ -40,6 +41,7 @@ async function load(db: FirebaseFirestore.Firestore, collegeId: string, d: MidBa
     fresh ? loadFacultyIndex(db, collegeId) : loadFacultyIndexCached(db, collegeId),
   ]);
   const banks = bankSnap.docs.map((b) => b.data() as MidQuestionBank);
+  const arrangedOrders = await loadArrangedOrdersSafe(db, collegeId);
   const started = startedByAssignment(banks);
   const subjectIds = [...new Set(rows.map((r) => r.subjectId))].filter((s) => !onlySubject || s === onlySubject);
   const subjCol = midBankRefs(db, collegeId).college.collection("subjects");
@@ -84,7 +86,12 @@ async function load(db: FirebaseFirestore.Firestore, collegeId: string, d: MidBa
         branch, reviewDepartments: depts, canAssign,
         sections: secs.map((s) => ({ sectionName: s.sectionName, branch: s.branch, facultyNames: s.facultyNames })),
         assignment: a && { ...a, started: [...(started.get(a.id) ?? [])] },
-        candidates: canAssign ? candidatesFor(faculty, rows, subjectId, branch, depts) : [],
+        // Teachers of it first, as before; inside each group a department's people in its arranged order (Arrange Order on Staff Profiles).
+        candidates: canAssign
+          ? arrangeWithOrders(candidatesFor(faculty, rows, subjectId, branch, depts), arrangedOrders, (c) => ({ department: c.department, facultyId: c.facultyId, group: c.teaches }))
+              // the position travels with the person so a picker that merges several branches' lists can keep the order
+              .map((c) => ({ ...c, orderRank: orderRankOf(arrangedOrders, c.department, c.facultyId) }))
+          : [],
       };
     };
     const perBranch = [];

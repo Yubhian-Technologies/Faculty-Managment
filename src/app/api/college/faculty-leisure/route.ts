@@ -4,6 +4,7 @@ import { leavePartOn, type LeaveSpan } from "@/lib/leave/leaveDayParts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { getHodDepartmentScope, ownDepartmentNames } from "@/lib/departments/scope";
 import { managedCoreCandidates } from "@/lib/departments/departmentTree";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
@@ -316,7 +317,9 @@ export async function GET(request: Request) {
       }))
       .sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
 
-    return NextResponse.json({ workingDays: rules.workingDays, periodCount, periods, departments: departmentNames, semesters, faculty });
+    // Each department's people in its arranged order (Arrange Order on the HOD / Principal Staff Profiles page).
+    const arrangedFaculty = await arrangeFacultyRows(db, session.collegeId, faculty, (f) => ({ department: f.department, facultyId: f.id }));
+    return NextResponse.json({ workingDays: rules.workingDays, periodCount, periods, departments: departmentNames, semesters, faculty: arrangedFaculty });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

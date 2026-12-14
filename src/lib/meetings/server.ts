@@ -1,6 +1,7 @@
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { isFacultyAvailable } from "@/types/core";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import type {
   ActionRound, Meeting, MeetingAction, MeetingConfig, MeetingPerson, MeetingRecord, MeetingStatus, RecordItem,
   SectionValue,
@@ -161,7 +162,8 @@ export async function listDepartmentFaculty(db: Firestore, c: string, department
     const name = facultyDisplayName(f);
     if (f.userUid && name && isFacultyAvailable(f.status)) out.push({ uid: f.userUid, name });
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name));
+  // The department's arranged faculty order (Arrange Order on Staff Profiles).
+  return arrangeFacultyRows(db, c, out.sort((a, b) => a.name.localeCompare(b.name)), (p) => ({ department: departmentName, userUid: p.uid }));
 }
 
 /* ---------- request, decision, proposal, cancel ---------- */

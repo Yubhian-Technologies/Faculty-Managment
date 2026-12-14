@@ -17,7 +17,7 @@ type Props = { aspect: number; outWidth: number; title?: string; onCancel: () =>
 export function ImageCropDialog({ file, ...rest }: Props & { file: File | null }) {
   return (
     <Dialog open={!!file} onOpenChange={(o) => { if (!o) rest.onCancel(); }}>
-      <DialogContent className="max-w-md" onInteractOutside={(e) => e.preventDefault()}>
+      <DialogContent className="w-[calc(100vw-2rem)] mx-0 rounded-2xl sm:w-full max-w-md" onInteractOutside={(e) => e.preventDefault()}>
         {/* A new picture is a new cropper: its frame starts fresh. */}
         {file && <Cropper key={`${file.name}-${file.size}-${file.lastModified}`} file={file} {...rest} />}
       </DialogContent>

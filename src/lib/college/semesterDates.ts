@@ -102,6 +102,19 @@ export function withSemester(current: SemesterDates[], next: SemesterDates): { o
   return err ? { ok: false, error: err } : { ok: true, semesters };
 }
 
+/**
+ * Replaces several semesters of a course-year at once and checks the RESULT. Setting them one after another
+ * judged the half-way state: moving Semester 1's end to February while the old Semester 2 (starting in December) was
+ * still stored refused the whole save ("Semester 2 must start after Semester 1 ends") although the new Semester 2
+ * was about to replace it.
+ */
+export function withSemesters(current: SemesterDates[], next: SemesterDates[]): { ok: true; semesters: SemesterDates[] } | { ok: false; error: string } {
+  const replaced = new Set(next.map((s) => s.semester));
+  const semesters = [...current.filter((s) => !replaced.has(s.semester)), ...next].sort((a, b) => a.semester - b.semester);
+  const err = semesterListError(semesters);
+  return err ? { ok: false, error: err } : { ok: true, semesters };
+}
+
 /** "2026-27" for the session the dates belong to: the current session's label, else the April-March year of the start. */
 export function sessionLabelFor(start: string, currentSessionLabel?: string | null): string {
   const stored = parseAcademicYearStart(currentSessionLabel);

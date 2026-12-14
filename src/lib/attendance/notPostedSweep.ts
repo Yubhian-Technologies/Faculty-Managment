@@ -1,8 +1,10 @@
+import { CRT_COLLECTION } from "@/lib/crt/mirror";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import { getNotPostedSettings, markSweptToday } from "@/lib/attendance/notPostedSettings";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { DAY_BY_JS_DAY, getFacultyPeriodsForDate, type TimingCache } from "@/lib/timetable/currentPeriod";
-import { resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
+import { blockEffectiveEndTimes, resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
 import { getNoClassReason, getTimetableDay } from "@/lib/studentAttendance/classDay";
 import { emitWorkflowNotification } from "@/lib/notifications/workflowNotifications";
 import type { FacultyMember, StudentAttendanceSession } from "@/types";
@@ -82,12 +84,21 @@ export async function sweepCollege(db: Firestore, collegeId: string, now: Date):
       if (periods.length === 0) continue;
 
       const sessionSnaps = await Promise.all(
-        periods.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${today}_${p.slot.periodNumber}`).get())
+        periods.map((p) => collegeRef.collection(isOverlaySlot(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(`${p.slot.assignmentId}_${today}_${p.slot.periodNumber}`).get())
+      );
+      const effectiveEnds = blockEffectiveEndTimes(
+        periods.map((p) => ({
+          assignmentId: p.slot.assignmentId,
+          sectionId: p.slot.sectionId,
+          labBatch: p.slot.labBatch,
+          periodNumber: p.slot.periodNumber,
+          endTime: p.endTime,
+        }))
       );
       const missed = periods.filter((p, i) => {
         const snap = sessionSnaps[i];
         const session = snap.exists ? (snap.data() as StudentAttendanceSession) : null;
-        const status = resolvePeriodCompletionStatus({ dateISO: today, endTime: p.endTime, session, now });
+        const status = resolvePeriodCompletionStatus({ dateISO: today, endTime: effectiveEnds[i] ?? p.endTime, session, now });
         if (status === "PENDING") stillToCome = true;
         return status === "NOT_MARKED";
       });

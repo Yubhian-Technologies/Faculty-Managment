@@ -73,7 +73,7 @@ export async function resolveStudentRegulation(
     const found = regulationsForBatchStartYear(catalog?.regulationBatches ?? {}, startYear, catalog?.regulations);
     return found.length === 1 ? found[0] : "";
   } catch (err) {
-    console.error("[mentoring/semesterSnapshot regulation]", err);
+    console.error("[counselling/semesterSnapshot regulation]", err);
     return "";
   }
 }
@@ -172,7 +172,7 @@ export async function resolveSemesterSubjects(args: ResolveSemesterArgs): Promis
 
   const save = async (data: Record<string, unknown>) => {
     try { await ref.set({ semester, year, ...data, updatedAt: new Date() }, { merge: true }); }
-    catch (err) { console.error("[mentoring/semesterSnapshot save]", err); }
+    catch (err) { console.error("[counselling/semesterSnapshot save]", err); }
   };
 
   // 1. A frozen copy is the record - nothing is looked up again.

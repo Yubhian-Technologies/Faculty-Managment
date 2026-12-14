@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CampusBoundaryMap } from "@/components/attendance/CampusBoundaryMap";
 import { checkCampusGeofence, type CampusLocation } from "@/lib/attendance/geofence";
+import { fixQuality, GOOD_ACCURACY_M, poorLocationMessage, shouldTakeFix, type LocationFix } from "@/lib/attendance/locationFix";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 
@@ -18,7 +19,6 @@ import { nowInIndia } from "@/lib/leave/dayCounter";
 // No camera. Used when the college's Self Check-In Method is PASSKEY (or EITHER and this person has a phone).
 
 type Stage = "ready" | "working" | "late-reason" | "success" | "error";
-const GOOD_ACCURACY_M = 150;
 const LOCATION_WAIT_MS = 10000;
 
 function guessDeviceLabel(): string {
@@ -82,7 +82,8 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
   const [isLate, setIsLate] = useState(() => mode === "check-in" && isLateCheckIn(nowInIndia().timeHHMM, null, null));
   const [campusLocation, setCampusLocation] = useState<CampusLocation | null>(null);
   const [userCoords, setUserCoords] = useState<{ latitude: number; longitude: number } | null>(null);
-  const coordsRef = useRef<{ latitude: number; longitude: number; accuracy: number } | null>(null);
+  const coordsRef = useRef<LocationFix | null>(null);
+  const [userAccuracy, setUserAccuracy] = useState<number | null>(null);
   const locationErrorRef = useRef<string | null>(null);
   const watchIdRef = useRef<number | null>(null);
   const lateAfterRef = useRef<string | null>(null);
@@ -103,22 +104,38 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
       })
       .catch(() => undefined);
     if (!navigator.geolocation) { locationErrorRef.current = "Geolocation is not supported by this browser."; return; }
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const next = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy };
-        if (!coordsRef.current || next.accuracy <= coordsRef.current.accuracy) {
-          coordsRef.current = next;
-          setUserCoords({ latitude: next.latitude, longitude: next.longitude });
-        }
-      },
-      () => { locationErrorRef.current = "Unable to get your location. Check location permissions and try again."; },
-      { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 },
-    );
+    watchIdRef.current = startLocationWatch();
     return () => {
       if (watchIdRef.current != null) navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     };
   }, [open, isRegister, mode]);
+
+  function startLocationWatch(): number {
+    return navigator.geolocation.watchPosition(
+      (pos) => {
+        const next: LocationFix = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() };
+        if (shouldTakeFix(coordsRef.current, next)) {
+          coordsRef.current = next;
+          setUserCoords({ latitude: next.latitude, longitude: next.longitude });
+          setUserAccuracy(next.accuracy);
+        }
+      },
+      () => { locationErrorRef.current = "Unable to get your location. Check location permissions and try again."; },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 },
+    );
+  }
+
+  // Starts the location watch again from nothing - what a person does after turning Precise location on.
+  function retryLocation() {
+    if (!navigator.geolocation) return;
+    if (watchIdRef.current != null) navigator.geolocation.clearWatch(watchIdRef.current);
+    coordsRef.current = null;
+    locationErrorRef.current = null;
+    setUserCoords(null);
+    setUserAccuracy(null);
+    watchIdRef.current = startLocationWatch();
+  }
 
   function fail(message: string) {
     setErrorMsg(message);
@@ -222,11 +239,18 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
 
         {geofence && stage !== "success" && campusLocation && userCoords && (
           <div className="space-y-2">
-            <p className={`text-sm font-medium flex items-center gap-1.5 ${geofence.withinBounds ? "text-green-600" : "text-destructive"}`}>
-              <MapPin className="h-4 w-4" />
-              {geofence.withinBounds ? "You're within the campus boundary" : (geofence.message ?? "You appear to be outside the campus boundary")}
-            </p>
-            <CampusBoundaryMap campusLocation={campusLocation} userLocation={userCoords} className="h-36 w-full rounded-lg border" />
+            {fixQuality(userAccuracy) === "poor" ? (
+              <div className="space-y-1.5">
+                <p className="text-sm font-medium flex items-start gap-1.5 text-amber-700"><MapPin className="mt-0.5 h-4 w-4 shrink-0" />{poorLocationMessage(userAccuracy as number)}</p>
+                <Button type="button" size="sm" variant="outline" onClick={retryLocation}>Retry Location</Button>
+              </div>
+            ) : (
+              <p className={`text-sm font-medium flex items-center gap-1.5 ${geofence.withinBounds ? "text-green-600" : "text-destructive"}`}>
+                <MapPin className="h-4 w-4" />
+                {geofence.withinBounds ? "You're within the campus boundary" : (geofence.message ?? "You appear to be outside the campus boundary")}
+              </p>
+            )}
+            <CampusBoundaryMap campusLocation={campusLocation} userLocation={userCoords} accuracyMeters={userAccuracy} className="h-36 w-full rounded-lg border" />
           </div>
         )}
         {!isRegister && !userCoords && stage === "ready" && (

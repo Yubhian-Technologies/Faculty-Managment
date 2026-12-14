@@ -92,6 +92,18 @@ export interface StudentAttendanceSession {
   // StudentRecord.labBatch (see sectionRoster.ts) - absent for an ordinary
   // (non-split) period, whose roster is the whole section as before.
   labBatch?: string;
+  /** A Counselling period: the roster is only the students whose counsellor is `counsellorUid` (the one who marks it). */
+  counselling?: boolean;
+  counsellorUid?: string;
+  /**
+   * A CRT session (lib/crt): taken by the CRT marker in the same period as the regular subject. It never counts on its
+   * own. With `mirrorsToAssignmentId` its marks were copied onto the subject's session (`mirroredFrom` there), which is
+   * what the subject's attendance reads; without it, it is a record of CRT only.
+   */
+  crt?: boolean;
+  mirrorsToAssignmentId?: string;
+  /** On the SUBJECT's session: the CRT session its entries were copied from. */
+  mirroredFrom?: string;
   status: StudentAttendanceSessionStatus;
   entries: StudentAttendanceEntry[];
   totalStudents: number;

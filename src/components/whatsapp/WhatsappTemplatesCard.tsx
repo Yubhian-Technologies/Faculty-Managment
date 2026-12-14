@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { toast } from "@/hooks/useToast";
 import {
-  DEFAULT_TEMPLATES, KIND_LABEL, MESSAGE_KINDS, renderTemplateBody, VWU_TEMPLATE_TEXT,
+  DEFAULT_TEMPLATES, KIND_LABEL, MESSAGE_KINDS, renderTemplateBody, VIT_TEMPLATE_TEXT, VWU_TEMPLATE_TEXT,
   type MessageKind, type TemplateSetting, type TemplateSettings,
 } from "@/lib/whatsapp/rules";
 
@@ -129,6 +129,12 @@ function CollegeTemplatesForm({ college, group, choices, onClose, onSaved }: {
     set({ ...DEFAULT_TEMPLATES[kind], variables: [...DEFAULT_TEMPLATES[kind].variables], ...(vwu ?? {}), templateId: t.templateId, channelId: t.channelId });
   }
 
+  function useVit() {
+    const vit = VIT_TEMPLATE_TEXT[kind];
+    if (!vit) return;
+    set({ ...DEFAULT_TEMPLATES[kind], variables: [...DEFAULT_TEMPLATES[kind].variables], ...vit, channelId: t.channelId });
+  }
+
   async function save(): Promise<boolean> {
     setBusy(true);
     try {
@@ -179,7 +185,7 @@ function CollegeTemplatesForm({ college, group, choices, onClose, onSaved }: {
 
       <div className="grid gap-5 md:grid-cols-2">
         <div className="space-y-3">
-          <Button size="sm" variant="outline" onClick={useVwu}>Use Approved VWU Template</Button>
+          <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={useVwu}>Use Approved VWU Template</Button>{VIT_TEMPLATE_TEXT[kind] && <Button size="sm" variant="outline" onClick={useVit}>Use Approved VIT Template</Button>}</div>
           <div className="space-y-1"><Label htmlFor="wt-name">Template Name</Label><Input id="wt-name" className="font-mono" value={t.template} placeholder="e.g. period_wise_absence_alert_v1" onChange={(e) => set({ template: e.target.value.trim() })} /></div>
           <div className="space-y-1"><Label htmlFor="wt-id">Template ID</Label><Input id="wt-id" className="font-mono" value={t.templateId ?? ""} placeholder="UUID from Treeex > Templates" onChange={(e) => set({ templateId: e.target.value.trim() })} /></div>
           <div className="space-y-1"><Label htmlFor="wt-ch">Channel ID</Label><Input id="wt-ch" className="font-mono" value={t.channelId ?? ""} placeholder="UUID from Treeex > Channels" onChange={(e) => set({ channelId: e.target.value.trim() })} /></div>

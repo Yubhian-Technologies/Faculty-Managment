@@ -129,7 +129,7 @@ describe("whatsapp rules", () => {
 });
 
 describe("templates per college: Template ID, Channel ID, approved text", async () => {
-  const { cleanTemplates, renderTemplateBody, VWU_TEMPLATE_TEXT, DEFAULT_TEMPLATES } = await import("./rules");
+  const { cleanTemplates, renderTemplateBody, VWU_TEMPLATE_TEXT, VIT_TEMPLATE_TEXT, DEFAULT_TEMPLATES } = await import("./rules");
   const { effectiveTemplates } = await import("./server");
   const ID = "0c484536-7390-401e-855a-cfe2ccfe24ec";
   const CH = "618e486b-7d85-442c-8b26-d654e9fc2564";
@@ -138,6 +138,11 @@ describe("templates per college: Template ID, Channel ID, approved text", async 
   it("keeps IDs and text; the approved VWU text passes the {{n}} check", () => {
     const r = cleanTemplates({ ABSENT_TODAY: { ...vwu, templateId: ID.toUpperCase(), channelId: CH } });
     expect(r.ok && r.value.ABSENT_TODAY).toMatchObject({ template: "period_wise_absence_alert_v1", templateId: ID, channelId: CH, header: "Daily Attendance Alert" });
+  });
+  it("the approved VIT absence alert passes the same checks, keeping its own Template ID", () => {
+    const vit = { ...DEFAULT_TEMPLATES.ABSENT_TODAY, ...VIT_TEMPLATE_TEXT.ABSENT_TODAY!, channelId: CH };
+    const r = cleanTemplates({ ABSENT_TODAY: vit });
+    expect(r.ok && r.value.ABSENT_TODAY).toMatchObject({ template: "period_wise_absence_alert_vit", templateId: "207f1366-b101-4680-903c-22e905000496", channelId: CH });
   });
   it("refuses a bad UUID, and text that doesn't match the values", () => {
     expect(cleanTemplates({ ABSENT_TODAY: { ...vwu, templateId: "abc" } }).ok).toBe(false);

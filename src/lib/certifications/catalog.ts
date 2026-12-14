@@ -15,7 +15,7 @@ const MENTOR: RecipientResolver = { kind: "STUDENT_MENTOR" };
 const INCHARGE: RecipientResolver = { kind: "CLASS_INCHARGE" };
 const seq = (id: string, label: string, recipient: RecipientResolver): FlowStepDef => ({ id, type: "SEQUENTIAL", label, recipient });
 
-const MENTOR_STEP = seq("mentor", "Mentor", MENTOR);
+const MENTOR_STEP = seq("mentor", "Counsellor", MENTOR);
 const HOD_STEP = seq("hod", "HOD verification", HOD);
 const PRINCIPAL_STEP = seq("principal", "Principal approval", role("PRINCIPAL"));
 const EXAM_STEP = seq("examCell", "Exam Cell verification", role("EXAM_CELL"));

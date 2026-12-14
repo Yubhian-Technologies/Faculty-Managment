@@ -42,7 +42,7 @@ export function StaffAccountsSection() {
     setIsLoading(true);
     try {
       const [staffRes, deptsRes] = await Promise.all([
-        fetch("/api/college/users"),
+        fetch("/api/college/users?excludeSupportingStaff=true"),
         fetchDepartments(),
       ]);
       const json = await staffRes.json() as { users: StaffUser[] };

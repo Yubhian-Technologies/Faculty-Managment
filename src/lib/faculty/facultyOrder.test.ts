@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { cleanFacultyOrder } from "./facultyOrder";
+import { describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/testing/fakeFirestore.testutil";
+import { arrangeFacultyRows, arrangeWithOrders, cleanFacultyOrder, orderRankOf, orderRanksByUid } from "./facultyOrder";
 import { moveToPosition } from "./arrangeMove";
 import { compareDefaultFacultyOrder } from "./listOrder";
 import { compareFacultyForList } from "./sortFacultyForList";
@@ -63,5 +64,72 @@ describe("cleanFacultyOrder", () => {
 
   it("accepts an empty list (reset)", () => {
     expect(cleanFacultyOrder([], valid)).toEqual([]);
+  });
+});
+
+describe("arrangeFacultyRows (server)", () => {
+  const C = "colleges/c1";
+  const mk = (docs: Record<string, Record<string, unknown>>) => new FakeFirestore(docs) as never;
+  const rows = [
+    { name: "zed", department: "CSE", fid: "f3" },
+    { name: "amy", department: "CSE", fid: "f1" },
+    { name: "bob", department: "CSE", fid: "f2" },
+    { name: "eve", department: "ECE", fid: "g1" },
+  ];
+  const get = (r: { department: string; fid: string }) => ({ department: r.department, facultyId: r.fid });
+
+  it("follows the arranged order of a department, and reads one cheap collection when nothing was ever arranged", async () => {
+    const db = mk({ [`${C}/departments/cse`]: { name: "CSE" }, [`${C}/departments/ece`]: { name: "ECE" } });
+    expect(await arrangeFacultyRows(db, "c1", rows, get)).toEqual(rows);
+    const arranged = mk({
+      [`${C}/departments/cse`]: { name: "CSE" }, [`${C}/departments/ece`]: { name: "ECE" },
+      [`${C}/facultyOrders/cse`]: { order: ["f2", "f3"] },
+    });
+    // f2, f3 named in that order; f1 not named -> after them
+    expect((await arrangeFacultyRows(arranged, "c1", rows, get)).map((r) => r.name)).toEqual(["bob", "zed", "amy", "eve"]);
+  });
+
+  it("a person with no faculty id in an arranged department goes after the named ones; a failed read leaves the list alone", async () => {
+    const db = mk({ [`${C}/departments/cse`]: { name: "CSE" }, [`${C}/facultyOrders/cse`]: { order: ["f1"] } });
+    const list = [{ name: "hod", department: "CSE", fid: "" }, { name: "amy", department: "CSE", fid: "f1" }];
+    expect((await arrangeFacultyRows(db, "c1", list, get)).map((r) => r.name)).toEqual(["amy", "hod"]);
+    const broken = { collection: () => { throw new Error("boom"); } } as never;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await arrangeFacultyRows(broken, "c1", rows, get)).toBe(rows);
+  });
+});
+
+describe("arrangeWithOrders / orderRankOf / orderRanksByUid", () => {
+  const C = "colleges/c1";
+  const orders = new Map([["CSE", ["f2", "f1"]]]);
+
+  it("orderRankOf: position in the order, the length for someone not named, nothing for an unarranged department", () => {
+    expect(orderRankOf(orders, "CSE", "f2")).toBe(0);
+    expect(orderRankOf(orders, " CSE ", "f1")).toBe(1);
+    expect(orderRankOf(orders, "CSE", "other")).toBe(2);
+    expect(orderRankOf(orders, "CSE", undefined)).toBe(2);
+    expect(orderRankOf(orders, "ECE", "f1")).toBeUndefined();
+  });
+
+  it("arrangeWithOrders: arranged inside each group, groups keep their priority, no orders = the list untouched", () => {
+    const rows = [
+      { n: "a", fid: "f1", first: true }, { n: "b", fid: "f2", first: true }, { n: "c", fid: "f9", first: false }, { n: "d", fid: "f2x", first: false },
+    ].map((r) => ({ ...r, department: "CSE" }));
+    const get = (r: (typeof rows)[number]) => ({ department: r.department, facultyId: r.fid, group: r.first });
+    expect(arrangeWithOrders(rows, orders, get).map((r) => r.n)).toEqual(["b", "a", "c", "d"]);
+    const none = new Map<string, string[]>();
+    expect(arrangeWithOrders(rows, none, get)).toBe(rows);
+  });
+
+  it("orderRanksByUid: ranks people by login, nothing when no department was ever arranged", async () => {
+    const people = [{ uid: "u1", department: "CSE" }, { uid: "u2", department: "CSE" }, { uid: "u3", department: "ECE" }];
+    const plain = new FakeFirestore({ [`${C}/departments/cse`]: { name: "CSE" } }) as never;
+    expect((await orderRanksByUid(plain, "c1", people)).size).toBe(0);
+    const db = new FakeFirestore({
+      [`${C}/departments/cse`]: { name: "CSE" }, [`${C}/facultyOrders/cse`]: { order: ["f2", "f1"] },
+      [`${C}/facultyMembers/f1`]: { userUid: "u1", department: "CSE" }, [`${C}/facultyMembers/f2`]: { userUid: "u2", department: "CSE" },
+    }) as never;
+    const ranks = await orderRanksByUid(db, "c1", people);
+    expect([...ranks]).toEqual([["u1", 1], ["u2", 0]]);
   });
 });

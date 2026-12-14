@@ -32,7 +32,7 @@ const EXTRAS: Extra[] = [
   { key: "section", label: "Section", value: (s) => s.section || "" },
   { key: "secondaryDepartment", label: "Core Department", value: (s) => (s as { secondaryDepartment?: string }).secondaryDepartment || "" },
   { key: "status", label: "Status", value: (s) => STATUSES.find((x) => x.value === (s.status || "REGULAR"))?.label ?? String(s.status ?? "") },
-  { key: "mentor", label: "Mentor", value: (s) => String((s as { mentorName?: string }).mentorName ?? "") },
+  { key: "mentor", label: "Counsellor", value: (s) => String((s as { mentorName?: string }).mentorName ?? "") },
 ];
 
 interface Group { id: string; title: string; fields: RosterField[]; extras?: Extra[] }
@@ -58,7 +58,7 @@ export function ExportStudentsDialog({
   const hidden = useMemo(() => new Set<string>(mode === "hod" ? REDACTED_FOR_DEPARTMENT_ROLES : []), [mode]);
   const groups = useMemo<Group[]>(() => {
     const byKey = new Map(ROSTER_FIELDS.map((f) => [f.key, f]));
-    const out: Group[] = [{ id: "identity", title: "Student, Class & Mentor", fields: PRIMARY_ROSTER_FIELDS.filter((f) => !hidden.has(f.key)), extras: EXTRAS }];
+    const out: Group[] = [{ id: "identity", title: "Student, Class & Counsellor", fields: PRIMARY_ROSTER_FIELDS.filter((f) => !hidden.has(f.key)), extras: EXTRAS }];
     for (const g of ROSTER_DETAIL_GROUPS) {
       const fields = g.keys.map((k) => byKey.get(k)).filter((f): f is RosterField => !!f && !hidden.has(f.key));
       if (fields.length) out.push({ id: g.title, title: g.title, fields });

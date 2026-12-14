@@ -1,34 +1,173 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Clock3 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Clock3, Plus, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { toast } from "@/hooks/useToast";
 import { dmy } from "@/lib/utils";
-import { weekdaysLabel, type AttendancePermission } from "@/lib/attendance/attendancePermission";
+import { permissionPhase, weekdaysLabel, type AttendancePermission } from "@/lib/attendance/attendancePermission";
+import { PermissionDialog, type PermissionSettings } from "./PermissionDialog";
 
-// The person's own Attendance Permissions (given on Faculty Attendance > Permissions), on their Attendance page.
+const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
+  PENDING: { label: "Pending", cls: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" },
+  ACTIVE: { label: "Accepted", cls: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" },
+  UPCOMING: { label: "Accepted · Upcoming", cls: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300" },
+  REJECTED: { label: "Rejected", cls: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300" },
+  ENDED: { label: "Ended", cls: "bg-muted text-muted-foreground" },
+  REVOKED: { label: "Withdrawn", cls: "bg-muted text-muted-foreground" },
+  CANCELLED: { label: "Cancelled", cls: "bg-muted text-muted-foreground" },
+};
+
+// The person's own Attendance Permissions & Requests, rendered on their Attendance page (Faculty, HOD, Unit Heads).
 export function MyAttendancePermission() {
-  const [list, setList] = useState<AttendancePermission[]>([]);
+  const [requests, setRequests] = useState<AttendancePermission[]>([]);
+  const [canRequest, setCanRequest] = useState(false);
+  const [settings, setSettings] = useState<PermissionSettings | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+
   useEffect(() => {
+    let cancelled = false;
     fetch("/api/college/attendance/permissions?mine=1", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null) as Promise<{ permissions?: AttendancePermission[] } | null>)
-      .then((d) => setList(d?.permissions ?? []))
-      .catch(() => undefined);
-  }, []);
-  if (list.length === 0) return null;
+      .then((r) => (r.ok ? r.json() : null) as Promise<{
+        requests?: AttendancePermission[];
+        permissions?: AttendancePermission[];
+        canRequest?: boolean;
+        settings?: PermissionSettings;
+      } | null>)
+      .then((d) => {
+        if (cancelled || !d) return;
+        setRequests(d.requests ?? d.permissions ?? []);
+        setCanRequest(!!d.canRequest);
+        if (d.settings) setSettings(d.settings);
+        setLoaded(true);
+      })
+      .catch(() => { if (!cancelled) setLoaded(true); });
+    return () => { cancelled = true; };
+  }, [reloadKey]);
+
+  async function cancelRequest(p: AttendancePermission) {
+    setCancellingId(p.id);
+    try {
+      const res = await fetch(`/api/college/attendance/permissions/${p.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "CANCEL", expectedUpdatedAt: p.updatedAt }),
+      });
+      const d = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(d.error ?? "Unable to cancel the request.");
+      toast({ title: "Permission request cancelled." });
+      reload();
+    } catch (e) {
+      toast({ variant: "destructive", title: (e as Error).message });
+    } finally {
+      setCancellingId(null);
+    }
+  }
+
+  const today = settings?.today ?? "";
+  const visible = requests.filter((p) => {
+    const phase = permissionPhase(p, today);
+    return phase === "PENDING" || phase === "ACTIVE" || phase === "UPCOMING" || phase === "REJECTED";
+  });
+
+  if (!loaded) return null;
+  if (!canRequest && visible.length === 0) return null;
+
   return (
     <Card>
-      <CardContent className="space-y-1.5 p-4 text-sm">
-        <p className="flex items-center gap-1.5 font-medium"><Clock3 className="h-4 w-4" />Your Attendance Permission</p>
-        {list.map((p) => (
-          <p key={p.id} className="text-muted-foreground">
-            {[p.checkInBy ? `Check in by ${p.checkInBy}` : "", p.checkOutFrom ? `check out from ${p.checkOutFrom}` : ""].filter(Boolean).join(", ")}
-            {" · "}{weekdaysLabel(p.weekdays)}, {dmy(p.from)} to {dmy(p.to)} · given by {p.grantedByName}.
-            {p.checkInBy ? ` Checking in after ${p.checkInBy} is still Late.` : ""}
-            {p.checkOutFrom ? " Classes after your check-out time must still be adjusted." : ""}
+      <CardContent className="space-y-3 p-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 font-medium">
+            <Clock3 className="h-4 w-4" />
+            Attendance Permissions
           </p>
-        ))}
+          {canRequest && (
+            <Button size="sm" variant="outline" onClick={() => setRequestOpen(true)} disabled={!settings}>
+              <Plus className="h-3.5 w-3.5 mr-1" />
+              Request Permission
+            </Button>
+          )}
+        </div>
+
+        {visible.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Need a flexible check-in or early check-out window for a date range? Send a request to your approver.
+          </p>
+        ) : (
+          <div className="divide-y rounded-md border">
+            {visible.map((p) => {
+              const phase = permissionPhase(p, today);
+              const badge = STATUS_BADGE[phase] ?? STATUS_BADGE.ACTIVE;
+              const timings = [p.checkInBy ? `Check in by ${p.checkInBy}` : "", p.checkOutFrom ? `Check out from ${p.checkOutFrom}` : ""].filter(Boolean).join(" · ");
+              const wasModified = !!p.requestedRange && (
+                p.requestedRange.from !== p.from ||
+                p.requestedRange.to !== p.to ||
+                p.requestedRange.weekdays.join() !== p.weekdays.join() ||
+                p.requestedRange.checkInBy !== p.checkInBy ||
+                p.requestedRange.checkOutFrom !== p.checkOutFrom
+              );
+              return (
+                <div key={p.id} className="flex flex-wrap items-start justify-between gap-2 p-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${badge.cls}`}>{badge.label}</span>
+                      <span className="font-medium">{timings}</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {dmy(p.from)} to {dmy(p.to)} · {weekdaysLabel(p.weekdays)}
+                      {p.grantedByName ? ` · Accepted by ${p.grantedByName}` : ""}
+                    </p>
+                    {wasModified && p.requestedRange && (
+                      <p className="text-xs text-sky-700 dark:text-sky-300">
+                        Modified from your request ({dmy(p.requestedRange.from)} to {dmy(p.requestedRange.to)}, {weekdaysLabel(p.requestedRange.weekdays)})
+                      </p>
+                    )}
+                    <p className="text-xs text-muted-foreground">Reason: {p.reason}</p>
+                    {p.decisionNote && (
+                      <p className={`text-xs ${phase === "REJECTED" ? "text-red-700 dark:text-red-300" : "text-muted-foreground"}`}>
+                        {phase === "REJECTED" ? "Rejection reason: " : "Approver note: "}{p.decisionNote}
+                      </p>
+                    )}
+                    {phase === "ACTIVE" && p.checkInBy && (
+                      <p className="text-xs text-muted-foreground">Checking in after {p.checkInBy} is still Late.</p>
+                    )}
+                    {phase === "ACTIVE" && p.checkOutFrom && (
+                      <p className="text-xs text-muted-foreground">Classes after {p.checkOutFrom} must still be adjusted.</p>
+                    )}
+                  </div>
+                  {phase === "PENDING" && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void cancelRequest(p)}
+                      loading={cancellingId === p.id}
+                    >
+                      <X className="h-3.5 w-3.5 mr-1" />
+                      Cancel
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </CardContent>
+
+      {canRequest && (
+        <PermissionDialog
+          open={requestOpen}
+          onOpenChange={setRequestOpen}
+          mode="REQUEST"
+          settings={settings}
+          onSaved={reload}
+        />
+      )}
     </Card>
   );
 }

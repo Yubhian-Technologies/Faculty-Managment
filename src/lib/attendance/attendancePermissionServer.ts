@@ -3,7 +3,7 @@ import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { recordLateCheckIn, reverseLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
 import {
   coversDate, lateAfterWith, lateCountChange,
-  type AttendancePermission, type DayPermissionSnapshot,
+  type AttendancePermission, type DayPermissionSnapshot, type PermissionRangeValues, type PermissionStatus,
 } from "./attendancePermission";
 
 // Server side of Attendance Permissions (rules + description: attendancePermission.ts).
@@ -11,14 +11,44 @@ import {
 export const permissionsCol = (db: Firestore, collegeId: string) =>
   db.collection("colleges").doc(collegeId).collection("attendancePermissions");
 
+const VALID_STATUSES = new Set<PermissionStatus>(["PENDING", "ACTIVE", "REJECTED", "REVOKED", "CANCELLED"]);
+
+function readRange(raw: unknown): PermissionRangeValues | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const s = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : "");
+  const from = s("from");
+  const to = s("to");
+  if (!from || !to) return undefined;
+  return {
+    from,
+    to,
+    weekdays: Array.isArray(r.weekdays) ? (r.weekdays as unknown[]).map(Number) : [],
+    checkInBy: s("checkInBy") || null,
+    checkOutFrom: s("checkOutFrom") || null,
+  };
+}
+
 export function readPermission(id: string, data: Record<string, unknown> | undefined): AttendancePermission {
   const d = data ?? {};
   const s = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : "");
+  const rawStatus = s("status") as PermissionStatus;
+  const status: PermissionStatus = VALID_STATUSES.has(rawStatus) ? rawStatus : "ACTIVE";
+  const requestedRange = readRange(d.requestedRange);
+  const decisionNote = s("decisionNote");
+  const decidedBy = s("decidedBy");
+  const decidedByName = s("decidedByName");
+  const decidedAt = s("decidedAt");
   return {
     id, collegeId: s("collegeId"), uid: s("uid"), name: s("name"), department: s("department"), role: s("role"),
     from: s("from"), to: s("to"), weekdays: Array.isArray(d.weekdays) ? (d.weekdays as unknown[]).map(Number) : [],
     checkInBy: s("checkInBy") || null, checkOutFrom: s("checkOutFrom") || null, reason: s("reason"),
-    status: d.status === "REVOKED" ? "REVOKED" : "ACTIVE",
+    status,
+    ...(requestedRange ? { requestedRange } : {}),
+    ...(decisionNote ? { decisionNote } : {}),
+    ...(decidedBy ? { decidedBy } : {}),
+    ...(decidedByName ? { decidedByName } : {}),
+    ...(decidedAt ? { decidedAt } : {}),
     grantedBy: s("grantedBy"), grantedByName: s("grantedByName"), grantedByRole: s("grantedByRole"),
     createdAt: s("createdAt"), updatedAt: s("updatedAt"),
     history: Array.isArray(d.history) ? (d.history as AttendancePermission["history"]) : [],

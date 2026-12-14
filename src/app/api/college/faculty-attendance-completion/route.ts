@@ -6,12 +6,13 @@ import { NextResponse } from "next/server";
 import type { Timestamp } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { getHodDepartmentScope, canHodEditDepartment, canHodManageFacultyDepartment, editableDepartmentNames, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { resolveMergedCourseIds } from "@/lib/departments/courseGrouping";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { isFacultyAvailable } from "@/types";
 import { whereIn } from "@/lib/firestore/inQuery";
-import { resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
+import { blockEffectiveEndTimes, resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
 import { aggregateNotPosted, type PeriodSlotWithStatus } from "@/lib/studentAttendance/notPostedAggregation";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { istDateFromParts, istDateKey } from "@/lib/attendance/istTime";
@@ -64,6 +65,18 @@ function formatISTTime(ts: Timestamp | null | undefined): string | null {
 
 type Periods = Awaited<ReturnType<typeof getFacultyPeriodsForDate>>;
 
+function blockEndTimesFor(slots: Periods): string[] {
+  return blockEffectiveEndTimes(
+    slots.map((p) => ({
+      assignmentId: p.slot.assignmentId,
+      sectionId: p.slot.sectionId,
+      labBatch: p.slot.labBatch,
+      periodNumber: p.slot.periodNumber,
+      endTime: p.endTime,
+    }))
+  );
+}
+
 /**
  * One row per period (status, late / offline / admin-updated stamps) - shared by the one-faculty and one-class views.
  * `department` is the class's (the assignment's section department), used to keep an HOD to their own classes.
@@ -73,9 +86,10 @@ async function periodRows(collegeRef: FirebaseFirestore.DocumentReference, date:
     Promise.all(slots.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`).get())),
     Promise.all(slots.map((p) => collegeRef.collection("teachingAssignments").doc(p.slot.assignmentId).get())),
   ]);
+  const effectiveEnds = blockEndTimesFor(slots);
   return slots.map((p, i) => {
     const attendanceSession = sessions[i].exists ? (sessions[i].data() as StudentAttendanceSession) : null;
-    const status = resolvePeriodCompletionStatus({ dateISO: date, endTime: p.endTime, session: attendanceSession });
+    const status = resolvePeriodCompletionStatus({ dateISO: date, endTime: effectiveEnds[i] ?? p.endTime, session: attendanceSession });
     const ta = assignments[i].exists ? (assignments[i].data() as TeachingAssignment) : null;
     return {
       assignmentId: p.slot.assignmentId,
@@ -212,9 +226,10 @@ export async function GET(request: Request) {
           const slotsR = await getFacultyPeriodsForDate(db, session.collegeId, facultyId, d);
           if (slotsR.length === 0) return null;
           const snaps = await Promise.all(slotsR.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${d}_${p.slot.periodNumber}`).get()));
+          const effectiveEnds = blockEndTimesFor(slotsR);
           const slotStatuses: PeriodSlotWithStatus[] = slotsR.map((p, i) => {
             const sess = snaps[i].exists ? (snaps[i].data() as StudentAttendanceSession) : null;
-            const status = resolvePeriodCompletionStatus({ dateISO: d, endTime: p.endTime, session: sess });
+            const status = resolvePeriodCompletionStatus({ dateISO: d, endTime: effectiveEnds[i] ?? p.endTime, session: sess });
             return { periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime, assignmentId: p.slot.assignmentId, status };
           });
           return { date: d, slotStatuses };
@@ -311,11 +326,12 @@ export async function GET(request: Request) {
             const slots = (await getFacultyPeriodsForDate(db, session.collegeId, f.id, d, timingCache))
               .filter((p) => !only || only.has(p.slot.assignmentId));
             const snaps = await Promise.all(slots.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${d}_${p.slot.periodNumber}`).get()));
+            const effectiveEnds = blockEndTimesFor(slots);
             slots.forEach((p, k) => {
               const sess = snaps[k].exists ? (snaps[k].data() as StudentAttendanceSession) : null;
               statuses.push({
                 periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime, assignmentId: p.slot.assignmentId,
-                status: resolvePeriodCompletionStatus({ dateISO: d, endTime: p.endTime, session: sess }),
+                status: resolvePeriodCompletionStatus({ dateISO: d, endTime: effectiveEnds[k] ?? p.endTime, session: sess }),
               });
             });
           }
@@ -325,7 +341,9 @@ export async function GET(request: Request) {
         rows.push(...chunk);
       }
       rows.sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
-      return NextResponse.json({ dates, rows: rows.filter((r) => r.totalPeriods > 0 || !hodDepartments || hodDepartments.has(r.department)) });
+      // Each department's people in its arranged order (Arrange Order on the HOD / Principal Staff Profiles page).
+      const arrangedRows = await arrangeFacultyRows(db, session.collegeId, rows, (r) => ({ department: r.department, facultyId: r.facultyId }));
+      return NextResponse.json({ dates, rows: arrangedRows.filter((r) => r.totalPeriods > 0 || !hodDepartments || hodDepartments.has(r.department)) });
     }
 
     // An HOD's Edit Attendance: one CLASS's periods that date, whoever taught them (date + sectionId) - the
@@ -373,7 +391,9 @@ export async function GET(request: Request) {
       const outside = outsideDocs.filter((d) => d.exists).map((d) => ({ ...(d.data() as FacultyMember), id: d.id })).filter((f) => isFacultyAvailable(f.status));
       const row = (f: FacultyMember & { id: string }, isOutside: boolean) => ({ facultyId: f.id, name: facultyDisplayName(f), designation: f.designation, department: f.department ?? "", ...(isOutside ? { outside: true } : {}) });
       const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-      const faculty = [...own.map((f) => row(f, false)).sort(byName), ...outside.map((f) => row(f, true)).sort((a, b) => a.department.localeCompare(b.department) || byName(a, b))];
+      const ownRows = await arrangeFacultyRows(db, session.collegeId, own.map((f) => row(f, false)).sort(byName), (r) => ({ department: r.department, facultyId: r.facultyId }));
+      const outsideRows = await arrangeFacultyRows(db, session.collegeId, outside.map((f) => row(f, true)).sort((a, b) => a.department.localeCompare(b.department) || byName(a, b)), (r) => ({ department: r.department, facultyId: r.facultyId }));
+      const faculty = [...ownRows, ...outsideRows];
       const sections = scoped.sections
         .slice().sort((a, b) => a.year - b.year || a.department.localeCompare(b.department) || a.name.localeCompare(b.name, undefined, { numeric: true }))
         .map((x) => ({ id: x.id, label: x.label, department: x.department, year: x.year }));
@@ -404,11 +424,12 @@ export async function GET(request: Request) {
       .filter((s) => s.exists)
       .map((s) => {
         const f = s.data() as FacultyMember;
-        return { facultyId: s.id, name: facultyDisplayName(f), designation: f.designation };
+        return { facultyId: s.id, name: facultyDisplayName(f), designation: f.designation, department: f.department ?? "" };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
 
-    return NextResponse.json({ faculty });
+    // Each department's people in its arranged order (Arrange Order on the HOD / Principal Staff Profiles page).
+    return NextResponse.json({ faculty: await arrangeFacultyRows(db, session.collegeId, faculty, (r) => ({ department: r.department, facultyId: r.facultyId })) });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

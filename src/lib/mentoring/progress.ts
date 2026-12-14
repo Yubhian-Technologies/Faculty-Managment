@@ -273,14 +273,14 @@ export async function loadMenteeInternalMarks(
       addPlace(h.department, h.section);
     }
   } catch (err) {
-    console.error("[mentoring/internalMarks departmentHistory]", err);
+    console.error("[counselling/internalMarks departmentHistory]", err);
   }
 
   // Frozen Mid marks sheets of those sections that list the student (sheets not frozen yet are not shown).
   const midSnaps = await Promise.all(
     [...places.values()].map((p) =>
       collegeRef.collection("midMarksSheets").where("department", "==", p.department).where("sectionName", "==", p.section).where("status", "==", "FROZEN").get()
-        .catch((err) => { console.error("[mentoring/internalMarks midMarksSheets]", err); return null; })
+        .catch((err) => { console.error("[counselling/internalMarks midMarksSheets]", err); return null; })
     )
   );
   const midSeen = new Set<string>();
@@ -327,7 +327,7 @@ export async function loadMenteeInternalMarks(
         const r = await resolveExamConfigForBatch(db, collegeRef, b);
         configByBatch.set(b.id, r?.config ?? null);
       } catch (err) {
-        console.error("[mentoring/internalMarks config]", err);
+        console.error("[counselling/internalMarks config]", err);
         configByBatch.set(b.id, null);
       }
     })

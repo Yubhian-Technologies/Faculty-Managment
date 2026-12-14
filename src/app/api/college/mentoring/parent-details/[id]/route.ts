@@ -36,7 +36,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
     return NextResponse.json({ canEdit: true, values: parentDetailsOf(access.student), labels: PARENT_DETAIL_LABELS });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/parent-details GET]");
+    return mentoringErrorResponse(err, "[college/counselling/parent-details GET]");
   }
 }
 
@@ -57,10 +57,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const me = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
     await writeAuditLogSafe(db, session.collegeId, {
       action: "STUDENT_DETAILS_UPDATED", performedBy: session.uid, performedByName: (me.data()?.name as string) || session.email || "Unknown", targetId: id,
-      details: { via: "Mentoring Record - parent details", role: session.role, fields: fields.map((f) => PARENT_DETAIL_LABELS[f]) },
+      details: { via: "Counselling Record - parent details", role: session.role, fields: fields.map((f) => PARENT_DETAIL_LABELS[f]) },
     });
     return NextResponse.json({ values: parentDetailsOf({ ...access.student, ...result.updates }), changed: fields });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/parent-details PATCH]");
+    return mentoringErrorResponse(err, "[college/counselling/parent-details PATCH]");
   }
 }

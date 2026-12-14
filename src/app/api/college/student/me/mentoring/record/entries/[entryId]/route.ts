@@ -23,7 +23,7 @@ async function ownRow(db: Firestore, collegeId: string, uid: string, entryId: st
   if (!snap.exists) return { error: NextResponse.json({ error: "Row not found" }, { status: 404 }) };
   const d = snap.data() as { section?: string; addedByStudent?: boolean; createdByUid?: string; values?: Record<string, unknown> };
   if (!d.addedByStudent || d.createdByUid !== uid || !STUDENT_ENTRY_SECTIONS.has(d.section ?? "")) {
-    return { error: NextResponse.json({ error: "Only the rows you added can be changed - ask your mentor about this one" }, { status: 403 }) };
+    return { error: NextResponse.json({ error: "Only the rows you added can be changed - ask your counsellor about this one" }, { status: 403 }) };
   }
   return { ref, data: d };
 }
@@ -43,7 +43,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ en
     await row.ref.update({ values: { ...clean.values, ...kept }, updatedAt: new Date(), updatedByUid: session.uid });
     return NextResponse.json({ entry: toEntry(await row.ref.get()) });
   } catch (err) {
-    return mentoringErrorResponse(err, "[student/me/mentoring/record/entries/[entryId] PATCH]");
+    return mentoringErrorResponse(err, "[student/me/counselling/record/entries/[entryId] PATCH]");
   }
 }
 
@@ -56,6 +56,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     await row.ref.delete();
     return NextResponse.json({ ok: true });
   } catch (err) {
-    return mentoringErrorResponse(err, "[student/me/mentoring/record/entries/[entryId] DELETE]");
+    return mentoringErrorResponse(err, "[student/me/counselling/record/entries/[entryId] DELETE]");
   }
 }

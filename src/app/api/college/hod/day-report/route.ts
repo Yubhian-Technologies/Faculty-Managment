@@ -7,6 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { dayError } from "@/lib/dashboard/hodDayReport";
 import { loadDayReport } from "@/lib/dashboard/hodDayReportServer";
+import { scopedSections } from "@/lib/dashboard/hodDashboardServer";
 
 // HOD > Day Report: one day of the HOD's department tree (lib/dashboard/hodDayReportServer.ts) - classes and
 // attendance by section x period (with class work and how each was posted), students, leave and cover, class
@@ -16,10 +17,15 @@ export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("HOD");
     const sp = new URL(request.url).searchParams;
+    // ?years=1 -> the years of study the HOD's sections cover (the Year filter's choices).
+    if (sp.get("years") === "1") {
+      const { sections } = await scopedSections(getAdminDb(), session.collegeId, { kind: "hod", uid: session.uid });
+      return NextResponse.json({ years: [...new Set(sections.map((s) => s.year))].filter(Boolean).sort((a, b) => a - b) });
+    }
     const date = sp.get("date") ?? "";
     const problem = dayError(date, nowInIndia().dateISO);
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
-    return NextResponse.json(await loadDayReport(getAdminDb(), session.collegeId, { kind: "hod", uid: session.uid }, date, sp.get("fresh") === "1"));
+    return NextResponse.json(await loadDayReport(getAdminDb(), session.collegeId, { kind: "hod", uid: session.uid, year: Number(sp.get("year")) || undefined }, date, sp.get("fresh") === "1"));
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

@@ -73,3 +73,100 @@ export function lateMarkBlock(ctx: {
 }
 
 export const lateMarkTypeLabel = "Marked Late";
+
+export interface MissedPeriodLike {
+  date: string;
+  assignmentId: string;
+  periodNumber: number;
+  startTime: string;
+  endTime: string;
+  subjectName: string;
+  sectionId: string;
+  sectionName?: string;
+  department: string;
+  year: number;
+  draft: boolean;
+  blocked?: string;
+  subjectType?: string;
+  labBatch?: string | null;
+}
+
+export interface MissedClassGroup<T extends MissedPeriodLike = MissedPeriodLike> {
+  date: string;
+  assignmentId: string;
+  /** Period numbers in ascending order; length > 1 when a lab's consecutive periods are grouped. */
+  periodNumbers: number[];
+  periods: T[];
+  startTime: string;
+  endTime: string;
+  subjectName: string;
+  sectionId: string;
+  sectionName: string;
+  department: string;
+  year: number;
+  labBatch: string | null;
+  draft: boolean;
+  blocked?: string;
+}
+
+/**
+ * Groups consecutive lab periods on the same date/assignment/section/batch (and same blocked state) into one
+ * MissedClassGroup so a 3-period lab is late-marked all at once rather than period-by-period. Theory periods stay
+ * individual unless 3+ consecutive periods share the exact same class.
+ */
+export function groupMissedPeriods<T extends MissedPeriodLike>(periods: readonly T[]): MissedClassGroup<T>[] {
+  if (periods.length === 0) return [];
+  const dateOrder = new Map<string, number>();
+  for (const p of periods) {
+    if (!dateOrder.has(p.date)) dateOrder.set(p.date, dateOrder.size);
+  }
+  const sorted = [...periods].sort(
+    (a, b) =>
+      (dateOrder.get(a.date)! - dateOrder.get(b.date)!)
+      || a.periodNumber - b.periodNumber
+      || a.startTime.localeCompare(b.startTime),
+  );
+
+  const runs: T[][] = [];
+  for (const p of sorted) {
+    const match = runs.find((run) => {
+      const last = run[run.length - 1];
+      return last.date === p.date
+        && last.assignmentId === p.assignmentId
+        && last.sectionId === p.sectionId
+        && (last.labBatch ?? null) === (p.labBatch ?? null)
+        && (last.blocked ?? "") === (p.blocked ?? "")
+        && p.periodNumber === last.periodNumber + 1;
+    });
+    if (match) match.push(p);
+    else runs.push([p]);
+  }
+
+  const toGroup = (items: T[]): MissedClassGroup<T> => ({
+    date: items[0].date,
+    assignmentId: items[0].assignmentId,
+    periodNumbers: items.map((x) => x.periodNumber),
+    periods: items,
+    startTime: items[0].startTime,
+    endTime: items[items.length - 1].endTime,
+    subjectName: items[0].subjectName,
+    sectionId: items[0].sectionId,
+    sectionName: items[0].sectionName ?? "",
+    department: items[0].department,
+    year: items[0].year,
+    labBatch: items[0].labBatch ?? null,
+    draft: items.some((x) => x.draft),
+    ...(items[0].blocked ? { blocked: items[0].blocked } : {}),
+  });
+
+  const out: MissedClassGroup<T>[] = [];
+  for (const run of runs) {
+    const isLabRun = run.length > 1 && (run[0].subjectType === "PRACTICAL" || !!run[0].labBatch || run.length >= 3);
+    if (isLabRun) {
+      out.push(toGroup(run));
+    } else {
+      for (const item of run) out.push(toGroup([item]));
+    }
+  }
+  return out;
+}

@@ -24,7 +24,7 @@ describe("what a student may edit", () => {
 describe("buildStudentSelfUpdate", () => {
   it("parent / guardian details are not the student's to change - they are told who corrects them", () => {
     const r = buildStudentSelfUpdate(student(), { fatherContactNo: "9876543210" });
-    expect(r).toMatchObject({ ok: false, status: 403, error: expect.stringMatching(/mentor, HOD or the College Office/) });
+    expect(r).toMatchObject({ ok: false, status: 403, error: expect.stringMatching(/counsellor, HOD or the College Office/) });
   });
   it("refuses any non-editable field (403) and names it", () => {
     for (const body of [{ rollNumber: "X1" }, { name: "Hacker" }, { department: "CSE" }, { aadharNo: "123412341234" }, { remarks: "x" }, { fatherName: "A", year: 3 }]) {
@@ -98,5 +98,11 @@ describe("Student Mobile No (self-edit)", () => {
     const r = buildStudentSelfUpdate(student(), { mobileNo: "" });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.status).toBe(400);
+  });
+});
+
+describe("Hosteller is the College Office's", () => {
+  it("refuses a student changing it", () => {
+    expect(buildStudentSelfUpdate({ hosteller: true }, { hosteller: "No" })).toMatchObject({ ok: false, status: 403 });
   });
 });

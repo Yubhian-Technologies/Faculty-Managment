@@ -5,6 +5,7 @@
 // (src/lib/pdf/resumeTemplate.ts) and the Edit Faculty Details page
 // (TeachingLoadTable) so the two always agree, and both keep current/past
 // visually separated rather than intermixed.
+import { loadAfterCrt } from "@/lib/crt/rules";
 import { toRoman, formatShortCourseName } from "@/lib/academic/format";
 
 export interface TeachingLoadRow {
@@ -55,6 +56,8 @@ interface CurrentAssignmentLike {
   subjectCode?: string;
   shortCode?: string;
   hoursPerWeek?: number;
+  /** Periods a week CRT currently takes from this subject (lib/crt): the hours shown are hoursPerWeek less this. */
+  crtReducedHours?: number;
   // Set on assignments of a hand-typed (custom) or non-teaching subject - kept off the resume/teaching load.
   excludeFromResume?: boolean;
   isNonTeachingLoad?: boolean;
@@ -94,7 +97,7 @@ function toRow(a: CurrentAssignmentLike, department?: string): TeachingLoadRow {
     subjectName: a.subjectName,
     shortCode: a.shortCode || a.subjectCode,
     subject: a.subjectCode ? `${a.subjectName ?? ""} (${a.subjectCode})`.trim() : a.subjectName,
-    hoursPerWeek: a.hoursPerWeek,
+    hoursPerWeek: a.crtReducedHours ? loadAfterCrt(a.hoursPerWeek, a.crtReducedHours) : a.hoursPerWeek,
     passPercentage: a.isPast ? a.passPercentage : undefined,
     studentFeedback: a.isPast ? a.studentFeedback : undefined,
   };
