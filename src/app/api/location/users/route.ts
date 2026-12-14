@@ -8,8 +8,8 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { createFirebaseUser } from "@/lib/firebase/authRest";
 import type { UserRole } from "@/types";
 
-const ADMIN_CREATABLE_ROLES: UserRole[] = ["LOCATION_STAFF_ADMIN", "HR_ADMIN", "ADMIN_OFFICE", "ACCOUNTS", "SCHOLARSHIP_CELL", "VISITOR_PASS_ADMIN", "LOCATION_DEPT_HEAD"];
-const SINGLETON_ROLES: UserRole[] = ["LOCATION_STAFF_ADMIN", "HR_ADMIN", "ADMIN_OFFICE", "ACCOUNTS", "SCHOLARSHIP_CELL"];
+const ADMIN_CREATABLE_ROLES: UserRole[] = ["LOCATION_STAFF_ADMIN", "HR_ADMIN", "ADMIN_OFFICE", "ACCOUNTS", "SCHOLARSHIP_CELL", "VISITOR_PASS_ADMIN", "LOCATION_DEPT_HEAD", "DEPUTY_CHIEF_WARDEN"];
+const SINGLETON_ROLES: UserRole[] = ["LOCATION_STAFF_ADMIN", "HR_ADMIN", "ADMIN_OFFICE", "ACCOUNTS", "SCHOLARSHIP_CELL", "DEPUTY_CHIEF_WARDEN"];
 
 export async function GET(request: Request) {
   try {

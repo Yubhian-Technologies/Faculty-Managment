@@ -78,6 +78,8 @@ export interface TheatreFoodOrder {
   ticketId: string;
   seatId: string;
   studentId: string;
+  /** The student's login, so status updates can be sent to them. Older orders have none. */
+  studentUid?: string;
   studentName: string;
   lines: TheatreFoodLine[];
   total: number;

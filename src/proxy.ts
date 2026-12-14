@@ -80,6 +80,8 @@ const ROLE_PATH_MAP: Record<string, string[]> = {
   VISITOR_PASS_ADMIN: ["/visitor-desk"],
   THEATRE_ADMIN: ["/theatre-admin", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH],
   SCHOLARSHIP_CELL: ["/scholarship"],
+  DEPUTY_CHIEF_WARDEN: ["/deputy-chief-warden"],
+  WARDEN: ["/warden"],
   ADMINISTRATION: ["/administration", "/location-staff-admin", "/location-dept-head"],
   HR_ADMIN: ["/hr-admin"],
   ADMIN_OFFICE: ["/admin-office"],

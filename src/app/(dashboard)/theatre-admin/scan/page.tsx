@@ -109,7 +109,7 @@ export default function ScanPage() {
         </form>
       </CardContent></Card>
       <Dialog open={!!outcome} onOpenChange={(o) => { if (!o) done(); }}>
-        <DialogContent onInteractOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()} className="max-w-sm text-center">
+        <DialogContent onInteractOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()} className="w-[calc(100vw-2rem)] mx-0 rounded-2xl sm:w-full max-w-sm text-center">
           <DialogHeader className="items-center space-y-3 text-center sm:text-center">
             {outcome?.kind === "ok" && <CheckCircle2 className="h-16 w-16 text-green-600" aria-hidden />}
             {outcome?.kind === "bad" && <XCircle className="h-16 w-16 text-destructive" aria-hidden />}
