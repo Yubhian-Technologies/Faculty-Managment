@@ -3355,6 +3355,8 @@ export type NotificationType =
   | "EXTERNAL_EVENT_PLAN_SUBMITTED"
   | "EXTERNAL_EVENT_COVER"
   | "EXTERNAL_EVENT_REPORT_SUBMITTED"
+  // Bug report resolved by the Super Admin (see lib/bugReports)
+  | "BUG_REPORT_RESOLVED"
   | "LEAVE_OD_PROOF_VERIFIED"
   | "LEAVE_OD_PROOF_REJECTED"
   // Automatic reminder to the requester, sent once 24h after their On Duty
