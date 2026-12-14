@@ -1,13 +1,5 @@
-"use client";
-
-import { PageHeader } from "@/components/shared/PageHeader";
-import { HostelConsole } from "@/components/hostel/HostelConsole";
+import { HostelSectionPage } from "@/components/hostel/HostelSectionPage";
 
 export default function DeputyChiefWardenPage() {
-  return (
-    <div className="space-y-6">
-      <PageHeader title="Hostel" description="Appoint wardens, give them blocks, and choose hostel representatives." />
-      <HostelConsole mode="dcw" />
-    </div>
-  );
+  return <HostelSectionPage title="Hostel Overview" description="Summary of blocks, rooms, and occupancy across the campus." mode="dcw" section="overview" />;
 }

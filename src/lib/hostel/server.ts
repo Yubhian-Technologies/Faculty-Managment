@@ -2,6 +2,8 @@ import type { Firestore } from "firebase-admin/firestore";
 import { batchNotify } from "@/lib/notify";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import type { StudentRecord } from "@/types";
+import type { CampusLocation } from "@/lib/attendance/geofence";
+import { isValidCampusLocation } from "@/lib/attendance/geofence";
 import type { HostelAllotment, HostelAllotmentEvent, HostelBlock, HostelRep, HostelRoom } from "@/types/hostel";
 import {
   HostelRefused, allotmentId, bedLockId, bedProblem, blockGenderOf, canWorkOnBlock, checkAllotable, cleanBlockInput, cleanRoomInput,
@@ -66,6 +68,13 @@ export async function updateBlock(db: Firestore, locationId: string, id: string,
     const top = Math.max(-1, ...rooms.docs.map((d) => (d.data() as HostelRoom).floor));
     if (floors <= top) throw new HostelRefused("FLOORS_IN_USE", `Floor ${top} has rooms. Remove them before reducing the floors.`);
     patch.floors = floors;
+  }
+  if (raw.geofence !== undefined) {
+    const g = raw.geofence as CampusLocation | null;
+    if (!isValidCampusLocation(g)) {
+      throw new HostelRefused("BAD_INPUT", "Enter a valid circle or polygon location boundary.", 400);
+    }
+    patch.geofence = g;
   }
   await ref.update(patch);
 }
@@ -305,7 +314,7 @@ export async function revokeRep(db: Firestore, locationId: string, actor: Hostel
 
 // ─── Numbers for the dashboards ────────────────────────────────────────────────
 
-export interface BlockSummary { id: string; name: string; code: string; gender: string; floors: number; active: boolean; wardenUids: string[]; rooms: number; beds: number; occupied: number; acBeds: number }
+export interface BlockSummary { id: string; name: string; code: string; gender: string; floors: number; active: boolean; wardenUids: string[]; geofence?: CampusLocation | null; rooms: number; beds: number; occupied: number; acBeds: number }
 
 /** Per-block room / bed / occupied counts. `blockIds` narrows to a Warden's blocks, `collegeId` counts only that college's students (AO). */
 export async function summarize(db: Firestore, locationId: string, f: { blockIds?: string[]; collegeId?: string } = {}): Promise<BlockSummary[]> {
@@ -316,6 +325,7 @@ export async function summarize(db: Firestore, locationId: string, f: { blockIds
     const occupiedAll = allAllots.filter((a) => a.blockId === b.id).length;
     return {
       id: b.id, name: b.name, code: b.code, gender: b.gender, floors: b.floors, active: b.active, wardenUids: b.wardenUids,
+      geofence: b.geofence ?? null,
       rooms: rs.length, beds: rs.reduce((n, r) => n + r.beds, 0), acBeds: rs.filter((r) => r.ac).reduce((n, r) => n + r.beds, 0),
       // Occupancy is the whole block's (a college AO still sees how full the block is), but `mine` below counts only its own students.
       occupied: occupiedAll,

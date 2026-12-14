@@ -11,9 +11,16 @@ import { toast } from "@/hooks/useToast";
 import { api } from "@/lib/theatre/client";
 import type { HostelAllotment, HostelRep, HostelRoom } from "@/types/hostel";
 import type { BlockSummary } from "@/lib/hostel/server";
+import { HOSTEL_ATTENDANCE_ENABLED } from "@/lib/hostel/rules";
 import { AllotmentExcelImport, RoomExcelImport } from "./HostelBulkImport";
+import { BlockGeofenceDialog } from "./BlockGeofenceDialog";
+import { CaretakersTab } from "./CaretakersTab";
+import { HostelAttendanceTab } from "./HostelAttendanceTab";
+import { AssetManagementTab } from "./AssetManagementTab";
+import { IncidentReportsTab } from "./IncidentReportsTab";
 
 export type HostelMode = "admin" | "dcw" | "warden";
+export type HostelTab = "overview" | "rooms" | "allot" | "caretakers" | "assets" | "incidents" | "attendance" | "wardens" | "reps";
 type Warden = { uid: string; name: string; email: string; mobile: string; isActive: boolean; blockIds: string[] };
 type Pick = { id: string; name: string; regdNo: string; gender: string; course: string; year: number | null; department: string };
 
@@ -27,24 +34,55 @@ function Stat({ label, value }: { label: string; value: number | string }) {
   return <div className="rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="text-2xl font-semibold">{value}</p></div>;
 }
 
-export function HostelConsole({ mode }: { mode: HostelMode }) {
+export function HostelConsole({
+  mode,
+  section,
+  sections,
+}: {
+  mode: HostelMode;
+  section?: HostelTab;
+  sections?: HostelTab[];
+}) {
   const qc = useQueryClient();
-  const refresh = () => qc.invalidateQueries({ queryKey: ["hostel"] });
-  const [tab, setTab] = useState<"overview" | "rooms" | "allot" | "wardens" | "reps">("overview");
-  const overview = useQuery({ queryKey: ["hostel", "overview"], queryFn: () => api<{ blocks: BlockSummary[]; totals: Record<string, number>; byCollege: Record<string, number> }>("/api/hostel/overview") });
-  const colleges = useQuery({ queryKey: ["hostel", "colleges"], queryFn: () => api<{ colleges: { id: string; name: string }[] }>("/api/hostel/colleges") });
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["hostel"] }); };
+
+  const allTabs: [HostelTab, string][] = [
+    ["overview", "Overview"],
+    ["rooms", "Blocks & Rooms"],
+    ["allot", "Allot Students"],
+    ...(HOSTEL_ATTENDANCE_ENABLED ? ([["attendance", "Attendance"]] as [HostelTab, string][]) : []),
+    ["caretakers", "Caretakers & Ayahs"],
+    ["assets", "Asset Management"],
+    ["incidents", "Incident Reports"],
+    ...(mode !== "warden" ? ([["wardens", "Wardens"]] as [HostelTab, string][]) : []),
+    ["reps", "Hostel Representatives"],
+  ];
+
+  const allowedKeys = section ? [section] : sections?.length ? sections : null;
+  const tabs = allowedKeys ? allTabs.filter(([k]) => allowedKeys.includes(k)) : allTabs;
+  const [pickedTab, setTab] = useState<HostelTab>(tabs[0]?.[0] ?? "overview");
+  const tab = tabs.some(([k]) => k === pickedTab) ? pickedTab : (tabs[0]?.[0] ?? "overview");
+
+  const overview = useQuery({ queryKey: ["hostel", "overview"], refetchOnMount: "always", queryFn: () => api<{ blocks: BlockSummary[]; totals: Record<string, number>; byCollege: Record<string, number> }>("/api/hostel/overview") });
+  const colleges = useQuery({ queryKey: ["hostel", "colleges"], refetchOnMount: "always", queryFn: () => api<{ colleges: { id: string; name: string }[] }>("/api/hostel/colleges") });
   const blocks = overview.data?.blocks ?? [];
   const collegeName = (id: string) => colleges.data?.colleges.find((c) => c.id === id)?.name ?? id;
 
-  const tabs: [typeof tab, string][] = [["overview", "Overview"], ["rooms", "Blocks & Rooms"], ["allot", "Allot Students"], ...(mode !== "warden" ? ([["wardens", "Wardens"]] as [typeof tab, string][]) : []), ["reps", "Hostel Representatives"]];
-
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap gap-2">
-        {tabs.map(([k, label]) => (
-          <Button key={k} size="sm" variant={tab === k ? "default" : "outline"} onClick={() => setTab(k)}>{label}</Button>
-        ))}
-      </div>
+      {tabs.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          {tabs.map(([k, label]) => (
+            <Button key={k} size="sm" variant={tab === k ? "default" : "outline"} onClick={() => setTab(k)}>{label}</Button>
+          ))}
+        </div>
+      )}
+      {overview.isError && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+          <span>{overview.error instanceof Error ? overview.error.message : "Unable to load hostel overview."}</span>
+          <Button size="sm" variant="outline" onClick={() => overview.refetch()}>Retry</Button>
+        </div>
+      )}
       {tab === "overview" && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -74,8 +112,12 @@ export function HostelConsole({ mode }: { mode: HostelMode }) {
       )}
       {tab === "rooms" && <RoomsTab mode={mode} blocks={blocks} onChange={refresh} />}
       {tab === "allot" && <AllotTab mode={mode} blocks={blocks} colleges={colleges.data?.colleges ?? []} onChange={refresh} />}
+      {HOSTEL_ATTENDANCE_ENABLED && tab === "attendance" && <HostelAttendanceTab mode={mode} blocks={blocks} detailBase={detailBase(mode)} />}
+      {tab === "caretakers" && <CaretakersTab mode={mode} blocks={blocks} />}
+      {tab === "assets" && <AssetManagementTab mode={mode} blocks={blocks} />}
+      {tab === "incidents" && <IncidentReportsTab mode={mode} blocks={blocks} colleges={colleges.data?.colleges ?? []} detailBase={detailBase(mode)} />}
       {tab === "wardens" && mode !== "warden" && <WardensTab blocks={blocks} onChange={refresh} />}
-      {tab === "reps" && <RepsTab mode={mode} colleges={colleges.data?.colleges ?? []} collegeName={collegeName} />}
+      {tab === "reps" && <RepsTab mode={mode} colleges={colleges.data?.colleges ?? []} collegeName={collegeName} onChange={refresh} />}
     </div>
   );
 }
@@ -88,6 +130,7 @@ function RoomsTab({ mode, blocks, onChange }: { mode: HostelMode; blocks: BlockS
   const allots = useQuery({ queryKey: ["hostel", "allots", current?.id], enabled: !!current, queryFn: () => api<{ allotments: HostelAllotment[] }>(`/api/hostel/allotments?blockId=${current!.id}`) });
   const [nb, setNb] = useState({ name: "", code: "", gender: "BOYS", floors: "4" });
   const [fill, setFill] = useState({ floor: "0", count: "10", beds: "4", ac: false });
+  const [geoOpen, setGeoOpen] = useState(false);
   const done = () => { onChange(); rooms.refetch(); };
   const byFloor = new Map<number, HostelRoom[]>();
   for (const r of rooms.data?.rooms ?? []) byFloor.set(r.floor, [...(byFloor.get(r.floor) ?? []), r]);
@@ -115,7 +158,22 @@ function RoomsTab({ mode, blocks, onChange }: { mode: HostelMode; blocks: BlockS
           <div className="flex flex-wrap items-center gap-2">
             <select className={sel} value={current.id} onChange={(e) => setBlockId(e.target.value)}>{blocks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
             <span className="text-sm text-muted-foreground">{current.occupied} of {current.beds} beds filled</span>
+            {HOSTEL_ATTENDANCE_ENABLED && (
+              <>
+                <Badge variant={current.geofence ? "outline" : "secondary"}>
+                  {current.geofence ? `Location set (${current.geofence.shape})` : "No location boundary"}
+                </Badge>
+                {canBuild && (
+                  <Button size="sm" variant="outline" onClick={() => setGeoOpen(true)}>
+                    Location Boundary
+                  </Button>
+                )}
+              </>
+            )}
           </div>
+          {HOSTEL_ATTENDANCE_ENABLED && geoOpen && canBuild && (
+            <BlockGeofenceDialog block={current} onClose={() => setGeoOpen(false)} onSaved={() => { setGeoOpen(false); onChange(); }} />
+          )}
           {canBuild && (
             <div className="rounded-xl border bg-card p-4 space-y-2">
               <p className="font-semibold">Add Rooms to a Floor</p>
@@ -276,16 +334,22 @@ function WardensTab({ blocks, onChange }: { blocks: BlockSummary[]; onChange: ()
   );
 }
 
-function RepsTab({ mode, colleges, collegeName }: { mode: HostelMode; colleges: { id: string; name: string }[]; collegeName: (id: string) => string }) {
-  const reps = useQuery({ queryKey: ["hostel", "reps"], queryFn: () => api<{ reps: HostelRep[] }>("/api/hostel/reps") });
+function RepsTab({ mode, colleges, collegeName, onChange }: { mode: HostelMode; colleges: { id: string; name: string }[]; collegeName: (id: string) => string; onChange: () => void }) {
+  const reps = useQuery({ queryKey: ["hostel", "reps"], refetchOnMount: "always", queryFn: () => api<{ reps: HostelRep[] }>("/api/hostel/reps") });
   const [collegeId, setCollegeId] = useState("");
   const cid = collegeId || colleges[0]?.id || "";
-  const placed = useQuery({ queryKey: ["hostel", "placed", cid], enabled: !!cid, queryFn: () => api<{ allotments: HostelAllotment[] }>(`/api/hostel/allotments?collegeId=${cid}`) });
+  const placed = useQuery({ queryKey: ["hostel", "placed", cid], enabled: !!cid, refetchOnMount: "always", queryFn: () => api<{ allotments: HostelAllotment[] }>(`/api/hostel/allotments?collegeId=${cid}`) });
   const repIds = new Set((reps.data?.reps ?? []).map((r) => r.id));
-  const act = async (method: "POST" | "DELETE", collegeId: string, studentId: string) => { try { await api("/api/hostel/reps", method, { collegeId, studentId }); toast({ title: method === "POST" ? "Representative appointed." : "Representative removed." }); reps.refetch(); } catch (e) { fail(e); } };
+  const act = async (method: "POST" | "DELETE", collegeId: string, studentId: string) => { try { await api("/api/hostel/reps", method, { collegeId, studentId }); toast({ title: method === "POST" ? "Representative appointed." : "Representative removed." }); onChange(); reps.refetch(); } catch (e) { fail(e); } };
   const detailHref = (cId: string, sId: string) => `${detailBase(mode)}/${cId}/${sId}`;
   return (
     <div className="space-y-5">
+      {reps.isError && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+          <span>{reps.error instanceof Error ? reps.error.message : "Unable to load hostel representatives."}</span>
+          <Button size="sm" variant="outline" onClick={() => reps.refetch()}>Retry</Button>
+        </div>
+      )}
       <div className="rounded-xl border bg-card p-4">
         <p className="mb-2 font-semibold">Current Representatives</p>
         {(reps.data?.reps ?? []).map((r) => (
@@ -297,7 +361,7 @@ function RepsTab({ mode, colleges, collegeName }: { mode: HostelMode; colleges: 
             <Button size="sm" variant="outline" onClick={() => act("DELETE", r.collegeId, r.studentId)}>Remove</Button>
           </div>
         ))}
-        {!reps.data?.reps.length && <p className="text-sm text-muted-foreground">No representatives yet.</p>}
+        {!reps.data?.reps.length && !reps.isError && <p className="text-sm text-muted-foreground">{reps.isLoading ? "Loading..." : "No representatives yet."}</p>}
       </div>
       <div className="rounded-xl border bg-card p-4 space-y-2">
         <p className="font-semibold">Appoint From Students in the Hostel</p>

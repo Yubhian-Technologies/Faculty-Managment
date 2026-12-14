@@ -12,11 +12,12 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/lib/theatre/client";
 import { withListBack } from "@/lib/listReturn";
 import type { CollegeHostelOverview } from "@/lib/hostel/server";
+import { CollegeIncidentReportsView } from "@/components/hostel/CollegeIncidentReportsView";
 
 const LIST_PATH = "/principal/hostel-students";
 
 export default function PrincipalHostelStudentsPage() {
-  const [tab, setTab] = useState<"allotted" | "unallotted">("allotted");
+  const [tab, setTab] = useState<"allotted" | "unallotted" | "incidents">("allotted");
   const [q, setQ] = useState("");
   const [blockFilter, setBlockFilter] = useState("");
   const [deptFilter, setDeptFilter] = useState("");
@@ -102,39 +103,49 @@ export default function PrincipalHostelStudentsPage() {
           <Button size="sm" variant={tab === "unallotted" ? "default" : "outline"} onClick={() => setTab("unallotted")}>
             Awaiting Allotment ({unallottedRows.length})
           </Button>
+          <Button size="sm" variant={tab === "incidents" ? "default" : "outline"} onClick={() => setTab("incidents")}>
+            Incident Reports
+          </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input className="pl-9 w-64" placeholder="Search name, Regd. No, room" value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
-          {tab === "allotted" && (
+        {tab !== "incidents" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input className="pl-9 w-64" placeholder="Search name, Regd. No, room" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            {tab === "allotted" && (
+              <select
+                aria-label="Filter by block"
+                className="h-9 rounded-md border bg-background px-2 text-sm"
+                value={blockFilter}
+                onChange={(e) => setBlockFilter(e.target.value)}
+              >
+                <option value="">All Blocks</option>
+                {(data?.blocks ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            )}
             <select
-              aria-label="Filter by block"
+              aria-label="Filter by department"
               className="h-9 rounded-md border bg-background px-2 text-sm"
-              value={blockFilter}
-              onChange={(e) => setBlockFilter(e.target.value)}
+              value={deptFilter}
+              onChange={(e) => setDeptFilter(e.target.value)}
             >
-              <option value="">All Blocks</option>
-              {(data?.blocks ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              <option value="">All Departments</option>
+              {departments.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
-          )}
-          <select
-            aria-label="Filter by department"
-            className="h-9 rounded-md border bg-background px-2 text-sm"
-            value={deptFilter}
-            onChange={(e) => setDeptFilter(e.target.value)}
-          >
-            <option value="">All Departments</option>
-            {departments.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-        </div>
+          </div>
+        )}
       </div>
 
       {error && <p className="text-sm text-destructive">{error instanceof Error ? error.message : "Unable to load hostel students."}</p>}
 
-      {tab === "allotted" ? (
+      {tab === "incidents" ? (
+        <CollegeIncidentReportsView
+          blocks={data?.blocks}
+          studentHref={(r) => withListBack(`/principal/students/${r.studentId}`, LIST_PATH, LIST_PATH)}
+        />
+      ) : tab === "allotted" ? (
         <div className="overflow-x-auto rounded-xl border bg-card">
           <table className="w-full text-sm">
             <thead>

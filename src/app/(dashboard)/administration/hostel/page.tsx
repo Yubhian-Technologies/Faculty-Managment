@@ -1,13 +1,5 @@
-"use client";
-
-import { PageHeader } from "@/components/shared/PageHeader";
-import { HostelConsole } from "@/components/hostel/HostelConsole";
+import { HostelSectionPage } from "@/components/hostel/HostelSectionPage";
 
 export default function AdministrationHostelPage() {
-  return (
-    <div className="space-y-6">
-      <PageHeader title="Hostel" description="Build blocks, floors and rooms, and allot rooms to hostel students." />
-      <HostelConsole mode="admin" />
-    </div>
-  );
+  return <HostelSectionPage title="Hostel Overview" description="Overview of hostel blocks, floors, and rooms across the campus." mode="admin" sections={["overview", "rooms"]} />;
 }
