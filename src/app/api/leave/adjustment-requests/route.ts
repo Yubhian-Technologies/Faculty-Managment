@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { istDateKey } from "@/lib/attendance/istTime";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -40,11 +41,19 @@ export async function GET() {
     // a PENDING entry on record, but their inbox said "Nothing pending your
     // response". REJECTED/CANCELLED are excluded - a pending entry there is
     // moot.
-    const snap = await REQUESTS_COL(session.collegeId, db)
-      .where("status", "in", [
-        "PENDING_ACCEPTANCE", "PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL", "PENDING_MANAGEMENT", "APPROVED",
-      ])
-      .get();
+    const statuses = ["PENDING_ACCEPTANCE", "PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL", "PENDING_MANAGEMENT", "APPROVED"];
+    const requests = REQUESTS_COL(session.collegeId, db);
+    // A cover request on a leave that has already ended can no longer be answered, so only leave that has not ended is
+    // read (the (status, toDate) index). This used to read every approved leave of the college since the start - about
+    // 740 documents on every call, from every role. A day of margin each side; without the index the old read is used.
+    const since = new Date(new Date(`${istDateKey()}T00:00:00+05:30`).getTime() - 24 * 3600e3);
+    let snap;
+    try {
+      snap = await requests.where("status", "in", statuses).where("toDate", ">=", since).get();
+    } catch (err) {
+      if (!(/FAILED_PRECONDITION|requires an index/i.test(String((err as Error)?.message ?? "")) || (err as { code?: number })?.code === 9)) throw err;
+      snap = await requests.where("status", "in", statuses).get();
+    }
 
     const items = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
