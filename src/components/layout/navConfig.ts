@@ -57,6 +57,9 @@ const SUB_PAGE_PARENT: Record<string, string> = {
   "/hod/assignment-requests": "/hod/teaching-assignments", // button on the Teaching Assignments page
   "/academics/course-structure": "/principal/courses", // Assign-subjects deep link from a department's semester chip
   "/exam-cell/question-banks": "/exam-cell/question-banks", // a deadline's progress / one bank (else "/exam-cell" Dashboard also prefix-matches)
+  "/administration/hostel/students": "/administration/hostel/allotments",
+  "/deputy-chief-warden/students": "/deputy-chief-warden/allotments",
+  "/warden/students": "/warden/allotments",
 };
 
 export function isNavItemActive(item: NavItem, pathname: string, allItems: NavItem[]): boolean {
@@ -114,7 +117,12 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Hiring Requests", href: "/administration/vacancies", iconName: "ClipboardList", roles: ["ADMINISTRATION"], section: "Hiring" },
   { label: "Interview Plans", href: "/administration/interviews", iconName: "CalendarCheck", roles: ["ADMINISTRATION"] },
   { label: "Offer Letters", href: "/administration/offers", iconName: "FileText", roles: ["ADMINISTRATION"] },
-  { label: "Hostel", href: "/administration/hostel", iconName: "Building2", roles: ["ADMINISTRATION"], section: "Campus Life Management" },
+  { label: "Hostel Overview", href: "/administration/hostel", iconName: "Building2", roles: ["ADMINISTRATION"], section: "Campus Life Management" },
+  { label: "Allot Students", href: "/administration/hostel/allotments", iconName: "Building", roles: ["ADMINISTRATION"] },
+  { label: "Wardens & Reps", href: "/administration/hostel/wardens", iconName: "UserCog", roles: ["ADMINISTRATION"] },
+  { label: "Caretakers & Ayahs", href: "/administration/hostel/caretakers", iconName: "Users", roles: ["ADMINISTRATION"] },
+  { label: "Asset Management", href: "/administration/hostel/assets", iconName: "PackageCheck", roles: ["ADMINISTRATION"] },
+  { label: "Incident Reports", href: "/administration/hostel/incidents", iconName: "AlertCircle", roles: ["ADMINISTRATION"] },
   { label: "My Profile", href: "/administration/profile", iconName: "UserCircle", roles: ["ADMINISTRATION"], section: "Personal" },
   { label: "Settings", href: "/administration/settings", iconName: "Settings2", roles: ["ADMINISTRATION"], section: "System" },
 
@@ -158,6 +166,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Hostel
   { label: "Dashboard", href: "/hostel", iconName: "LayoutDashboard", roles: ["HOSTEL"] },
   { label: "Hostel Students", href: "/hostel/students", iconName: "Users", roles: ["HOSTEL"], section: "Hostel" },
+  { label: "Incident Reports", href: "/hostel/incidents", iconName: "AlertCircle", roles: ["HOSTEL"] },
   { label: "My Profile", href: "/hostel/profile", iconName: "UserCircle", roles: ["HOSTEL"], section: "Personal" },
   { label: "My Leave", href: "/hostel/leave", iconName: "CalendarClock", roles: ["HOSTEL"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["HOSTEL"] },
@@ -655,6 +664,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Peer Learning Request", href: "/student/peer-learning", iconName: "UserCheck", roles: ["STUDENT"] },
   { label: "Hostel Representative", href: "/student/hostel-rep", iconName: "Building2", roles: ["STUDENT"], section: "Campus Life" },
   { label: "Movie Shows", href: "/student/shows", iconName: "CalendarCheck", roles: ["STUDENT"], section: "Campus Life", movedFrom: ["Resources"] },
+  // On hold: { label: "Hostel Attendance", href: "/student/hostel-attendance", iconName: "Fingerprint", roles: ["STUDENT"], movedFrom: ["Resources"] },
   // Reached from the avatar in the top bar (see getProfileHref), not the sidebar.
   { label: "My Profile", href: "/student/profile", iconName: "UserCircle", roles: ["STUDENT"], section: "Personal", movedFrom: ["Resources"] },
 
@@ -688,9 +698,22 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Today's Register", href: "/visitor-desk/register", iconName: "ClipboardList", roles: ["VISITOR_PASS_ADMIN"] },
   { label: "My Profile", href: "/visitor-desk/profile", iconName: "UserCircle", roles: ["VISITOR_PASS_ADMIN"], section: "Personal" },
   // Hostel (location, lib/hostel): the Deputy Chief Warden appoints Wardens; a Warden looks after the blocks given to them.
-  { label: "Hostel", href: "/deputy-chief-warden", iconName: "Building2", roles: ["DEPUTY_CHIEF_WARDEN"], section: "Hostel" },
+  { label: "Overview", href: "/deputy-chief-warden", iconName: "LayoutDashboard", roles: ["DEPUTY_CHIEF_WARDEN"], section: "Hostel" },
+  { label: "Blocks & Rooms", href: "/deputy-chief-warden/rooms", iconName: "Building2", roles: ["DEPUTY_CHIEF_WARDEN"] },
+  { label: "Allot Students", href: "/deputy-chief-warden/allotments", iconName: "Building", roles: ["DEPUTY_CHIEF_WARDEN"] },
+  { label: "Wardens", href: "/deputy-chief-warden/wardens", iconName: "UserCog", roles: ["DEPUTY_CHIEF_WARDEN"], section: "People & Staff" },
+  { label: "Caretakers & Ayahs", href: "/deputy-chief-warden/caretakers", iconName: "Users", roles: ["DEPUTY_CHIEF_WARDEN"] },
+  { label: "Hostel Representatives", href: "/deputy-chief-warden/representatives", iconName: "UserCheck", roles: ["DEPUTY_CHIEF_WARDEN"] },
+  { label: "Asset Management", href: "/deputy-chief-warden/assets", iconName: "PackageCheck", roles: ["DEPUTY_CHIEF_WARDEN"], section: "Operations & Reports" },
+  { label: "Incident Reports", href: "/deputy-chief-warden/incidents", iconName: "AlertCircle", roles: ["DEPUTY_CHIEF_WARDEN"] },
   { label: "My Profile", href: "/deputy-chief-warden/profile", iconName: "UserCircle", roles: ["DEPUTY_CHIEF_WARDEN"], section: "Personal" },
-  { label: "My Blocks", href: "/warden", iconName: "Building2", roles: ["WARDEN"], section: "Hostel" },
+  { label: "Overview", href: "/warden", iconName: "LayoutDashboard", roles: ["WARDEN"], section: "Hostel" },
+  { label: "Blocks & Rooms", href: "/warden/rooms", iconName: "Building2", roles: ["WARDEN"] },
+  { label: "Allot Students", href: "/warden/allotments", iconName: "Building", roles: ["WARDEN"] },
+  { label: "Caretakers & Ayahs", href: "/warden/caretakers", iconName: "Users", roles: ["WARDEN"], section: "People & Staff" },
+  { label: "Hostel Representatives", href: "/warden/representatives", iconName: "UserCheck", roles: ["WARDEN"] },
+  { label: "Asset Management", href: "/warden/assets", iconName: "PackageCheck", roles: ["WARDEN"], section: "Operations & Reports" },
+  { label: "Incident Reports", href: "/warden/incidents", iconName: "AlertCircle", roles: ["WARDEN"] },
   { label: "My Profile", href: "/warden/profile", iconName: "UserCircle", roles: ["WARDEN"], section: "Personal" },
   // Scholarship Cell (location, lib/fees): Category A students' FR / NFR and the government's fee reimbursement money.
   { label: "FR / NFR Students", href: "/scholarship", iconName: "GraduationCap", roles: ["SCHOLARSHIP_CELL"], section: "Scholarship" },

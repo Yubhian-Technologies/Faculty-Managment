@@ -14,7 +14,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
     const { id } = await params;
     const body = ((await readJsonBody(request)) ?? {}) as Record<string, unknown>;
     const now = Date.now();
-    if (body.name !== undefined || body.floors !== undefined) await updateBlock(db, locationId, id, body, now);
+    if (body.name !== undefined || body.floors !== undefined || body.geofence !== undefined) await updateBlock(db, locationId, id, body, now);
     if (typeof body.active === "boolean") await setBlockActive(db, locationId, id, body.active, now);
     return NextResponse.json({ ok: true });
   } catch (err) { return hostelError(err, "hostel/blocks/[id] PATCH"); }

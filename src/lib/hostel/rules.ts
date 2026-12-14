@@ -1,4 +1,6 @@
-import type { HostelBlock, HostelGender } from "@/types/hostel";
+import type {
+  HostelAssetRequestType, HostelBlock, HostelCaretakerAssignmentScope, HostelGender, HostelIncidentStatus, HostelSupportRole,
+} from "@/types/hostel";
 
 /** A refusal the person can act on: carries its HTTP status (409 unless said otherwise). */
 export class HostelRefused extends Error {
@@ -9,6 +11,8 @@ export class HostelRefused extends Error {
 
 export const MAX_FLOORS = 20;
 export const MAX_BEDS_PER_ROOM = 12;
+/** Hostel attendance is kept on hold and hidden across all dashboards until enabled. */
+export const HOSTEL_ATTENDANCE_ENABLED = false;
 
 /** The hostel a student belongs in: Male -> BOYS, Female -> GIRLS, anything else (or blank) -> none. */
 export function blockGenderOf(gender: unknown): HostelGender | null {
@@ -86,4 +90,139 @@ export function bedProblem(room: { beds: number; active: boolean }, bedNo: unkno
 /** The smallest bed count a room may be reduced to: the highest bed number somebody sleeps in. */
 export function minBedsAllowed(occupiedBeds: number[]): number {
   return occupiedBeds.length ? Math.max(...occupiedBeds) : 1;
+}
+
+export function cleanCaretakerInput(body: Record<string, unknown>): {
+  ok: true;
+  value: { name: string; role: HostelSupportRole; mobile: string; aadharNumber: string; photoUrl: string; blockId: string };
+} | { ok: false; error: string } {
+  const name = String(body.name ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
+  if (!name) return { ok: false, error: "Enter the caretaker or ayah's full name." };
+  const role = body.role === "CARETAKER" || body.role === "AYAH" ? body.role : null;
+  if (!role) return { ok: false, error: "Select Caretaker or Ayah." };
+  const mobile = String(body.mobile ?? "").replace(/\D/g, "");
+  if (!/^[6-9]\d{9}$/.test(mobile)) return { ok: false, error: "Enter a valid 10-digit mobile number." };
+  const aadharNumber = String(body.aadharNumber ?? "").replace(/\D/g, "");
+  if (!/^\d{12}$/.test(aadharNumber)) return { ok: false, error: "Enter a valid 12-digit Aadhar number." };
+  const photoUrl = String(body.photoUrl ?? "").trim();
+  if (photoUrl && !photoUrl.startsWith("https://firebasestorage.googleapis.com/")) {
+    return { ok: false, error: "Upload a valid photo." };
+  }
+  const blockId = String(body.blockId ?? "").trim();
+  if (!blockId) return { ok: false, error: "Select the assigned hostel block." };
+  return { ok: true, value: { name, role, mobile, aadharNumber, photoUrl, blockId } };
+}
+
+export function cleanCaretakerAssignment(
+  body: Record<string, unknown>,
+  blockFloors: number,
+  validRoomIds: ReadonlySet<string>,
+): { ok: true; value: { scope: HostelCaretakerAssignmentScope; floors: number[]; roomIds: string[] } } | { ok: false; error: string } {
+  const scope = body.scope === "BLOCK" || body.scope === "FLOORS" || body.scope === "ROOMS" ? body.scope : "BLOCK";
+  if (scope === "BLOCK") return { ok: true, value: { scope: "BLOCK", floors: [], roomIds: [] } };
+  if (scope === "FLOORS") {
+    const raw = Array.isArray(body.floors) ? body.floors : [];
+    const floors = [...new Set(raw.map(Number))].filter((n) => Number.isInteger(n) && n >= 0 && n < blockFloors).sort((a, b) => a - b);
+    if (floors.length === 0) return { ok: false, error: "Select at least one floor." };
+    return { ok: true, value: { scope: "FLOORS", floors, roomIds: [] } };
+  }
+  const raw = Array.isArray(body.roomIds) ? body.roomIds : [];
+  const roomIds = [...new Set(raw.map(String).map((s) => s.trim()))].filter((id) => validRoomIds.has(id));
+  if (roomIds.length === 0) return { ok: false, error: "Select at least one room." };
+  return { ok: true, value: { scope: "ROOMS", floors: [], roomIds } };
+}
+
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function cleanCaretakerLeaveInput(body: Record<string, unknown>): {
+  ok: true;
+  value: { caretakerId: string; replacementId: string; fromDate: string; toDate: string; reason: string };
+} | { ok: false; error: string } {
+  const caretakerId = String(body.caretakerId ?? "").trim();
+  const replacementId = String(body.replacementId ?? "").trim();
+  const fromDate = String(body.fromDate ?? "").trim();
+  const toDate = String(body.toDate ?? "").trim();
+  const reason = String(body.reason ?? "").trim().replace(/\s+/g, " ").slice(0, 300);
+  if (!caretakerId) return { ok: false, error: "Select the caretaker or ayah going on leave." };
+  if (!replacementId) return { ok: false, error: "Select a replacement caretaker or ayah." };
+  if (caretakerId === replacementId) return { ok: false, error: "Replacement must be a different caretaker or ayah." };
+  if (!DATE_KEY_RE.test(fromDate) || !DATE_KEY_RE.test(toDate)) return { ok: false, error: "Enter valid leave dates (YYYY-MM-DD)." };
+  if (toDate < fromDate) return { ok: false, error: "End date cannot be before start date." };
+  if (!reason) return { ok: false, error: "Enter the reason for leave and replacement." };
+  return { ok: true, value: { caretakerId, replacementId, fromDate, toDate, reason } };
+}
+
+export const hostelAttendanceDocId = (date: string, collegeId: string, studentId: string) => `${date}__${collegeId}__${studentId}`;
+
+export const MAX_ASSET_COUNT = 5000;
+
+export function cleanAssetInput(body: Record<string, unknown>): {
+  ok: true;
+  value: { blockId: string; roomId: string; name: string; totalCount: number; damagedCount: number; notes: string };
+} | { ok: false; error: string } {
+  const blockId = String(body.blockId ?? "").trim();
+  if (!blockId) return { ok: false, error: "Select a hostel block." };
+  const roomId = String(body.roomId ?? "").trim();
+  const name = String(body.name ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!name) return { ok: false, error: "Enter the asset name (e.g. Mat, Fan, Cot)." };
+  const totalCount = Number(body.totalCount);
+  if (!Number.isInteger(totalCount) || totalCount < 1 || totalCount > MAX_ASSET_COUNT) {
+    return { ok: false, error: `Enter a valid total quantity (1 to ${MAX_ASSET_COUNT}).` };
+  }
+  const damagedCount = body.damagedCount === undefined || body.damagedCount === "" ? 0 : Number(body.damagedCount);
+  if (!Number.isInteger(damagedCount) || damagedCount < 0 || damagedCount > totalCount) {
+    return { ok: false, error: `Damaged count must be between 0 and ${totalCount}.` };
+  }
+  const notes = String(body.notes ?? "").trim().replace(/\s+/g, " ").slice(0, 250);
+  return { ok: true, value: { blockId, roomId, name, totalCount, damagedCount, notes } };
+}
+
+export function cleanAssetRequestInput(body: Record<string, unknown>): {
+  ok: true;
+  value: { blockId: string; assetId: string; assetName: string; requestType: HostelAssetRequestType; quantity: number; reason: string };
+} | { ok: false; error: string } {
+  const blockId = String(body.blockId ?? "").trim();
+  if (!blockId) return { ok: false, error: "Select a hostel block." };
+  const assetId = String(body.assetId ?? "").trim();
+  const assetName = String(body.assetName ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!assetId && !assetName) return { ok: false, error: "Select an asset or enter the asset name." };
+  const requestType = body.requestType === "DAMAGED_REPLACEMENT" || body.requestType === "NEW_REQUIREMENT" || body.requestType === "REPAIR"
+    ? body.requestType
+    : null;
+  if (!requestType) return { ok: false, error: "Select the request type." };
+  const quantity = Number(body.quantity);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_ASSET_COUNT) {
+    return { ok: false, error: `Enter a valid quantity (1 to ${MAX_ASSET_COUNT}).` };
+  }
+  const reason = String(body.reason ?? "").trim().replace(/\s+/g, " ").slice(0, 300);
+  if (!reason) return { ok: false, error: "Enter the damage details or reason for this request." };
+  return { ok: true, value: { blockId, assetId, assetName, requestType, quantity, reason } };
+}
+
+export function cleanIncidentInput(body: Record<string, unknown>, defaultDate: string): {
+  ok: true;
+  value: {
+    date: string;
+    time: string;
+    collegeId: string;
+    studentId: string;
+    category: string;
+    whatHappened: string;
+    actionTaken: string;
+    status: HostelIncidentStatus;
+  };
+} | { ok: false; error: string } {
+  const date = String(body.date ?? "").trim() || defaultDate;
+  if (!DATE_KEY_RE.test(date)) return { ok: false, error: "Enter a valid incident date (YYYY-MM-DD)." };
+  const time = String(body.time ?? "").trim().slice(0, 20);
+  const collegeId = String(body.collegeId ?? "").trim();
+  const studentId = String(body.studentId ?? "").trim();
+  if (!collegeId || !studentId) return { ok: false, error: "Select the student involved in the incident." };
+  const category = String(body.category ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
+  const whatHappened = String(body.whatHappened ?? "").trim().replace(/\s+/g, " ").slice(0, 1000);
+  if (!whatHappened) return { ok: false, error: "Describe what happened." };
+  const actionTaken = String(body.actionTaken ?? "").trim().replace(/\s+/g, " ").slice(0, 1000);
+  if (!actionTaken) return { ok: false, error: "Enter the action taken." };
+  const status: HostelIncidentStatus = body.status === "RESOLVED" ? "RESOLVED" : "OPEN";
+  return { ok: true, value: { date, time, collegeId, studentId, category, whatHappened, actionTaken, status } };
 }

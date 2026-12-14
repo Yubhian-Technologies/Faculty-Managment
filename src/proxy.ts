@@ -126,10 +126,14 @@ const ROLE_PATH_MAP: Record<string, string[]> = {
   STUDENT: ["/student"],
 };
 
+// Segment-aware prefix match: "/hod" matches "/hod" and "/hod/x", never "/hodx".
+function matchesPath(pathname: string, prefix: string): boolean {
+  if (prefix === "/") return pathname === "/";
+  return pathname === prefix || pathname.startsWith(prefix + "/");
+}
+
 function isPublicPath(pathname: string): boolean {
-  return PUBLIC_PATHS.some(
-    (p) => pathname === p || pathname.startsWith(p + "/")
-  );
+  return PUBLIC_PATHS.some((p) => matchesPath(pathname, p));
 }
 
 // A role may reach its own paths plus the dashboards of every lower-level role it
@@ -183,7 +187,9 @@ export async function proxy(request: NextRequest) {
     }
 
     const role = payload.role as string | undefined;
-    if (role) {
+    // A signed session with no role must not pass through unchecked: treat it as invalid.
+    if (!role) throw new Error("session has no role");
+    {
       // A login can hold several roles at once (its own plus any seats - see
       // types/roleSeats.ts): page access is the union of each role's paths.
       // The API guards do the real, live check; this is coarse gating only.
@@ -195,7 +201,7 @@ export async function proxy(request: NextRequest) {
       // signed-in role here, because who may open a given page is enforced by
       // its API (enabled + the page's roles + nav visibility), not by path.
       // The College Office also opens the Principal's college-wide pages, view only (lib/auth/officeView.ts).
-      const hasAccess = allowedPaths.some((p) => pathname.startsWith(p)) || pathname.startsWith("/pages/")
+      const hasAccess = allowedPaths.some((p) => matchesPath(pathname, p)) || pathname.startsWith("/pages/")
         || (heldRoles.includes("COLLEGE_OFFICE") && isOfficeViewPath(pathname));
       if (!hasAccess && pathname !== "/") {
         const defaultPath =

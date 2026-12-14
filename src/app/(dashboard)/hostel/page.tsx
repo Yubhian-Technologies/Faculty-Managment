@@ -23,7 +23,10 @@ export default function HostelDashboard() {
           </div>
         ))}
       </div>
-      <Link href="/hostel/students" className="text-sm text-primary underline">View Hostel Students</Link>
+      <div className="flex flex-wrap gap-4">
+        <Link href="/hostel/students" className="text-sm text-primary underline">View Hostel Students</Link>
+        <Link href="/hostel/incidents" className="text-sm text-primary underline">View Incident Reports</Link>
+      </div>
     </div>
   );
 }

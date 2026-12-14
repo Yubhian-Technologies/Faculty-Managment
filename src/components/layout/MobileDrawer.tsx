@@ -94,7 +94,11 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
   const baseNavItems = filterVisibleNavItems(contextItems, hiddenModules, hiddenItems, user.realRole, true)
     .filter((item) => !hideSubDepartmentsLink || item.href !== "/hod/settings/sub-departments")
     .filter((item) => isDayScholar || item.href !== "/student/gate-pass") // hostellers never see Gate Pass
-    .filter((item) => isHosteller || item.href !== "/student/shows") // day scholars never see Movie Shows
+    .filter(
+      (item) =>
+        isHosteller ||
+        (item.href !== "/student/shows" && item.href !== "/student/hostel-attendance"),
+    ) // day scholars never see Movie Shows or Hostel Attendance
     .filter((item) => hostelRep || item.href !== "/student/hostel-rep");
   let navItems = baseNavItems;
   {
