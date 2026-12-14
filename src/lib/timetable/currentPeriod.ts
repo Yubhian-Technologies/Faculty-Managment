@@ -1,3 +1,4 @@
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import type { CourseYearTiming, DayOfWeek, TimetableSlot } from "@/types";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
@@ -243,7 +244,7 @@ export async function getFacultyPeriodsForDate(
   // List periods whose timing/semester can't be resolved too (flagged with unavailableReason).
   // semesterOnDate: judge each slot against the semester that was active ON dateISO, not today
   // (used to correct a past day that belongs to an earlier semester).
-  options: { lenient?: boolean; semesterOnDate?: boolean; now?: Date } = {},
+  options: { lenient?: boolean; semesterOnDate?: boolean; now?: Date; includeOverlays?: boolean } = {},
 ): Promise<FacultyPeriodOnDate[]> {
   // Same weekday-from-date convention as class-work-records/route.ts's
   // resolvePeriodNumber - a plain JS Date parsed from "YYYY-MM-DD" components
@@ -265,7 +266,9 @@ export async function getFacultyPeriodsForDate(
     .get();
   const ownDaySlots = slotsSnap.docs
     .map((s) => ({ id: s.id, ...s.data() }) as TimetableSlot & { id: string })
-    .filter((s) => s.day === day);
+    // A CRT overlay (lib/crt) is listed only for callers that ask for it (the marker's own Mark Attendance list); every
+    // report, dashboard and not-posted check keeps its old answer because its attendance is kept apart.
+    .filter((s) => s.day === day && (options.includeOverlays || !isOverlaySlot(s)));
 
   // Also the periods this person covers on dateISO as an approved leave substitute (lib/leave/substituteTeaching.ts)
   // - what makes a covering faculty's own "today's classes" list (Mark Attendance, Attendance Completion) show the

@@ -476,6 +476,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["COLLEGE_STAFF"] },
   { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["COLLEGE_STAFF"] },
   { label: "My Attendance", href: "/college-staff/attendance", iconName: "ClipboardCheck", roles: ["COLLEGE_STAFF"], section: "My Work", module: "attendance" },
+  // CRT (Campus Recruitment Training) periods the HOD / Timetable Incharge gave this person: they take the students' attendance there.
+  { label: "CRT Attendance", href: "/college-staff/mark-attendance", iconName: "ClipboardList", roles: ["COLLEGE_STAFF"], section: "My Work" },
 
   // Academics
   { label: "Dashboard", href: "/academics", iconName: "LayoutDashboard", roles: ["ACADEMICS"] },

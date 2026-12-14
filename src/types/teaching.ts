@@ -260,6 +260,20 @@ export interface TeachingAssignment {
   /** A Counselling assignment (lib/counselling): the faculty member is the counsellor `counsellorUid` of the section's students and takes attendance of those only. */
   counselling?: boolean;
   counsellorUid?: string;
+  /**
+   * A CRT overlay assignment (lib/crt): `facultyId` is the marker's own record id (faculty OR supporting staff, `markerType`),
+   * `markerUid` their login. It shares a cell with the regular subject (`hostAssignmentId`); `countsForSubject` = its
+   * attendance is also the subject's for that period; `replacesSubjectLoad` = the subject faculty's load drops by it.
+   */
+  crt?: boolean;
+  crtItemId?: string;
+  markerUid?: string;
+  markerType?: "FACULTY" | "STAFF";
+  hostAssignmentId?: string;
+  countsForSubject?: boolean;
+  replacesSubjectLoad?: boolean;
+  activeFrom?: string;
+  activeTo?: string;
   isNonTeachingLoad?: boolean;
   excludeFromResume?: boolean;
 
@@ -485,6 +499,17 @@ export interface TimetableSlot {
   // college/teaching-assignments both attach it now too, so every read-only
   // timetable view can filter by Theory vs Practical without a second fetch.
   subjectType?: SubjectType;
+  /** Written by overlay features (counselling, CRT). Absent on ordinary periods. */
+  kind?: "COUNSELLING" | "CRT";
+  counsellorUid?: string;
+  /** CRT overlay: the slot of the regular subject in the same cell, and who takes the attendance. */
+  hostSlotId?: string;
+  hostAssignmentId?: string;
+  markerUid?: string;
+  markerType?: "FACULTY" | "STAFF";
+  /** CRT overlay: the period is active only from / to these dates (YYYY-MM-DD), inclusive. */
+  activeFrom?: string;
+  activeTo?: string;
 }
 
 // ─── Timetable Rules ──────────────────────────────────────────────────────────
