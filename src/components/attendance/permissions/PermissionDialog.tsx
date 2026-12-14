@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Search } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,24 +9,23 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
-import { WEEKDAYS, WEEKDAY_LABELS, addDays, type AttendancePermission } from "@/lib/attendance/attendancePermission";
+import { dmy } from "@/lib/utils";
+import { WEEKDAYS, WEEKDAY_LABELS, addDays, weekdaysLabel, type AttendancePermission } from "@/lib/attendance/attendancePermission";
 
 export interface PermissionPerson { uid: string; name: string; department: string; role: string }
 export interface PermissionSettings { lateAfter: string; endTime: string | null; today: string; windowStart: string }
 type ClassAfter = { weekday: number; periodNumber: number; startTime: string; endTime: string; subjectName: string };
 
-const ROLE_LABEL: Record<string, string> = { PANEL_MEMBER: "Faculty", HOD: "HOD" };
-
-// Give (several people at once) or edit an Attendance Permission (Faculty Attendance > Permissions). A Check Out
-// From time first asks the server which classes run after it (dry run) and shows them before saving.
+// Handles three flows in one form:
+//   - "REQUEST": faculty / HOD requests an attendance permission for themselves (no backdates).
+//   - "MODIFY_APPROVE": HOD / Principal modifies a pending request's dates / days / times and clicks Done to accept.
+//   - "EDIT": HOD / Principal edits an already-active permission.
 type DialogProps = {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  people: PermissionPerson[];
-  /** Not given (the daily report's Permission button): loaded when the dialog opens. */
+  mode: "REQUEST" | "MODIFY_APPROVE" | "EDIT";
   settings?: PermissionSettings | null;
   editing?: (AttendancePermission & { canEdit?: boolean }) | null;
-  preset?: { uid: string; date: string } | null;
   onSaved: () => void;
 };
 
@@ -43,60 +42,87 @@ export function PermissionDialog(props: DialogProps) {
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [open, given, loaded]);
-  // Keyed: the form starts fresh from the props each time it opens (and once the settings arrive).
-  const key = `${open}-${props.editing?.id ?? ""}-${props.preset?.uid ?? ""}-${props.preset?.date ?? ""}-${settings?.today ?? ""}`;
+  const key = `${open}-${props.mode}-${props.editing?.id ?? ""}-${settings?.today ?? ""}`;
   return <PermissionForm key={key} {...props} settings={settings} />;
 }
 
-function PermissionForm({ open, onOpenChange, people, settings, editing, preset, onSaved }: DialogProps) {
-  const start = preset?.date ?? settings?.today ?? "";
-  const [uids, setUids] = useState<string[]>(editing ? [editing.uid] : preset ? [preset.uid] : []);
-  const [search, setSearch] = useState("");
+function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }: DialogProps) {
+  const start = settings?.today ?? "";
   const [from, setFrom] = useState(editing?.from ?? start);
   const [to, setTo] = useState(editing?.to ?? (start ? addDays(start, 29) : ""));
   const [weekdays, setWeekdays] = useState<number[]>(editing?.weekdays ?? [...WEEKDAYS]);
   const [checkInBy, setCheckInBy] = useState(editing?.checkInBy ?? "");
   const [checkOutFrom, setCheckOutFrom] = useState(editing?.checkOutFrom ?? "");
   const [reason, setReason] = useState(editing?.reason ?? "");
+  const [decisionNote, setDecisionNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [warnings, setWarnings] = useState<Record<string, ClassAfter[]> | null>(null);
+  const [warnings, setWarnings] = useState<ClassAfter[] | null>(null);
 
-  const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return people.filter((p) => !q || p.name.toLowerCase().includes(q) || p.department.toLowerCase().includes(q));
-  }, [people, search]);
-  const nameOf = (uid: string) => people.find((p) => p.uid === uid)?.name ?? editing?.name ?? "";
-
-  function toggle(uid: string) {
-    setUids((u) => (u.includes(uid) ? u.filter((x) => x !== uid) : [...u, uid]));
-  }
+  const isRequest = mode === "REQUEST";
+  const isModifyApprove = mode === "MODIFY_APPROVE";
+  const minFrom = isRequest
+    ? settings?.today
+    : editing && editing.from < (settings?.windowStart ?? "")
+      ? undefined
+      : settings?.windowStart;
 
   async function save(confirmed: boolean) {
     setBusy(true);
     try {
-      const payload = { from, to, weekdays, checkInBy: checkInBy || null, checkOutFrom: checkOutFrom || null, reason };
-      if (!editing && checkOutFrom && !confirmed) {
-        const dry = await fetch("/api/college/attendance/permissions", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, uids, dryRun: true }),
+      const payload = {
+        from,
+        to,
+        weekdays,
+        checkInBy: checkInBy || null,
+        checkOutFrom: checkOutFrom || null,
+        ...(isModifyApprove ? { decisionNote: decisionNote.trim() || undefined } : { reason }),
+      };
+
+      if ((isRequest || isModifyApprove) && checkOutFrom && !confirmed) {
+        const dryUrl = isRequest ? "/api/college/attendance/permissions" : `/api/college/attendance/permissions/${editing!.id}`;
+        const dryBody = isRequest
+          ? { ...payload, dryRun: true }
+          : { action: "MODIFY_AND_APPROVE", ...payload, expectedUpdatedAt: editing!.updatedAt, dryRun: true };
+        const dry = await fetch(dryUrl, {
+          method: isRequest ? "POST" : "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(dryBody),
         });
         const d = (await dry.json()) as { classesAfter?: Record<string, ClassAfter[]>; error?: string };
         if (!dry.ok) throw new Error(d.error ?? "Unable to check the timetable.");
-        if (d.classesAfter && Object.keys(d.classesAfter).length) { setWarnings(d.classesAfter); return; }
+        const list = d.classesAfter ? Object.values(d.classesAfter).flat() : [];
+        if (list.length > 0) {
+          setWarnings(list);
+          return;
+        }
       }
-      const res = editing
-        ? await fetch(`/api/college/attendance/permissions/${editing.id}`, {
-          method: "PATCH", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "EDIT", ...payload, expectedUpdatedAt: editing.updatedAt }),
+
+      const res = isRequest
+        ? await fetch("/api/college/attendance/permissions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
         })
-        : await fetch("/api/college/attendance/permissions", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, uids }),
+        : await fetch(`/api/college/attendance/permissions/${editing!.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: isModifyApprove ? "MODIFY_AND_APPROVE" : "EDIT",
+            ...payload,
+            expectedUpdatedAt: editing!.updatedAt,
+          }),
         });
       const d = (await res.json()) as { error?: string; rejudged?: { lateRemoved: number; lateAdded: number } };
       if (!res.ok) throw new Error(d.error ?? "Unable to save the permission.");
       const r = d.rejudged;
       const extra = r && (r.lateRemoved || r.lateAdded)
         ? ` Late days re-checked: ${r.lateRemoved} no longer late${r.lateAdded ? `, ${r.lateAdded} now late` : ""}.` : "";
-      toast({ title: `${editing ? "Permission saved." : "Permission given."}${extra}` });
+      const title = isRequest
+        ? "Permission request sent."
+        : isModifyApprove
+          ? `Permission modified & accepted.${extra}`
+          : `Permission saved.${extra}`;
+      toast({ title });
       onOpenChange(false);
       onSaved();
     } catch (e) {
@@ -106,15 +132,21 @@ function PermissionForm({ open, onOpenChange, people, settings, editing, preset,
     }
   }
 
-  const valid = uids.length > 0 && from && to && weekdays.length > 0 && (checkInBy || checkOutFrom) && reason.trim();
+  const valid = Boolean(from && to && weekdays.length > 0 && (checkInBy || checkOutFrom) && (isModifyApprove || reason.trim()));
+
+  const title = isRequest
+    ? "Request Attendance Permission"
+    : isModifyApprove
+      ? `Modify & Accept - ${editing?.name ?? ""}`
+      : `Edit Permission - ${editing?.name ?? ""}`;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{editing ? `Edit Permission - ${editing.name}` : "Give Attendance Permission"}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            Check In By becomes their late cut-off (after it they are still Late). From Check Out From they can leave without an early
+            Check In By becomes {isRequest ? "your" : "their"} late cut-off (after it {isRequest ? "you" : "they"} are still Late). From Check Out From {isRequest ? "you" : "they"} can leave without an early
             reason, but classes after that time must still be adjusted.
             {settings ? ` College cut-off ${settings.lateAfter}${settings.endTime ? `, End Time ${settings.endTime}` : ""}.` : ""}
           </DialogDescription>
@@ -126,57 +158,49 @@ function PermissionForm({ open, onOpenChange, people, settings, editing, preset,
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>These classes run after {checkOutFrom}. Each must be adjusted to a colleague on the day, or the timetable changed.</span>
             </div>
-            <ul className="space-y-2 text-sm">
-              {Object.entries(warnings).map(([uid, list]) => (
-                <li key={uid}>
-                  <p className="font-medium">{nameOf(uid)}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {list.map((c) => `${WEEKDAY_LABELS[c.weekday]} P${c.periodNumber} ${c.startTime}-${c.endTime} ${c.subjectName}`).join(" · ")}
-                  </p>
-                </li>
-              ))}
-            </ul>
+            <p className="text-xs text-muted-foreground">
+              {warnings.map((c) => `${WEEKDAY_LABELS[c.weekday]} P${c.periodNumber} ${c.startTime}-${c.endTime} ${c.subjectName}`).join(" · ")}
+            </p>
             <DialogFooter className="gap-2">
               <Button variant="outline" onClick={() => setWarnings(null)}>Back</Button>
-              <Button onClick={() => void save(true)} loading={busy}>Give Permission Anyway</Button>
+              <Button onClick={() => void save(true)} loading={busy}>
+                {isRequest ? "Send Request Anyway" : "Done"}
+              </Button>
             </DialogFooter>
           </div>
         ) : (
           <div className="space-y-4">
-            {!editing && !preset && (
-              <div className="space-y-1.5">
-                <Label>People</Label>
-                <div className="relative">
-                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                  <Input className="pl-8" placeholder="Search by name or department" value={search} onChange={(e) => setSearch(e.target.value)} />
-                </div>
-                <div className="max-h-48 overflow-y-auto rounded-md border">
-                  {shown.length === 0 ? (
-                    <p className="p-3 text-sm text-muted-foreground">No one found.</p>
-                  ) : shown.map((p) => (
-                    <label key={p.uid} className="flex cursor-pointer items-center gap-2 border-b px-3 py-2 text-sm last:border-b-0 hover:bg-muted/50">
-                      <Checkbox checked={uids.includes(p.uid)} onCheckedChange={() => toggle(p.uid)} />
-                      <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground">{ROLE_LABEL[p.role] ?? p.role} · {p.department}</span>
-                    </label>
-                  ))}
-                </div>
-                {uids.length > 0 && <p className="text-xs text-muted-foreground">{uids.length} selected</p>}
+            {editing && (
+              <div className="rounded-md border bg-muted/40 p-3 text-sm space-y-1">
+                <p className="font-medium">{editing.name} <span className="text-xs font-normal text-muted-foreground">· {editing.department}</span></p>
+                {isModifyApprove && (
+                  <>
+                    <p className="text-xs text-muted-foreground">
+                      Requested: {dmy(editing.from)} to {dmy(editing.to)} · {weekdaysLabel(editing.weekdays)}
+                      {editing.checkInBy ? ` · Check in by ${editing.checkInBy}` : ""}
+                      {editing.checkOutFrom ? ` · Check out from ${editing.checkOutFrom}` : ""}
+                    </p>
+                    <p className="text-xs text-muted-foreground">Reason: {editing.reason}</p>
+                  </>
+                )}
               </div>
             )}
-            {(editing || preset) && <p className="text-sm font-medium">{nameOf(uids[0] ?? "")}</p>}
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="perm-from">From</Label>
-                <Input id="perm-from" type="date" value={from} min={editing && editing.from < (settings?.windowStart ?? "") ? undefined : settings?.windowStart} onChange={(e) => setFrom(e.target.value)} />
+                <Input id="perm-from" type="date" value={from} min={minFrom} onChange={(e) => setFrom(e.target.value)} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="perm-to">To</Label>
-                <Input id="perm-to" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+                <Input id="perm-to" type="date" value={to} min={from || minFrom} onChange={(e) => setTo(e.target.value)} />
               </div>
             </div>
-            <p className="-mt-2 text-xs text-muted-foreground">At most 6 months. Earlier days of this month (until the 25th) are judged again.</p>
+            <p className="-mt-2 text-xs text-muted-foreground">
+              {isRequest
+                ? "At most 6 months. No backdates allowed (today or future dates only)."
+                : "At most 6 months. Earlier days of this month (until the 25th) are judged again."}
+            </p>
 
             <div className="space-y-1.5">
               <Label>Days</Label>
@@ -202,14 +226,23 @@ function PermissionForm({ open, onOpenChange, people, settings, editing, preset,
             </div>
             {!settings?.endTime && <p className="-mt-2 text-xs text-muted-foreground">Check Out From needs the college End Time (Settings &gt; Attendance Timings).</p>}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="perm-reason">Reason</Label>
-              <Textarea id="perm-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: approved by the Vice Principal - small child" />
-            </div>
+            {isModifyApprove ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="perm-note">Note (optional)</Label>
+                <Textarea id="perm-note" rows={2} maxLength={500} value={decisionNote} onChange={(e) => setDecisionNote(e.target.value)} placeholder="Optional note explaining the updated date range or timings" />
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <Label htmlFor="perm-reason">Reason</Label>
+                <Textarea id="perm-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: dropping child to school, medical therapy, etc." />
+              </div>
+            )}
 
             <DialogFooter className="gap-2">
               <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button onClick={() => void save(false)} loading={busy} disabled={!valid}>{editing ? "Save" : "Give Permission"}</Button>
+              <Button onClick={() => void save(false)} loading={busy} disabled={!valid}>
+                {isRequest ? "Send Request" : isModifyApprove ? "Done" : "Save"}
+              </Button>
             </DialogFooter>
           </div>
         )}
