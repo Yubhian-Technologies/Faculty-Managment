@@ -1,16 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/testing/fakeFirestore.testutil";
 
-// A leave substitute who teaches the section teaches THEIR OWN subject in the period (posted under their own
+// A leave substitute who teaches the section teaches THEIR OWN subject in a theory period (posted under their own
 // assignment); one who doesn't teach it (another department, no subject) marks attendance only under the absent
-// faculty's subject, with no Record of the Class Work needed.
+// faculty's subject, with no Record of the Class Work needed. A LAB period is always taken as it is - the absent
+// faculty's lab and batch, attendance only - whatever the substitute teaches there.
 
 vi.mock("@/lib/leave/periodCoverage", () => ({
   resolveSubstituteSlotsForDate: vi.fn(async (_db: unknown, _c: string, subId: string) =>
     subId === "fB" || subId === "fC" ? new Map([["slotA1", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
       // fD / fE co-teach Asha's lab (slotAL, period 2): fD whole section in sec1, fE split batches in sec2.
       : subId === "fD" ? new Map([["slotAL", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
-      : subId === "fE" ? new Map([["slotAL2", { originalFacultyId: "uA", originalFacultyName: "Asha" }]]) : new Map()),
+      : subId === "fE" ? new Map([["slotAL2", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
+      // fG teaches theory in sec3 and covers Asha's three-period lab there.
+      : subId === "fG" ? new Map(["slotH6", "slotH7", "slotH8"].map((id) => [id, { originalFacultyId: "uA", originalFacultyName: "Asha" }]))
+      // fH covers a lab slot of Yamini's that Asha had taken over through Adjust a Class.
+      : subId === "fH" ? new Map([["slotY", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
+      // fK co-teaches the sec4 lab whose period was pinned to another batch.
+      : subId === "fK" ? new Map([["slotP", { originalFacultyId: "uA", originalFacultyName: "Asha" }]]) : new Map()),
 }));
 
 import { checkFacultyPeriodWindow, getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
@@ -28,7 +35,7 @@ function seed() {
     [`${C}/teachingAssignments/aB`]: { facultyId: "fB", facultyName: "Bala", sectionId: "sec1", subjectId: "subB", subjectName: "Physics", sectionName: "A", subjectType: "THEORY" },
     [`${C}/teachingAssignments/aBlab`]: { facultyId: "fB", facultyName: "Bala", sectionId: "sec1", subjectId: "subL", subjectName: "Physics Lab", sectionName: "A", subjectType: "PRACTICAL" },
     [`${C}/teachingAssignments/aC`]: { facultyId: "fC", facultyName: "Chitra", sectionId: "sec9", subjectId: "subC", subjectName: "English", sectionName: "Z" },
-    [`${C}/courseYearTimings/co1_year2`]: { courseId: "co1", year: 2, collegeEndTime: "16:00", periods: [{ period: 1, startTime: "09:00", endTime: "10:00" }, { period: 2, startTime: "10:00", endTime: "11:00" }] },
+    [`${C}/courseYearTimings/co1_year2`]: { courseId: "co1", year: 2, collegeEndTime: "16:00", periods: [{ period: 1, startTime: "09:00", endTime: "10:00" }, { period: 2, startTime: "10:00", endTime: "11:00" }, { period: 3, startTime: "11:00", endTime: "12:00" }, { period: 6, startTime: "13:00", endTime: "14:00" }, { period: 7, startTime: "14:00", endTime: "15:00" }, { period: 8, startTime: "15:00", endTime: "16:00" }] },
     // A lab Asha and Dev teach together for the whole of sec1 (period 2) ...
     [`${C}/timetableSlots/slotAL`]: { facultyId: "fA", assignmentId: "aAL", day: "TUE", periodNumber: 2, sectionId: "sec1", subjectId: "subE", subjectName: "English Lab", courseId: "co1", year: 2, department: "CSE" },
     [`${C}/timetableSlots/slotDL`]: { facultyId: "fD", assignmentId: "aDL", day: "TUE", periodNumber: 2, sectionId: "sec1", subjectId: "subE", subjectName: "English Lab", courseId: "co1", year: 2, department: "CSE" },
@@ -40,6 +47,22 @@ function seed() {
     [`${C}/teachingAssignments/aAL2`]: { facultyId: "fA", sectionId: "sec2", subjectId: "subE", subjectName: "English Lab", sectionName: "B", subjectType: "PRACTICAL" },
     [`${C}/teachingAssignments/aEL2`]: { facultyId: "fE", facultyName: "Esha", sectionId: "sec2", subjectId: "subE", subjectName: "English Lab", sectionName: "B", subjectType: "PRACTICAL" },
     [`${C}/sectionLabBatchSettings/sec2_subE`]: { batchWise: true, batchByFaculty: { fA: "Batch 2", fE: "Batch 1" } },
+    [`${C}/subjects/subA`]: { type: "THEORY" },
+    [`${C}/subjects/subE`]: { type: "PRACTICAL" },
+    [`${C}/subjects/subH`]: { type: "PRACTICAL" },
+    // Asha's three-period lab in sec3 (periods 6-8), and theory teachers of that section.
+    ...Object.fromEntries([6, 7, 8].map((n) => [`${C}/timetableSlots/slotH${n}`, { facultyId: "fA", assignmentId: "aH", day: "TUE", periodNumber: n, sectionId: "sec3", subjectId: "subH", subjectName: "Heat Transfer Lab", courseId: "co1", year: 2, department: "CSE" }])),
+    [`${C}/teachingAssignments/aH`]: { facultyId: "fA", sectionId: "sec3", subjectId: "subH", subjectName: "Heat Transfer Lab", sectionName: "C", subjectType: "PRACTICAL" },
+    [`${C}/teachingAssignments/aG`]: { facultyId: "fG", facultyName: "Gopal", sectionId: "sec3", subjectId: "subM", subjectName: "AI and ML", sectionName: "C", subjectType: "THEORY" },
+    [`${C}/teachingAssignments/aHm`]: { facultyId: "fH", facultyName: "Hari", sectionId: "sec3", subjectId: "subM", subjectName: "AI and ML", sectionName: "C", subjectType: "THEORY" },
+    [`${C}/timetableSlots/slotY`]: { facultyId: "fY", assignmentId: "aY", day: "TUE", periodNumber: 3, sectionId: "sec3", subjectId: "subH", subjectName: "Heat Transfer Lab", courseId: "co1", year: 2, department: "CSE" },
+    [`${C}/classAdjustments/adj1`]: { date: DATE, status: "ACCEPTED", legs: [{ slotId: "slotY", sectionId: "sec3", day: "TUE", periodNumber: 3, fromFacultyId: "fY", fromSubjectId: "subH", toFacultyId: "fA", toAssignmentId: "aAm", toSubjectId: "subA", toSubjectName: "Maths", courseId: "co1", year: 2, department: "CSE" }] },
+    // A lab two faculty co-teach in sec4, both normally on Batch 1; this period of Asha's is pinned to Batch 2.
+    [`${C}/timetableSlots/slotP`]: { facultyId: "fA", assignmentId: "aP", day: "TUE", periodNumber: 3, sectionId: "sec4", subjectId: "subE", subjectName: "English Lab", labBatch: "Batch 2", batchPinned: true, courseId: "co1", year: 2, department: "CSE" },
+    [`${C}/timetableSlots/slotPK`]: { facultyId: "fK", assignmentId: "aPK", day: "TUE", periodNumber: 3, sectionId: "sec4", subjectId: "subE", subjectName: "English Lab", courseId: "co1", year: 2, department: "CSE" },
+    [`${C}/teachingAssignments/aP`]: { facultyId: "fA", sectionId: "sec4", subjectId: "subE", subjectName: "English Lab", sectionName: "D", subjectType: "PRACTICAL" },
+    [`${C}/teachingAssignments/aPK`]: { facultyId: "fK", facultyName: "Kiran", sectionId: "sec4", subjectId: "subE", subjectName: "English Lab", sectionName: "D", subjectType: "PRACTICAL" },
+    [`${C}/sectionLabBatchSettings/sec4_subE`]: { batchWise: true, batchByFaculty: { fA: "Batch 1", fK: "Batch 1" } },
   }) as unknown as FirebaseFirestore.Firestore;
 }
 
@@ -79,5 +102,27 @@ describe("leave substitute: own subject or attendance only", () => {
     const db = seed();
     const periods = await getFacultyPeriodsForDate(db, "c1", "fE", DATE);
     expect(periods.map((p) => [p.slot.periodNumber, p.slot.assignmentId, p.attendanceOnly ?? false]).sort()).toEqual([[2, "aAL2", true], [2, "aEL2", false]]);
+  });
+
+  it("a lab period stays the absent faculty's lab (attendance only), though the substitute teaches the section", async () => {
+    const db = seed();
+    const periods = await getFacultyPeriodsForDate(db, "c1", "fG", DATE);
+    expect(periods.map((p) => [p.slot.periodNumber, p.slot.assignmentId, p.slot.facultyId, p.slot.subjectName, p.attendanceOnly])).toEqual(
+      [6, 7, 8].map((n) => [n, "aH", "fA", "Heat Transfer Lab", true]));
+    expect(periods.every((p) => !p.adjustedFrom)).toBe(true);
+    expect((await checkFacultyPeriodWindow(db, "c1", "fG", "aH", DATE, nowAtIST("13:15"))).ok).toBe(true);
+    expect(await checkFacultyPeriodWindow(db, "c1", "fG", "aG", DATE, nowAtIST("13:15"))).toEqual({ ok: false, reason: "NOT_SCHEDULED" });
+  });
+
+  it("a lab slot the absent faculty had taken over (Adjust a Class) is their own subject, so it works as before", async () => {
+    const db = seed();
+    const periods = await getFacultyPeriodsForDate(db, "c1", "fH", DATE);
+    expect(periods.map((p) => [p.slot.periodNumber, p.slot.assignmentId, p.slot.subjectName])).toEqual([[3, "aHm", "AI and ML"]]);
+  });
+
+  it("co-teacher of a lab: a period pinned to another batch adds the absent faculty's batch", async () => {
+    const db = seed();
+    const periods = await getFacultyPeriodsForDate(db, "c1", "fK", DATE);
+    expect(periods.map((p) => [p.slot.periodNumber, p.slot.assignmentId, p.attendanceOnly ?? false]).sort()).toEqual([[3, "aP", true], [3, "aPK", false]]);
   });
 });

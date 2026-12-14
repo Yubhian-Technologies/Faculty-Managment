@@ -437,6 +437,8 @@ export interface TimetableSlot {
   // Set only by the flexible-cell dialog: this slot's own `labBatch` wins over the faculty's default batch
   // (sectionLabBatchSettings.batchByFaculty), so one faculty can take Batch 1 one day and Batch 2 on another.
   batchPinned?: boolean;
+  /** A Counselling period's counsellor (login uid), stamped by lib/counselling: each takes their own students. */
+  counsellorUid?: string;
   // Set only by the flexible-cell dialog: the mid exam (1, 2, ...) whose teaching stretch this slot is in force
   // for - from the end of the previous mid (or the semester start) to the day before this mid begins (see
   // lib/timetable/slotScope.ts). Absent = the whole semester, as every slot always was.
@@ -501,7 +503,6 @@ export interface TimetableSlot {
   subjectType?: SubjectType;
   /** Written by overlay features (counselling, CRT). Absent on ordinary periods. */
   kind?: "COUNSELLING" | "CRT";
-  counsellorUid?: string;
   /** CRT overlay: the slot of the regular subject in the same cell, and who takes the attendance. */
   hostSlotId?: string;
   hostAssignmentId?: string;

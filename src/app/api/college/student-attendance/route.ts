@@ -15,6 +15,7 @@ import { resolveSlotOwnerId } from "@/lib/faculty/resolveFacultyMemberId";
 import { checkFacultyPeriodWindow, periodWindowMessage } from "@/lib/timetable/currentPeriod";
 import type { AdjustedFrom } from "@/lib/classAdjustments/rules";
 import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
+import { substituteDay, type CoverSlot } from "@/lib/leave/substituteTeaching";
 import { checkAllocatedAccess } from "@/lib/studentAttendance/labAllocation";
 import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
 import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
@@ -96,6 +97,10 @@ export async function POST(request: Request) {
           .where("assignmentId", "==", assignmentId).get();
         const matched = assignmentSlotsSnap.docs.find((d) => substituted.has(d.id));
         if (matched) substituteFor = substituted.get(matched.id) ?? null;
+        // A period the absent faculty had taken over through Adjust a Class sits on the colleague's slot, not on one
+        // of this assignment's (lib/leave/substituteTeaching.ts).
+        substituteFor ??= (await substituteDay(db, session.collegeId, facultyMemberId, date, { fresh: true }))
+          .attendanceOnly.find((s) => s.assignmentId === assignmentId && s.coverFor)?.coverFor ?? null;
       }
       if (!substituteFor) {
         return NextResponse.json({ error: "You are not assigned to teach this subject" }, { status: 403 });
@@ -242,7 +247,9 @@ export async function POST(request: Request) {
     // lab-clash nor the shared-class rules apply (lib/counselling).
     const counsellorUid = assignment.counselling === true && assignment.counsellorUid ? assignment.counsellorUid : undefined;
     if (!labBatch && sectionId && !counsellorUid && !crt) {
-      const clash = await findLabClash(db, session.collegeId, windowCheck.slot, date, adjustedFrom?.fromFacultyId, adjustedFrom?.fromSubjectName);
+      const covered = (windowCheck.slot as CoverSlot).handedOverFrom;
+      const clash = await findLabClash(db, session.collegeId, windowCheck.slot, date,
+        adjustedFrom?.fromFacultyId ?? covered?.facultyId, adjustedFrom?.fromSubjectName ?? covered?.subjectName);
       if (clash.length > 0) {
         return NextResponse.json({ error: labClashMessage(sectionName, clash, inchargeName), code: "LAB_BATCHES_NEEDED" }, { status: 409 });
       }
