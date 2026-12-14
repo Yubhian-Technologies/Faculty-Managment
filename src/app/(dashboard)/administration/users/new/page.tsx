@@ -21,11 +21,12 @@ const CREATABLE_ROLES = [
   { value: "ADMIN_OFFICE", label: "Admin Office" },
   { value: "ACCOUNTS", label: "Accounts" },
   { value: "SCHOLARSHIP_CELL", label: "Scholarship Cell (FR / NFR, government fee reimbursement)" },
+  { value: "DEPUTY_CHIEF_WARDEN", label: "Deputy Chief Warden (hostel - appoints the wardens)" },
   { value: "VISITOR_PASS_ADMIN", label: "Visitor Pass Admin (gate desk - one per gate, every college here)" },
   { value: "LOCATION_DEPT_HEAD", label: "Department Head" },
 ] as const;
 
-const SINGLETON_ROLES = ["LOCATION_STAFF_ADMIN", "HR_ADMIN", "ADMIN_OFFICE", "ACCOUNTS", "SCHOLARSHIP_CELL"];
+const SINGLETON_ROLES = ["LOCATION_STAFF_ADMIN", "HR_ADMIN", "ADMIN_OFFICE", "ACCOUNTS", "SCHOLARSHIP_CELL", "DEPUTY_CHIEF_WARDEN"];
 // These can cover several departments at once (or all of them) - a
 // Dept Head stays single-department (locationDeptId below), since they head
 // exactly one and a department can only have one head (deptsTaken below).

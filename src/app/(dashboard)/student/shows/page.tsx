@@ -25,7 +25,12 @@ export default function StudentShowsPage() {
   const [foodFor, setFoodFor] = useState<string | null>(null);
   const [cached, setCached] = useState<StudentTicket[]>([]);
   // "?tab=tickets" (from the seats-locked popup) opens My Tickets straight away.
-  useEffect(() => { if (new URLSearchParams(window.location.search).get("tab") === "tickets") setTab("tickets"); }, []);
+  // During a client-side navigation the address bar can still show the old URL when this runs, so the popup also leaves a note in sessionStorage.
+  useEffect(() => {
+    const note = sessionStorage.getItem("theatre-open-tab");
+    sessionStorage.removeItem("theatre-open-tab");
+    if (note === "tickets" || new URLSearchParams(window.location.search).get("tab") === "tickets") setTab("tickets");
+  }, []);
   const shows = useQuery({ queryKey: ["student-shows"], queryFn: () => api<{ shows: ShowCard[]; notice: string | null }>("/api/college/student/me/shows") });
   const tickets = useQuery({ queryKey: ["student-theatre-tickets"], queryFn: () => api<{ tickets: StudentTicket[] }>("/api/college/student/me/theatre-tickets"),
     // Food opening, cancel deadlines and show start all depend on the clock, so never serve a cached answer here.
