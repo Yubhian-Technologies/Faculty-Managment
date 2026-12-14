@@ -29,6 +29,8 @@ const BOUNDARY_WINDOW_MS = 5 * 60_000;
 const WAKE_EARLY_MS = 2 * 60_000;
 
 interface TodayPeriod {
+  /** A Campus Recruitment Training period (lib/crt). */
+  crt?: boolean;
   assignmentId: string;
   periodNumber: number;
   startTime: string;
@@ -185,7 +187,8 @@ function nextPollDelayMs(todayPeriods: TodayPeriod[]): number | null {
   return Math.max(PERIOD_POLL_MS, nextBoundary - nowMs - WAKE_EARLY_MS);
 }
 
-// Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch)
+// Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch). CRT periods have one
+// assignment each, so back-to-back CRT periods of a section group by being CRT; each still saves under its own.
 export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
   if (!periods || periods.length === 0) return [];
 
@@ -203,7 +206,7 @@ export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
     // section, another year's timings) sits between a lab's periods in time order and used to split the lab apart.
     const lastGroup = groups.find((g) => {
       const last = g.periods[g.periods.length - 1];
-      return last.assignmentId === p.assignmentId
+      return (last.assignmentId === p.assignmentId || (!!last.crt && !!p.crt))
         && (last.labBatch ?? null) === (p.labBatch ?? null)
         && last.sectionId === p.sectionId
         && p.periodNumber === last.periodNumber + 1;
