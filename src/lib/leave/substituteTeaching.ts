@@ -1,12 +1,21 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { TeachingAssignment, TimetableSlot } from "@/types";
 import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
-import { pickOwnAssignment, virtualSlotFor, type AdjustableSlot } from "@/lib/classAdjustments/rules";
+import { isGivenAway, pickOwnAssignment, virtualSlotFor, type AdjustableSlot, type LegInForce } from "@/lib/classAdjustments/rules";
+import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
-import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
+import { effectiveLabBatch, isLabSubjectType, loadLabBatchModes } from "@/lib/students/labBatchMode";
 
 // How a leave substitute takes each period they cover on a date:
-//  - OWN SUBJECT: the substitute holds a current teaching assignment on that section -> they teach their own subject
+//  - LAB: the absent faculty's lab period is always taken AS IT IS - their lab subject and their batch only,
+//    attendance only - even when the substitute teaches that section. Turning it into the substitute's own subject
+//    lost the batch (the whole section was listed, or marking was refused beside a parallel lab). Not for a lab slot
+//    the absent faculty had taken over through Adjust a Class: that period is their own subject.
+//  - COUNSELLING: likewise always the absent counsellor's period - their students, attendance only. A substitute who
+//    counsels the same section in that period keeps their own students and takes the absent ones too.
+//  - TAKEN OVER (the absent faculty had it from a colleague through Adjust a Class): a substitute who doesn't teach
+//    the section marks attendance under the subject the absent faculty was taking it for.
+//  - OWN SUBJECT (any other period): the substitute holds a current teaching assignment on that section -> they teach their own subject
 //    (a virtual slot under their assignment, like "Adjust / Swap a Class"; class work + attendance go to their subject).
 //    Teaching two subjects there: the theory one first, then by name.
 //  - CO-TEACHER: they teach the SAME subject in that section in that very period (a lab two faculty share). Run for
@@ -15,14 +24,35 @@ import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMod
 //  - ATTENDANCE ONLY: they don't teach that section (another department, no subject) -> they mark attendance under
 //    the absent faculty's subject, as before, with no Record of the Class Work needed (the session is flagged).
 
+/** An attendance-only period. `coverFor` / `handedOverFrom` are set on one the absent faculty had taken over: it is
+ *  built from their adjustment, so the colleague's slot under it must not count as a second class. */
+export type CoverSlot = TimetableSlot & {
+  id: string;
+  coverFor?: { originalFacultyId: string; originalFacultyName: string };
+  handedOverFrom?: { facultyId: string; subjectName: string };
+};
+
 export interface SubstituteDay {
   ownSubject: AdjustableSlot[];
-  attendanceOnly: (TimetableSlot & { id: string })[];
+  attendanceOnly: CoverSlot[];
 }
 
 const EMPTY: SubstituteDay = { ownSubject: [], attendanceOnly: [] };
 
 export { pickOwnAssignment };
+
+/** The taken-over period as the absent faculty was taking it (their assignment and subject), for a substitute to
+ *  mark. The colleague's own slot can't be used: the adjustment removes it from everyone but the taker. */
+function takenCover(leg: LegInForce, slot: TimetableSlot, original: { originalFacultyId: string; originalFacultyName: string }, collegeId: string): CoverSlot {
+  const period = virtualSlotFor(leg, collegeId);
+  delete period.adjustedFrom; // a cover, not the substitute's own "Adjust a Class" period
+  return {
+    ...(period as CoverSlot),
+    ...(slot.midScope != null ? { midScope: slot.midScope } : {}),
+    coverFor: original,
+    handedOverFrom: { facultyId: leg.fromFacultyId, subjectName: leg.fromSubjectName },
+  };
+}
 
 export async function substituteDay(db: Firestore, collegeId: string, substituteFacultyId: string, dateISO: string, opts: { fresh?: boolean } = {}): Promise<SubstituteDay> {
   const covering = await resolveSubstituteSlotsForDate(db, collegeId, substituteFacultyId, dateISO, opts);
@@ -45,7 +75,8 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
   const slots = slotSnaps.filter((x) => x.exists).map((x) => ({ id: x.id, ...x.data() }) as TimetableSlot & { id: string });
   // Their own slots in the covered sections (to see whether they co-teach the very period), and the lab batch setup.
   const sameClass = new Map<string, TimetableSlot & { id: string }>();
-  const coSlots = slots.filter((sl) => (bySection.get(sl.sectionId) ?? []).some((a) => a.subjectId === sl.subjectId));
+  // Counselling is never "the same class": each counsellor has their own students.
+  const coSlots = slots.filter((sl) => !sl.counsellorUid && (bySection.get(sl.sectionId) ?? []).some((a) => a.subjectId === sl.subjectId));
   if (coSlots.length) {
     const theirs = (await collegeRef.collection("timetableSlots").where("facultyId", "==", substituteFacultyId).get()).docs
       .map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string });
@@ -55,21 +86,39 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
     }
   }
   const modes = sameClass.size ? await loadLabBatchModes(db, collegeId, [...sameClass.keys()].map((id) => { const sl = slots.find((x) => x.id === id)!; return { sectionId: sl.sectionId, subjectId: sl.subjectId }; })) : null;
+  // Which of the periods that could become their own subject are labs (those stay the absent faculty's).
+  const subjectIds = [...new Set(slots.filter((sl) => !sameClass.has(sl.id) && bySection.has(sl.sectionId)).map((sl) => sl.subjectId).filter(Boolean))];
+  const labSubjects = new Set(subjectIds.length
+    ? (await db.getAll(...subjectIds.map((id) => collegeRef.collection("subjects").doc(id)))).filter((s) => isLabSubjectType(s.get("type"))).map((s) => s.id)
+    : []);
+  // Periods of these slots handed to someone that day, and who took each (a login, to match the person on leave).
+  const handedOver = slots.length
+    ? (await classAdjustmentLegsOn(db, collegeId, dateISO, opts)).filter((leg) => slots.some((sl) => isGivenAway(sl, [leg])))
+    : [];
+  const takerIds = [...new Set(handedOver.map((leg) => leg.toFacultyId))];
+  const takerLogin = new Map(takerIds.length
+    ? (await db.getAll(...takerIds.map((id) => collegeRef.collection("facultyMembers").doc(id)))).map((s) => [s.id, s.get("userUid") as string | undefined] as const)
+    : []);
   for (const slot of slots) {
     const original = covering.get(slot.id)!;
     const mine = sameClass.get(slot.id);
     if (mine && modes) {
       const at = { day: slot.day, periodNumber: slot.periodNumber };
-      const hers = effectiveLabBatch(slot.labBatch, modes, slot.sectionId, slot.subjectId, slot.facultyId, slot.isPinned, at) ?? "";
-      const his = effectiveLabBatch(mine.labBatch, modes, mine.sectionId, mine.subjectId, mine.facultyId, mine.isPinned, at) ?? "";
+      const hers = effectiveLabBatch(slot.labBatch, modes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, at) ?? "";
+      const his = effectiveLabBatch(mine.labBatch, modes, mine.sectionId, mine.subjectId, mine.facultyId, mine.batchPinned, at) ?? "";
       // Same class (whole section, or the same batch): they already teach it - nothing to add.
       if (hers === his) continue;
       // Split lab: they also mark the absent faculty's batch.
       out.attendanceOnly.push(slot);
       continue;
     }
-    const own = pickOwnAssignment(bySection.get(slot.sectionId) ?? []);
-    if (!own) { out.attendanceOnly.push(slot); continue; }
+    // Whether this slot was handed over that day - and if the person on leave is who took it.
+    const givenLegs = handedOver.filter((leg) => isGivenAway(slot, [leg]));
+    const takenLeg = givenLegs.find((leg) => takerLogin.get(leg.toFacultyId) === original.originalFacultyId || leg.toFacultyId === original.originalFacultyId);
+    // A lab or counselling period of the absent faculty's own stays theirs (their batch / students).
+    const absentGroup = !givenLegs.length && (labSubjects.has(slot.subjectId) || !!slot.counsellorUid);
+    const own = absentGroup ? null : pickOwnAssignment(bySection.get(slot.sectionId) ?? []);
+    if (!own) { out.attendanceOnly.push(takenLeg ? takenCover(takenLeg, slot, original, collegeId) : slot); continue; }
     out.ownSubject.push({
       ...virtualSlotFor({
         adjustmentId: "LEAVE", slotId: slot.id, day: slot.day, periodNumber: slot.periodNumber,

@@ -29,6 +29,8 @@ const BOUNDARY_WINDOW_MS = 5 * 60_000;
 const WAKE_EARLY_MS = 2 * 60_000;
 
 interface TodayPeriod {
+  /** A Campus Recruitment Training period (lib/crt). */
+  crt?: boolean;
   assignmentId: string;
   periodNumber: number;
   startTime: string;
@@ -54,7 +56,7 @@ interface TodayPeriod {
   allocated?: boolean;
   /** Taken over from a colleague through "Adjust / Swap a Class". */
   adjustedFrom?: { facultyName: string; subjectName: string; onLeave?: boolean } | null;
-  /** Leave substitute in a section they don't teach: attendance only (class work not needed). */
+  /** Leave substitute covering the absent faculty's own class (a lab, or a section they don't teach): attendance only. */
   attendanceOnly?: boolean;
   // The period's student list, kept on the phone for marking with no internet (today-periods?withRosters=1).
   roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; locked?: "GATE_PASS"; detained?: true }[] | null;
@@ -185,7 +187,8 @@ function nextPollDelayMs(todayPeriods: TodayPeriod[]): number | null {
   return Math.max(PERIOD_POLL_MS, nextBoundary - nowMs - WAKE_EARLY_MS);
 }
 
-// Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch)
+// Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch). CRT periods have one
+// assignment each, so back-to-back CRT periods of a section group by being CRT; each still saves under its own.
 export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
   if (!periods || periods.length === 0) return [];
 
@@ -203,7 +206,7 @@ export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
     // section, another year's timings) sits between a lab's periods in time order and used to split the lab apart.
     const lastGroup = groups.find((g) => {
       const last = g.periods[g.periods.length - 1];
-      return last.assignmentId === p.assignmentId
+      return (last.assignmentId === p.assignmentId || (!!last.crt && !!p.crt))
         && (last.labBatch ?? null) === (p.labBatch ?? null)
         && last.sectionId === p.sectionId
         && p.periodNumber === last.periodNumber + 1;
@@ -699,7 +702,7 @@ export default function MarkAttendancePage() {
   }, [expandedGroup, studentRoster, draft]);
 
   const allMarked = totalPossibleMarks > 0 && markedCount === totalPossibleMarks;
-  // A leave substitute in a section they don't teach marks attendance only - class work is optional there.
+  // A leave substitute covering the absent faculty's own class (a lab, or a section they don't teach) marks attendance only.
   const attendanceOnly = !!expandedGroup?.attendanceOnly;
   const hasClassWorkRecord = classNotes.trim().length > 0 || attendanceOnly;
   const canSubmit = allMarked && hasClassWorkRecord && isExpandedOpen && !isReadOnly;
@@ -1227,7 +1230,7 @@ export default function MarkAttendancePage() {
           <Card className="overflow-hidden">
             <div className="p-4 border-b">
               <Label htmlFor="classNotes" className="text-sm font-medium">Record of the Class Work{attendanceOnly ? "" : " *"}</Label>
-              {attendanceOnly && <p className="text-xs text-muted-foreground mt-1">You are covering a colleague on leave in a section you don&apos;t teach - attendance only, class work is optional.</p>}
+              {attendanceOnly && <p className="text-xs text-muted-foreground mt-1">You are covering a colleague&apos;s class while they are on leave - attendance only, class work is optional.</p>}
               <Textarea
                 id="classNotes"
                 placeholder={attendanceOnly ? "Optional" : "What was taught/done in this lab/class session? (required)"}

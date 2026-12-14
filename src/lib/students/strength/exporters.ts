@@ -1,5 +1,6 @@
 import type ExcelJS from "exceljs";
 import { romanYear } from "./config";
+import { cellKey, columnTotal, compareYears, groupSections, yearTotal, type DeptSections } from "./sectionPivot";
 import type { ProgramMatrix, SectionRow, StrengthReport } from "./types";
 
 // Renders a StrengthReport (already built by query.ts's buildReport from the
@@ -165,111 +166,48 @@ function matrixHtml(m: ProgramMatrix): string {
   return `<h3>${esc(m.label.toUpperCase())}</h3><table class="summary"><thead><tr><th>SL NO</th><th>BRANCH</th>${head}<th>TOTAL</th></tr></thead><tbody>${body}${foot}</tbody></table>`;
 }
 
-const labelCollator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-/** Years in order, with "year not set" (0) last. */
-const byYear = (a: number, b: number) => (a || Infinity) - (b || Infinity) || 0;
 /** One numeric cell. `undefined` = no students there: a light-grey en dash, never a made-up 0. */
 const numCell = (n: number | undefined) => (n === undefined ? `<td class="n nil">&ndash;</td>` : `<td class="n">${n}</td>`);
 
-/** "CSE-A" -> "A" under CSE. Only a prefix followed by a separator and something more is dropped. */
-function stripDeptPrefix(label: string, prefixes: string[]): string {
-  const lower = label.toLowerCase();
-  for (const p of [...prefixes].filter(Boolean).sort((a, b) => b.length - a.length)) {
-    if (!lower.startsWith(p.toLowerCase())) continue;
-    const rest = /^[\s\-_:/.]+(.+)$/.exec(label.slice(p.length));
-    if (rest && rest[1].trim()) return rest[1].trim();
-  }
-  return label;
-}
-
-interface DeptGroup {
-  rows: SectionRow[];
-  heading: string;
-  name: string;
-  total: number;
-}
-
-function deptHeading(r: SectionRow, total: number): string {
-  const code = r.branchCode.trim();
-  const label = r.branchLabel.trim();
-  const both = code && label && code.toLowerCase() !== label.toLowerCase();
-  return `<span>${both ? `${esc(code)} &mdash; ${esc(label)}` : esc(code || label)}</span><span class="amt">${total}</span>`;
+function deptHeading(d: DeptSections): string {
+  const both = d.code && d.label && d.code.toLowerCase() !== d.label.toLowerCase();
+  return `<span>${both ? `${esc(d.code)} &mdash; ${esc(d.label)}` : esc(d.code || d.label)}</span><span class="amt">${d.total}</span>`;
 }
 
 /** One department: years as rows, sections as columns, a Total column and a Total row. */
-function deptTableHtml(g: DeptGroup): string {
-  const years = [...new Set(g.rows.map((r) => r.year))].sort(byYear);
-  const first = new Map<string, SectionRow>();
-  for (const r of g.rows) if (!first.has(r.section)) first.set(r.section, r);
-
-  // Columns are keyed by the section KEY, never by its label, so two sections can never be merged.
-  // If dropping the department prefix would make two labels identical, those keep their full label.
-  const prefixes = [g.rows[0].branchCode, g.rows[0].branchLabel];
-  const short = new Map([...first].map(([k, r]) => [k, stripDeptPrefix(r.sectionLabel, prefixes)]));
-  const shortCount = new Map<string, number>();
-  for (const s of short.values()) shortCount.set(s.toLowerCase(), (shortCount.get(s.toLowerCase()) ?? 0) + 1);
-  const cols = [...first]
-    .map(([key, r]) => ({ key, label: (shortCount.get(short.get(key)!.toLowerCase()) ?? 0) > 1 ? r.sectionLabel : short.get(key)! }))
-    .sort((a, b) => labelCollator.compare(a.label, b.label) || labelCollator.compare(a.key, b.key));
-
-  const cell = new Map<string, number>();
-  for (const r of g.rows) cell.set(`${r.year}\u0001${r.section}`, (cell.get(`${r.year}\u0001${r.section}`) ?? 0) + r.count);
-
-  const body = years
-    .map((y) => {
-      const rowTotal = cols.reduce((n, c) => n + (cell.get(`${y}\u0001${c.key}`) ?? 0), 0);
-      return `<tr><td class="c">${esc(yearHeading(y))}</td>${cols.map((c) => numCell(cell.get(`${y}\u0001${c.key}`))).join("")}<td class="n b">${rowTotal}</td></tr>`;
-    })
+function deptTableHtml(d: DeptSections): string {
+  const body = d.years
+    .map(
+      (y) =>
+        `<tr><td class="c">${esc(yearHeading(y))}</td>${d.columns.map((c) => numCell(d.cells.get(cellKey(y, c.key))?.count)).join("")}<td class="n b">${yearTotal(d, y)}</td></tr>`
+    )
     .join("");
-  const foot = `<tr class="tot"><td class="c">Total</td>${cols
-    .map((c) => `<td class="n">${years.reduce((n, y) => n + (cell.get(`${y}\u0001${c.key}`) ?? 0), 0)}</td>`)
-    .join("")}<td class="n">${g.total}</td></tr>`;
-  return `<div class="dept"><h4>${deptHeading(g.rows[0], g.total)}</h4><table class="grid"><thead><tr><th>Year</th>${cols.map((c) => `<th>${esc(c.label)}</th>`).join("")}<th>Total</th></tr></thead><tbody>${body}${foot}</tbody></table></div>`;
+  const foot = `<tr class="tot"><td class="c">Total</td>${d.columns.map((c) => `<td class="n">${columnTotal(d, c.key)}</td>`).join("")}<td class="n">${d.total}</td></tr>`;
+  return `<div class="dept"><h4>${deptHeading(d)}</h4><table class="grid"><thead><tr><th>Year</th>${d.columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}<th>Total</th></tr></thead><tbody>${body}${foot}</tbody></table></div>`;
 }
 
 /** Departments that have a single section: one shared Department x Year table. */
-function singleSectionTableHtml(groups: DeptGroup[]): string {
-  const years = [...new Set(groups.flatMap((g) => g.rows.map((r) => r.year)))].sort(byYear);
-  const body = groups
-    .map((g) => {
-      const byY = new Map<number, number>();
-      for (const r of g.rows) byY.set(r.year, (byY.get(r.year) ?? 0) + r.count);
-      return `<tr><td>${esc(g.name)}</td>${years.map((y) => numCell(byY.get(y))).join("")}<td class="n b">${g.total}</td></tr>`;
-    })
+function singleSectionTableHtml(depts: DeptSections[]): string {
+  const years = [...new Set(depts.flatMap((d) => d.years))].sort(compareYears);
+  const body = depts
+    .map(
+      (d) =>
+        `<tr><td>${esc(d.name)}</td>${years.map((y) => numCell(d.years.includes(y) ? yearTotal(d, y) : undefined)).join("")}<td class="n b">${d.total}</td></tr>`
+    )
     .join("");
   const foot = `<tr class="tot"><td class="c">Total</td>${years
-    .map((y) => `<td class="n">${groups.reduce((n, g) => n + g.rows.filter((r) => r.year === y).reduce((m, r) => m + r.count, 0), 0)}</td>`)
-    .join("")}<td class="n">${groups.reduce((n, g) => n + g.total, 0)}</td></tr>`;
+    .map((y) => `<td class="n">${depts.reduce((n, d) => n + yearTotal(d, y), 0)}</td>`)
+    .join("")}<td class="n">${depts.reduce((n, d) => n + d.total, 0)}</td></tr>`;
   return `<div class="dept"><h4><span>Departments with a single section</span></h4><table class="grid"><thead><tr><th>Department</th>${years.map((y) => `<th>${esc(yearHeading(y))}</th>`).join("")}<th>Total</th></tr></thead><tbody>${body}${foot}</tbody></table></div>`;
 }
 
-/**
- * Section-wise part of the print page: per course, per department, years x
- * sections. Sections with no students are left out. Every student in
- * `report.sections` lands in exactly one cell, so the figures still add up to
- * the report total.
- */
+/** Section-wise part of the print page. Sections with no students are left out. */
 function sectionBlocksHtml(sections: SectionRow[]): string {
-  const courses = new Map<string, { label: string; depts: Map<string, DeptGroup> }>();
-  for (const s of sections) {
-    if (s.count <= 0) continue;
-    let course = courses.get(s.program);
-    if (!course) courses.set(s.program, (course = { label: s.programLabel, depts: new Map() }));
-    let dept = course.depts.get(s.branch);
-    if (!dept) course.depts.set(s.branch, (dept = { rows: [], heading: "", name: branchName({ code: s.branchCode, label: s.branchLabel }), total: 0 }));
-    dept.rows.push(s);
-    dept.total += s.count;
-  }
-
-  return [...courses.values()]
-    .map((course) => {
-      const groups = [...course.depts.values()];
-      // A department with exactly one section (the same one in every year it has students) joins the shared table.
-      const isSingle = (g: DeptGroup) => new Set(g.rows.map((r) => r.section)).size === 1;
-      const multi = groups.filter((g) => !isSingle(g));
-      const single = groups.filter(isSingle);
-      return `<h3 class="course">${esc(course.label.toUpperCase())}</h3><div class="depts">${multi.map(deptTableHtml).join("")}${single.length ? singleSectionTableHtml(single) : ""}</div>`;
-    })
+  return groupSections(sections)
+    .map(
+      (course) =>
+        `<h3 class="course">${esc(course.label.toUpperCase())}</h3><div class="depts">${course.multi.map(deptTableHtml).join("")}${course.single.length ? singleSectionTableHtml(course.single) : ""}</div>`
+    )
     .join("");
 }
 

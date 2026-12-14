@@ -33,7 +33,7 @@ export function CrtPeriodsButton({ sectionId, days, periods, onChanged }: {
   const [view, setView] = useState<CrtView | null>(null);
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState("");
-  const [period, setPeriod] = useState("");
+  const [picked, setPicked] = useState<number[]>([]);
   const [query, setQuery] = useState("");
   const [people, setPeople] = useState<Person[]>([]);
   const [person, setPerson] = useState<Person | null>(null);
@@ -71,18 +71,20 @@ export function CrtPeriodsButton({ sectionId, days, periods, onChanged }: {
 
   const shown = person || query.trim().length < 2 ? [] : people;
   const fail = (err: unknown) => toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to complete the request." });
-  const canAdd = !!day && !!period && !!person && !(fromDate && toDate && fromDate > toDate);
+  const taken = new Set((view?.items ?? []).filter((i) => i.day === day).map((i) => i.periodNumber));
+  const toggle = (p: number) => setPicked((l) => (l.includes(p) ? l.filter((x) => x !== p) : [...l, p]));
+  const canAdd = !!day && picked.length > 0 && !!person && !(fromDate && toDate && fromDate > toDate);
 
   async function add() {
     if (!person) return;
     setBusy(true);
     try {
       await call(send("POST", {
-        sectionId, day, periodNumber: Number(period), markerType: person.markerType, markerId: person.markerId,
+        sectionId, day, periodNumbers: picked, markerType: person.markerType, markerId: person.markerId,
         countsForSubject: counts, replacesSubjectLoad: replacesLoad, fromDate: fromDate || undefined, toDate: toDate || undefined,
       }));
-      toast({ variant: "success", title: "CRT period added." });
-      setDay(""); setPeriod(""); setPerson(null); setQuery(""); setCounts(true); setReplacesLoad(false); setFromDate(""); setToDate("");
+      toast({ variant: "success", title: picked.length > 1 ? "CRT periods added." : "CRT period added." });
+      setDay(""); setPicked([]); setPerson(null); setQuery(""); setCounts(true); setReplacesLoad(false); setFromDate(""); setToDate("");
       await load(); onChanged();
     } catch (err) { fail(err); } finally { setBusy(false); }
   }
@@ -169,16 +171,23 @@ export function CrtPeriodsButton({ sectionId, days, periods, onChanged }: {
 
           <div className="space-y-3 border-t pt-3">
             <Label>Add a CRT period</Label>
-            <div className="flex flex-wrap gap-2">
-              <Select value={day} onValueChange={setDay}>
-                <SelectTrigger className="w-40"><SelectValue placeholder="Day" /></SelectTrigger>
-                <SelectContent>{days.map((d) => <SelectItem key={d} value={d}>{DAY_LABELS[d]}</SelectItem>)}</SelectContent>
-              </Select>
-              <Select value={period} onValueChange={setPeriod}>
-                <SelectTrigger className="w-40"><SelectValue placeholder="Period" /></SelectTrigger>
-                <SelectContent>{periods.map((p) => <SelectItem key={p} value={String(p)}>{`Period ${p}`}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
+            <Select value={day} onValueChange={(v) => { setDay(v); setPicked([]); }}>
+              <SelectTrigger className="w-40"><SelectValue placeholder="Day" /></SelectTrigger>
+              <SelectContent>{days.map((d) => <SelectItem key={d} value={d}>{DAY_LABELS[d]}</SelectItem>)}</SelectContent>
+            </Select>
+            {day && (
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground">Periods (select one or more)</p>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Periods">
+                  {periods.map((p) => (
+                    <Button key={p} type="button" size="sm" variant={picked.includes(p) ? "default" : "outline"} aria-pressed={picked.includes(p)}
+                      disabled={taken.has(p)} title={taken.has(p) ? "This period already has CRT." : undefined} onClick={() => toggle(p)}>
+                      {`Period ${p}`}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1">
               <Label htmlFor="crt-person">Takes CRT attendance</Label>
@@ -212,7 +221,7 @@ export function CrtPeriodsButton({ sectionId, days, periods, onChanged }: {
             </label>
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" className="mt-0.5" checked={replacesLoad} onChange={(e) => setReplacesLoad(e.target.checked)} />
-              <span>CRT replaces the subject in this period, so the subject faculty&apos;s weekly load goes down by one.</span>
+              <span>CRT replaces the subject in this period, so the subject faculty&apos;s weekly load goes down by one for each period.</span>
             </label>
 
             <div className="grid grid-cols-2 gap-2">
@@ -222,7 +231,7 @@ export function CrtPeriodsButton({ sectionId, days, periods, onChanged }: {
             {fromDate && toDate && fromDate > toDate && <p className="text-sm text-red-700">The end date cannot be before the start date.</p>}
 
             <div className="flex justify-end">
-              <Button size="sm" onClick={() => void add()} disabled={busy || !canAdd}>{busy ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : null}Add CRT Period</Button>
+              <Button size="sm" onClick={() => void add()} disabled={busy || !canAdd}>{busy ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : null}{picked.length > 1 ? `Add ${picked.length} CRT Periods` : "Add CRT Period"}</Button>
             </div>
           </div>
         </DialogContent>

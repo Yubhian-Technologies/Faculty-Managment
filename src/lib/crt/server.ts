@@ -82,25 +82,36 @@ async function saveItems(db: Firestore, collegeId: string, ctx: CrtContext, item
   });
 }
 
-export async function addCrtItem(db: Firestore, collegeId: string, sectionId: string, raw: Partial<CrtItem>, actor: { uid: string; name?: string }): Promise<AddResult> {
+/** Adds CRT to one or several periods of one day (`periodNumbers`). All or nothing: one refused period saves none. */
+export async function addCrtItem(db: Firestore, collegeId: string, sectionId: string, raw: Partial<CrtItem> & { periodNumbers?: number[] }, actor: { uid: string; name?: string }): Promise<AddResult> {
   const ctx = await loadCrtContext(db, collegeId, sectionId);
   if (!ctx) return { ok: false, code: "NOT_FOUND", error: "Section not found. It may have been deleted.", issues: [] };
-  const id = `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const { item, issues: cleanIssues } = cleanItem({ ...raw, id });
-  if (!item) return { ok: false, code: "INVALID", error: cleanIssues[0]?.message ?? "Check the details and try again.", issues: cleanIssues };
+  const { periodNumbers, ...one } = raw;
+  const periods = [...new Set(periodNumbers?.length ? periodNumbers : [one.periodNumber])].sort((a, b) => Number(a) - Number(b));
   const [items, slots] = await Promise.all([loadItems(db, collegeId, ctx), liveSectionSlots(db, collegeId, ctx)]);
-  const issues = precheckItem(item, cellOf(slots, item.day, item.periodNumber), items);
-  const blocking = issues.find((i) => i.blocking);
-  if (blocking) return { ok: false, code: blocking.code, error: blocking.message, issues };
-  await saveItems(db, collegeId, ctx, [...items, item], actor.uid);
+  const added: CrtItem[] = [];
+  const warnings: CrtIssue[] = [];
+  for (const periodNumber of periods) {
+    const id = `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const { item, issues: cleanIssues } = cleanItem({ ...one, periodNumber, id });
+    if (!item) return { ok: false, code: "INVALID", error: cleanIssues[0]?.message ?? "Check the details and try again.", issues: cleanIssues };
+    const issues = precheckItem(item, cellOf(slots, item.day, item.periodNumber), items);
+    const blocking = issues.find((i) => i.blocking);
+    if (blocking) return { ok: false, code: blocking.code, error: periods.length > 1 ? `Period ${item.periodNumber}: ${blocking.message}` : blocking.message, issues };
+    added.push(item);
+    warnings.push(...issues);
+  }
+  await saveItems(db, collegeId, ctx, [...items, ...added], actor.uid);
   await syncCrtSlots(db, collegeId, sectionId, actor);
+  const [first] = added;
+  const list = added.map((i) => i.periodNumber);
   await writeAuditLogSafe(db, collegeId, {
     action: "CRT_PERIOD_ADDED", performedBy: actor.uid, performedByName: actor.name ?? "", targetId: sectionId,
-    details: { sectionName: ctx.section.name, day: item.day, periodNumber: item.periodNumber, marker: item.markerName, countsForSubject: item.countsForSubject, replacesSubjectLoad: item.replacesSubjectLoad },
+    details: { sectionName: ctx.section.name, day: first.day, periodNumbers: list, marker: first.markerName, countsForSubject: first.countsForSubject, replacesSubjectLoad: first.replacesSubjectLoad },
   });
-  await notify(db, collegeId, item.markerUid, "CRT_PERIOD", "CRT period added to your timetable",
-    `You take CRT attendance for ${ctx.section.name} on ${item.day} period ${item.periodNumber}.`, item.markerType === "STAFF" ? "/college-staff" : "/panel/mark-attendance");
-  return { ok: true, id, warnings: issues };
+  await notify(db, collegeId, first.markerUid, "CRT_PERIOD", "CRT added to your timetable",
+    `You take CRT attendance for ${ctx.section.name} on ${first.day} period${list.length > 1 ? "s" : ""} ${list.join(", ")}.`, first.markerType === "STAFF" ? "/college-staff" : "/panel/mark-attendance");
+  return { ok: true, id: first.id, warnings };
 }
 
 export async function removeCrtItem(db: Firestore, collegeId: string, sectionId: string, itemId: string, actor: { uid: string; name?: string }): Promise<{ ok: boolean; error?: string }> {
