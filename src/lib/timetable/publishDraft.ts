@@ -5,6 +5,7 @@ import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timeta
 import { draftFacultyIds } from "@/lib/timetable/draftAccess";
 import type { SlotIdentity } from "@/lib/timetable/liveSlots";
 import { splitCapLifted } from "@/lib/openElectives/splitCap";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 
 // Publishing a draft = replacing a section's GENERATED slots with the draft's.
 //
@@ -116,7 +117,8 @@ export async function publishSectionDraft(input: PublishInput): Promise<PublishO
       .filter((s) => input.isLiveSlot(s));
     const stale = own.filter((s) => s.source === "GENERATED");
     // Slots written before `source` existed are manual by definition.
-    const pinned = own.filter((s) => s.source !== "GENERATED");
+    // A CRT overlay shares its cell with the subject on purpose - it is neither pinned nor replaced.
+    const pinned = own.filter((s) => s.source !== "GENERATED" && !isOverlaySlot(s));
 
     // ── Re-validate the section's cells (F-23) ──────────────────────────────
     const issues: string[] = [];

@@ -26,6 +26,7 @@ import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stamp
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { countStudentsOfDepartment } from "@/lib/students/countStudents";
 import { assignmentSemesterClassifier, loadSemester } from "@/lib/teaching/assignmentSemester";
+import { loadCrtReductions } from "@/lib/crt/server";
 import { classRunsOn } from "@/lib/college/semesterPhase";
 import { fromStored, istDay } from "@/lib/college/semesterDates";
 import { facultyElectiveSlots } from "@/lib/openElectives/slotQueries";
@@ -424,7 +425,9 @@ export async function GET(request: Request) {
     // Additive: `semesterEnded` on a finished semester's assignment (Teaching Load lists it under Previous).
     const semesterStatus = assignmentSemesterClassifier(db, session.collegeId);
     const ended = await Promise.all(assignments.map(async (a) => (await semesterStatus(a)) === "ENDED" && !a.isPast));
-    assignments = assignments.map((a, i) => ({ ...a, subjectType: a.subjectId ? subjectTypeById.get(a.subjectId) : undefined, ...(ended[i] ? { semesterEnded: true } : {}) })) as typeof assignments;
+    // Additive: `crtReducedHours` on a subject whose period(s) CRT replaces - the Teaching Load shows hoursPerWeek less this.
+    const crtReduced = await loadCrtReductions(db, session.collegeId);
+    assignments = assignments.map((a, i) => ({ ...a, subjectType: a.subjectId ? subjectTypeById.get(a.subjectId) : undefined, ...(ended[i] ? { semesterEnded: true } : {}), ...(crtReduced.get(a.id) ? { crtReducedHours: crtReduced.get(a.id) } : {}) })) as typeof assignments;
     timetableSlots = timetableSlots.map((s) => ({ ...s, subjectType: s.subjectId ? subjectTypeById.get(s.subjectId) : undefined }));
 
     // The faculty's own elective group periods (their batches only) - an extra key; `assignments` / `timetableSlots`

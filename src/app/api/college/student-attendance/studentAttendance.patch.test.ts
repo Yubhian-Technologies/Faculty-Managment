@@ -9,7 +9,7 @@ vi.mock("@/lib/auth/verifySession", () => ({
   requireCollegeMember: async () => ({ collegeId: "c1", uid: "u1", role: "PANEL_MEMBER" }),
 }));
 vi.mock("@/lib/firebase/admin", () => ({ getAdminDb: () => h.db }));
-vi.mock("@/lib/faculty/resolveFacultyMemberId", () => ({ resolveFacultyMemberId: async () => "f1" }));
+vi.mock("@/lib/faculty/resolveFacultyMemberId", () => ({ resolveFacultyMemberId: async () => "f1", resolveSlotOwnerId: async () => "f1" }));
 vi.mock("@/lib/timetable/currentPeriod", () => ({
   checkFacultyPeriodWindow: async () => ({ ok: true, slot: { periodNumber: 2 }, startTime: "09:00", endTime: "10:00" }),
   periodWindowMessage: () => "window",
