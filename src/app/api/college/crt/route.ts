@@ -14,7 +14,7 @@ import { addCrtItem, crtAttendanceView, describeCrt, removeCrtItem, resolveMarke
 //   GET ?sectionId=                       the section's CRT periods (with the subject each one overlays)
 //   GET ?sectionId=&attendance=1&days=14  (or &from=&to=)  each CRT period in the range: marked or not, by whom, whether the subject took it
 //   GET ?sectionId=&people=1&q=           people who can take CRT attendance (faculty + supporting staff with a login)
-//   POST {sectionId, day, periodNumber, markerType, markerId, countsForSubject?, replacesSubjectLoad?, fromDate?, toDate?}
+//   POST {sectionId, day, periodNumbers: [..], markerType, markerId, countsForSubject?, replacesSubjectLoad?, fromDate?, toDate?}
 //   PATCH {sectionId}                     bring the slots in line with the saved periods now
 //   DELETE {sectionId, itemId}            remove one
 const EDITOR_ROLES = COUNSELLING_EDITOR_ROLES;
@@ -76,7 +76,7 @@ export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember(...EDITOR_ROLES);
     const body = (await readJsonBody(request)) as {
-      sectionId?: string; day?: unknown; periodNumber?: unknown; markerType?: unknown; markerId?: unknown;
+      sectionId?: string; day?: unknown; periodNumbers?: unknown; markerType?: unknown; markerId?: unknown;
       countsForSubject?: unknown; replacesSubjectLoad?: unknown; fromDate?: unknown; toDate?: unknown;
     };
     const sectionId = body.sectionId?.trim();
@@ -87,7 +87,7 @@ export async function POST(request: Request) {
     if (!who.ok) return NextResponse.json({ error: who.error }, { status: 400 });
     const actor = await actorOf(db, session.collegeId, session.uid, session.email);
     const out = await addCrtItem(db, session.collegeId, sectionId!, {
-      day: typeof body.day === "string" ? body.day.toUpperCase() : "", periodNumber: Number(body.periodNumber), ...who.marker,
+      day: typeof body.day === "string" ? body.day.toUpperCase() : "", periodNumbers: Array.isArray(body.periodNumbers) ? body.periodNumbers.map(Number) : [], ...who.marker,
       countsForSubject: body.countsForSubject !== false, replacesSubjectLoad: body.replacesSubjectLoad === true,
       ...(typeof body.fromDate === "string" && body.fromDate ? { fromDate: body.fromDate } : {}),
       ...(typeof body.toDate === "string" && body.toDate ? { toDate: body.toDate } : {}),

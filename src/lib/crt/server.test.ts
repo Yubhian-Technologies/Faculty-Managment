@@ -46,6 +46,15 @@ describe("CRT overlay", () => {
     expect(slots.find((s) => String(s.id).endsWith("/host"))).toBeTruthy();
   });
 
+  it("adds several periods of a day at once, or none when one is refused", async () => {
+    fs.db.docs.set(`${C}/timetableSlots/host4`, { ...(fs.db.docs.get(`${C}/timetableSlots/host`) as object), periodNumber: 4 });
+    const bad = await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumbers: [3, 5], ...marker }, actor);
+    expect(bad).toMatchObject({ ok: false, code: "NO_SUBJECT_IN_CELL", error: expect.stringContaining("Period 5") });
+    expect(docs("timetableSlots").filter((s) => s.kind === "CRT")).toHaveLength(0);
+    expect((await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumbers: [4, 3, 3], ...marker }, actor)).ok).toBe(true);
+    expect(docs("timetableSlots").filter((s) => s.kind === "CRT").map((s) => s.periodNumber).sort()).toEqual([3, 4]);
+  });
+
   it("refuses a second CRT in the same cell, then removes the first cleanly", async () => {
     const first = await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumber: 3, ...marker }, actor);
     expect(await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumber: 3, ...marker }, actor)).toMatchObject({ ok: false, code: "CELL_HAS_CRT" });
