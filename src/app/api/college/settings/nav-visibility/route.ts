@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { verifySession } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveNavVisibility } from "@/lib/navVisibilityDefaults";
+import { findOwnStudent } from "@/lib/students/ownContext";
 import { loadMidReportConfig, midReportIsOn } from "@/lib/whatsapp/midReportConfig";
 import type { NavVisibilitySettings } from "@/types";
 
@@ -37,6 +38,11 @@ export async function GET() {
     // (menu and page) everywhere else; its API refuses there too.
     if (!midReportIsOn(await loadMidReportConfig(db, session.collegeId).catch(() => ({ enabled: false } as never)))) {
       hiddenItems.HOD = [...new Set([...(hiddenItems.HOD ?? []), "/hod/whatsapp"])];
+    }
+    // Student > CIE Marks is for 1st years only (student/me/cea refuses the others).
+    if (session.role === "STUDENT") {
+      const own = await findOwnStudent(db, session.collegeId, session.uid);
+      if (own.ok && own.student.year !== 1) hiddenItems.STUDENT = [...new Set([...(hiddenItems.STUDENT ?? []), "/student/cea"])];
     }
     return NextResponse.json({ hiddenModules, hiddenItems }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
