@@ -202,6 +202,7 @@ export async function proxy(request: NextRequest) {
       // its API (enabled + the page's roles + nav visibility), not by path.
       // The College Office also opens the Principal's college-wide pages, view only (lib/auth/officeView.ts).
       const hasAccess = allowedPaths.some((p) => matchesPath(pathname, p)) || pathname.startsWith("/pages/")
+        || pathname === "/reports"
         || (heldRoles.includes("COLLEGE_OFFICE") && isOfficeViewPath(pathname));
       if (!hasAccess && pathname !== "/") {
         const defaultPath =
