@@ -19,6 +19,7 @@ import { toast } from "@/hooks/useToast";
 import { studentLoginEmail } from "@/lib/students/loginDefaults";
 import { mobileFromIdentifier } from "@/lib/supportingStaff/staffLoginIdentity";
 import { ForgotPasswordDialog } from "@/components/auth/ForgotPasswordDialog";
+import { LoginIdGuide } from "@/components/auth/LoginIdGuide";
 
 const FIREBASE_ERROR_MESSAGES: Record<string, string> = {
   "auth/invalid-credential": "Invalid username or password. Try again.",
@@ -309,7 +310,7 @@ function LoginForm() {
         <Card className="shadow-xl border-0">
           <CardHeader className="space-y-1 pb-4">
             <CardTitle className="text-xl">Welcome back</CardTitle>
-            <CardDescription>Enter your email address, Employee ID, Mobile No (staff) or Regd. No to sign in.</CardDescription>
+            <CardDescription>Enter your login ID and password.</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={onSubmit} className="space-y-4" noValidate>
@@ -318,13 +319,14 @@ function LoginForm() {
                 <Input
                   id="identifier"
                   type="text"
-                  placeholder="Email, Employee ID, Mobile No or Regd. No"
+                  placeholder="Enter your login ID"
                   autoComplete="username"
                   autoFocus
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   suppressHydrationWarning
                 />
+                <LoginIdGuide />
               </div>
 
               <div className="space-y-2">

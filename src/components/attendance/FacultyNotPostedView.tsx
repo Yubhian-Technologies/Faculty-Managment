@@ -2,7 +2,7 @@
 
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,9 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { toast } from "@/hooks/useToast";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
 import { downloadTablePdf, downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
-import type { Department, Course } from "@/types";
+import type { Department } from "@/types";
+import { classOptions, type ClassRow } from "@/lib/studentAttendance/classFilter";
+import { romanYear } from "@/lib/students/strength/config";
 import { dmy } from "@/lib/utils";
 import { istDateKey } from "@/lib/attendance/istTime";
 
@@ -32,13 +34,13 @@ interface AllResult { dates: string[]; rows: AllRow[] }
 
 const ALL = "__all__";
 
-// Department -> Course picker, then a daily or period query. The report lists
-// every faculty member teaching that course (or, for "All" departments, every
+// Department / Course / Year / Section filters, then a daily or period query. The
+// report lists the faculty teaching the chosen classes ("All" everywhere = every
 // faculty member) with their periods and how many were not posted. Department is
 // scoped to an HOD's own department(s) when hodScoped.
 export function FacultyNotPostedView({
   title = "Pending Faculty Attendance Reports",
-  description = "Faculty who have not submitted student attendance reports for the selected day or period. Handle daily attendance corrections through the designated office correction process.",
+  description = "Faculty who have not posted student attendance for the selected day or period.",
   hodScoped,
 }: {
   title?: string;
@@ -50,14 +52,10 @@ export function FacultyNotPostedView({
   const [date, setDate] = useState(() => istDateKey());
   const [departments, setDepartments] = useState<Department[]>([]);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState("");
-  const [courses, setCourses] = useState<Course[]>([]);
-  // Every department in the college, by id - only to NAME the department a
-  // course belongs to below. `departments` above is deliberately narrowed to
-  // this HOD's own tree, and a feeder course belongs to a department outside
-  // it, so that list cannot name them.
-  const [departmentNameById, setDepartmentNameById] = useState<Record<string, string>>({});
-  const [isLoadingCourses, setIsLoadingCourses] = useState(false);
-  const [selectedCourseId, setSelectedCourseId] = useState("");
+  const [classes, setClasses] = useState<ClassRow[]>([]);
+  const [course, setCourse] = useState(ALL);
+  const [year, setYear] = useState(ALL);
+  const [sectionId, setSectionId] = useState(ALL);
 
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -67,7 +65,7 @@ export function FacultyNotPostedView({
   const [loading, setLoading] = useState(false);
 
   // For an HOD a level with one option is not a choice: Department is asked only
-  // when there are sub-departments, Course only when there are several courses.
+  // when there are sub-departments.
   // An HOD starts on "All" - every department they look after, the same people the HOD dashboard counts.
   const departmentId = selectedDepartmentId || (hodScoped ? ALL : "");
   const myDepartments = useMyDepartments();
@@ -78,7 +76,6 @@ export function FacultyNotPostedView({
       .then((r) => r.json() as Promise<{ departments: Department[] }>)
       .then((d) => {
         const active = (d.departments ?? []).filter((dep) => dep.isActive);
-        setDepartmentNameById(Object.fromEntries((d.departments ?? []).map((dep) => [dep.id, dep.name])));
         // An HOD sees their own department(s) plus the sub-departments beneath them.
         const ownIds = hodOwnDepartments ? new Set(active.filter((dep) => hodOwnDepartments.includes(dep.name)).map((dep) => dep.id)) : null;
         const scoped = ownIds ? active.filter((dep) => ownIds.has(dep.id) || (!!dep.parentDepartmentId && ownIds.has(dep.parentDepartmentId))) : active;
@@ -92,65 +89,45 @@ export function FacultyNotPostedView({
   }, [myDepartments.join(",")]);
 
   useEffect(() => {
-    void (async () => {
-      setSelectedCourseId("");
-      setCourses([]);
-      if (!departmentId || departmentId === ALL) return;
-      setIsLoadingCourses(true);
-      try {
-        const res = await fetch(`/api/college/courses?departmentId=${departmentId}`);
-        const d = await res.json() as { courses: Course[] };
-        // The API already scopes this list to the department: a sub-department
-        // gets its parent's courses and a feeder department (e.g. Basic Science)
-        // the courses it feeds, none of which are docs the department itself
-        // owns, so the list is not narrowed any further here.
-        const active = (d.courses ?? []).filter((c) => c.isActive);
-        setCourses(active.sort((a, b) => a.name.localeCompare(b.name)));
-      } catch {
-        toast({ variant: "destructive", title: "Unable to load courses" });
-      } finally {
-        setIsLoadingCourses(false);
-      }
-    })();
-  }, [departmentId]);
+    fetch("/api/college/faculty-attendance-completion?classes=true")
+      .then(async (r) => {
+        const d = (await r.json()) as { classes?: ClassRow[] };
+        if (!r.ok) throw new Error();
+        setClasses(d.classes ?? []);
+      })
+      .catch(() => toast({ variant: "destructive", title: "Unable to load courses and sections" }));
+  }, []);
 
-  const courseId = selectedCourseId || (hodScoped && courses.length === 1 ? courses[0].id : "");
-  const duplicateCourseNames = useMemo(() => {
-    const seen = new Set<string>();
-    const dupes = new Set<string>();
-    for (const c of courses) {
-      if (seen.has(c.name)) dupes.add(c.name);
-      seen.add(c.name);
-    }
-    return dupes;
-  }, [courses]);
   const showDepartment = !hodScoped || departments.length !== 1;
   const allDepartments = departmentId === ALL;
-  const showCourse = !!departmentId && !allDepartments && (!hodScoped || courses.length !== 1);
   const selectedDepartment = departments.find((d) => d.id === departmentId) ?? null;
-  // A report needs "All", or a department AND a course.
-  const canLoad = allDepartments || (!!selectedDepartment && !!courseId);
-
-  // An HOD lands on today's report for all their departments straight away (no Load press needed).
-  const [autoLoaded, setAutoLoaded] = useState(false);
-  useEffect(() => {
-    if (!hodScoped || autoLoaded || !allDepartments) return;
-    void (async () => { setAutoLoaded(true); await load("daily"); })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hodScoped, autoLoaded, allDepartments]);
+  const chosen = {
+    department: selectedDepartment?.name,
+    course: course === ALL ? undefined : course,
+    year: year === ALL ? undefined : Number(year),
+    sectionId: sectionId === ALL ? undefined : sectionId,
+  };
+  const options = classOptions(classes, chosen);
+  const chosenSection = options.sections.find((s) => s.id === chosen.sectionId);
+  // Two sections can share a name (other year, other department) - say which.
+  const sectionLabel = (s: ClassRow) =>
+    [s.name, year === ALL && s.year ? `${romanYear(s.year)} Year` : "", options.sections.filter((o) => o.name === s.name && o.year === s.year).length > 1 ? s.department : ""]
+      .filter(Boolean)
+      .join(" · ");
+  const canLoad = allDepartments || !!selectedDepartment;
 
   async function load(mode: "daily" | "period") {
     if (!canLoad) {
-      toast({ variant: "destructive", title: "Select a department and course" });
+      toast({ variant: "destructive", title: "Select a department" });
       return;
     }
     setLoading(true);
     try {
       const p = new URLSearchParams({ all: "true" });
-      if (!allDepartments && selectedDepartment) {
-        p.set("department", selectedDepartment.name);
-        p.set("courseId", courseId);
-      }
+      if (chosen.department) p.set("department", chosen.department);
+      if (chosen.course) p.set("course", chosen.course);
+      if (chosen.year) p.set("studyYear", String(chosen.year));
+      if (chosen.sectionId) p.set("sectionId", chosen.sectionId);
       if (mode === "daily") {
         if (!date) throw new Error("Pick date");
         p.set("date", date);
@@ -169,13 +146,26 @@ export function FacultyNotPostedView({
     }
   }
 
+  // An HOD lands on today's report for all their departments straight away (no Load press needed).
+  const [autoLoaded, setAutoLoaded] = useState(false);
+  useEffect(() => {
+    if (!hodScoped || autoLoaded || !allDepartments) return;
+    void (async () => { setAutoLoaded(true); await load("daily"); })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hodScoped, autoLoaded, allDepartments]);
+
   // The report on screen as a plain table, so the downloads match it exactly
   // (including the "only not posted" tick for the all-faculty view).
   function currentTable(): TableExport | null {
     if (data == null) return null;
     const rows = onlyNotPosted ? data.rows.filter((r) => r.notMarked > 0) : data.rows;
     const range = data.dates.length === 1 ? dmy(data.dates[0]) : `${dmy(data.dates[0])} to ${dmy(data.dates[data.dates.length - 1])}`;
-    const scope = allDepartments ? "All departments" : `${selectedDepartment?.name ?? ""} - ${courses.find((c) => c.id === courseId)?.name ?? ""}`;
+    const scope = [
+      chosen.department ?? "All departments",
+      chosen.course ?? "All courses",
+      chosen.year ? `${romanYear(chosen.year)} Year` : "All years",
+      chosenSection ? `Section ${chosenSection.name}` : "All sections",
+    ].join(" - ");
     return {
       title: "Faculty not posted", subtitle: `${scope} - ${range}${onlyNotPosted ? " - only faculty with not-posted periods" : ""}`,
       headers: ["Faculty", "Department", "Periods", "On time", "Late", "Not posted", "Pending"],
@@ -216,10 +206,10 @@ export function FacultyNotPostedView({
       <Card>
         <CardHeader><CardTitle>Faculty Not Posted — Query</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {showDepartment && <div>
               <Label htmlFor="faculty-notposted-department">Department</Label>
-              <Select value={selectedDepartmentId} onValueChange={(v) => { setSelectedDepartmentId(v); setData(null); }}>
+              <Select value={selectedDepartmentId} onValueChange={(v) => { setSelectedDepartmentId(v); setCourse(ALL); setYear(ALL); setSectionId(ALL); setData(null); }}>
                 <SelectTrigger id="faculty-notposted-department">
                   <SelectValue placeholder="Select department" />
                 </SelectTrigger>
@@ -231,32 +221,39 @@ export function FacultyNotPostedView({
                 </SelectContent>
               </Select>
             </div>}
-            {showCourse && (
-              <div>
-                <Label htmlFor="faculty-notposted-course">Course</Label>
-                <Select value={selectedCourseId} onValueChange={(v) => { setSelectedCourseId(v); setData(null); }} disabled={isLoadingCourses}>
-                  <SelectTrigger id="faculty-notposted-course">
-                    <SelectValue placeholder={isLoadingCourses ? "Loading courses…" : "Select course"} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {courses.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.name}
-                        {/* The API returns this department's own course AND any
-                            feeder department's course of the same programme -
-                            deliberately, since they are different course docs
-                            with their own sections. Rendering the bare name put
-                            two identical-looking rows in the list with no way
-                            to tell them apart; the owner is shown only when a
-                            name is actually ambiguous. */}
-                        {duplicateCourseNames.has(c.name) && departmentNameById[c.departmentId] && (
-                          <span className="text-muted-foreground"> · {departmentNameById[c.departmentId]}</span>
-                        )}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+            {!!departmentId && (
+              <>
+                <div>
+                  <Label htmlFor="faculty-notposted-course">Course</Label>
+                  <Select value={course} onValueChange={(v) => { setCourse(v); setYear(ALL); setSectionId(ALL); setData(null); }}>
+                    <SelectTrigger id="faculty-notposted-course"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>All</SelectItem>
+                      {options.courses.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="faculty-notposted-year">Year</Label>
+                  <Select value={year} onValueChange={(v) => { setYear(v); setSectionId(ALL); setData(null); }}>
+                    <SelectTrigger id="faculty-notposted-year"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>All</SelectItem>
+                      {options.years.map((y) => <SelectItem key={y} value={String(y)}>{romanYear(y)} Year</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="faculty-notposted-section">Section</Label>
+                  <Select value={sectionId} onValueChange={(v) => { setSectionId(v); setData(null); }}>
+                    <SelectTrigger id="faculty-notposted-section"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>All</SelectItem>
+                      {options.sections.map((s) => <SelectItem key={s.id} value={s.id}>{sectionLabel(s)}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
             )}
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -289,11 +286,7 @@ export function FacultyNotPostedView({
         </CardContent>
       </Card>
 
-      {!departmentId ? (
-        <EmptyState title="Select a department to get started" />
-      ) : allDepartments ? null : !courseId ? (
-        <EmptyState title="Select a course, then choose a query above." />
-      ) : null}
+      {!departmentId && <EmptyState title="Select a department to get started" />}
 
       {data != null && (() => {
         const d = data;

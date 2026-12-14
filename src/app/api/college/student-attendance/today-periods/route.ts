@@ -16,7 +16,7 @@ import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
 import { enrolledStudentIds, onlyEnrolled } from "@/lib/openElectives/rosterFilter";
 import { electivePeriodsFrom, isElectiveSlot, type DayPeriodLike } from "@/lib/openElectives/groupPeriods";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
-import { findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "@/lib/studentAttendance/labClash";
+import { classKey, coveredCounsellingKeys, findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "@/lib/studentAttendance/labClash";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import type { Section, StudentAttendanceEntry, StudentAttendanceSession, TeachingAssignment } from "@/types";
@@ -133,9 +133,10 @@ export async function GET(request: Request) {
     const sharedSubmitted = await loadSubmittedForSectionsOnDate(db, session.collegeId, unsubmittedSectionIds, date);
     // Match co-faculty SUBMITTED sessions and fetch their full docs (read-only) so both faculty can view the attendance.
     const sharedBySlotId = new Map<string, { id: string; facultyName: string }>();
+    const counsellingCover = coveredCounsellingKeys(slots);
     for (const { slot } of slots) {
       const id = `${slot.assignmentId}_${date}_${slot.periodNumber}`;
-      if (sessionMap.get(id)?.status === "SUBMITTED") continue;
+      if (sessionMap.get(id)?.status === "SUBMITTED" || counsellingCover.has(classKey(slot))) continue;
       const labBatch = effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null;
       const shared = findSharedSubmittedSession({
         assignmentId: slot.assignmentId,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, Printer, RefreshCw, Search, Users } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, LayoutGrid, Loader2, Printer, RefreshCw, Search, Table2, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/hooks/useToast";
 import { toCSV, downloadCSV } from "@/lib/utils/csv";
 import { romanYear, UNSET_LABELS } from "@/lib/students/strength/config";
+import { cellKey, columnTotal, compareYears, groupSections, sectionMatcher, yearTotal, type DeptSections } from "@/lib/students/strength/sectionPivot";
 import {
   courseYearSummary,
   buildReport,
@@ -17,8 +18,6 @@ import {
   describeStatus,
   filterOptions,
   sanitizeFilters,
-  summarize,
-  totalCardLabel,
   totalFor,
   type CourseYearSummary,
   type ScopePart,
@@ -120,7 +119,6 @@ export function StudentStrengthDashboard() {
   // After a refresh a previously chosen section/department may no longer exist.
   const f = useMemo(() => (options ? sanitizeFilters(filters, options) : filters), [filters, options]);
 
-  const summary = useMemo(() => (cells && meta ? summarize(cells, meta, f.status) : null), [cells, meta, f.status]);
   const report = useMemo(() => (cells && meta ? buildReport(cells, meta, f) : null), [cells, meta, f]);
   const answer = useMemo(() => (cells ? totalFor(cells, f) : 0), [cells, f]);
   // Each course with its years, for the answer card - read from the same report
@@ -185,7 +183,7 @@ export function StudentStrengthDashboard() {
       </Card>
     );
   }
-  if (!data || !meta || !cells || !options || !summary || !report || !ctx) return null;
+  if (!data || !meta || !cells || !options || !report || !ctx) return null;
 
   const hasStudents = data.health.totalRecords > 0;
   const scoped = data.scope === "department";
@@ -202,7 +200,7 @@ export function StudentStrengthDashboard() {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
-              Current academic year : {data.session || "-"}
+              Current academic year: {data.session || "-"}
             </span>
             {data.scope === "department" && (
               <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">Only students belonging to your assigned department are accessible.</span>
@@ -300,19 +298,9 @@ export function StudentStrengthDashboard() {
             </CardContent>
           </Card>
 
-          {/* Summary cards */}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <StatCard label={totalCardLabel(f.status, meta, scoped)} value={summary.total} accent />
-            {summary.byProgram.map((p) => (
-              <StatCard key={p.key || NONE} label={`Total ${p.label}`} value={p.count} onClick={() => change({ program: p.key })} active={f.program === p.key} />
-            ))}
-          </div>
-
           {/* Department x Year */}
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold">Student Strength Report – Department-wise and Year-wise</h2>
-            </div>
+            <SectionHeading icon={Table2} title="Student Strength Report – Department-wise and Year-wise" />
             {scoped && (
               <p className="text-xs text-muted-foreground">Only students assigned to your responsibility are included. For example, if you teach a common first-year branch, only its first-year students are counted; students from subsequent years are managed by the respective branch HODs.</p>
             )}
@@ -337,7 +325,7 @@ export function StudentStrengthDashboard() {
           </div>
 
           {/* Section-wise */}
-          <SectionTable rows={report.sections} total={report.total} search={search} onSearch={setSearch} />
+          <SectionBreakdown rows={report.sections} total={report.total} search={search} onSearch={setSearch} />
 
           {/* Data checks */}
           <DataChecks health={data.health} />
@@ -422,23 +410,6 @@ function CourseYearList({ courses, onPick }: { courses: CourseYearSummary[]; onP
   );
 }
 
-function StatCard({
-  label, value, accent, tone, onClick, active,
-}: { label: string; value: number; accent?: boolean; tone?: "warn"; onClick?: () => void; active?: boolean }) {
-  const body = (
-    <>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`mt-1 text-2xl font-bold tabular-nums ${accent ? "text-primary" : tone === "warn" ? "text-amber-600" : ""}`}>{fmt(value)}</p>
-    </>
-  );
-  const cls = `rounded-lg border bg-card p-3 text-left ${active ? "ring-2 ring-primary" : ""} ${accent ? "border-primary/40" : ""}`;
-  return onClick ? (
-    <button type="button" onClick={onClick} className={`${cls} transition-colors hover:bg-muted/50`}>{body}</button>
-  ) : (
-    <div className={cls}>{body}</div>
-  );
-}
-
 function MatrixTable({
   matrix, activeBranch, activeYear, onPickBranch, onPickCell,
 }: {
@@ -501,91 +472,144 @@ function MatrixTable({
   );
 }
 
-function SectionTable({
+/** Section-wise strength, condensed: one small Year x Section table per department. */
+function SectionBreakdown({
   rows, total, search, onSearch,
 }: { rows: SectionRow[]; total: number; search: string; onSearch: (v: string) => void }) {
-  const q = search.trim().toLowerCase();
-  const visible = q
-    ? rows.filter((r) =>
-        [r.programLabel, r.branchLabel, r.branchCode, r.sectionLabel, r.year ? `${romanYear(r.year)} year` : ""].some((t) => t.toLowerCase().includes(q))
-      )
-    : rows;
-
-  // group: program -> branch -> year
-  const groups: { key: string; program: string; branch: string; year: number; rows: SectionRow[]; sum: number }[] = [];
-  for (const r of visible) {
-    const key = `${r.program}|${r.branch}|${r.year}`;
-    let g = groups[groups.length - 1];
-    if (!g || g.key !== key) {
-      g = { key, program: r.programLabel, branch: nameOf({ code: r.branchCode, label: r.branchLabel }), year: r.year, rows: [], sum: 0 };
-      groups.push(g);
-    }
-    g.rows.push(r);
-    g.sum += r.count;
-  }
-  const visibleTotal = visible.reduce((n, r) => n + r.count, 0);
-  const multiProgram = new Set(rows.map((r) => r.program)).size > 1;
+  const q = search.trim();
+  const match = q ? sectionMatcher(rows, q) : undefined;
+  const courses = groupSections(rows, { includeEmpty: true, match });
+  const visibleTotal = match ? rows.filter(match).reduce((n, r) => n + r.count, 0) : total;
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">Section-wise breakdown by department, year and section</h2>
-        <div className="relative w-full sm:w-64">
+      <SectionHeading icon={LayoutGrid} title="Section-wise Student Strength">
+        <div className="relative w-full sm:w-72">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search department, year, section" className="h-9 pl-9" />
+          <Input value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search: CSE, CSE A, II year" aria-label="Search department, year or section" className="h-9 bg-background pl-9" />
         </div>
-      </div>
-      <div className="overflow-hidden rounded-lg border bg-card">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[480px] border-collapse text-sm">
-            <thead>
-              <tr className="bg-muted/30 text-xs uppercase text-muted-foreground">
-                <th className="border-b border-r px-3 py-2 text-left font-semibold">Department</th>
-                <th className="w-24 border-b border-r px-3 py-2 text-center font-semibold">Year</th>
-                <th className="border-b border-r px-3 py-2 text-left font-semibold">Section</th>
-                <th className="w-28 border-b px-3 py-2 text-center font-semibold">Students</th>
-              </tr>
-            </thead>
-            <tbody>
-              {groups.map((g) => (
-                <GroupRows key={g.key} group={g} showProgram={multiProgram} />
-              ))}
-              {groups.length === 0 && (
-                <tr><td colSpan={4} className="px-3 py-6 text-center text-muted-foreground">{q ? "No sections match your search." : "0 students match this selection."}</td></tr>
-              )}
-              <tr className="bg-muted/40 font-bold">
-                <td colSpan={3} className="border-r px-3 py-2 text-right">{q ? "TOTAL (shown)" : "TOTAL"}</td>
-                <td className="px-3 py-2 text-center tabular-nums">{fmt(q ? visibleTotal : total)}</td>
-              </tr>
-            </tbody>
-          </table>
+      </SectionHeading>
+      {courses.length === 0 && (
+        <Card><CardContent className="py-6 text-center text-sm text-muted-foreground">{q ? "No sections match your search." : "0 students match this selection."}</CardContent></Card>
+      )}
+      {courses.map((course) => (
+        <div key={course.program || NONE} className="space-y-2">
+          <h3 className="border-b pb-1 text-xs font-bold tracking-wide">{course.label.toUpperCase()}</h3>
+          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
+            {course.multi.map((d) => <DeptSectionTable key={d.branch || NONE} dept={d} />)}
+            {course.single.length > 0 && <SingleSectionTable depts={course.single} />}
+          </div>
         </div>
+      ))}
+      <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-4 py-2 text-sm font-bold">
+        <span>{q ? "TOTAL (shown)" : "TOTAL"}</span>
+        <span className="tabular-nums">{fmt(visibleTotal)}</span>
       </div>
     </div>
   );
 }
 
-function GroupRows({ group, showProgram }: { group: { program: string; branch: string; year: number; rows: SectionRow[]; sum: number }; showProgram: boolean }) {
+/** The title band above each of the two reports. */
+function SectionHeading({ icon: Icon, title, children }: { icon: React.ElementType; title: string; children?: React.ReactNode }) {
   return (
-    <>
-      <tr className="bg-muted/20">
-        <td className="border-b border-r px-3 py-1.5 font-semibold">
-          {group.branch}
-          {showProgram && <span className="ml-2 text-xs font-normal text-muted-foreground">{group.program}</span>}
-        </td>
-        <td className="border-b border-r px-3 py-1.5 text-center font-semibold">{group.year ? romanYear(group.year) : "-"}</td>
-        <td className="border-b border-r px-3 py-1.5 text-xs text-muted-foreground">{group.rows.length} section{group.rows.length === 1 ? "" : "s"}</td>
-        <td className="border-b px-3 py-1.5 text-center font-semibold tabular-nums">{fmt(group.sum)}</td>
-      </tr>
-      {group.rows.map((r) => (
-        <tr key={`${r.section}`} className="hover:bg-muted/30">
-          <td className="border-b border-r px-3 py-1.5" />
-          <td className="border-b border-r px-3 py-1.5" />
-          <td className={`border-b border-r px-3 py-1.5 ${r.section === "" ? "italic text-amber-700" : ""}`}>{r.sectionLabel}</td>
-          <td className={`border-b px-3 py-1.5 text-center tabular-nums ${r.count === 0 ? "text-muted-foreground/60" : ""}`}>{fmt(r.count)}</td>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 border-l-4 border-l-primary bg-gradient-to-r from-primary/15 via-primary/5 to-transparent px-4 py-3 shadow-sm">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
+          <Icon className="h-5 w-5" />
+        </span>
+        <h2 className="text-base font-bold tracking-tight sm:text-lg">{title}</h2>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const th = "px-3 py-1.5 text-right font-semibold";
+const td = "px-3 py-1 text-right tabular-nums";
+const noSection = <span className="text-muted-foreground/50">&ndash;</span>;
+
+function SectionCard({ title, subtitle, total, children }: { title: string; subtitle?: string; total?: number; children: React.ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-lg border bg-card">
+      <div className="flex items-baseline justify-between gap-3 border-b bg-muted/50 px-3 py-1.5">
+        <p className="min-w-0 truncate text-sm" title={subtitle ? `${title} - ${subtitle}` : title}>
+          <span className="font-bold">{title}</span>
+          {subtitle && <span className="ml-2 text-xs text-muted-foreground">{subtitle}</span>}
+        </p>
+        {total !== undefined && <span className="text-sm font-bold tabular-nums text-primary">{fmt(total)}</span>}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-sm [&_tbody_tr]:border-t [&_thead]:text-xs [&_thead]:uppercase [&_thead]:text-muted-foreground">
+          {children}
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** Years as rows, sections as columns. Hovering a count shows the section's name as recorded. */
+function DeptSectionTable({ dept }: { dept: DeptSections }) {
+  return (
+    <SectionCard title={dept.code || dept.label} subtitle={dept.code && dept.code !== dept.label ? dept.label : undefined} total={dept.total}>
+      <thead>
+        <tr>
+          <th className="px-3 py-1.5 text-left font-semibold">Year</th>
+          {dept.columns.map((c) => <th key={c.key || NONE} className={`${th} ${c.unplaced ? "text-amber-700" : ""}`}>{c.label}</th>)}
+          <th className={th}>Total</th>
         </tr>
-      ))}
-    </>
+      </thead>
+      <tbody>
+        {dept.years.map((y) => (
+          <tr key={y} className="hover:bg-muted/30">
+            <td className="px-3 py-1">{y ? romanYear(y) : "-"}</td>
+            {dept.columns.map((c) => {
+              const cell = dept.cells.get(cellKey(y, c.key));
+              return (
+                <td key={c.key || NONE} className={td} title={cell && !c.unplaced ? `Section ${cell.names.join(", ")}` : undefined}>
+                  {cell ? fmt(cell.count) : noSection}
+                </td>
+              );
+            })}
+            <td className={`${td} bg-muted/40 font-semibold`}>{fmt(yearTotal(dept, y))}</td>
+          </tr>
+        ))}
+        <tr className="bg-muted/40 font-bold">
+          <td className="px-3 py-1">Total</td>
+          {dept.columns.map((c) => <td key={c.key || NONE} className={td}>{fmt(columnTotal(dept, c.key))}</td>)}
+          <td className={td}>{fmt(dept.total)}</td>
+        </tr>
+      </tbody>
+    </SectionCard>
+  );
+}
+
+/** Departments with one section each share a Department x Year table. */
+function SingleSectionTable({ depts }: { depts: DeptSections[] }) {
+  const years = [...new Set(depts.flatMap((d) => d.years))].sort(compareYears);
+  return (
+    <SectionCard title="Departments with a single section">
+      <thead>
+        <tr>
+          <th className="px-3 py-1.5 text-left font-semibold">Department</th>
+          {years.map((y) => <th key={y} className={th}>{y ? romanYear(y) : "-"}</th>)}
+          <th className={th}>Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {depts.map((d) => (
+          <tr key={d.branch || NONE} className="hover:bg-muted/30">
+            <td className="px-3 py-1 font-semibold">{d.name}</td>
+            {years.map((y) => <td key={y} className={td}>{d.years.includes(y) ? fmt(yearTotal(d, y)) : noSection}</td>)}
+            <td className={`${td} bg-muted/40 font-semibold`}>{fmt(d.total)}</td>
+          </tr>
+        ))}
+        <tr className="bg-muted/40 font-bold">
+          <td className="px-3 py-1">Total</td>
+          {years.map((y) => <td key={y} className={td}>{fmt(depts.reduce((n, d) => n + yearTotal(d, y), 0))}</td>)}
+          <td className={td}>{fmt(depts.reduce((n, d) => n + d.total, 0))}</td>
+        </tr>
+      </tbody>
+    </SectionCard>
   );
 }
 

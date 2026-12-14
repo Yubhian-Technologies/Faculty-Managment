@@ -1,5 +1,6 @@
 import type { StudentListItem, StudentRecord } from "@/types";
 import { matchesMentor, mentorOptionsOf } from "@/lib/students/mentorFilter";
+import { studentEntryType } from "@/lib/students/principalView";
 import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { sectionMatchesFilter, UNASSIGNED_SECTION } from "@/lib/students/sectionFilter";
 import { compareGraduates, graduateBatchLabel, graduateCourseLabel, graduateFacets } from "@/lib/students/graduates";
@@ -70,6 +71,8 @@ export interface StudentListQuery {
   years?: number[];
   /** Exact studentType ("Regular"/"Lateral"). "" means no filter. */
   studentType: string;
+  /** "regular" / "lateral", read however it was recorded (studentEntryType) - the Principal page's filter. */
+  entry?: "regular" | "lateral";
   /** Exact status (e.g. "DETAINED"). ""/absent means no filter. */
   status?: string;
   /**
@@ -113,7 +116,7 @@ export function rollInRange(roll: unknown, range: RollRange): boolean {
 
 function matchesRemaining(
   data: FirebaseFirestore.DocumentData,
-  opts: Pick<StudentListQuery, "search" | "course" | "year" | "years" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section" | "mentor">
+  opts: Pick<StudentListQuery, "entry" | "search" | "course" | "year" | "years" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section" | "mentor">
 ): boolean {
   if (!matchesMentor(data, opts.mentor)) return false;
   if (opts.status && data.status !== opts.status) return false;
@@ -123,6 +126,7 @@ function matchesRemaining(
   if (opts.coreDepartment && data.secondaryDepartment !== opts.coreDepartment) return false;
   if (opts.course && data.course !== opts.course) return false;
   if (opts.studentType && data.studentType !== opts.studentType) return false;
+  if (opts.entry && studentEntryType(data).toLowerCase() !== opts.entry) return false;
   if (!rollInRange(data.rollNumber, opts)) return false;
   if (opts.search) {
     const name = String(data.name ?? "").toLowerCase();

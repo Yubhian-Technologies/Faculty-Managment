@@ -103,6 +103,19 @@ export interface SharedSessionInfo {
   facultyName?: string;
 }
 
+type CounsellingCoverPeriod = { slot: { sectionId?: string; periodNumber: number; counsellorUid?: string }; attendanceOnly?: boolean };
+
+export const classKey = (s: { sectionId?: string; periodNumber: number }) => `${s.sectionId}_${s.periodNumber}`;
+
+/**
+ * The section + periods (classKey) where this person covers a colleague's counselling that day. There each
+ * counsellor's students are their own class, so neither the covered sheet nor the person's own counselling one may
+ * be taken for another counsellor's (no "already submitted by a colleague").
+ */
+export function coveredCounsellingKeys(periods: CounsellingCoverPeriod[]): Set<string> {
+  return new Set(periods.filter((p) => p.attendanceOnly && p.slot.counsellorUid).map((p) => classKey(p.slot)));
+}
+
 /**
  * Finds whether another faculty's assignment already submitted attendance for
  * the same class (sectionId + periodNumber + subjectId + labBatch) on the same
