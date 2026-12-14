@@ -97,10 +97,12 @@ export interface MissedPeriod {
   periodNumber: number;
   startTime: string;
   endTime: string;
+  subjectId?: string;
   subjectName: string;
   sectionId: string;
   department: string;
   year: number;
+  labBatch?: string | null;
   /** A draft was opened and left (marks kept). */
   draft: boolean;
   /** Why it can't be marked late (shown greyed). */
@@ -168,7 +170,8 @@ export async function missedPeriods(
       const blocked = blockFor(p, date, today, nowMinutes, days, ctx) ?? dayBlock;
       mine.push({
         date, assignmentId: p.slot.assignmentId, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
-        subjectName: p.slot.subjectName ?? "", sectionId: p.slot.sectionId ?? "", department: p.slot.department ?? "", year: p.slot.year,
+        subjectId: p.slot.subjectId ?? "", subjectName: p.slot.subjectName ?? "", sectionId: p.slot.sectionId ?? "",
+        department: p.slot.department ?? "", year: p.slot.year, labBatch: p.slot.labBatch ?? null,
         draft: !!s, ...(blocked ? { blocked } : {}),
       });
     });

@@ -13,6 +13,7 @@ async function withoutSectionsOff<T extends { sectionId: string }>(db: Firestore
 }
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import { addMinutesCapped, postingExtraMinutes } from "@/lib/attendance/attendancePosting";
+import { blockEffectiveEndTimes } from "@/lib/attendance/periodAttendanceStatus";
 import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { applyAdjustments, type AdjustedFrom } from "@/lib/classAdjustments/rules";
 
@@ -289,6 +290,21 @@ export async function getFacultyPeriodsForDate(
   // Periods without a resolvable time go last.
   const minutesOf = (t: string) => (t ? toMinutes(t) : Number.MAX_SAFE_INTEGER);
   resolved.sort((a, b) => minutesOf(a.startTime) - minutesOf(b.startTime));
+  // For continuous multi-period lab blocks (e.g. periods 5, 6, 7), extend every period's
+  // posting `closeTime` to the block's final `closeTime` so earlier periods neither lock nor
+  // appear as missed / Late Marking while later periods of the same lab are still running.
+  const blockCloseTimes = blockEffectiveEndTimes(
+    resolved.map((p) => ({
+      assignmentId: p.slot.assignmentId,
+      sectionId: p.slot.sectionId,
+      labBatch: p.slot.labBatch,
+      periodNumber: p.slot.periodNumber,
+      endTime: p.closeTime,
+    }))
+  );
+  resolved.forEach((p, idx) => {
+    if (blockCloseTimes[idx]) p.closeTime = blockCloseTimes[idx];
+  });
   return resolved;
 }
 
@@ -404,11 +420,22 @@ export async function checkFacultyPeriodWindow(
   // page skipped them, leaving them "not posted").
   if (expectedPeriodNumber != null && candidates.length === 1) {
     const target = candidates[0];
+    const sameClass = (a: typeof target, b: typeof target) =>
+      a.slot.sectionId === b.slot.sectionId && (a.slot.labBatch ?? null) === (b.slot.labBatch ?? null);
     const byPeriod = new Map(resolved.map((r) => [r.slot.periodNumber, r]));
     if (nowMinutes < toMinutes(target.startTime)) {
       for (let p = expectedPeriodNumber - 1; byPeriod.has(p); p -= 1) {
         const prev = byPeriod.get(p)!;
+        if (!sameClass(target, prev)) break;
         if (nowMinutes >= toMinutes(prev.startTime) && nowMinutes < closeOf(prev)) {
+          return { ok: true, slot: target.slot, startTime: target.startTime, endTime: target.endTime };
+        }
+      }
+    } else if (nowMinutes >= closeOf(target)) {
+      for (let p = expectedPeriodNumber + 1; byPeriod.has(p); p += 1) {
+        const next = byPeriod.get(p)!;
+        if (!sameClass(target, next)) break;
+        if (nowMinutes >= toMinutes(next.startTime) && nowMinutes < closeOf(next)) {
           return { ok: true, slot: target.slot, startTime: target.startTime, endTime: target.endTime };
         }
       }
