@@ -5,15 +5,38 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
 }
 
+async function refreshSessionCookie(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  try {
+    const { auth } = await import("@/lib/firebase/client");
+    if (!auth.currentUser) return false;
+    const token = await auth.currentUser.getIdToken(true);
+    const r = await fetch("/api/auth/session", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function api<T = Record<string, unknown>>(
   url: string, method: "GET" | "POST" | "PATCH" | "DELETE" = "GET", body?: unknown, headers?: Record<string, string>
 ): Promise<T> {
-  const res = await fetch(url, {
+  const init: RequestInit = {
     method,
     cache: "no-store",
+    credentials: "same-origin",
     headers: body === undefined && !headers ? undefined : { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  };
+  let res = await fetch(url, init);
+  if (res.status === 401 && (await refreshSessionCookie())) {
+    res = await fetch(url, init);
+  }
   const json = (await res.json().catch(() => ({}))) as T & { error?: string; code?: string };
   if (!res.ok) throw new ApiError(json.error ?? "Unable to complete the request. Try again; if it continues, contact the administrator.", res.status, json.code);
   return json;

@@ -44,10 +44,10 @@ export function StudentFoodOrder({ ticketId, seatId, onClose }: { ticketId: stri
   const mineHere = (mine.data?.orders ?? []).filter((o) => o.ticketId === ticketId);
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="flex max-h-[90vh] max-w-md flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="w-[calc(100vw-2rem)] mx-0 rounded-2xl sm:w-full flex max-h-[90vh] max-w-md flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="space-y-1 border-b bg-gradient-to-b from-primary/5 to-transparent px-5 pb-4 pt-5 text-left">
           <DialogTitle className="flex items-center gap-2 text-lg"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary"><UtensilsCrossed className="h-4 w-4" /></span>Order Food</DialogTitle>
-          <DialogDescription>Delivered to seat <strong className="text-foreground">{seatId}</strong>. Pay at the counter.</DialogDescription>
+          <DialogDescription>Delivered to seat <strong className="text-foreground">{seatId}</strong>.</DialogDescription>
         </DialogHeader>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">

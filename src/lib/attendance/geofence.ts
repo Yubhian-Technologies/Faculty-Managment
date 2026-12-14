@@ -38,6 +38,23 @@ export type CampusLocation =
   | { shape: "circle"; latitude: number; longitude: number; radiusMeters: number }
   | { shape: "polygon"; points: { latitude: number; longitude: number }[] };
 
+function validLatLng(lat: unknown, lng: unknown): boolean {
+  return typeof lat === "number" && typeof lng === "number"
+    && Number.isFinite(lat) && Number.isFinite(lng)
+    && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+}
+
+export function isValidCampusLocation(loc: CampusLocation | null | undefined): boolean {
+  if (!loc) return true;
+  if (loc.shape === "circle") {
+    return validLatLng(loc.latitude, loc.longitude) && typeof loc.radiusMeters === "number" && Number.isFinite(loc.radiusMeters) && loc.radiusMeters > 0;
+  }
+  if (loc.shape === "polygon") {
+    return Array.isArray(loc.points) && loc.points.length >= 3 && loc.points.every((p) => validLatLng(p.latitude, p.longitude));
+  }
+  return false;
+}
+
 // Single entry point both check-in and check-out validate against, so the
 // two shapes (simple radius vs. a drawn boundary) don't need branching
 // duplicated in every route that enforces "must be on campus".

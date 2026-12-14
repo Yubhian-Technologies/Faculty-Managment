@@ -107,4 +107,30 @@ describe("a later period of the same assignment that is NOT continuous stays on 
     const check = await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("09:30"), 3);
     expect(check).toMatchObject({ ok: false, reason: "OUTSIDE_WINDOW", phase: "BEFORE" });
   });
+
+  it("without collegeEndTime, a 3-period consecutive lab (P5-P7) keeps P5 and P6 open during P7 and extends their closeTime to P7", async () => {
+    const db = new FakeFirestore({
+      [`${C}/timetableSlots/slotP5`]: { facultyId: "f1", assignmentId: "a1", day: "TUE", periodNumber: 5, sectionId: "sec1", subjectId: "sub1", subjectName: "Python Lab", courseId: "co1", year: 2 },
+      [`${C}/timetableSlots/slotP6`]: { facultyId: "f1", assignmentId: "a1", day: "TUE", periodNumber: 6, sectionId: "sec1", subjectId: "sub1", subjectName: "Python Lab", courseId: "co1", year: 2 },
+      [`${C}/timetableSlots/slotP7`]: { facultyId: "f1", assignmentId: "a1", day: "TUE", periodNumber: 7, sectionId: "sec1", subjectId: "sub1", subjectName: "Python Lab", courseId: "co1", year: 2 },
+      [`${C}/courseYearTimings/co1_year2`]: {
+        courseId: "co1", year: 2,
+        periods: [
+          { period: 5, startTime: "13:30", endTime: "14:20" },
+          { period: 6, startTime: "14:20", endTime: "15:10" },
+          { period: 7, startTime: "15:10", endTime: "16:00" },
+        ],
+      },
+    });
+    const list = await getFacultyPeriodsForDate(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", DATE);
+    expect(list.map((p) => p.closeTime)).toEqual(["16:00", "16:00", "16:00"]);
+
+    // During P7 (15:30 IST), all three periods (5, 6, 7) are open
+    expect(await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("15:30"), 5)).toMatchObject({ ok: true, slot: { periodNumber: 5 } });
+    expect(await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("15:30"), 6)).toMatchObject({ ok: true, slot: { periodNumber: 6 } });
+    expect(await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("15:30"), 7)).toMatchObject({ ok: true, slot: { periodNumber: 7 } });
+
+    // After P7 (16:15 IST), all three close together
+    expect(await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("16:15"), 5)).toMatchObject({ ok: false, reason: "OUTSIDE_WINDOW", phase: "AFTER" });
+  });
 });

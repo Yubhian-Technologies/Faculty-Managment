@@ -9,7 +9,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
-import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope, canHodManageFacultyDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { SUPPORTING_STAFF_ROLE_CATEGORY, canRoleCreateSupportingStaff, supportingStaffCategoryLabel } from "@/lib/supportingStaff/roleCategory";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
@@ -62,9 +62,14 @@ export async function GET(request: Request) {
     // Faculty view.
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid, { activeOnly: !deptFilter });
+      // A department's supporting staff belong to that department only: the ambient list is its own + true
+      // sub-departments, never the branches a sub-department merely MANAGES (shared first year). An explicit
+      // `department` (e.g. the Timetable Incharge picker for one course-year) may still name a managed branch.
       const ownedNames = ownOnly
         ? scope.ownDepartmentNames
-        : [...scope.ownDepartmentNames, ...scope.childDepartmentNames, ...scope.managedDepartmentNames];
+        : deptFilter
+          ? [...scope.ownDepartmentNames, ...scope.childDepartmentNames, ...scope.managedDepartmentNames]
+          : facultyManageableDepartmentNames(scope);
       if (deptFilter) {
         if (!ownedNames.includes(deptFilter)) {
           return NextResponse.json({ error: "That department isn't yours to manage" }, { status: 403 });

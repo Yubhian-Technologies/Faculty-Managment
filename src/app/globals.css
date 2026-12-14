@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* The app has no dark theme: `dark:` styles apply only under a .dark class, never from the computer's dark setting. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --background: #ffffff;
   --foreground: #0f172a;

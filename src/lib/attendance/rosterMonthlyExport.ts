@@ -6,6 +6,8 @@ import { istMonthBounds } from "./istTime";
 import { isLateCheckIn } from "./lateStatus";
 import { unitLabelForHeadRole, COLLEGE_STAFF_UNIT_HEAD_ROLES, type UnitHeadRole } from "./collegeStaffUnits";
 import { getWorkingDayWeightsForRole } from "./workingDays";
+import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
+import { seatsCol } from "@/lib/roles/seats";
 import type { AttendanceRecord, MonthlySummaryRow, UserRole } from "@/types";
 
 export interface ExportRosterMember {
@@ -50,27 +52,52 @@ export async function resolveDepartmentRoster(
   if (names.length === 0) return [];
 
   const collegeRef = db.collection("colleges").doc(collegeId);
-  // A dual/multi-department HOD's primary `department` may not be in `names`
-  // even though one of their `departments` array entries is (see
-  // src/lib/departments/scope.ts) - query both fields and merge by uid so
-  // such an HOD still shows up in every one of their departments' rosters.
-  const [facultySnap, hodByPrimarySnap, hodByAdditionalSnap] = await Promise.all([
+  const nameSet = new Set(names);
+  const [facultySnap, allHodDocs, hodSeatsSnap] = await Promise.all([
     collegeRef.collection("users").where("role", "==", "PANEL_MEMBER").where("department", "in", names).get(),
-    collegeRef.collection("users").where("role", "==", "HOD").where("department", "in", names).get(),
-    collegeRef.collection("users").where("role", "==", "HOD").where("departments", "array-contains-any", names).get(),
+    findUsersByRoles(db, collegeId, ["HOD"], { exact: true }),
+    seatsCol(db, collegeId).where("role", "==", "HOD").get(),
   ]);
+
+  const seatDeptNamesByUid = new Map<string, string[]>();
+  for (const d of hodSeatsSnap.docs) {
+    const s = d.data() as { isActive?: boolean; holderUid?: string | null; departmentName?: string };
+    if (s.isActive === false || !s.holderUid || !s.departmentName) continue;
+    const list = seatDeptNamesByUid.get(s.holderUid) ?? [];
+    if (!list.includes(s.departmentName)) list.push(s.departmentName);
+    seatDeptNamesByUid.set(s.holderUid, list);
+  }
+
+  const seenHodUids = new Set(allHodDocs.map((d) => d.id));
+  const missingSeatHolders = await Promise.all(
+    Array.from(seatDeptNamesByUid.keys())
+      .filter((uid) => !seenHodUids.has(uid))
+      .map((uid) => collegeRef.collection("users").doc(uid).get())
+  );
+  const combinedHodDocs = [
+    ...allHodDocs,
+    ...missingSeatHolders.filter((d) => d.exists && (d.data() as { isActive?: boolean } | undefined)?.isActive !== false),
+  ];
+
+  const matchingHodDocs = combinedHodDocs.filter((d) => {
+    const u = d.data() as { department?: string; departments?: string[] };
+    const seatDepts = seatDeptNamesByUid.get(d.id) ?? [];
+    const userDepts = u.departments && u.departments.length > 0 ? u.departments : [u.department ?? ""];
+    return [...seatDepts, ...userDepts].some((n) => nameSet.has(n.trim()));
+  });
+  const matchingHodUids = new Set(matchingHodDocs.map((d) => d.id));
 
   const roster: ExportRosterMember[] = [];
   for (const d of facultySnap.docs) {
+    if (matchingHodUids.has(d.id)) continue;
     const u = d.data() as { name?: string; department?: string };
     roster.push({ uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "PANEL_MEMBER" });
   }
-  const seenHodUids = new Set<string>();
-  for (const d of [...hodByPrimarySnap.docs, ...hodByAdditionalSnap.docs]) {
-    if (seenHodUids.has(d.id)) continue;
-    seenHodUids.add(d.id);
-    const u = d.data() as { name?: string; department?: string };
-    roster.push({ uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "HOD" });
+  for (const d of matchingHodDocs) {
+    const u = d.data() as { name?: string; department?: string; departments?: string[] };
+    const seatDepts = seatDeptNamesByUid.get(d.id) ?? [];
+    const matchedDept = [...seatDepts, ...(u.departments ?? []), u.department ?? ""].find((n) => nameSet.has(n.trim())) ?? u.department ?? "";
+    roster.push({ uid: d.id, name: u.name ?? "", department: matchedDept, role: "HOD" });
   }
   return roster;
 }
@@ -130,9 +157,9 @@ export async function resolveCollegeRoster(
     .get();
 
   return usersSnap.docs.map((d) => {
-    const u = d.data() as { name?: string; department?: string; role?: ExportRosterMember["role"] };
-    const role = u.role ?? "PANEL_MEMBER";
-    const department = u.department || ROLE_LABELS[role];
+    const u = d.data() as { name?: string; department?: string; departments?: string[]; role?: ExportRosterMember["role"]; seatRoles?: string[] };
+    const role: ExportRosterMember["role"] = u.seatRoles?.includes("HOD") ? "HOD" : (u.role ?? "PANEL_MEMBER");
+    const department = (role === "HOD" ? u.departments?.[0] || u.department : u.department) || ROLE_LABELS[role];
     return { uid: d.id, name: u.name ?? "", department, role };
   });
 }

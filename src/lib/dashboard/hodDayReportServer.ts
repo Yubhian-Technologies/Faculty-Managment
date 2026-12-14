@@ -25,11 +25,14 @@ export interface DayAdjustment {
 export interface DayPermission { name: string; department: string; from: string; to: string; minutes: number; reason: string; status: string; statusLabel: string }
 
 /** Which adjustments / permissions belong to the report: the HOD's departments, or (null) the whole college. */
-async function scopeOf(db: Db, collegeId: string, who: DashScope): Promise<{ sectionDepts: Set<string> | null; facultyDepts: Set<string> | null }> {
-  if (who.kind === "college") return { sectionDepts: null, facultyDepts: null };
+async function scopeOf(db: Db, collegeId: string, who: DashScope): Promise<{ sectionDepts: Set<string> | null; facultyDepts: Set<string> | null; sectionIds: Set<string> | null }> {
+  if (who.kind === "college") return { sectionDepts: null, facultyDepts: null, sectionIds: null };
   const s = await scopedSections(db, collegeId, who);
-  return { sectionDepts: new Set(s.sections.map((x) => x.department)), facultyDepts: new Set(s.facultyDepts ?? []) };
+  // With a year picked, an adjustment belongs only if one of its periods is in that year's sections.
+  return { sectionDepts: new Set(s.sections.map((x) => x.department)), facultyDepts: new Set(s.facultyDepts ?? []), sectionIds: who.year ? new Set(s.sections.map((x) => x.id)) : null };
 }
+
+const inSections = (a: ClassAdjustment, ids: Set<string> | null) => !ids || (a.legs ?? []).some((l) => ids.has(l.sectionId));
 
 async function adjustmentsBetween(db: Db, collegeId: string, from: string, to: string, sectionDepts: Set<string> | null): Promise<(ClassAdjustment & { id: string })[]> {
   const q = db.collection("colleges").doc(collegeId).collection("classAdjustments");
@@ -53,6 +56,7 @@ export async function loadDayReport(db: Db, collegeId: string, who: DashScope, d
     permissionsBetween(db, collegeId, date, date, scope.facultyDepts),
   ]);
   const adjustments: DayAdjustment[] = adj
+    .filter((a) => inSections(a, scope.sectionIds))
     .map((a) => ({
       kind: a.kind, status: a.status, statusLabel: STATUS_LABEL[a.status] ?? a.status,
       arrangedBy: a.createdBy === "HOD" ? `${a.createdByName} (HOD)` : a.createdByName, reason: a.reason ?? "",
@@ -74,7 +78,7 @@ const historyCache = new Map<string, { at: number; value: Awaited<ReturnType<typ
 /** History over from..to (at most 31 days): per day, per faculty, per section. Cached 10 minutes per viewer + range
  *  (+ department for the whole-college report). */
 export async function loadDayHistory(db: Db, collegeId: string, who: DashScope, from: string, to: string, fresh = false, department = "") {
-  const key = `${collegeId}:${who.kind === "hod" ? who.uid : "college"}:${department}:${from}:${to}`;
+  const key = `${collegeId}:${who.kind === "hod" ? `${who.uid}:${who.year ?? ""}` : "college"}:${department}:${from}:${to}`;
   const hit = historyCache.get(key);
   if (!fresh && hit && Date.now() - hit.at < 10 * 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
   const value = await computeHistory(db, collegeId, who, from, to, fresh, department);
@@ -100,7 +104,7 @@ async function computeHistory(db: Db, collegeId: string, who: DashScope, from: s
     loadAttendanceDashboard(db, collegeId, who, { range: "custom", from, to }, fresh),
   ]);
   const inDept = (names: string[] | undefined) => !department || (names ?? []).includes(department);
-  const adjustments: AdjustmentRow[] = adj.filter((a) => inDept(a.departmentNames)).flatMap((a) => (a.legs ?? []).map((l) => ({ date: a.date, kind: a.kind, status: a.status, fromName: l.fromFacultyName, toName: l.toFacultyName })));
+  const adjustments: AdjustmentRow[] = adj.filter((a) => inDept(a.departmentNames) && inSections(a, scope.sectionIds)).flatMap((a) => (a.legs ?? []).map((l) => ({ date: a.date, kind: a.kind, status: a.status, fromName: l.fromFacultyName, toName: l.toFacultyName })));
   // Leave cover (a substitute taking a period of a colleague on leave) counts as given / taken too.
   for (const d of days) for (const l of d.onLeave) for (const c of l.covers) adjustments.push({ date: d.date, kind: "LEAVE", status: "APPROVED", fromName: l.name, toName: (c.held ? c.by : c.substitute) ?? "" });
   const permissions: PermissionRow[] = perms.filter((p) => !department || p.department === department).map((p) => ({ date: p.date, name: p.employeeName, status: p.status }));
