@@ -10,7 +10,6 @@ const LOGIN_IDS: [who: string, id: string][] = [
   ["Student", "Regd. No"],
   ["Technical Staff", "Mobile No or Employee ID"],
   ["Non-Technical Staff", "Mobile No"],
-  ["Office / Admin", "Email Address"],
 ];
 
 export function LoginIdGuide() {
