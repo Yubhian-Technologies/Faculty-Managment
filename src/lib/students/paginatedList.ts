@@ -1,3 +1,4 @@
+import { sharedCached } from "@/lib/cache/sharedCache";
 import type { StudentListItem, StudentRecord } from "@/types";
 import { matchesMentor, mentorOptionsOf } from "@/lib/students/mentorFilter";
 import { studentEntryType } from "@/lib/students/principalView";
@@ -207,8 +208,33 @@ function toListItem(d: Doc): StudentListItem {
 
 export async function fetchStudentsPage(
   studentsColl: FirebaseFirestore.CollectionReference,
-  params: StudentListQuery
+  params: StudentListQuery,
+  /** The Students page (Office / Principal): keep the matching ids for a short time (shared by every server instance)
+   *  so turning pages reads only that page's students, not the whole filtered roster again. */
+  cache?: { collegeId: string }
 ): Promise<{ students: StudentListItem[]; total: number; mentorOptions: ReturnType<typeof mentorOptionsOf> }> {
+  if (cache) {
+    // Same ids for every page of one filter: the roster is read once per filter per 30 s for the whole fleet. Each page
+    // then reads just its own students fresh, so a row never shows older data than the page you opened; only WHICH
+    // students match (and their order) can lag by the 30 s, or until a route that moves / adds / removes students expires it.
+    const { page, pageSize, ...filters } = params;
+    const list = await sharedCached(
+      `studentsList|${cache.collegeId}|${JSON.stringify(filters)}`, 30_000,
+      async () => {
+        const candidates = await resolveCandidates(studentsColl, params);
+        const otherwise = candidates.filter((d) => matchesRemaining(d.data(), { ...params, mentor: "" }));
+        const filtered = params.mentor ? otherwise.filter((d) => matchesMentor(d.data(), params.mentor)) : otherwise;
+        return { ids: filtered.map((d) => d.id), mentorOptions: mentorOptionsOf(otherwise.map((d) => d.data())) };
+      },
+      [`students:${cache.collegeId}`],
+      { localMs: 20_000 },
+    );
+    const start = (page - 1) * pageSize;
+    const pageIds = list.ids.slice(start, start + pageSize);
+    const snaps = pageIds.length ? await studentsColl.firestore.getAll(...pageIds.map((id) => studentsColl.doc(id))) : [];
+    return { students: snaps.filter((d) => d.exists).map((d) => toListItem(d as Doc)), total: list.ids.length, mentorOptions: list.mentorOptions };
+  }
+
   // Every request - filtered or not - reads its candidates and sorts them in
   // memory. The unfiltered "just browse" request used to be a Firestore
   // `orderBy("name")` page, which can't express Year-Section-Regd. No order (and

@@ -1,3 +1,4 @@
+import { sharedCached, sharedSet } from "@/lib/cache/sharedCache";
 import { bfSubjectRows, loadSectionBroughtForward, mergeBfTallies } from "@/lib/studentAttendance/broughtForward";
 import { compareRollNumbers } from "@/lib/students/listOrder";
 import type { Firestore } from "firebase-admin/firestore";
@@ -110,7 +111,8 @@ export async function loadDashToday(db: Db, collegeId: string, who: DashScope) {
   const key = await cacheKey(collegeId, who);
   const hit = todayCache.get(key);
   if (hit && Date.now() - hit.at < 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
-  const value = await computeDay(db, collegeId, who);
+  // Another server instance may have built it already (shared across instances; a no-op off Vercel).
+  const value = await sharedCached(`dash|today|${key}`, 60_000, () => computeDay(db, collegeId, who), [], { localMs: 0 });
   todayCache.set(key, { at: Date.now(), value });
   return value;
 }
@@ -125,7 +127,7 @@ export async function loadDashDay(db: Db, collegeId: string, who: DashScope, dat
   const key = `${await cacheKey(collegeId, who)}|${date}`;
   const hit = dayCache.get(key);
   if (!fresh && hit && Date.now() - hit.at < 10 * 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
-  const value = await computeDay(db, collegeId, who, date);
+  const value = await sharedCached(`dash|day|${key}`, 10 * 60_000, () => computeDay(db, collegeId, who, date), [], { localMs: 0 });
   dayCache.set(key, { at: Date.now(), value });
   if (dayCache.size > 300) dayCache.delete(dayCache.keys().next().value!);
   return value;
@@ -454,7 +456,11 @@ export async function loadDashSemester(db: Db, collegeId: string, who: DashScope
   const key = await cacheKey(collegeId, who);
   const hit = semesterCache.get(key);
   if (!fresh && hit && Date.now() - hit.at < TEN_MINUTES && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
-  const value = await computeSemester(db, collegeId, who);
+  // A refresh (fresh) recomputes and replaces the shared copy; otherwise another instance's copy is used.
+  const sharedKey = `dash|semester|${key}`;
+  const value = fresh
+    ? await computeSemester(db, collegeId, who).then((v) => { void sharedSet(sharedKey, v, TEN_MINUTES); return v; })
+    : await sharedCached(sharedKey, TEN_MINUTES, () => computeSemester(db, collegeId, who), [], { localMs: 0 });
   semesterCache.set(key, { at: Date.now(), value });
   return value;
 }

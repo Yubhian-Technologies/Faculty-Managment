@@ -1,3 +1,4 @@
+import { sharedCached, sharedSet } from "@/lib/cache/sharedCache";
 import { loadSectionBroughtForward, withBfTotals } from "@/lib/studentAttendance/broughtForward";
 import type { Firestore } from "firebase-admin/firestore";
 import { cacheKey, scopedSections, type DashScope, type ScopedSection } from "@/lib/dashboard/hodDashboardServer";
@@ -43,7 +44,11 @@ export async function loadAttendanceDashboard(db: Db, collegeId: string, who: Da
   const key = `${await cacheKey(collegeId, who)}|${JSON.stringify(p)}`;
   const hit = cache.get(key);
   if (!fresh && hit && Date.now() - hit.at < FIVE_MINUTES && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
-  const value = await compute(db, collegeId, who, p);
+  // Shared by every server instance (a no-op off Vercel); a refresh recomputes and replaces the shared copy.
+  const sharedKey = `attDash|${key}`;
+  const value = fresh
+    ? await compute(db, collegeId, who, p).then((v) => { void sharedSet(sharedKey, v, FIVE_MINUTES); return v; })
+    : await sharedCached(sharedKey, FIVE_MINUTES, () => compute(db, collegeId, who, p), [], { localMs: 0 });
   cache.set(key, { at: Date.now(), value });
   if (cache.size > 200) cache.delete(cache.keys().next().value!);
   return value;

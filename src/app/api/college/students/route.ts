@@ -187,7 +187,7 @@ export async function GET(request: Request) {
       const page = Math.max(1, Number(searchParams.get("page")) || 1);
       const pageSizeRaw = Number(searchParams.get("pageSize"));
       const pageSize = PAGE_SIZES.includes(pageSizeRaw) ? pageSizeRaw : 20;
-      const { students, total, mentorOptions } = await fetchStudentsPage(studentsColl, { page, pageSize, search, departments, coreDepartment, course, year, years, entry, studentType, status, rollFrom, rollTo, section, mentor });
+      const { students, total, mentorOptions } = await fetchStudentsPage(studentsColl, { page, pageSize, search, departments, coreDepartment, course, year, years, entry, studentType, status, rollFrom, rollTo, section, mentor }, { collegeId: session.collegeId });
       const rows = projectStudentsForRole(session.role, students);
       return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)), mentorOptions });
     }
