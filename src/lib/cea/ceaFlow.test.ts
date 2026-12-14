@@ -121,6 +121,10 @@ describe("CIE end to end", () => {
     expect(mineS.json.subjects[0].units.map((u: Json) => [u.unit, u.submitted, u.marks])).toEqual([[1, true, 8], [2, false, null], [3, true, 10]]);
     Object.assign(who, { uid: "u_st2" });
     expect((await call(studentApi(), "GET")).json.subjects[0].units[0]).toMatchObject({ absent: true, marks: 0 });
+    // 1st years only.
+    fake.seed(`${C}/students/st2`, { ...fake.read(`${C}/students/st2`), year: 2 });
+    expect((await call(studentApi(), "GET")).status).toBe(403);
+    fake.seed(`${C}/students/st2`, { ...fake.read(`${C}/students/st2`), year: 1 });
 
     // Another faculty member can't read the sheet; the Exam Cell sees every section and can open it.
     Object.assign(who, { uid: "fac2", role: "PANEL_MEMBER" });

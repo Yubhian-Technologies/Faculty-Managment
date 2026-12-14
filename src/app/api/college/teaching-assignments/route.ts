@@ -295,7 +295,7 @@ export async function GET(request: Request) {
             sectionName: origAssign?.sectionName ?? "",
             subjectId: orig?.subjectId ?? origAssign?.subjectId ?? "",
             subjectName: sub.subjectName || orig?.subjectName || "",
-            subjectCode: origAssign?.subjectCode ?? "",
+            subjectCode: (orig as { subjectCode?: string } | undefined)?.subjectCode ?? origAssign?.subjectCode ?? "",
             shortCode: origAssign?.shortCode ?? "",
             classroom: orig?.classroom ?? "",
             semester: orig?.semester ?? origAssign?.timetableSemester,
