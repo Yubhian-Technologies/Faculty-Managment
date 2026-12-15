@@ -129,4 +129,28 @@ describe("caretakers and ayahs", () => {
     const allLeaves = await listCaretakerLeaves(db, L, dcw);
     expect(allLeaves[0].status).toBe("ENDED");
   });
+
+  it("stores full profile details and optional initial floor/room assignment", async () => {
+    const c = await createCaretaker(db, L, wardenA, {
+      name: "Meena",
+      role: "AYAH",
+      mobile: "9876543212",
+      aadharNumber: "987654321098",
+      fatherName: "Subba Rao",
+      dateOfJoining: "2026-12-01",
+      address: "12 Main Road, Bhimavaram",
+      spouseGuardianName: "Ramesh",
+      spouseGuardianPhone: "9876543213",
+      blockId: blockAId,
+      assignment: { scope: "FLOORS", floors: [0, 1] },
+    }, 20);
+
+    expect(c.fatherName).toBe("Subba Rao");
+    expect(c.dateOfJoining).toBe("2026-12-01");
+    expect(c.address).toBe("12 Main Road, Bhimavaram");
+    expect(c.spouseGuardianName).toBe("Ramesh");
+    expect(c.spouseGuardianPhone).toBe("9876543213");
+    expect(c.assignment.scope).toBe("FLOORS");
+    expect(c.assignment.floors).toEqual([0, 1]);
+  });
 });

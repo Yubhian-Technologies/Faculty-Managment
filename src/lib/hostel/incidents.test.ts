@@ -153,4 +153,41 @@ describe("daily hostel incident reports", () => {
     const c2 = await listCollegeHostelIncidents(db, L, C2);
     expect(c2.map((r) => r.studentId)).toEqual(["s2"]);
   });
+
+  it("supports selecting multiple students per incident and updating them cleanly", async () => {
+    store.set(`colleges/${C1}/students/s3`, {
+      name: "Kiran", rollNumber: "24A002", department: "ECE", course: "B.Tech", year: 2, hosteller: true, gender: "Male", status: "REGULAR", uid: "u3",
+    });
+    await addRooms(db, L, blockBId, [{ floor: 0, roomNo: "G03", beds: 4, ac: false }], 1);
+    await allotStudent(db, L, admin, { collegeId: C1, studentId: "s3", roomId: `${blockAId}__101`, bedNo: 3 }, 3);
+
+    const multi = await createHostelIncident(db, L, dcw, {
+      collegeId: C1,
+      studentIds: ["s1", "s3"],
+      otherPersons: "Mr. Akhil (Day Scholar)",
+      date: "2026-12-15",
+      category: "Discipline",
+      whatHappened: "Group altercation after 10 PM",
+      actionTaken: "Apology letters collected from both students",
+      status: "OPEN",
+    }, 40);
+
+    expect(multi.studentIds).toEqual(["s1", "s3"]);
+    expect(multi.students?.map((s) => `${s.studentName}:${s.roomNo}:${s.bedNo}`)).toEqual(["Ravi:101:2", "Kiran:101:3"]);
+    expect(multi.blockIds).toEqual([blockAId]);
+    expect(multi.otherPersons).toBe("Mr. Akhil (Day Scholar)");
+
+    const byBlock = await listHostelIncidents(db, L, dcw, { blockId: blockAId });
+    expect(byBlock.some((r) => r.id === multi.id)).toBe(true);
+
+    const edited = await updateHostelIncident(db, L, dcw, multi.id, {
+      studentIds: ["s3"],
+      otherPersons: "",
+      status: "RESOLVED",
+    }, 50);
+    expect(edited.studentIds).toEqual(["s3"]);
+    expect(edited.studentName).toBe("Kiran");
+    expect(edited.otherPersons).toBe("");
+    expect(edited.status).toBe("RESOLVED");
+  });
 });

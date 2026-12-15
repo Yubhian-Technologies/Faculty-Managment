@@ -10,7 +10,7 @@ export function CollegeIncidentReportsView({
   studentHref,
 }: {
   blocks?: { id: string; name: string }[];
-  studentHref?: (r: HostelIncidentReport) => string;
+  studentHref?: (r: HostelIncidentReport, studentId?: string) => string;
 }) {
   const q = useQuery({
     queryKey: ["college", "hostel-incidents"],

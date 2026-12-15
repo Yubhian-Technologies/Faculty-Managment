@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Download, Loader2, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
 import { api } from "@/lib/theatre/client";
 import {
@@ -28,8 +29,19 @@ async function readSpreadsheet(file: File): Promise<{ headers: string[]; rows: {
   return { headers, rows };
 }
 
-export function RoomExcelImport({ blockId, onImported }: { blockId?: string; onImported: () => void }) {
-  const [open, setOpen] = useState(false);
+export function RoomExcelImport({
+  blockId,
+  blockName,
+  open,
+  onOpenChange,
+  onImported,
+}: {
+  blockId?: string;
+  blockName?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onImported: () => void;
+}) {
   const [fileName, setFileName] = useState("");
   const [rawRows, setRawRows] = useState<{ rowNumber: number; block: string; floor: string; roomNo: string; ac: string; beds: string }[]>([]);
   const [results, setResults] = useState<RoomImportCheckRow[] | null>(null);
@@ -38,6 +50,13 @@ export function RoomExcelImport({ blockId, onImported }: { blockId?: string; onI
 
   const readyCount = (results ?? []).filter((r) => r.status === "READY").length;
   const problemCount = (results ?? []).filter((r) => r.status === "PROBLEM").length;
+
+  function resetState() {
+    setResults(null);
+    setRawRows([]);
+    setFileName("");
+    setError("");
+  }
 
   function downloadTemplate() {
     downloadCSV(
@@ -99,9 +118,8 @@ export function RoomExcelImport({ blockId, onImported }: { blockId?: string; onI
         action: "apply", blockId, rows: rawRows,
       });
       toast({ title: `${res.added} room${res.added === 1 ? "" : "s"} imported.` });
-      setResults(null);
-      setRawRows([]);
-      setFileName("");
+      resetState();
+      onOpenChange(false);
       onImported();
     } catch (err) {
       toast({ title: err instanceof Error ? err.message : "Unable to import rooms.", variant: "destructive" });
@@ -111,18 +129,21 @@ export function RoomExcelImport({ blockId, onImported }: { blockId?: string; onI
   }
 
   return (
-    <div className="rounded-xl border bg-card p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="font-semibold">Import Rooms from Excel / CSV</p>
-          <p className="text-xs text-muted-foreground">Upload rooms across one or multiple blocks. Blank Block Code uses the selected block.</p>
-        </div>
-        <Button size="sm" variant="outline" onClick={() => setOpen((o) => !o)}>
-          {open ? "Hide" : "Import Excel / CSV"}
-        </Button>
-      </div>
-      {open && (
-        <div className="space-y-3 border-t pt-3">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) resetState();
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent className="w-[calc(100vw-2rem)] mx-0 rounded-2xl sm:w-full sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Import Rooms from Excel / CSV</DialogTitle>
+          <DialogDescription>
+            Upload rooms across one or multiple blocks. Blank Block Code uses {blockName ? `the selected block (${blockName})` : "the selected block"}.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" variant="outline" onClick={downloadTemplate}>
               <Download className="h-4 w-4 mr-1.5" />Template
@@ -170,13 +191,24 @@ export function RoomExcelImport({ blockId, onImported }: { blockId?: string; onI
             </div>
           )}
         </div>
-      )}
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-export function AllotmentExcelImport({ collegeId, onImported }: { collegeId?: string; onImported: () => void }) {
-  const [open, setOpen] = useState(false);
+export function AllotmentExcelImport({
+  collegeId,
+  collegeName,
+  open,
+  onOpenChange,
+  onImported,
+}: {
+  collegeId?: string;
+  collegeName?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onImported: () => void;
+}) {
   const [fileName, setFileName] = useState("");
   const [rawRows, setRawRows] = useState<{ rowNumber: number; college: string; regdNo: string; block: string; roomNo: string; bedNo: string }[]>([]);
   const [results, setResults] = useState<AllotmentImportCheckRow[] | null>(null);
@@ -185,6 +217,13 @@ export function AllotmentExcelImport({ collegeId, onImported }: { collegeId?: st
 
   const readyCount = (results ?? []).filter((r) => r.status === "READY").length;
   const problemCount = (results ?? []).filter((r) => r.status === "PROBLEM").length;
+
+  function resetState() {
+    setResults(null);
+    setRawRows([]);
+    setFileName("");
+    setError("");
+  }
 
   function downloadTemplate() {
     downloadCSV(
@@ -248,7 +287,12 @@ export function AllotmentExcelImport({ collegeId, onImported }: { collegeId?: st
         title: `${res.allotted} student${res.allotted === 1 ? "" : "s"} allotted.`,
         ...(res.failed > 0 ? { description: `${res.failed} row(s) could not be allotted.`, variant: "destructive" as const } : {}),
       });
-      setResults(res.results);
+      if (res.failed === 0) {
+        resetState();
+        onOpenChange(false);
+      } else {
+        setResults(res.results);
+      }
       onImported();
     } catch (err) {
       toast({ title: err instanceof Error ? err.message : "Unable to allot students.", variant: "destructive" });
@@ -258,18 +302,21 @@ export function AllotmentExcelImport({ collegeId, onImported }: { collegeId?: st
   }
 
   return (
-    <div className="rounded-xl border bg-card p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="font-semibold">Bulk Allot Rooms from Excel / CSV</p>
-          <p className="text-xs text-muted-foreground">Upload student bed assignments. Blank College uses the college selected above.</p>
-        </div>
-        <Button size="sm" variant="outline" onClick={() => setOpen((o) => !o)}>
-          {open ? "Hide" : "Bulk Allot (Excel / CSV)"}
-        </Button>
-      </div>
-      {open && (
-        <div className="space-y-3 border-t pt-3">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) resetState();
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent className="w-[calc(100vw-2rem)] mx-0 rounded-2xl sm:w-full sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Bulk Allot Rooms from Excel / CSV</DialogTitle>
+          <DialogDescription>
+            Upload student bed assignments. Blank College uses {collegeName ? `the selected college (${collegeName})` : "the selected college"}.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" variant="outline" onClick={downloadTemplate}>
               <Download className="h-4 w-4 mr-1.5" />Template
@@ -315,7 +362,7 @@ export function AllotmentExcelImport({ collegeId, onImported }: { collegeId?: st
             </div>
           )}
         </div>
-      )}
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

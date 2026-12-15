@@ -18,6 +18,8 @@ export async function POST(request: Request) {
       "LOCATION_DEPT_HEAD",
       "LOCATION_STAFF_ADMIN",
       "ADMINISTRATION",
+      "DEPUTY_CHIEF_WARDEN",
+      "WARDEN",
       "SUPER_ADMIN"
     );
 
