@@ -22,6 +22,7 @@ import { LeaveTypeRulesCard } from "@/components/leave/LeaveTypeRulesCard";
 import { AttendanceNotPostedSettingsCard } from "@/components/attendance/AttendanceNotPostedSettingsCard";
 import { AttendanceTimingsCard } from "@/components/attendance/AttendanceTimingsCard";
 import { AttendancePostingCard } from "@/components/attendance/AttendancePostingCard";
+import { CounsellingPeriodsSwitchCard } from "@/components/counselling/CounsellingPeriodsSwitchCard";
 import { VisitorPassSettingsCard } from "@/components/visitorPasses/SettingsCards";
 import { WhatsappMessagesCard } from "@/components/whatsapp/WhatsappMessagesCard";
 import { TimetableSignatureSettingsCard } from "@/components/timetable/TimetableSignatureSettingsCard";
@@ -420,6 +421,7 @@ export default function PrincipalSettingsPage() {
       <FinancialYearSettingsCard />
       <AttendanceTimingsCard />
       <AttendancePostingCard />
+      <CounsellingPeriodsSwitchCard />
       <AttendanceNotPostedSettingsCard />
       <WhatsappMessagesCard />
       <VisitorPassSettingsCard />
