@@ -55,7 +55,7 @@ const hostDoc = () => h.db.get(`${C}/studentAttendance/${HOST_SID}`) as Record<s
 
 function seed(extra: Record<string, unknown> = {}, counts = true) {
   h.db = new FakeFirestore({
-    [`${C}/teachingAssignments/${CRT_ID}`]: { facultyId: "st1", facultyName: "Lab Asst", markerUid: "u9", markerType: "STAFF", crt: true, hostAssignmentId: "a1", countsForSubject: counts, sectionId: "sec1", subjectId: "__crt__", subjectName: "CRT", subjectCode: "CRT", subjectType: "NON_TEACHING", timetableSemester: 1 },
+    [`${C}/teachingAssignments/${CRT_ID}`]: { facultyId: "st1", facultyName: "Lab Asst", markerUid: "u9", markerType: "STAFF", crt: true, hostAssignmentId: "a1", countsForSubject: counts, sectionId: "sec1", subjectId: "crt-overlay", subjectName: "CRT", subjectCode: "CRT", subjectType: "NON_TEACHING", timetableSemester: 1 },
     [`${C}/teachingAssignments/a1`]: { facultyId: "f1", facultyName: "Dr Rao", sectionId: "sec1", subjectId: "maths", subjectName: "Maths", subjectCode: "M1", subjectType: "THEORY", timetableSemester: 1 },
     [`${C}/teachingAssignments/a2`]: { facultyId: "f1", facultyName: "Dr Rao", sectionId: "sec1", subjectId: "maths", subjectName: "Maths", subjectCode: "M1", timetableSemester: 1 },
     [`${C}/facultyMembers/f1`]: { userUid: "uRao", legalName: "Dr Rao" },
