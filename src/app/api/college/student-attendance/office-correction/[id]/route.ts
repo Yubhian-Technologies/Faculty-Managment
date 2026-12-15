@@ -15,6 +15,7 @@ import { istDateFromParts } from "@/lib/attendance/istTime";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { mergeMarkUpdates } from "@/lib/studentAttendance/onDuty";
 import { applyTallyDeltaInTx } from "@/lib/studentAttendance/dayTally";
+import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 import type { StudentAttendanceEntry, StudentAttendanceMark, StudentAttendanceSession } from "@/types";
 
 const VALID_MARKS: StudentAttendanceMark[] = ["PRESENT", "ABSENT"];
@@ -193,6 +194,8 @@ export async function PATCH(
     if ("error" in result) {
       return NextResponse.json({ error: result.error.message }, { status: result.error.status });
     }
+    // The correction counts (the tally is moved in the same commit): the Students overview keeps the days before today.
+    expireAttendanceHistory(session.collegeId, [result.fresh.date]);
     return NextResponse.json({ session: { ...result.fresh, ...result.update, id } });
   } catch (err) {
     const badBody = badBodyResponse(err);

@@ -29,6 +29,7 @@ import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYear
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { CRT_COLLECTION } from "@/lib/crt/mirror";
 import { findLabClash, labClashMessage, sharedSessionMessage } from "@/lib/studentAttendance/labClash";
+import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 import type { FacultyMember, Section, StudentAttendanceEntry, StudentAttendanceSession, TeachingAssignment } from "@/types";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -315,7 +316,9 @@ export async function POST(request: Request) {
     // read + merge + write of the studentAttendance doc is atomic.
     let resultSession: StudentAttendanceSession & { id: string };
     let resultStatus: number | undefined;
+    let countedChange = false;
     await db.runTransaction(async (tx) => {
+      countedChange = false; // a retried transaction starts clean
       const existingSnap = await tx.get(ref);
       if (existingSnap.exists) {
         const existing = existingSnap.data() as StudentAttendanceSession;
@@ -327,6 +330,7 @@ export async function POST(request: Request) {
             const presentNow = presentCountOf(lifted);
             tx.update(ref, { entries: lifted, presentCount: presentNow, updatedAt: now });
             if (!crt) applyTallyDeltaInTx(tx, db, session.collegeId, existing, { ...existing, entries: lifted });
+            countedChange = !crt;
             resultSession = { ...existing, id, entries: lifted, presentCount: presentNow } as StudentAttendanceSession & { id: string };
             resultStatus = 200;
             return;
@@ -450,6 +454,9 @@ export async function POST(request: Request) {
       resultSession = { id, ...attendanceSession } as unknown as StudentAttendanceSession & { id: string };
       resultStatus = 201;
     });
+
+    // A submitted period of an earlier day was corrected: the Students overview keeps the days before today.
+    if (countedChange) expireAttendanceHistory(session.collegeId, [date]);
 
     // Warn-only (not enforced): another assignment already has a session for this very class and
     // period, so both would count as held. Logged so the data can be checked before enforcing.

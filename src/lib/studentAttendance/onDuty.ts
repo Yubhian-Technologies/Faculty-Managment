@@ -1,7 +1,15 @@
 import { FieldValue } from "firebase-admin/firestore";
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { applyTallyDeltaInTx } from "./dayTally";
+import { expireAttendanceHistory } from "./overviewHistory";
 import type { StudentAttendanceEntry, StudentAttendanceSession } from "@/types";
+
+// Expires the Students overview's cached history (overviewHistory.ts) once per date, right after a transaction that
+// changed a counted mark commits - per commit, so a later failure in the same call cannot leave earlier commits unexpired.
+function dateExpirer(collegeId: string): (date: string) => void {
+  const done = new Set<string>();
+  return (date) => { if (done.has(date)) return; done.add(date); expireAttendanceHistory(collegeId, [date]); };
+}
 
 // "On duty" coverage: students who are officially away for given periods of a
 // given day. This module is deliberately ignorant of WHY - a permission, a
@@ -189,6 +197,7 @@ export async function applyOnDutyToExistingSessions(
   cover: { dates: readonly string[]; periods: OnDutyPeriods; students: readonly SessionTarget[] }
 ): Promise<number> {
   let changed = 0;
+  const expireOnce = dateExpirer(collegeId);
   const bySection = new Map<string, SessionTarget>();
   for (const s of cover.students) bySection.set(`${s.section}|${s.year}`, s);
   for (const date of cover.dates) {
@@ -196,7 +205,7 @@ export async function applyOnDutyToExistingSessions(
     if (!day) continue;
     for (const target of bySection.values()) {
       for (const doc of await sessionsFor(db, collegeId, date, target)) {
-        changed += await db.runTransaction(async (tx) => {
+        const n = await db.runTransaction(async (tx) => {
           const snap = await tx.get(doc.ref);
           if (!snap.exists) return 0;
           const s = snap.data() as StudentAttendanceSession;
@@ -207,6 +216,8 @@ export async function applyOnDutyToExistingSessions(
           applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
           return diff;
         });
+        changed += n;
+        if (n > 0) expireOnce(date);
       }
     }
   }
@@ -246,6 +257,7 @@ export async function healStaleGatePassLocks<T extends StudentAttendanceSession 
   if (suspects.length === 0) return [...sessions];
   const day = await loadOnDutyDay(db, collegeId, date);
   const healed = new Map<string, T>();
+  const expireOnce = dateExpirer(collegeId);
   for (const s of suspects) {
     if (!liftStaleGatePassLocks(s.entries, day, s.periodNumber, s.status === "SUBMITTED")) continue;
     const ref = db.collection("colleges").doc(collegeId).collection("studentAttendance").doc(s.id);
@@ -259,7 +271,7 @@ export async function healStaleGatePassLocks<T extends StudentAttendanceSession 
       applyTallyDeltaInTx(tx, db, collegeId, cur, { ...cur, entries });
       return { ...cur, entries, presentCount: presentCountOf(entries) };
     });
-    if (fixed) healed.set(s.id, { ...s, ...fixed, id: s.id } as T);
+    if (fixed) { healed.set(s.id, { ...s, ...fixed, id: s.id } as T); expireOnce(date); }
   }
   return sessions.map((s) => healed.get(s.id) ?? s);
 }
@@ -275,10 +287,11 @@ export async function releaseGatePassFromSessions(
 ): Promise<number> {
   const day = await loadOnDutyDay(db, collegeId, freed.passDate);
   let changed = 0;
+  const expireOnce = dateExpirer(collegeId);
   for (const doc of await sessionsFor(db, collegeId, freed.passDate, freed)) {
     const first = doc.data() as StudentAttendanceSession;
     if (!freed.periods.includes(first.periodNumber ?? -1)) continue;
-    changed += await db.runTransaction(async (tx) => {
+    const n = await db.runTransaction(async (tx) => {
       const snap = await tx.get(doc.ref);
       if (!snap.exists) return 0;
       const s = snap.data() as StudentAttendanceSession;
@@ -288,6 +301,8 @@ export async function releaseGatePassFromSessions(
       applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
       return 1;
     });
+    changed += n;
+    if (n > 0) expireOnce(freed.passDate);
   }
   return changed;
 }
@@ -300,6 +315,7 @@ export async function releaseOnDutyFromSessions(
   db: Firestore, collegeId: string, cover: { dates: readonly string[]; students: readonly SessionTarget[] }
 ): Promise<number> {
   let changed = 0;
+  const expireOnce = dateExpirer(collegeId);
   const bySection = new Map<string, SessionTarget>();
   for (const s of cover.students) bySection.set(`${s.section}|${s.year}`, s);
   for (const date of cover.dates) {
@@ -307,7 +323,7 @@ export async function releaseOnDutyFromSessions(
     for (const target of bySection.values()) {
       const ids = new Set(target.studentIds);
       for (const doc of await sessionsFor(db, collegeId, date, target)) {
-        changed += await db.runTransaction(async (tx) => {
+        const n = await db.runTransaction(async (tx) => {
           const snap = await tx.get(doc.ref);
           if (!snap.exists) return 0;
           const s = snap.data() as StudentAttendanceSession;
@@ -326,6 +342,8 @@ export async function releaseOnDutyFromSessions(
           applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
           return diff;
         });
+        changed += n;
+        if (n > 0) expireOnce(date);
       }
     }
   }
