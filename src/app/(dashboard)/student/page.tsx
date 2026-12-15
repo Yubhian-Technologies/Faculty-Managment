@@ -1,7 +1,8 @@
 "use client";
 
 import { dmy } from "@/lib/utils";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import {
   CalendarDays,
@@ -72,34 +73,49 @@ const RESOURCE_MODULES = [
 export default function StudentDashboardPage() {
   const user = useAuthStore((s) => s.user);
   const { hiddenModules, hiddenItems } = useNavVisibility();
-  const [data, setData] = useState<TodayResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const uid = user?.uid ?? "";
   // On a holiday the notice above says so; today's classes aren't shown.
   const holiday = useTodayHoliday()?.holiday === true;
 
   const isHidden = (href: string) => !!user?.role && isPathHidden(href, user.role, hiddenModules, hiddenItems);
 
   // A Class Representative (picked by the class in-charge) also gets their class's view; it moves with the place.
-  const [isCr, setIsCr] = useState(false);
-  useEffect(() => {
-    fetch("/api/college/class-representative/overview?part=me")
-      .then((r) => (r.ok ? r.json() : { isClassRepresentative: false }))
-      .then((d: { isClassRepresentative?: boolean }) => setIsCr(d.isClassRepresentative === true))
-      .catch(() => setIsCr(false));
-  }, []);
+  // Read through the shared query client (2 min fresh) so going back to the dashboard does not ask the server again.
+  const crQuery = useQuery({
+    queryKey: ["student-home", "cr", uid],
+    enabled: !!uid,
+    staleTime: 5 * 60_000,
+    retry: 0,
+    queryFn: async () => {
+      try {
+        const r = await fetch("/api/college/class-representative/overview?part=me");
+        const d = (r.ok ? await r.json() : {}) as { isClassRepresentative?: boolean };
+        return d.isClassRepresentative === true;
+      } catch {
+        return false;
+      }
+    },
+  });
+  const isCr = crQuery.data === true;
   const visibleAcademicModules = [
     ...ACADEMIC_MODULES,
     ...(isCr ? [{ label: "Class Representative", description: "Your class: attendance, adjustments, permissions", href: "/student/class-representative", icon: Users, color: "bg-rose-50 text-rose-600" }] : []),
   ].filter((m) => !isHidden(m.href));
   const visibleResourceModules = RESOURCE_MODULES.filter((m) => !isHidden(m.href));
 
+  // Today's timetable only (no attendance marks), so a few minutes old is fine; the query client keeps it between visits.
+  const todayQuery = useQuery({
+    queryKey: ["student-home", "today", uid],
+    enabled: !!uid,
+    staleTime: 5 * 60_000,
+    retry: 0,
+    queryFn: async () => (await fetch("/api/college/student/me/today")).json() as Promise<TodayResponse>,
+  });
+  const data = todayQuery.data ?? null;
+  const isLoading = todayQuery.isPending;
   useEffect(() => {
-    fetch("/api/college/student/me/today")
-      .then((r) => r.json() as Promise<TodayResponse>)
-      .then(setData)
-      .catch(() => toast({ variant: "destructive", title: "Unable to load dashboard" }))
-      .finally(() => setIsLoading(false));
-  }, []);
+    if (todayQuery.isError) toast({ variant: "destructive", title: "Unable to load dashboard" });
+  }, [todayQuery.isError]);
 
   const student = data?.student;
   const periods = data?.periods ?? [];

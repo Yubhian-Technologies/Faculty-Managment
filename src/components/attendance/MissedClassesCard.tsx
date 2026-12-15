@@ -29,6 +29,8 @@ export function MissedClassesCard() {
   const [open, setOpen] = useState<MissedClassGroup<Missed> | null>(null);
   const q = useQuery({
     queryKey: ["late-mark-missed"],
+    // Missed classes change only when a period closes, and marking one refetches below, so 5 minutes is enough.
+    staleTime: 5 * 60_000,
     queryFn: async () => {
       const r = await fetch("/api/college/student-attendance/late-mark", { cache: "no-store" });
       const d = (await r.json().catch(() => ({}))) as { days?: number; periods?: Missed[]; error?: string };
