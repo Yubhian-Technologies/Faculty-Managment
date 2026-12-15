@@ -44,7 +44,10 @@ function standing(r: RegisterRow): string {
   return r.inSectionUntil ? `In section until ${dmy(r.inSectionUntil)}` : "In section (Class-Work End not set)";
 }
 
-export function DetainedRegister() {
+export function DetainedRegister({ showTotal = false }: {
+  /** A one-line total above the cards, like the Graduated tab's, for when the register is a Students tab. */
+  showTotal?: boolean;
+} = {}) {
   const qc = useQueryClient();
   const { collegeInfo } = useCollegeInfo();
   const q = useQuery({ queryKey: ["lifecycle-register"], queryFn: getRegister });
@@ -184,6 +187,13 @@ export function DetainedRegister() {
 
   return (
     <div className="space-y-4">
+      {showTotal && (
+        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <UserMinus className="h-4 w-4" />
+          <span><strong className="text-foreground">{q.isLoading ? "-" : counts.TO_PLACE + counts.REPEATING + counts.DISCONTINUED}</strong> detained &amp; discontinued total</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {TABS.map((t) => (
           <button key={t.key} type="button" onClick={() => switchTab(t.key)}

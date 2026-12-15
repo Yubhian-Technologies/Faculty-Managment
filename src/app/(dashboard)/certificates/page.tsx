@@ -40,7 +40,7 @@ function Workspace() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Certificates" description="Approve students' certificate requests, issue certificates and maintain the register."
+      <PageHeader title="Certificates" description="Certificate desk: approve students' requests, issue certificates (e.g., bonafide, transfer, conduct), and maintain a register of all certificates issued."
         actions={canStart ? <BatchStart onStarted={() => setVersion((v) => v + 1)} /> : undefined} />
       <SegmentedTabs options={options} value={tab} onChange={(k) => router.replace(`/certificates?tab=${k}`)} />
       {tab === "approvals" && <Inbox key={version} />}

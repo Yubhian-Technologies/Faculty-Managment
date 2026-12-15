@@ -208,7 +208,7 @@ function toListItem(d: Doc): StudentListItem {
 export async function fetchStudentsPage(
   studentsColl: FirebaseFirestore.CollectionReference,
   params: StudentListQuery
-): Promise<{ students: StudentListItem[]; total: number; mentorOptions: ReturnType<typeof mentorOptionsOf> }> {
+): Promise<{ students: StudentListItem[]; total: number; orderedIds: string[]; mentorOptions: ReturnType<typeof mentorOptionsOf> }> {
   // Every request - filtered or not - reads its candidates and sorts them in
   // memory. The unfiltered "just browse" request used to be a Firestore
   // `orderBy("name")` page, which can't express Year-Section-Regd. No order (and
@@ -219,7 +219,21 @@ export async function fetchStudentsPage(
   const otherwise = candidates.filter((d) => matchesRemaining(d.data(), { ...params, mentor: "" }));
   const filtered = params.mentor ? otherwise.filter((d) => matchesMentor(d.data(), params.mentor)) : otherwise;
   const start = (params.page - 1) * params.pageSize;
-  return { students: filtered.slice(start, start + params.pageSize).map(toListItem), total: filtered.length, mentorOptions: mentorOptionsOf(otherwise.map((d) => d.data())) };
+  return { students: filtered.slice(start, start + params.pageSize).map(toListItem), total: filtered.length, orderedIds: filtered.map((d) => d.id), mentorOptions: mentorOptionsOf(otherwise.map((d) => d.data())) };
+}
+
+/**
+ * The students among `ids`, in the order asked - one document read per id. For the later pages of a list whose
+ * ids the browser already holds (fetchStudentsPage's orderedIds), so turning a page doesn't re-read the roster.
+ * An id that no longer exists is left out.
+ */
+export async function fetchStudentsByIds(
+  studentsColl: FirebaseFirestore.CollectionReference,
+  ids: string[]
+): Promise<StudentListItem[]> {
+  if (ids.length === 0) return [];
+  const snaps = await studentsColl.firestore.getAll(...ids.map((id) => studentsColl.doc(id)));
+  return snaps.filter((d) => d.exists).map((d) => toListItem(d as Doc));
 }
 
 /**
@@ -231,7 +245,7 @@ export async function fetchStudentsPage(
  */
 export async function fetchMatchingStudentIds(
   studentsColl: FirebaseFirestore.CollectionReference,
-  params: Pick<StudentListQuery, "departments" | "year" | "years" | "course" | "search" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section" | "mentor">
+  params: Pick<StudentListQuery, "departments" | "year" | "years" | "course" | "search" | "entry" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section" | "mentor">
 ): Promise<string[]> {
   const candidates = await resolveCandidates(studentsColl, params);
   return candidates.filter((d) => matchesRemaining(d.data(), params)).map((d) => d.id);
