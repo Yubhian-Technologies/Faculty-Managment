@@ -19,7 +19,7 @@ import type { FacultyMember } from "@/types";
 // tab; here the HOD / Timetable Incharge gives each BATCH its faculty. That creates a normal assignment in every section
 // the batch's students sit in (so the timetable, attendance, marks and reports treat it like any subject), plus ONE
 // teaching-load record for the faculty listing all those sections together.
-const EXITED = new Set(["RESIGNED", "RETIRED"]);
+const EXITED = new Set(["RESIGNED", "RETIRED", "INACTIVE"]);
 const col = (db: FirebaseFirestore.Firestore, collegeId: string, name: string) => db.collection("colleges").doc(collegeId).collection(name);
 
 type AssignmentDoc = { facultyId?: string; facultyName?: string; electiveBatch?: string; sectionId?: string; timetableSemester?: number; semester?: number };
@@ -96,7 +96,7 @@ export async function POST(request: Request) {
     if (!facultySnap.exists) return NextResponse.json({ error: "Faculty not found. They may have been removed." }, { status: 404 });
     const faculty = { ...(facultySnap.data() as FacultyMember), id: facultySnap.id } as FacultyMember & { status?: string; officeOnly?: unknown };
     const facultyName = facultyDisplayName(faculty);
-    if (EXITED.has(String(faculty.status ?? ""))) return NextResponse.json({ error: `${facultyName} has left the college.` }, { status: 409 });
+    if (EXITED.has(String(faculty.status ?? ""))) return NextResponse.json({ error: faculty.status === "INACTIVE" ? `${facultyName} is inactive.` : `${facultyName} has left the college.` }, { status: 409 });
     if (faculty.officeOnly) return NextResponse.json({ error: `${facultyName} is Office-Only Faculty and cannot be given classes.` }, { status: 409 });
 
     const roster = await batchRoster(db, session.collegeId, { groupId, subjectId, batch, academicYear: term.academicYear, semester: term.semester });

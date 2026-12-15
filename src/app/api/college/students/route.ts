@@ -18,7 +18,7 @@ import { isConfiguredSecondaryDepartmentOrChild, resolveDepartmentByNameOrCode }
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
 import { resolveDepartmentCourseScope, resolveCatalogId, freshmanLandingDepartmentNames, departmentClaimsYearItself, type DepartmentWithId } from "@/lib/college/academicStructure";
 import { resolveRollupDepartmentNames } from "@/lib/students/departmentRollup";
-import { fetchStudentsPage, fetchMatchingStudentIds, fetchStudentsForExport, fetchGraduatesPage, fetchGraduatesByIds } from "@/lib/students/paginatedList";
+import { fetchStudentsPage, fetchStudentsByIds, fetchMatchingStudentIds, fetchStudentsForExport, fetchGraduatesPage, fetchGraduatesByIds } from "@/lib/students/paginatedList";
 import { withSemesters } from "@/lib/students/semesterOfStudents";
 import { normalizeSectionFilter } from "@/lib/students/sectionFilter";
 import { fetchPanelStudentsPage } from "@/lib/students/panelPagedList";
@@ -108,6 +108,14 @@ export async function GET(request: Request) {
       return NextResponse.json(result.body, { status: result.status });
     }
 
+    // Another page of a list already loaded (`pageIds` = that page's ids, from the list's `orderedIds`): reads only
+    // those students instead of the whole roster again.
+    const pageIds = searchParams.get("pageIds");
+    if (pageIds !== null && UNSCOPED_ROLES.includes(session.role)) {
+      const rows = projectStudentsForRole(session.role, await fetchStudentsByIds(studentsColl, parseIdList(pageIds)));
+      return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows });
+    }
+
     // ── Server-side paginated listing (College Office / Principal-tier
     // Students page) ────────────────────────────────────────────────────────
     // Opted into only when `page`, `idsOnly`, or `export` is present, so
@@ -180,16 +188,16 @@ export async function GET(request: Request) {
       }
 
       if (searchParams.get("idsOnly") === "1") {
-        const ids = await fetchMatchingStudentIds(studentsColl, { departments, coreDepartment, course, year, years, search, studentType, status, rollFrom, rollTo, section, mentor });
+        const ids = await fetchMatchingStudentIds(studentsColl, { departments, coreDepartment, course, year, years, search, entry, studentType, status, rollFrom, rollTo, section, mentor });
         return NextResponse.json({ ids, total: ids.length });
       }
 
       const page = Math.max(1, Number(searchParams.get("page")) || 1);
       const pageSizeRaw = Number(searchParams.get("pageSize"));
       const pageSize = PAGE_SIZES.includes(pageSizeRaw) ? pageSizeRaw : 20;
-      const { students, total, mentorOptions } = await fetchStudentsPage(studentsColl, { page, pageSize, search, departments, coreDepartment, course, year, years, entry, studentType, status, rollFrom, rollTo, section, mentor }, { collegeId: session.collegeId });
+      const { students, total, orderedIds, mentorOptions } = await fetchStudentsPage(studentsColl, { page, pageSize, search, departments, coreDepartment, course, year, years, entry, studentType, status, rollFrom, rollTo, section, mentor }, { collegeId: session.collegeId });
       const rows = projectStudentsForRole(session.role, students);
-      return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)), mentorOptions });
+      return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)), mentorOptions, ...(searchParams.get("withIds") === "1" ? { orderedIds } : {}) });
     }
 
     const withCommonFilters = (q: QueryLike): QueryLike => {

@@ -10,15 +10,16 @@ describe("filterFacultyTimetableSlots", () => {
     { id: "substitute_slot4", subjectName: "Gate" },
   ];
 
-  it("keeps subjects marked Not in teaching load and NON_TEACHING while excluding CRT overlays and substitutions by default", () => {
-    expect(filterFacultyTimetableSlots(slots).map((s) => s.id)).toEqual(["slot1", "slot2", "slot3"]);
+  it("keeps subjects marked Not in teaching load, NON_TEACHING and CRT periods while excluding substitutions by default", () => {
+    expect(filterFacultyTimetableSlots(slots).map((s) => s.id)).toEqual(["slot1", "slot2", "slot3", "crt_1"]);
   });
 
-  it("keeps substitution slots when includeSubstitutes is true, still excluding CRT overlays", () => {
+  it("keeps substitution slots when includeSubstitutes is true", () => {
     expect(filterFacultyTimetableSlots(slots, { includeSubstitutes: true }).map((s) => s.id)).toEqual([
       "slot1",
       "slot2",
       "slot3",
+      "crt_1",
       "substitute_slot4",
     ]);
   });

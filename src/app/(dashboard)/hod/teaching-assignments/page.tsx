@@ -106,6 +106,8 @@ export default function TeachingAssignmentsPage() {
   // lists apart - see gapRows/availableSubjectsForAssign below, which mirror
   // TeachingAssignmentsEditor.tsx's per-section department narrowing.
   const [semesterAssignmentsCache, setSemesterAssignmentsCache] = useState<Record<string, SubjectSemesterAssignment[]>>({});
+  // The subjects assigned to ONE semester of a course-year (key = course ids + year + semester).
+  const [semesterSubjectsCache, setSemesterSubjectsCache] = useState<Record<string, Subject[]>>({});
   // Mirrors semesterFilteredKeys (the ref below that dedupes the actual
   // fetch) as render-visible state - a ref mutation alone doesn't trigger a
   // re-render, so without this the "Unstaffed Subjects"/"Assign Faculty"
@@ -285,14 +287,43 @@ export default function TeachingAssignmentsPage() {
   // lands after a year was already picked, the id set grows and this key changes
   // rather than leaving the earlier, incomplete result cached forever.
   const key = `${activeCourseIds.join("|")}_${year}`;
-  const semesterAssignments = useMemo(() => semesterAssignmentsCache[key] ?? [], [semesterAssignmentsCache, key]);
+  const timings = useMemo(() => timingsCache[key] ?? [], [timingsCache, key]);
+  // Union across every course-doc id in the group, sorted - a shared
+  // programme's docs are all expected to agree on this, but union rather
+  // than "first doc wins" costs nothing and can't leave a real semester
+  // hidden if they ever briefly disagree mid-edit.
+  const semesterOptions = useMemo(() => {
+    const nums = new Set<number>();
+    for (const t of timings) for (const s of t.semesters ?? []) nums.add(s.semester);
+    return Array.from(nums).sort((a, b) => a - b);
+  }, [timings]);
+  // The semester every filter/action below actually uses - the explicit pick
+  // when it's still one of the current options, otherwise the smallest
+  // configured one, otherwise null (no semester concept for this course-year
+  // - every filter that reads this treats null as "everything matches", so
+  // the page behaves exactly as it did before semesters existed).
+const effectiveSemester = semesterOptions.length === 0
+     ? null
+     : selectedSemester != null && semesterOptions.includes(selectedSemester)
+       ? selectedSemester
+       : (defaultPrepareSemester(timings, semesterOptions) ?? semesterOptions[0]);
+
+  // The semester-filtered caches are keyed WITH the semester. They used to share one key per course-year, so going
+  // Sem 3 -> Sem 4 -> Sem 3 left Sem 4's subjects and assignments on screen (Sem 3 had already loaded once, so its
+  // load was skipped) and subjects of the other semester were listed as unassigned.
+  const semesterKey = `${key}_sem${effectiveSemester ?? ""}`;
+  const semesterAssignments = useMemo(
+    () => (effectiveSemester != null ? semesterAssignmentsCache[semesterKey] : undefined) ?? [],
+    [semesterAssignmentsCache, semesterKey, effectiveSemester]
+  );
   // The fetched subject list, plus any subject that is assigned for this semester
   // but missing from it (no courseId, so the course/catalog fetch never returns
   // it - e.g. CSBS's own subjects), rebuilt from the assignment's own snapshot.
   // Derived here rather than written into the cache because two loaders write
   // that cache and whichever lands last used to win, dropping these.
   const subjects = useMemo(() => {
-    const base = subjectsCache[key] ?? [];
+    // This semester's own list once it has landed; until then the interim unfiltered one.
+    const base = (effectiveSemester != null ? semesterSubjectsCache[semesterKey] : undefined) ?? subjectsCache[key] ?? [];
     const have = new Set(base.map((s) => s.id));
     const extra: Subject[] = [];
     for (const a of semesterAssignments) {
@@ -317,27 +348,7 @@ export default function TeachingAssignmentsPage() {
     // Sorted by name so a rebuilt subject sits beside its same-named siblings
     // instead of landing at the very bottom of every list built from this.
     return extra.length > 0 ? [...base, ...extra].sort((x, y) => x.name.localeCompare(y.name)) : base;
-  }, [subjectsCache, semesterAssignments, key]);
-  const timings = useMemo(() => timingsCache[key] ?? [], [timingsCache, key]);
-  // Union across every course-doc id in the group, sorted - a shared
-  // programme's docs are all expected to agree on this, but union rather
-  // than "first doc wins" costs nothing and can't leave a real semester
-  // hidden if they ever briefly disagree mid-edit.
-  const semesterOptions = useMemo(() => {
-    const nums = new Set<number>();
-    for (const t of timings) for (const s of t.semesters ?? []) nums.add(s.semester);
-    return Array.from(nums).sort((a, b) => a - b);
-  }, [timings]);
-  // The semester every filter/action below actually uses - the explicit pick
-  // when it's still one of the current options, otherwise the smallest
-  // configured one, otherwise null (no semester concept for this course-year
-  // - every filter that reads this treats null as "everything matches", so
-  // the page behaves exactly as it did before semesters existed).
-const effectiveSemester = semesterOptions.length === 0
-     ? null
-     : selectedSemester != null && semesterOptions.includes(selectedSemester)
-       ? selectedSemester
-       : (defaultPrepareSemester(timings, semesterOptions) ?? semesterOptions[0]);
+  }, [subjectsCache, semesterSubjectsCache, semesterAssignments, semesterKey, effectiveSemester, key]);
 
   // Whether `subjects` above can be trusted as this course-year's FINAL
   // list rather than the interim unfiltered one ensureCourseYearData seeds
@@ -504,8 +515,8 @@ const effectiveSemester = semesterOptions.length === 0
           updatedAt: a.updatedAt,
         } as Subject);
       }
-      setSubjectsCache((c) => ({ ...c, [key]: filtered }));
-      setSemesterAssignmentsCache((c) => ({ ...c, [key]: flatAssignments }));
+      setSemesterSubjectsCache((c) => ({ ...c, [filterKey]: filtered }));
+      setSemesterAssignmentsCache((c) => ({ ...c, [filterKey]: flatAssignments }));
       setSemesterFilterReadyKeys((prev) => {
         const next = new Set(prev);
         next.add(filterKey);
@@ -710,8 +721,10 @@ const effectiveSemester = semesterOptions.length === 0
     if (effectiveSemester == null) return true;
     // An Open / Professional Elective is taken by students of every section (the elective group decides who), so it is
     // never tied to the section's department: it is listed and assignable for any section of the year.
+    // Only one assigned to this course-year-semester though: before, any elective of the course (another year, another
+    // semester, never assigned here) passed for every section and was listed as unassigned.
     const picked = subjects.find((s) => s.id === subjectId);
-    if (picked && electiveKindOf(picked.category) !== null) return true;
+    if (picked && electiveKindOf(picked.category) !== null) return semesterAssignments.some((a) => a.subjectId === subjectId);
     const { deptIds, deptNames } = subjectDepartmentSets(subjectId);
     // EXACT match only - deliberately no fallback to "this subject's own
     // department manages the section's branch" (subjectCoversSection's

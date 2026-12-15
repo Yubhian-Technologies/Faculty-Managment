@@ -214,7 +214,7 @@ export async function fetchStudentsPage(
   /** The Students page (Office / Principal): keep the matching ids for a short time (shared by every server instance)
    *  so turning pages reads only that page's students, not the whole filtered roster again. */
   cache?: { collegeId: string }
-): Promise<{ students: StudentListItem[]; total: number; mentorOptions: ReturnType<typeof mentorOptionsOf> }> {
+): Promise<{ students: StudentListItem[]; total: number; orderedIds: string[]; mentorOptions: ReturnType<typeof mentorOptionsOf> }> {
   if (cache) {
     // The candidate roster depends on ONE filter only (candidateScope), so it is kept per college + that filter for 30 s for
     // the whole fleet - NOT per search term: typing a name used to read the whole roster again for every new term. Search,
@@ -243,7 +243,7 @@ export async function fetchStudentsPage(
     const start = (params.page - 1) * params.pageSize;
     const pageIds = ids.slice(start, start + params.pageSize);
     const snaps = pageIds.length ? await studentsColl.firestore.getAll(...pageIds.map((id) => studentsColl.doc(id))) : [];
-    return { students: snaps.filter((d) => d.exists).map((d) => toListItem(d as Doc)), total: ids.length, mentorOptions: mentorOptionsOf(otherwise.map((c) => c.data)) };
+    return { students: snaps.filter((d) => d.exists).map((d) => toListItem(d as Doc)), total: ids.length, orderedIds: ids, mentorOptions: mentorOptionsOf(otherwise.map((c) => c.data)) };
   }
 
   // Every request - filtered or not - reads its candidates and sorts them in
@@ -256,7 +256,21 @@ export async function fetchStudentsPage(
   const otherwise = candidates.filter((d) => matchesRemaining(d.data(), { ...params, mentor: "" }));
   const filtered = params.mentor ? otherwise.filter((d) => matchesMentor(d.data(), params.mentor)) : otherwise;
   const start = (params.page - 1) * params.pageSize;
-  return { students: filtered.slice(start, start + params.pageSize).map(toListItem), total: filtered.length, mentorOptions: mentorOptionsOf(otherwise.map((d) => d.data())) };
+  return { students: filtered.slice(start, start + params.pageSize).map(toListItem), total: filtered.length, orderedIds: filtered.map((d) => d.id), mentorOptions: mentorOptionsOf(otherwise.map((d) => d.data())) };
+}
+
+/**
+ * The students among `ids`, in the order asked - one document read per id. For the later pages of a list whose
+ * ids the browser already holds (fetchStudentsPage's orderedIds), so turning a page doesn't re-read the roster.
+ * An id that no longer exists is left out.
+ */
+export async function fetchStudentsByIds(
+  studentsColl: FirebaseFirestore.CollectionReference,
+  ids: string[]
+): Promise<StudentListItem[]> {
+  if (ids.length === 0) return [];
+  const snaps = await studentsColl.firestore.getAll(...ids.map((id) => studentsColl.doc(id)));
+  return snaps.filter((d) => d.exists).map((d) => toListItem(d as Doc));
 }
 
 /**
@@ -268,7 +282,7 @@ export async function fetchStudentsPage(
  */
 export async function fetchMatchingStudentIds(
   studentsColl: FirebaseFirestore.CollectionReference,
-  params: Pick<StudentListQuery, "departments" | "year" | "years" | "course" | "search" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section" | "mentor">
+  params: Pick<StudentListQuery, "departments" | "year" | "years" | "course" | "search" | "entry" | "studentType" | "status" | "rollFrom" | "rollTo" | "coreDepartment" | "section" | "mentor">
 ): Promise<string[]> {
   const candidates = await resolveCandidates(studentsColl, params);
   return candidates.filter((d) => matchesRemaining(d.data(), params)).map((d) => d.id);

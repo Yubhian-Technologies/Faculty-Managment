@@ -14,7 +14,7 @@ import { formatDMY, currentWeekDates } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { renderHtmlToPdf, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
-import { fetchUpcomingSheetHtmls } from "@/lib/timetable/upcomingSheets";
+import { fetchUpcomingSheetHtmls, semesterSheetKeys } from "@/lib/timetable/upcomingSheets";
 import { IncludeUpcomingDialog } from "@/components/timetable/IncludeUpcomingDialog";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { buildFacultyTimetablePdfHtml } from "@/lib/timetable/facultyTimetablePdf";
@@ -191,11 +191,21 @@ export default function HODTeachingPage() {
     });
   }
 
+  // The periods the current sheet prints (same filters as buildSheetHtml).
+  function currentSheetSlots() {
+    return timetableSlots
+      .filter((s) => !s.id.startsWith("substitute_"))
+      .filter((s) => typeFilter === "ALL" || s.subjectType === typeFilter);
+  }
+
   async function downloadPdf(includeUpcoming: boolean) {
     setIsExportingPdf(true);
     try {
+      const hasCurrentSheet = periods.length > 0 && filteredSlots.length > 0;
       const upcoming = includeUpcoming
         ? await fetchUpcomingSheetHtmls({
+            // A semester this sheet already shows (its class work starts this week) is not printed again as "upcoming".
+            skipSemesters: semesterSheetKeys(hasCurrentSheet ? currentSheetSlots() : []),
             name: nameFor("individualTimetable", { uid: user?.uid }, user?.name ?? ""),
             department: user?.department,
             courses,
@@ -203,7 +213,7 @@ export default function HODTeachingPage() {
             college,
           })
         : [];
-      const htmls = [...(periods.length > 0 && filteredSlots.length > 0 ? [buildSheetHtml()] : []), ...upcoming];
+      const htmls = [...(hasCurrentSheet ? [buildSheetHtml()] : []), ...upcoming];
       if (htmls.length === 0) {
         toast({ title: "Nothing to download", description: "No classes are running this week and no upcoming semester is placed yet." });
         return;
