@@ -21,6 +21,7 @@ import { OpenElectiveGroupsCard, type ElectiveGroup } from "@/components/academi
 import { electiveKindOf, type ElectiveCategory } from "@/lib/openElectives/groupRules";
 import { ASSIGN_MAX_CODES } from "@/lib/subjects/limits";
 import type { AssignByCodeResult, AssignCodeResult } from "@/lib/subjects/services/SubjectAssignService";
+import { semLabel } from "@/lib/academic/format";
 
 type CourseOption = { id: string; name: string; catalogId?: string; departmentId?: string; isActive?: boolean; durationYears?: number };
 type SlotRow = { id: string; subjectId: string; subjectCode: string; subjectName: string; serialNumber?: number; category?: string; credits?: number; lectureHours?: number; tutorialHours?: number; practicalHours?: number; departmentId: string; semester: number; secondaryDepartmentNames?: string[]; isNonTeachingLoad?: boolean };
@@ -376,7 +377,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
               <Label className="text-xs">Semester</Label>
               <select className={SELECT_CLASS} value={semesterValue} disabled={!yearValue} onChange={(e) => setSemester(e.target.value)}>
                 <option value="">{yearValue ? "Select semester" : "Pick a year first"}</option>
-                {semesterOptions.map((s) => <option key={s} value={s}>{semesterLabel(plan, s)} (Sem {s})</option>)}
+                {semesterOptions.map((s) => <option key={s} value={s}>{semesterLabel(plan, s)}</option>)}
               </select>
             </div>
           </div>

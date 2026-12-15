@@ -11,6 +11,7 @@ import { daysLeft, deadlineLabel } from "@/lib/midBank/deadline";
 import { ordinalYearLabel } from "@/lib/college/courseYears";
 import { deadlineProgress, type DeadlineProgress, type ProgressGroup } from "@/lib/midBank/progress";
 import type { MidBankDeadline } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // Mid Question Bank overview - every question bank deadline with how far its
 // banks are (subjects, sections covered, HOD approvals); each opens the
@@ -100,7 +101,7 @@ export function QuestionBankOverview({ base, examCell }: { base: string; examCel
                   className="group rounded-2xl border bg-card p-5 shadow-sm transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{ordinalYearLabel(r.year)} · Semester {r.semester}</p>
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{ordinalYearLabel(r.year)} · Semester {semLabel(r.semester, r.year)}</p>
                       <p className="mt-0.5 truncate text-lg font-semibold">{r.courseName} <span className="text-primary">· Mid {r.midNumber}</span></p>
                     </div>
                     <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold",

@@ -1,7 +1,9 @@
 import { defaultPeriodTimings } from "./buildGrid";
 import { buildFacultyTimetablePdfHtml, romanYear } from "./facultyTimetablePdf";
+import { filterFacultyTimetableSlots } from "./facultyTimetableSlots";
 import { formatDMY } from "@/lib/utils";
 import type { Course, CourseYearTiming, DayOfWeek, Department, TeachingAssignment, TimetableSlot } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // The "include upcoming timetable" part of a faculty timetable download: one print-ready sheet per course-year
 // semester whose class work has not started yet (`GET teaching-assignments?upcoming=1`, each slot stamped
@@ -40,7 +42,7 @@ export interface UpcomingSheetData {
 export async function fetchUpcomingSheetData(o: UpcomingSheetOptions): Promise<UpcomingSheetData[]> {
   const who = o.facultyId ? `facultyId=${encodeURIComponent(o.facultyId)}` : "myAssignments=true";
   const data = await getJson<{ assignments?: (TeachingAssignment & { id: string })[]; timetableSlots?: Slot[] }>(`/api/college/teaching-assignments?${who}&upcoming=1`);
-  const slots = (data.timetableSlots ?? []).filter((s) => !s.id.startsWith("substitute_") && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad);
+  const slots = filterFacultyTimetableSlots(data.timetableSlots ?? []);
   if (slots.length === 0) return [];
 
   const courseIds = Array.from(new Set(slots.map((s) => s.courseId).filter(Boolean))).slice(0, 30);
@@ -90,7 +92,7 @@ export async function fetchUpcomingSheetData(o: UpcomingSheetOptions): Promise<U
           departments: o.departments,
           formatDMY,
           college: o.college,
-          title: `Time Table : ${romanYear(g.year)} Year Semester ${g.semester} (Upcoming) - classes start ${formatDMY(start)}`,
+          title: `Time Table : ${romanYear(g.year)} Year Semester ${semLabel(g.semester, g.year)} (Upcoming) - classes start ${formatDMY(start)}`,
         },
       };
     });

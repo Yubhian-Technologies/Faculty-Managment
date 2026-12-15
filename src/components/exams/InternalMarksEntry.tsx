@@ -16,6 +16,7 @@ import { toast } from "@/hooks/useToast";
 import type { ExamConfiguration, InternalExamMarksBatch, TeachingAssignment } from "@/types";
 import { paperTotal, scaleToComponent, type QuestionSheet } from "@/lib/exams/questionMarks";
 import type { MidEntryState } from "@/lib/exams/midMarksEntry";
+import { semLabel } from "@/lib/academic/format";
 
 interface Option {
   value: string;
@@ -32,7 +33,7 @@ function sectionKeyOf(a: TeachingAssignment): string {
 
 function sectionLabelOf(a: TeachingAssignment): string {
   if (a.sectionId) return `${a.sectionName ?? "Section"} — Year ${a.year ?? "?"}`;
-  const term = [a.academicYear, a.semester ? `Sem ${a.semester}` : ""].filter(Boolean).join(" · ");
+  const term = [a.academicYear, a.semester ? `Sem ${semLabel(a.semester, a.year)}` : ""].filter(Boolean).join(" · ");
   return `${a.section?.trim() || "Section"}${term ? ` — ${term}` : ""}`;
 }
 

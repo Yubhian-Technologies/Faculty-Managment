@@ -13,6 +13,7 @@ import { toast } from "@/hooks/useToast";
 import { MENTORING_NOTE_MAX_LENGTH } from "@/types/mentoring";
 import { MenteeRecord } from "./record/MenteeRecord";
 import { getJson } from "./record/recordApi";
+import { semLabel } from "@/lib/academic/format";
 
 // One mentee's progress for their mentor / HOD: the mentoring record (which also carries the whole student profile), attendance,
 // semester results, internal marks, and the mentor's own notes. Each tab loads
@@ -209,7 +210,7 @@ function ResultsTab({ api }: { api: string }) {
         <Card key={sem.semester}>
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex flex-wrap items-center justify-between gap-2">
-              <span>Semester {sem.semester}{sem.year ? ` · Year ${sem.year}` : ""}{sem.academicYear ? ` · ${sem.academicYear}` : ""}</span>
+              <span>Semester {semLabel(sem.semester, sem.year)}{sem.year ? ` · Year ${sem.year}` : ""}{sem.academicYear ? ` · ${sem.academicYear}` : ""}</span>
               <span className="text-sm font-normal text-muted-foreground">
                 SGPA <strong className="text-foreground">{fmt(sem.sgpa, sem.sgpaWithheld)}</strong> · CGPA <strong className="text-foreground">{fmt(sem.cgpa, sem.cgpaWithheld)}</strong>
               </span>
@@ -300,7 +301,7 @@ function MidMarksCard({ mids }: { mids: NonNullable<InternalData["mids"]> }) {
   const rows = new Map<string, { key: string; code: string; name: string; label: string; faculty: string; by: Record<number, (typeof mids)[number]> }>();
   for (const m of mids) {
     const key = `${m.year ?? ""}|${m.semester ?? ""}|${m.subjectCode || m.subjectName}`;
-    const r = rows.get(key) ?? { key, code: m.subjectCode, name: m.subjectName, label: [m.year ? `Year ${m.year}` : "", m.semester ? `Semester ${m.semester}` : ""].filter(Boolean).join(" · "), faculty: m.facultyName, by: {} };
+    const r = rows.get(key) ?? { key, code: m.subjectCode, name: m.subjectName, label: [m.year ? `Year ${m.year}` : "", m.semester ? `Semester ${semLabel(m.semester, m.year)}` : ""].filter(Boolean).join(" · "), faculty: m.facultyName, by: {} };
     r.by[m.midNumber] = m;
     rows.set(key, r);
   }

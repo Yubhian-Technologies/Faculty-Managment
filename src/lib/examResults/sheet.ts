@@ -3,6 +3,7 @@
 
 import { matchHeaders, normalizeHeader } from "@/lib/utils/csv";
 import type { ExamResultType } from "@/types/examResults";
+import { semLabel } from "@/lib/academic/format";
 
 export const RESULT_COLUMNS = [
   { key: "rollNumber", label: "Regd. No", required: true, aliases: ["Roll No", "Roll Number", "Roll.No", "Regd No", "Reg No", "Regno", "Registration No", "Hall Ticket No", "HT No", "HTNO"] },
@@ -207,7 +208,7 @@ export function batchTitle(m: ResultBatchMeta): string {
     m.regulation || null,
     m.batch || m.academicYear,
     `Year ${m.year}`,
-    `Semester ${m.semester}`,
+    `Semester ${semLabel(m.semester, m.year)}`,
     m.examType === "SUPPLEMENTARY" ? "Supplementary"
       : m.examType === "REVALUATION" ? `Revaluation of ${m.revaluationOf === "SUPPLEMENTARY" ? "Supplementary" : "Regular"}`
       : "Regular",

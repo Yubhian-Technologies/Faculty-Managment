@@ -3,6 +3,7 @@ import { toRoman } from "@/lib/academic/format";
 import { logoSrc } from "@/lib/pdf/logo";
 import type { CertificateSignature, CertificateTemplate } from "@/types";
 import type { StudentResultsView } from "@/lib/examResults/studentResults";
+import { semLabel } from "@/lib/academic/format";
 
 // Builds a certificate as one print-ready A4 HTML page - pure, shared by the issuer's preview and the issued copy
 // (the frozen page kept in Storage, turned into a PDF in the browser like the other documents of the app).
@@ -88,7 +89,7 @@ function marksHtml(kind: CertificateTemplate["marksKind"], marks: StudentResults
     <table class="grid"><thead><tr><th>#</th><th>Code</th><th>Subject</th><th>Credits</th><th>Grade</th><th>Result</th></tr></thead><tbody>
     ${s.subjects.map((sub, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(sub.subjectCode)}</td><td class="l">${escapeHtml(sub.subjectName)}</td><td>${sub.credits}</td><td>${escapeHtml(sub.grade)}</td><td>${sub.isPass ? "Pass" : "Fail"}</td></tr>`).join("")}
     </tbody></table>
-    <p class="sgpa">Semester ${s.semester} (Year ${toRoman(s.year)}) - Credits: ${s.credits} &nbsp; SGPA: <b>${s.sgpaWithheld ? "Withheld" : fmt(s.sgpa)}</b></p>`;
+    <p class="sgpa">Semester ${semLabel(s.semester, s.year)} (Year ${toRoman(s.year)}) - Credits: ${s.credits} &nbsp; SGPA: <b>${s.sgpaWithheld ? "Withheld" : fmt(s.sgpa)}</b></p>`;
   if (kind === "SEMESTER") {
     const s = marks.semesters.find((x) => x.semester === semester) ?? marks.semesters[marks.semesters.length - 1];
     return subjectTable(s);
@@ -99,7 +100,7 @@ function marksHtml(kind: CertificateTemplate["marksKind"], marks: StudentResults
       </tbody></table>
       <p class="sgpa">Credits earned: <b>${marks.creditsEarned}</b> &nbsp; CGPA: <b>${marks.cgpaWithheld ? "Withheld" : fmt(marks.cgpa)}</b></p>`;
   }
-  return `${marks.semesters.map((s) => `<h3>Semester ${s.semester}</h3>${subjectTable(s)}`).join("")}
+  return `${marks.semesters.map((s) => `<h3>Semester ${semLabel(s.semester, s.year)}</h3>${subjectTable(s)}`).join("")}
     <p class="sgpa">Credits earned: <b>${marks.creditsEarned}</b> &nbsp; CGPA: <b>${marks.cgpaWithheld ? "Withheld" : fmt(marks.cgpa)}</b></p>`;
 }
 

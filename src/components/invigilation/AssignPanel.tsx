@@ -15,6 +15,7 @@ import { dayLabel, timeLabel } from "@/lib/midTimetable/rules";
 import { AVAILABILITY_LABELS } from "@/lib/invigilation/eligibility";
 import { DUTY_CATEGORY_LABELS, ACTIVE_DUTY_STATUSES, type InvigilationDuty } from "@/types/invigilation";
 import { AVAILABILITY_TONE, STATUS_TONE, designationLabel, type CandidateRow, type Overview, type SlotRow } from "./model";
+import { semLabel } from "@/lib/academic/format";
 
 // Exam Cell > Invigilation > Assign: pick an exam session and one of its duties
 // (a room's invigilators, the relievers, the special squad) on the left; the
@@ -151,7 +152,7 @@ export function AssignPanel({ overview, onChanged, initialSlot }: { overview: Ov
               <p><span className="text-muted-foreground">When:</span> {sessionLabel(slot.session)}</p>
               <p><span className="text-muted-foreground">Duty:</span> {DUTY_CATEGORY_LABELS[slot.category]} · needs {slot.required}{slot.roomId ? ` (${slot.students} students)` : ""}</p>
               <p><span className="text-muted-foreground">Branches:</span> {slot.groups.join(", ") || "-"}</p>
-              {slot.courseYears.length > 0 && <p><span className="text-muted-foreground">Year / semester:</span> {[...new Set(slot.courseYears.map((c) => `Year ${c.year} · Sem ${c.semester}`))].join(", ")}</p>}
+              {slot.courseYears.length > 0 && <p><span className="text-muted-foreground">Year / semester:</span> {[...new Set(slot.courseYears.map((c) => `Year ${c.year} · Sem ${semLabel(c.semester, c.year)}`))].join(", ")}</p>}
               <div><span className="text-muted-foreground">Subjects:</span> {slot.subjects.length ? slot.subjects.map((s) => `${s.name} (${s.code})`).join(", ") : "-"}</div>
               <div className="space-y-1 pt-2">
                 <p className="text-xs font-medium text-muted-foreground">On this duty</p>

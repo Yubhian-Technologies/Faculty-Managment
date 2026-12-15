@@ -506,7 +506,7 @@ export default function LabBatchesPage() {
       )}
 
       {sectionId && sections.length > 0 && <SectionLabBatchModes key={`${sectionId}-${savedVersion}`} sectionId={sectionId} onSaved={() => setLabModesVersion((v) => v + 1)} />}
-      {sectionId && sections.length > 0 && <LabPeriodBatches key={`periods-${sectionId}-${savedVersion}-${labModesVersion}`} sectionId={sectionId} />}
+      {sectionId && sections.length > 0 && <LabPeriodBatches key={`periods-${sectionId}-${savedVersion}-${labModesVersion}`} sectionId={sectionId} year={selectedSection?.year} />}
 
       <ConfirmDialog
         open={deleteTarget !== null}

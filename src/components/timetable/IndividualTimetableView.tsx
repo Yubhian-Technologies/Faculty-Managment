@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { FlaskConical } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { facultySpans } from "@/lib/timetable/facultySpans";
 import { formatTime12h, SHORT_DAY_LABELS, type FacultyTimetablePdfOptions } from "@/lib/timetable/facultyTimetablePdf";
@@ -40,7 +41,7 @@ export function IndividualTimetableView(opts: FacultyTimetablePdfOptions) {
     semesterLabel,
     days,
     periods,
-    slots,
+    slots: slotsIn,
     assignmentById,
     periodTimeFor,
     breakAfter,
@@ -49,6 +50,18 @@ export function IndividualTimetableView(opts: FacultyTimetablePdfOptions) {
   } = opts;
 
   const [selected, setSelected] = useState<SelectedTile | null>(null);
+  // Permanent = the standing timetable (no leave substitutions, no covering periods); Daily = the week as it runs.
+  const [timetableType, setTimetableType] = useState<"permanent" | "daily">("permanent");
+  const slots = useMemo(() => {
+    if (timetableType === "daily") return slotsIn;
+    return slotsIn
+      .filter((s) => !String(s.id ?? "").startsWith("substitute_"))
+      .map((s) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { substituteFacultyId, substituteFacultyName, substituteForName, substituteDate, ...rest } = s as typeof s & Record<string, unknown>;
+        return rest as typeof s;
+      });
+  }, [slotsIn, timetableType]);
 
   const resolvedDept = useMemo(() => {
     if (departmentName) return departmentName;
@@ -147,13 +160,14 @@ export function IndividualTimetableView(opts: FacultyTimetablePdfOptions) {
                       <div className="flex flex-col items-center justify-center gap-1">
                         {cellSlots.map((slot, idx) => {
                           const assignment = assignmentById.get(slot.assignmentId);
-                          const subAcr = subjectAbbreviation(assignment?.subjectName || slot.subjectName, assignment?.shortCode);
+                          const extra = slot as { courseName?: string; sectionName?: string; department?: string; shortCode?: string };
+                          const subAcr = subjectAbbreviation(assignment?.subjectName || slot.subjectName, assignment?.shortCode || extra.shortCode);
                           const classCode =
                             facultyClassLabel({
-                              courseName: assignment?.courseName,
+                              courseName: assignment?.courseName || extra.courseName,
                               year: assignment?.year ?? slot.year,
-                              sectionName: assignment?.sectionName,
-                              departmentName: assignment?.department,
+                              sectionName: assignment?.sectionName || extra.sectionName,
+                              departmentName: assignment?.department || extra.department || slot.department,
                             }) || "—";
                           const t = periodTimeFor(slot.courseId, slot.year, period);
                           const lastT = span > 1 ? periodTimeFor(slot.courseId, slot.year, periods[pi + span - 1]) : undefined;
@@ -225,6 +239,12 @@ export function IndividualTimetableView(opts: FacultyTimetablePdfOptions) {
 
   return (
     <>
+      <div className="mb-3 flex flex-wrap items-center gap-2" role="tablist" aria-label="Timetable type">
+        {([["permanent", "Sem Timetable"], ["daily", "Daily Timetable"]] as const).map(([k, label]) => (
+          <Button key={k} role="tab" aria-selected={timetableType === k} size="sm" variant={timetableType === k ? "default" : "outline"} onClick={() => setTimetableType(k)} className="h-8 px-3 text-xs">{label}</Button>
+        ))}
+        <span className="text-xs text-muted-foreground">{timetableType === "permanent" ? "As built for the semester, without leave substitutions." : "The week as it runs, with substitutions."}</span>
+      </div>
       <div className="rounded-lg border bg-card shadow-sm overflow-hidden">
         {/* Letterhead (matches InstitutionalTimetableTable) */}
         <div className="border-b bg-muted/20 px-4 py-3">
@@ -340,7 +360,7 @@ export function IndividualTimetableView(opts: FacultyTimetablePdfOptions) {
             <div className="space-y-4 pt-2">
               <div className="p-3 rounded-lg border bg-muted/30 space-y-1">
                 <p className="text-xs font-mono text-primary font-bold">
-                  {subjectAbbreviation(selected.assignment?.subjectName || selected.slot.subjectName, selected.assignment?.shortCode) || "Subject"}
+                  {subjectAbbreviation(selected.assignment?.subjectName || selected.slot.subjectName, selected.assignment?.shortCode || (selected.slot as { shortCode?: string }).shortCode) || "Subject"}
                 </p>
                 <h3 className="font-bold text-base text-foreground leading-tight">
                   {selected.assignment?.subjectName || selected.slot.subjectName}
@@ -352,11 +372,11 @@ export function IndividualTimetableView(opts: FacultyTimetablePdfOptions) {
                   <span className="text-muted-foreground block text-[11px]">Class</span>
                   <span className="font-semibold text-foreground text-sm">
                     {facultyClassLabel({
-                      courseName: selected.assignment?.courseName,
+                      courseName: selected.assignment?.courseName || (selected.slot as { courseName?: string }).courseName,
                       year: selected.assignment?.year ?? selected.slot.year,
                       semester: selected.slot.semester ?? selected.assignment?.semester,
-                      sectionName: selected.assignment?.sectionName,
-                      departmentName: selected.assignment?.department,
+                      sectionName: selected.assignment?.sectionName || (selected.slot as { sectionName?: string }).sectionName,
+                      departmentName: selected.assignment?.department || selected.slot.department,
                     }) || "—"}
                   </span>
                 </div>

@@ -8,6 +8,7 @@ import { Kpi, Panel, Tag } from "@/components/dashboard/DashboardParts";
 import { RunStatusDetail } from "@/components/whatsapp/hod/RunStatusDetail";
 import { when, type Schedule } from "@/components/whatsapp/hod/AutomaticMessagesPanel";
 import { cn, dmy, formatDateTime } from "@/lib/utils";
+import { semLabel } from "@/lib/academic/format";
 
 // Principal / VP / College Admin > WhatsApp Notifications: every WhatsApp message to parents from the college, this
 // month and last (api/college/whatsapp/dashboard). Number cards, the automatic schedule (set by the College Admin),
@@ -130,7 +131,7 @@ export function CollegeWhatsappDashboard() {
                   <tr key={c.id}>
                     <td className="whitespace-nowrap px-2 py-2">{formatDateTime(new Date(c.at))}</td>
                     <td className="px-2 py-2">{c.byName}</td>
-                    <td className="px-2 py-2">MID-{c.midNumber} · {ROMAN[c.year] ?? c.year} Year, Semester {c.semester}<span className="block text-xs text-muted-foreground">{c.sections.join(", ")}</span></td>
+                    <td className="px-2 py-2">MID-{c.midNumber} · {ROMAN[c.year] ?? c.year} Year, Semester {semLabel(c.semester, c.year)}<span className="block text-xs text-muted-foreground">{c.sections.join(", ")}</span></td>
                     <td className="px-2 py-2 text-right tabular-nums">{c.counts.total ?? 0}</td>
                     <td className="px-2 py-2 text-right tabular-nums">{(c.counts.delivered ?? 0) + (c.counts.read ?? 0)}</td>
                     <td className={cn("px-2 py-2 text-right tabular-nums", (c.counts.failed ?? 0) > 0 && "text-destructive")}>{c.counts.failed ?? 0}</td>
