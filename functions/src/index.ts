@@ -154,7 +154,7 @@ export const semesterCloseSweep = onSchedule(
 
 // Counselling periods: brings every section's Counselling slots in line with the students' counsellors - see
 // src/app/api/cron/counselling-sync/route.ts. Daily at 02:00 IST; idempotent; does nothing for a college that
-// has not switched Counselling periods on (COUNSELLING_PERIOD_COLLEGES).
+// has not switched Counselling periods on (the College Admin's Counselling Periods setting or COUNSELLING_PERIOD_COLLEGES).
 export const counsellingSyncSweep = onSchedule(
   { schedule: "every day 02:00", timeZone: "Asia/Kolkata", secrets: [cronSecret], retryCount: 2 },
   async () => {
