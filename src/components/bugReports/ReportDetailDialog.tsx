@@ -67,6 +67,7 @@ export function ReportDetailDialog({ report, canManage, onClose, onChanged }: { 
               <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Description</dt><dd className="whitespace-pre-wrap break-words text-sm">{report.description}</dd></div>
               {fact("Reported By", report.reporterName)}
               {fact("Role", roleLabel(report.reporterRole))}
+              {fact(report.reporterIdLabel || "Regd. No / Employee ID", report.reporterIdNumber)}
               {fact("Login", report.reporterEmail)}
               {fact("College", report.collegeName)}
             </dl>

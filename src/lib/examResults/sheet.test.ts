@@ -113,7 +113,7 @@ describe("sub-department", () => {
   it("is optional, and goes into the title when picked", () => {
     expect(normalizeBatchMeta(good, ctx)).not.toHaveProperty("meta.subDepartment");
     const m = (normalizeBatchMeta({ ...good, subDepartment: "CSE - AI&ML", subDepartmentId: "d9" }, ctx) as { meta: ResultBatchMeta }).meta;
-    expect(batchTitle(m)).toBe("B.Tech · CSE · CSE - AI&ML · R23 · 2024-2028 · Year 2 · Semester 3 · Regular · Nov 2025");
+    expect(batchTitle(m)).toBe("B.Tech · CSE · CSE - AI&ML · R23 · 2024-2028 · Year 2 · Semester 2-1 · Regular · Nov 2025");
   });
   it("a sub-department sheet may pick the whole branch's exam, not another sub-department's", () => {
     const target: TargetExam = { status: "PUBLISHED", courseKey: "cat1", batch: "2024-2028", departmentId: "d1", year: 2, semester: 3, examType: "REGULAR", examHeld: "2025-11", academicYear: "2025-26" };
@@ -129,7 +129,7 @@ describe("labels", () => {
       courseKey: "cat1", courseName: "Bachelor of Technology", courseIds: ["c1"], department: "CSE", departmentId: "d1", regulation: "R23",
       batch: "2024-2028", year: 2, semester: 3, examType: "REVALUATION", revaluationOf: "SUPPLEMENTARY", examHeld: "2026-05", academicYear: "2025-26",
     };
-    expect(batchTitle(m)).toBe("Bachelor of Technology · CSE · R23 · 2024-2028 · Year 2 · Semester 3 · Revaluation of Supplementary · May 2026");
+    expect(batchTitle(m)).toBe("Bachelor of Technology · CSE · R23 · 2024-2028 · Year 2 · Semester 2-1 · Revaluation of Supplementary · May 2026");
     expect(examHeldLabel("2026-11")).toBe("Nov 2026");
     expect(examHeldLabel("bad")).toBe("");
   });

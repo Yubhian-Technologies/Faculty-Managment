@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
-import { withCurriculumSerial } from "@/lib/subjects/curriculumOrder";
+import { usableDocIds } from "@/lib/firestore/reservedIds";
+import { loadCatalogSubjects, subjectsWithSerials, type SubjectDoc } from "@/lib/timetable/catalogSubjects";
 import { stampTimetableAdminUpdate } from "@/lib/timetable/adminStamp";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -78,7 +79,7 @@ export async function GET(request: Request) {
     // specific history year it may not actually belong to.
     const isBrowsingPastYear = requestedAcademicYear !== currentAcademicYear;
 
-    const [snap, assignmentsSnap, subjectDocsForGroup, rulesSnap] = await Promise.all([
+    const [snap, assignmentsSnap, catalog, rulesSnap] = await Promise.all([
       collegeRef.collection("timetableSlots").where("sectionId", "==", sectionId).get(),
       // Only for the HOD's per-subject cell colour (on-screen display).
       collegeRef.collection("teachingAssignments").where("sectionId", "==", sectionId).select("cellColor").get(),
@@ -90,7 +91,10 @@ export async function GET(request: Request) {
       // department's courseId on the same catalog (subjectCourseIds above),
       // not just this section's own. Legacy subjects (which have year) are
       // also matched since they share one of these same courseIds.
-      getInChunks(subjectCourseIds, (chunk) => collegeRef.collection("subjects").where("courseId", "in", chunk)),
+      // The same for every user of the college and rarely changed, so it is kept for 5 minutes and shared by every server
+      // instance (lib/timetable/catalogSubjects.ts): about 530 subjects and 1,200 curriculum rows for a catalog entry, which
+      // used to be read again on every call. The subject and curriculum writers expire it.
+      loadCatalogSubjects(db, session.collegeId, subjectCourseIds),
       // The college's own working days, so a read-only grid lays out over the
       // days this college actually teaches instead of a hardcoded Mon-Sat.
       collegeRef.collection("settings").doc("timetableRules").get(),
@@ -99,7 +103,7 @@ export async function GET(request: Request) {
       ? { ...DEFAULT_TIMETABLE_RULES, ...(rulesSnap.data() as Partial<TimetableRules>) }
       : DEFAULT_TIMETABLE_RULES;
 
-    const subjectsById = new Map(subjectDocsForGroup.map((d) => [d.id, { id: d.id, ...(d.data() as object) }]));
+    const subjectsById = new Map<string, SubjectDoc>(catalog.subjects.map((d) => [d.id, d]));
 
     // A prior semester's or prior session's published slots stay in
     // Firestore as history (see publish/route.ts) but drop out of this
@@ -116,15 +120,18 @@ export async function GET(request: Request) {
     // belong to a feeder Course doc, not section.courseId. Backfill any missing subject IDs so
     // slotShortCode and subjectType can be resolved accurately on the client.
     const missingSubjectIds = Array.from(
-      new Set(filteredSlots.map((s) => s.subjectId).filter((id): id is string => Boolean(id) && !subjectsById.has(id)))
+      new Set(usableDocIds(filteredSlots.map((s) => s.subjectId)).filter((id) => !subjectsById.has(id)))
     );
+    const extraSubjects: SubjectDoc[] = [];
     if (missingSubjectIds.length > 0) {
       const extraSnaps = await Promise.all(
         chunkValues(missingSubjectIds).map((ids) => collegeRef.collection("subjects").where(FieldPath.documentId(), "in", ids).get())
       );
       for (const extraSnap of extraSnaps) {
         for (const d of extraSnap.docs) {
-          subjectsById.set(d.id, { id: d.id, ...(d.data() as object) });
+          const doc = { id: d.id, ...(d.data() as object) };
+          subjectsById.set(d.id, doc);
+          extraSubjects.push(doc);
         }
       }
     }
@@ -135,8 +142,6 @@ export async function GET(request: Request) {
       cellColor: colorByAssignment.get(s.assignmentId),
       subjectType: s.subjectId ? (subjectsById.get(s.subjectId) as { type?: SubjectType } | undefined)?.type : undefined
     }));
-
-    const subjectDocs = Array.from(subjectsById.values());
 
     // Overlay the displayed week's approved-leave substitutions, if any -
     // who's actually taking a period on a given day instead of the regular
@@ -156,7 +161,8 @@ export async function GET(request: Request) {
     });
 
     const sectionDepartment = (section as { department?: string }).department;
-    return NextResponse.json({ slots, subjects: await withCurriculumSerial(collegeRef, subjectDocs as { id: string }[], sectionDepartment), workingDays: rules.workingDays });
+    // The catalog's subjects, then the extra ones a slot names (filed under another course), each with its curriculum position.
+    return NextResponse.json({ slots, subjects: await subjectsWithSerials(db, session.collegeId, catalog, extraSubjects, sectionDepartment), workingDays: rules.workingDays });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

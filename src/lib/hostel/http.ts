@@ -50,6 +50,15 @@ export function hostelError(err: unknown, tag: string): NextResponse {
   }
   const auth = firebaseAuthErrorResponse(err);
   if (auth) return auth;
+  const code = err && typeof err === "object" && "code" in err ? (err as { code?: unknown }).code : undefined;
+  const msg = err instanceof Error ? err.message : "";
+  if (code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg)) {
+    console.error(`[${tag}]`, err);
+    return NextResponse.json(
+      { error: "Database quota exceeded for today. Try again after quota reset or use the local Firestore emulator." },
+      { status: 503 },
+    );
+  }
   console.error(`[${tag}]`, err);
   return NextResponse.json({ error: SERVER_ERROR_MESSAGE }, { status: 500 });
 }

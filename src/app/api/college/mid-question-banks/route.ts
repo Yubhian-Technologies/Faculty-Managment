@@ -215,7 +215,8 @@ async function hodModeItems(db: FirebaseFirestore.Firestore, collegeId: string, 
   for (const d of deadlines) {
     const assignments = await loadAssignments(db, collegeId, d.id);
     const mineAssigned = assignments.filter((a) => a.facultyIds.includes(me));
-    const rows = await bankTeachingFor(db, collegeId, d);
+    // The shared 10-minute copy, as the SELF-mode list uses (a read-only list; starting / saving / assigning read it fresh).
+    const rows = await bankTeachingForCached(db, collegeId, d);
     const teach = rows.filter((r) => r.facultyId === me);
     if (mineAssigned.length === 0 && teach.length === 0) continue;
     const banks = (await refs.banks.where("deadlineId", "==", d.id).get()).docs.map((b) => ({ id: b.id, ...(b.data() as Omit<MidQuestionBank, "id">) }));

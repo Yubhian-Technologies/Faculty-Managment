@@ -22,7 +22,7 @@ import {
 import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDialog";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { PhoneCheckInCard } from "@/components/attendance/PhoneCheckInCard";
-import { MyAttendancePermission } from "@/components/attendance/permissions/MyAttendancePermission";
+import { MyAttendancePermissionList, RequestPermissionButton, useMyAttendancePermissions } from "@/components/attendance/permissions/MyAttendancePermission";
 import { toast } from "@/hooks/useToast";
 import { formatDate, toDate } from "@/lib/utils";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
@@ -71,6 +71,7 @@ export default function HODAttendancePage() {
   const [dialogMode, setDialogMode] = useState<"check-in" | "check-out" | "register" | null>(null);
   const [earlyReason, setEarlyReason] = useState<string | undefined>(undefined);
   const [exporting, setExporting] = useState(false);
+  const myPermissions = useMyAttendancePermissions();
 
   const loadFaceRegistration = useCallback(async () => {
     try {
@@ -224,35 +225,41 @@ export default function HODAttendancePage() {
       )}
 
       {/* Month / Year selector */}
-      <div className="flex flex-wrap items-center gap-3">
-        <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
-          <SelectTrigger className="w-40">
-            <SelectValue placeholder="Month" />
-          </SelectTrigger>
-          <SelectContent>
-            {MONTH_NAMES.map((name, idx) => (
-              <SelectItem key={idx + 1} value={String(idx + 1)}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
+            <SelectTrigger className="w-40">
+              <SelectValue placeholder="Month" />
+            </SelectTrigger>
+            <SelectContent>
+              {MONTH_NAMES.map((name, idx) => (
+                <SelectItem key={idx + 1} value={String(idx + 1)}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
-          <SelectTrigger className="w-28">
-            <SelectValue placeholder="Year" />
-          </SelectTrigger>
-          <SelectContent>
-            {YEARS.map((y) => (
-              <SelectItem key={y} value={String(y)}>
-                {y}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
+            <SelectTrigger className="w-28">
+              <SelectValue placeholder="Year" />
+            </SelectTrigger>
+            <SelectContent>
+              {YEARS.map((y) => (
+                <SelectItem key={y} value={String(y)}>
+                  {y}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
+          <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
+        </div>
+
+        <RequestPermissionButton state={myPermissions} />
       </div>
+
+      <MyAttendancePermissionList state={myPermissions} />
 
       {/* Not-yet-recorded banner */}
       {noData && (
@@ -371,7 +378,6 @@ export default function HODAttendancePage() {
         </Card>
       )}
 
-      <MyAttendancePermission />
       <PhoneCheckInCard onChanged={() => void loadFaceRegistration()} />
 
       {dialogMode && (

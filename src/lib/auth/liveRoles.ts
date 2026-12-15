@@ -25,7 +25,7 @@ const TTL_MS = 20_000;
 // College Office changed the faculty member's college email) - every session cookie issued before it is refused.
 // "STUDENT_DETAINED" - a STUDENT login whose student record is DETAINED: reads as before, writes refused except
 //               the few in isAllowedDetainedStudentRequest (lib/auth/readOnlyAccess.ts).
-interface CacheEntry { at: number; held: string[]; realRole: string; readOnly?: "YES" | "UNKNOWN" | "STUDENT_DETAINED"; validAfter?: number }
+interface CacheEntry { at: number; held: string[]; realRole: string; readOnly?: "YES" | "UNKNOWN" | "STUDENT_DETAINED"; validAfter?: number; lookupFailed?: boolean }
 const cache = new Map<string, CacheEntry>();
 
 interface SessionLike {
@@ -49,7 +49,7 @@ function failClosed(key: string, err: unknown): CacheEntry {
   console.error("[liveRoles] live role lookup failed", err);
   const stale = cache.get(key);
   if (stale && Date.now() - stale.at < STALE_OK_MS) return stale;
-  return { at: 0, held: [], realRole: "" };
+  return { at: 0, held: [], realRole: "", lookupFailed: true };
 }
 
 // Fetches (or returns the cached) live role info in one place, so
@@ -192,6 +192,18 @@ function applySessionRevocation(entry: CacheEntry, session: SessionLike): CacheE
 export async function isSessionRevoked(session: SessionLike): Promise<boolean> {
   const entry = await resolveLiveRoleInfo(session);
   return entry.validAfter !== undefined && applySessionRevocation(entry, session).held.length === 0 && entry.held.length > 0;
+}
+
+/**
+ * Used by /api/auth/session-check: distinguishes a genuinely deactivated/revoked
+ * account ("REVOKED") from a Firestore outage or quota error ("LOOKUP_FAILED")
+ * so transient database failures never falsely sign users out.
+ */
+export async function checkSessionStatus(session: SessionLike): Promise<"OK" | "REVOKED" | "LOOKUP_FAILED"> {
+  const entry = await resolveLiveRoleInfo(session);
+  if (entry.lookupFailed) return "LOOKUP_FAILED";
+  const checked = applySessionRevocation(entry, session);
+  return checked.held.length === 0 ? "REVOKED" : "OK";
 }
 
 export async function resolveHeldRoles(session: SessionLike): Promise<string[]> {

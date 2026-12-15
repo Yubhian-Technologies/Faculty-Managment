@@ -18,7 +18,10 @@ import { addDaysISO, cleanItem, expectedDates, hostOf, planSync, precheckItem, r
 // a faculty record). The subject is a virtual one (id CRT_SUBJECT_ID, no master document), flagged non-teaching.
 
 export const CRT_OVERLAYS = "crtOverlays";
-export const CRT_SUBJECT_ID = "__crt__";
+// Not "__crt__": Firestore reserves ids of that form, and every lookup of a subject by id (many routes do one for each
+// assignment / slot) throws INVALID_ARGUMENT on it. Periods saved earlier under the old id are moved by
+// scripts/fix-crt-subject-id.mjs; the lookups also leave a reserved id out (lib/firestore/reservedIds.ts).
+export const CRT_SUBJECT_ID = "crt-overlay";
 
 const collegeRef = (db: Firestore, collegeId: string) => db.collection("colleges").doc(collegeId);
 export const crtSlotId = (sectionId: string, itemId: string) => `crt_${sectionId}_${itemId}`;

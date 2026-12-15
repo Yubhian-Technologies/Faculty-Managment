@@ -39,6 +39,9 @@ export interface BugReport {
   reporterName: string;
   reporterEmail: string;
   reporterRole: string;
+  /** Regd. No (student) or Employee ID (faculty / staff), looked up from their records; empty when none is on file. */
+  reporterIdLabel: string;
+  reporterIdNumber: string;
   collegeId: string;
   collegeName: string;
   createdAt: string; // ISO

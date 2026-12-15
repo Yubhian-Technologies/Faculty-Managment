@@ -92,6 +92,11 @@ export interface HostelCaretaker {
   mobile: string;
   aadharNumber: string;
   photoUrl?: string;
+  fatherName?: string;
+  dateOfJoining?: string;
+  address?: string;
+  spouseGuardianName?: string;
+  spouseGuardianPhone?: string;
   blockId: string;
   /** Dynamic assignment kept separate from personal profile fields. */
   assignment: HostelCaretakerAssignment;
@@ -197,13 +202,7 @@ export interface HostelAssetRequest {
 
 export type HostelIncidentStatus = "OPEN" | "RESOLVED";
 
-export interface HostelIncidentReport {
-  id: string;
-  /** YYYY-MM-DD (IST) */
-  date: string;
-  time?: string;
-  collegeId: string;
-  collegeName: string;
+export interface HostelIncidentStudent {
   studentId: string;
   studentName: string;
   regdNo: string;
@@ -216,6 +215,33 @@ export interface HostelIncidentReport {
   roomNo: string;
   floor: number | null;
   bedNo: number | null;
+}
+
+export interface HostelIncidentReport {
+  id: string;
+  /** YYYY-MM-DD (IST) */
+  date: string;
+  time?: string;
+  collegeId: string;
+  collegeName: string;
+  /** Primary student (first selected) kept for backward compatibility with single-student views/queries. */
+  studentId: string;
+  studentName: string;
+  regdNo: string;
+  department: string;
+  course: string;
+  year: number | null;
+  blockId: string;
+  blockName: string;
+  roomId: string;
+  roomNo: string;
+  floor: number | null;
+  bedNo: number | null;
+  /** All students involved in this incident (1 or more). */
+  students?: HostelIncidentStudent[];
+  studentIds?: string[];
+  blockIds?: string[];
+  otherPersons?: string;
   category?: string;
   whatHappened: string;
   actionTaken: string;

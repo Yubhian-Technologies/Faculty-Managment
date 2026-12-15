@@ -12,6 +12,7 @@ import { downloadMidTimetablePdf } from "@/lib/pdf/downloadMidTimetable";
 import type { ExamOf } from "@/lib/pdf/examHeader";
 import type { MidExamSession, MidTimetable } from "@/types";
 import { BranchTimetableList, MidTimetableSheet } from "./MidTimetableSheet";
+import { semLabel } from "@/lib/academic/format";
 
 // Read-only Mid exam timetables: the published ones the viewer may see (the API
 // decides - a student's own branch, a faculty member's branches, every branch
@@ -79,7 +80,7 @@ export function MidTimetableViewer({ emptyText }: { emptyText: string }) {
         <section key={s.planId} className="space-y-3 rounded-2xl border bg-card p-4 shadow-sm sm:p-5" aria-label={`Mid ${s.midNumber} timetable`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{s.courseName} · {ordinalYearLabel(s.year)} · Semester {s.semester}</p>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{s.courseName} · {ordinalYearLabel(s.year)} · Semester {semLabel(s.semester, s.year)}</p>
               <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">
                 Mid {s.midNumber} timetable{s.rows.length === 1 ? ` · ${s.rows[0].branch}` : ""}
                 {done && <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">Completed</span>}

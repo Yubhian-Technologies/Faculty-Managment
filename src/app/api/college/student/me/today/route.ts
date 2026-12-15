@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { NextResponse } from "next/server";
 import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/students/passwordGate";
@@ -75,7 +76,7 @@ export async function GET() {
     const subs = slots.length > 0 ? await getActiveSubstitutionsForDates(db, session.collegeId, [today], { sectionIds: Array.from(new Set(slots.map((s) => s.sectionId).filter(Boolean))) }) : [];
     const subBySlot = new Map(subs.filter((s) => s.date === today).map((s) => [s.timetableSlotId, s]));
 
-    const subjectIds = Array.from(new Set(slots.map((s) => s.subjectId).filter(Boolean)));
+    const subjectIds = usableDocIds(new Set(slots.map((s) => s.subjectId)));
     const subjectRefs = subjectIds.map((id) => collegeRef.collection("subjects").doc(id));
     const subjectSnaps = subjectRefs.length > 0 ? await db.getAll(...subjectRefs) : [];
     const shortCodeById = new Map(

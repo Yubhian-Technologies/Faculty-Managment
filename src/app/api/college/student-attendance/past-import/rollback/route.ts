@@ -8,6 +8,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { applyTallyDeltaInTx } from "@/lib/studentAttendance/dayTally";
 import type { StudentAttendanceSession } from "@/types";
+import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 
 const PER_CALL = 100; // sessions removed per request, one transaction each; the page repeats until `remaining` is 0
 
@@ -17,6 +18,9 @@ const millis = (t: unknown) => (t as { toMillis?: () => number } | undefined)?.t
 // them back out of the student tally. A session someone edited afterwards (the Department Office corrected it)
 // is left alone and reported, so a correction is never thrown away.
 export async function POST(request: Request) {
+  // Days of the sessions removed so far, expired in `finally` (after the commits) even if a later removal fails.
+  const removedDates = new Set<string>();
+  let touchedCollege = "";
   try {
     // The College Office undoes any import; an HOD only their own (the periods they imported).
     const session = await requireCollegeMember("COLLEGE_OFFICE", "HOD");
@@ -47,6 +51,8 @@ export async function POST(request: Request) {
         applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, status: "DRAFT" });
         tx.delete(d.ref);
         removed++;
+        removedDates.add(s.date);
+        touchedCollege = collegeId;
       });
     }
     const remaining = Math.max(0, todo.length - PER_CALL);
@@ -68,5 +74,7 @@ export async function POST(request: Request) {
     }
     console.error("[college/student-attendance/past-import/rollback POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    expireAttendanceHistory(touchedCollege, removedDates);
   }
 }

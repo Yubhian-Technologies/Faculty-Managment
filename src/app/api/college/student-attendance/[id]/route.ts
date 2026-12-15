@@ -15,6 +15,7 @@ import { mergeMarkUpdates } from "@/lib/studentAttendance/onDuty";
 import { checkAllocatedAccess } from "@/lib/studentAttendance/labAllocation";
 import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
 import { applyTallyDeltaInTx } from "@/lib/studentAttendance/dayTally";
+import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 import type { StudentAttendanceEntry, StudentAttendanceMark, StudentAttendanceSession, TeachingAssignment } from "@/types";
 
 const VALID_MARKS: StudentAttendanceMark[] = ["PRESENT", "ABSENT"];
@@ -255,6 +256,9 @@ export async function PATCH(
     }
     const update = result.merged;
     Object.assign(existing, result.fresh);
+    // A submit makes the period count (a late mark is for an earlier day): the Students overview keeps the days before today.
+    // (A CRT submit can also copy the marks onto the subject's own period, so it is covered too.)
+    if (body.submit) expireAttendanceHistory(session.collegeId, [existing.date]);
     if (body.submit && update.lateMark) {
       await notifyLateMark(db, session.collegeId, { ...existing, ...update } as StudentAttendanceSession, session.uid);
     }

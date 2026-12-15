@@ -10,6 +10,7 @@
 
 import { ISO_DATE, readSemesterDates, type SemesterDates } from "@/lib/college/semesterDates";
 import { academicSessionLabel, parseAcademicYearStart } from "@/lib/college/academicSession";
+import { semLabel } from "@/lib/academic/format";
 
 export const CALENDAR_KINDS = ["INSTRUCTION", "MID_EXAM", "HOLIDAYS", "PREP_PRACTICAL", "END_EXAM", "PROJECT", "COMMENCEMENT", "OTHER"] as const;
 export type CalendarKind = (typeof CALENDAR_KINDS)[number];
@@ -106,14 +107,14 @@ export function refDate(rows: CalendarRow[], ref?: DateRef): string {
 }
 
 /** The semester's four dates from its mapping, checked by the same rules as every other way of setting them. */
-export function resolveSemester(s: CalendarSemester): { ok: true; dates: SemesterDates } | { ok: false; error: string } {
-  const n = `Semester ${s.semester}`;
+export function resolveSemester(s: CalendarSemester, year?: number | null): { ok: true; dates: SemesterDates } | { ok: false; error: string } {
+  const n = `Semester ${year ? semLabel(s.semester, year) : s.semester}`;
   const get = (k: MapKey) => refDate(s.rows, s.map[k]);
   if (!get("start")) return { ok: false, error: `${n}: choose where the Semester Start comes from.` };
   if (!get("end")) return { ok: false, error: `${n}: choose where the Semester End comes from.` };
   if (s.map.classWorkStart && !get("classWorkStart")) return { ok: false, error: `${n}: the Class-Work Start points to a date that is not set.` };
   if (s.map.classWorkEnd && !get("classWorkEnd")) return { ok: false, error: `${n}: the Class-Work End points to a date that is not set.` };
-  return readSemesterDates({ semester: s.semester, startDate: get("start"), classWorkStart: get("classWorkStart"), classWorkEnd: get("classWorkEnd"), endDate: get("end") });
+  return readSemesterDates({ semester: s.semester, startDate: get("start"), classWorkStart: get("classWorkStart"), classWorkEnd: get("classWorkEnd"), endDate: get("end") }, year);
 }
 
 /** A starting point for the mapping: first Instruction From, last Mid Exam To, last End Exam To (works on blank dates too). */
@@ -184,14 +185,14 @@ export function cleanCalendar(input: unknown): { ok: true; calendar: CalendarBod
   const wanted = semestersOfYear(year);
   const list = Array.isArray(b.semesters) ? (b.semesters as Record<string, unknown>[]) : [];
   if (list.length !== 2 || !wanted.every((n) => list.some((s) => Number(s?.semester) === n))) {
-    return { ok: false, error: `A Year ${year} calendar has Semester ${wanted[0]} and Semester ${wanted[1]}.` };
+    return { ok: false, error: `A Year ${year} calendar has Semester ${semLabel(wanted[0], year)} and Semester ${semLabel(wanted[1], year)}.` };
   }
   const usedIds = new Set<string>();
   const semesters: CalendarSemester[] = [];
   let total = 0;
   for (const n of wanted) {
     const s = list.find((x) => Number(x.semester) === n)!;
-    const name = `Semester ${n}`;
+    const name = `Semester ${semLabel(n, year)}`;
     const rawRows = Array.isArray(s.rows) ? (s.rows as Record<string, unknown>[]) : [];
     if (rawRows.length > MAX_ROWS) return { ok: false, error: `${name}: at most ${MAX_ROWS} rows.` };
     const rows: CalendarRow[] = [];
@@ -226,7 +227,7 @@ export function cleanCalendar(input: unknown): { ok: true; calendar: CalendarBod
     }
     const sem: CalendarSemester = { semester: n, rows, map };
     // A mapping that is complete must hold together (order); an unfinished one is allowed to be saved.
-    if (map.start && map.end) { const r = resolveSemester(sem); if (!r.ok) return r; }
+    if (map.start && map.end) { const r = resolveSemester(sem, year); if (!r.ok) return r; }
     semesters.push(sem);
   }
   if (total === 0) return { ok: false, error: "Add at least one row to the calendar." };

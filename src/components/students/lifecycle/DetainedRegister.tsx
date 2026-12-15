@@ -16,6 +16,7 @@ import { dmy } from "@/lib/utils";
 import type { RegisterRow, RegisterTab } from "@/lib/students/lifecycleRegister";
 import { DetainStudentsDialog } from "./DetainStudentsDialog";
 import { PlaceStudentsDialog } from "./PlaceStudentsDialog";
+import { semLabel } from "@/lib/academic/format";
 
 // Detained & Discontinued register (HOD: own departments; College Office; Principal / VP): who is detained and
 // waiting to be placed, who is repeating, who left the college and who was taken back - with bulk Detain, Place,
@@ -277,7 +278,7 @@ export function DetainedRegister({ showTotal = false }: {
                           <td className="px-3 py-2">{r.batch || "-"}</td>
                           <td className="max-w-[16rem] px-3 py-2 text-muted-foreground">{r.reason || "-"}</td>
                           <td className="px-3 py-2">{r.date ? dmy(r.date) : "-"}</td>
-                          <td className="px-3 py-2">{r.detainedSemester ? `Semester ${r.detainedSemester}` : "-"}</td>
+                          <td className="px-3 py-2">{r.detainedSemester ? `Semester ${semLabel(r.detainedSemester, r.year)}` : "-"}</td>
                           <td className="px-3 py-2">{r.stillInSection ? <Badge variant="outline">{standing(r)}</Badge> : <Badge variant="secondary">Out of Section</Badge>}</td>
                           <td className="px-3 py-2 text-right"><Button size="sm" variant="ghost" onClick={() => { setRemoveRow(r); setDialog("REMOVE"); }}>Remove</Button></td>
                         </>}

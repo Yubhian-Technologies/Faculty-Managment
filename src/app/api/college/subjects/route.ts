@@ -10,6 +10,7 @@ import { CURRICULUM_ROLES, subjectErrorResponse } from "@/lib/subjects/http";
 import { electiveKindOf } from "@/lib/openElectives/groupRules";
 import { SubjectMasterService } from "@/lib/subjects/services/SubjectMasterService";
 import type { SubjectRowInput } from "@/lib/subjects/validation/SubjectValidator";
+import { expireCatalogSubjects } from "@/lib/timetable/catalogSubjects";
 
 export async function GET(request: Request) {
   try {
@@ -134,13 +135,14 @@ export async function POST(request: Request) {
     if (!body.courseId) return NextResponse.json({ error: "Select a course first." }, { status: 400 });
     if (!body.regulation?.trim()) return NextResponse.json({ error: "Select a regulation first." }, { status: 400 });
 
+    // The timetable's subject list is kept for 5 minutes; whatever was written, expire it once the write is over.
     const result = await new SubjectMasterService().importMany({
       collegeId: session.collegeId,
       courseId: body.courseId,
       regulation: body.regulation,
       records: [body],
       actor: { uid: session.uid, name: session.email },
-    });
+    }).finally(() => expireCatalogSubjects(session.collegeId));
     if (result.failed.length > 0) {
       const first = result.failed[0];
       return NextResponse.json({ error: first.error }, { status: first.kind === "duplicate" ? 409 : 400 });

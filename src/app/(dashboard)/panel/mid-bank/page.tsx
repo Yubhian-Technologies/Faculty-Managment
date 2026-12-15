@@ -12,6 +12,7 @@ import { deadlineLabel } from "@/lib/midBank/deadline";
 import { ordinalYearLabel } from "@/lib/college/courseYears";
 import { bankStage, STAGE_CLASS, stageLabel } from "@/lib/midBank/approval";
 import type { MidBankListItem } from "@/lib/midBank/clientTypes";
+import { semLabel } from "@/lib/academic/format";
 
 // Faculty > Question Bank: once the Exam Cell sets a Mid's question bank
 // deadline, every subject this faculty member teaches in that semester shows
@@ -80,7 +81,7 @@ export default function FacultyQuestionBankPage() {
             <section key={d.id} className="space-y-3" aria-labelledby={`dl-${d.id}`}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 id={`dl-${d.id}`} className="text-base font-semibold">
-                  Mid {d.midNumber} · {d.courseName} · {ordinalYearLabel(d.year)} · Semester {d.semester}
+                  Mid {d.midNumber} · {d.courseName} · {ordinalYearLabel(d.year)} · Semester {semLabel(d.semester, d.year)}
                 </h2>
                 <Badge variant={d.locked ? "secondary" : "outline"} className={d.locked ? "" : "border-primary/50 text-primary"}>
                   {d.locked && <Lock className="mr-1 h-3 w-3" />}{deadlineLabel(d.deadline)}

@@ -120,11 +120,11 @@ async function apply(db: FirebaseFirestore.Firestore, session: Awaited<ReturnTyp
   }
   const dates: SemesterDates[] = [];
   for (const s of cal.semesters) {
-    const r = resolveSemester(s);
+    const r = resolveSemester(s, cal.year);
     if (!r.ok) return bad(r.error);
     dates.push(r.dates);
   }
-  const outside = outsideSessionError(dates, cur);
+  const outside = outsideSessionError(dates, cur, cal.year);
   if (outside) return bad(outside);
 
   const asked = Array.isArray(body.courseIds) ? body.courseIds.map(String) : cal.courseIds;
@@ -144,7 +144,7 @@ async function apply(db: FirebaseFirestore.Firestore, session: Awaited<ReturnTyp
     const stored = fromStored(t.semesters);
     if (sameSemesterDates(stored.filter((s) => dates.some((d) => d.semester === s.semester)), dates)) { unchanged.push(department); continue; }
     // All the calendar's semesters replace the stored ones together, and only the result is checked.
-    const w = withSemesters(stored, dates);
+    const w = withSemesters(stored, dates, cal.year);
     if (!w.ok) { problems.push(`${department}: ${w.error}`); continue; }
     plans.push({ ref: college.collection("courseYearTimings").doc(t.id), department, write: planSemesterWrite(t, w.semesters, cur?.label) });
   }

@@ -17,6 +17,7 @@ import type { SemesterDates } from "@/lib/college/semesterDates";
 import { downloadAcademicCalendarPdf } from "@/lib/pdf/downloadAcademicCalendar";
 import { CalendarImport } from "@/components/semester/CalendarImport";
 import type { ImportedSemester } from "@/lib/college/academicCalendarImport";
+import { semLabel } from "@/lib/academic/format";
 
 // The calendar form (Semester Changeover > Academic Calendar and Semester Configuration): the printed calendar's rows per
 // semester (Description, From, To, Duration - worked out from the dates, editable), then WHERE the four semester dates
@@ -156,12 +157,12 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
   const refValue = (ref?: DateRef) => (!ref ? "" : "date" in ref ? "manual" : `${ref.rowId}|${ref.edge}`);
 
   function mapping(s: CalendarSemester) {
-    const result = resolveSemester(s);
+    const result = resolveSemester(s, year);
     const half = s.rows.filter((r) => r.description || r.from);
     return (
       <div className="space-y-2 rounded-md border bg-muted/20 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-medium">Semester {s.semester} Dates (from this calendar)</p>
+          <p className="text-sm font-medium">Semester {semLabel(s.semester, year)} Dates (from this calendar)</p>
           {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => setSem(s.semester, (x) => ({ ...x, map: suggestMap(x.rows) }))}><Wand2 className="mr-1 h-3.5 w-3.5" />Auto-Select</Button>}
         </div>
         <div className="grid gap-2 md:grid-cols-2">

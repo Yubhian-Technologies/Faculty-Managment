@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/notify", () => ({ batchNotify: vi.fn(async () => undefined), notify: vi.fn(async () => undefined) }));
 vi.mock("@/lib/audit/safeAuditLog", () => ({ writeAuditLogSafe: vi.fn() }));
 
-const { createBlock, addRooms, allotStudent, transferStudent, vacateStudent, updateRoom, listAllotments, appointRep, revokeRep, listReps, getHostelStudentDetail, getCollegeHostelOverview } = await import("./server");
+const { createBlock, addRooms, allotStudent, transferStudent, vacateStudent, updateRoom, bulkUpdateRooms, deleteRooms, listRooms, listAllotments, appointRep, revokeRep, listReps, getHostelStudentDetail, getCollegeHostelOverview } = await import("./server");
 
 // Minimal in-memory Firestore: doc paths, get/set/update/delete, query by == / !=, transactions.
 const store = new Map<string, Record<string, unknown>>();
@@ -118,6 +118,49 @@ describe("allotment", () => {
     await place("s1", 2);
     await expect(updateRoom(db, L, roomId, { beds: 1 })).rejects.toThrow();
     await expect(updateRoom(db, L, roomId, { active: false })).rejects.toThrow();
+  });
+  it("bulk updates AC and beds for selected rooms and refuses shrinking occupied beds", async () => {
+    await addRooms(db, L, boys.id, [
+      { floor: 0, roomNo: "G02", beds: 2, ac: false },
+      { floor: 1, roomNo: "101", beds: 2, ac: false },
+    ], 1);
+    const g02 = `${boys.id}__G02`;
+    const r101 = `${boys.id}__101`;
+    await bulkUpdateRooms(db, L, [g02, r101], { ac: true, beds: 4 });
+    const rooms = await listRooms(db, L, boys.id);
+    expect(rooms.find((r) => r.id === g02)).toMatchObject({ ac: true, beds: 4 });
+    expect(rooms.find((r) => r.id === r101)).toMatchObject({ ac: true, beds: 4 });
+
+    await place("s1", 2);
+    await expect(bulkUpdateRooms(db, L, [roomId, g02], { beds: 1 })).rejects.toThrow();
+    // Atomic: G02 must remain at 4 beds when the batch is refused.
+    expect((await listRooms(db, L, boys.id)).find((r) => r.id === g02)?.beds).toBe(4);
+  });
+  it("deletes empty rooms and refuses removing occupied rooms", async () => {
+    await addRooms(db, L, boys.id, [
+      { floor: 0, roomNo: "G02", beds: 2, ac: false },
+      { floor: 1, roomNo: "101", beds: 2, ac: false },
+    ], 1);
+    const g02 = `${boys.id}__G02`;
+    const r101 = `${boys.id}__101`;
+    await place("s1", 1);
+    await expect(deleteRooms(db, L, [roomId, g02])).rejects.toThrow();
+    expect((await listRooms(db, L, boys.id)).length).toBe(3);
+
+    await deleteRooms(db, L, [g02, r101]);
+    expect((await listRooms(db, L, boys.id)).map((r) => r.roomNo)).toEqual(["G01"]);
+  });
+  it("renames a room and updates allotments and bed locks", async () => {
+    await addRooms(db, L, boys.id, [{ floor: 0, roomNo: "G02", beds: 2, ac: false }], 1);
+    await place("s1", 1);
+    const newId = await updateRoom(db, L, roomId, { roomNo: "G101", ac: false });
+    expect(newId).toBe(`${boys.id}__G101`);
+    expect((await listRooms(db, L, boys.id)).map((r) => r.roomNo)).toEqual(["G02", "G101"]);
+    expect((await listAllotments(db, L))[0]).toMatchObject({ studentId: "s1", roomId: newId, bedNo: 1 });
+    // Bed 1 lock moved to the new room ID, so placing another student on bed 1 is still blocked.
+    await expect(allotStudent(db, L, admin, { collegeId: C, studentId: "s2", roomId: newId, bedNo: 1 }, 3)).rejects.toThrow();
+    // Renaming into an existing room number is refused.
+    await expect(updateRoom(db, L, newId, { roomNo: "G02" })).rejects.toThrow();
   });
   it("lets a warden act only in their own blocks", async () => {
     await place("s1", 1, wardenA);
