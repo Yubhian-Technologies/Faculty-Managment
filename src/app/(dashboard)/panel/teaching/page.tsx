@@ -14,7 +14,7 @@ import { formatDMY, currentWeekDates } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { renderHtmlToPdf, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
-import { fetchUpcomingSheetHtmls } from "@/lib/timetable/upcomingSheets";
+import { fetchUpcomingSheetHtmls, semesterSheetKeys } from "@/lib/timetable/upcomingSheets";
 import { IncludeUpcomingDialog } from "@/components/timetable/IncludeUpcomingDialog";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { buildFacultyTimetablePdfHtml } from "@/lib/timetable/facultyTimetablePdf";
@@ -128,17 +128,10 @@ export default function TeachingLoadPage() {
     })();
   }, [weekStart, currentTab, refreshKey]);
 
-  const nonTeachingAssignmentIds = new Set(
-    assignments
-      .filter((a) => a.isNonTeachingLoad || a.excludeFromResume || (a as { subjectType?: string }).subjectType === "NON_TEACHING")
-      .map((a) => a.id)
-  );
   const electiveView = useMemo(() => electiveFacultyView(electiveDocs), [electiveDocs]);
   const allTimetableSlots = [...timetableSlots, ...electiveView.slots];
   const assignmentById = new Map([...assignments, ...electiveView.assignments].map((a) => [a.id, a]));
-  const filteredSlots = allTimetableSlots.filter(
-    (s) => !nonTeachingAssignmentIds.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad
-  );
+  const filteredSlots = allTimetableSlots;
   // Every period of the college day, not just the ones with a class in them: the longest day among the
   // loaded course-year timings, or a placed slot beyond it.
   const timingPeriodCount = timings.reduce((max, t) => Math.max(max, t.periods?.length || t.numberOfPeriods || 0), 0);
@@ -184,7 +177,6 @@ export default function TeachingLoadPage() {
   function activeCurrentSlots() {
     return allTimetableSlots
       .filter((s) => currentTab === "weekly" || !s.id.startsWith("substitute_"))
-      .filter((s) => !nonTeachingAssignmentIds.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad)
       .filter((s) => typeFilter === "ALL" || s.subjectType === typeFilter);
   }
 
@@ -213,8 +205,11 @@ export default function TeachingLoadPage() {
   async function downloadPdf(includeUpcoming: boolean) {
     setIsExportingPdf(true);
     try {
+      const hasCurrentSheet = periods.length > 0 && filteredSlots.length > 0;
       const upcoming = includeUpcoming
         ? await fetchUpcomingSheetHtmls({
+            // A semester this sheet already shows (its class work starts this week) is not printed again as "upcoming".
+            skipSemesters: semesterSheetKeys(hasCurrentSheet ? activeCurrentSlots() : []),
             name: nameFor("individualTimetable", { uid: user?.uid }, user?.name ?? ""),
             department: user?.department,
             courses,
@@ -222,7 +217,7 @@ export default function TeachingLoadPage() {
             college,
           })
         : [];
-      const htmls = [...(periods.length > 0 && filteredSlots.length > 0 ? [buildSheetHtml()] : []), ...upcoming];
+      const htmls = [...(hasCurrentSheet ? [buildSheetHtml()] : []), ...upcoming];
       if (htmls.length === 0) {
         toast({ title: "Nothing to download", description: "No classes are running this week and no upcoming semester is placed yet." });
         return;

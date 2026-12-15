@@ -59,6 +59,7 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "ON_LEAVE", label: "On Leave" },
   { value: "RESIGNED", label: "Resigned" },
   { value: "RETIRED", label: "Retired" },
+  { value: "INACTIVE", label: "Inactive" },
 ];
 
 

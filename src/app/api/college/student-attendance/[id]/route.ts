@@ -9,7 +9,7 @@ import { checkMarkGate } from "@/lib/attendance/checkInRuleServer";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveSlotOwnerId } from "@/lib/faculty/resolveFacultyMemberId";
-import { buildMirrorSession, CRT_COLLECTION, decideMirror, isCrtId } from "@/lib/crt/mirror";
+import { buildMirrorSession, CRT_COLLECTION, crtOwnSessionId, decideMirror, isCrtId } from "@/lib/crt/mirror";
 import { checkFacultyPeriodWindow, periodWindowMessage } from "@/lib/timetable/currentPeriod";
 import { mergeMarkUpdates } from "@/lib/studentAttendance/onDuty";
 import { checkAllocatedAccess } from "@/lib/studentAttendance/labAllocation";
@@ -199,6 +199,7 @@ export async function PATCH(
         if (!classNotes) {
           // A leave substitute in a section they don't teach marks attendance only - no class work to record;
           // a Counselling period has no syllabus topic either.
+          // A CRT period (over a subject or in an empty period) has no topic to record: it is just "CRT".
           if (!fresh.attendanceOnly && !fresh.counselling && !fresh.crt) {
             return { error: { message: "Record of the Class Work is required before submitting attendance", status: 400 } };
           }
@@ -214,13 +215,33 @@ export async function PATCH(
 
       // CRT: when the item says CRT counts for the subject, the marks are copied onto the SUBJECT's session in this
       // same commit (lib/crt/mirror.ts). Every read happens before the first write.
-      let mirror: { ref: FirebaseFirestore.DocumentReference; doc: ReturnType<typeof buildMirrorSession> } | null = null;
+      let mirror: { ref: FirebaseFirestore.DocumentReference; doc: ReturnType<typeof buildMirrorSession> & { crtOwn?: boolean } } | null = null;
       if (body.submit && isCrt) {
         const assignments = collegeRef.collection("teachingAssignments");
         const crtAssignment = (await tx.get(assignments.doc(fresh.assignmentId))).data() as TeachingAssignment | undefined;
         const hostId = crtAssignment?.hostAssignmentId;
         let why: string | undefined = "The subject for this period could not be found; CRT is recorded on its own.";
-        if (hostId) {
+        if (crtAssignment && !hostId) {
+          const ownId = crtOwnSessionId(fresh.sectionId ?? "", fresh.date, Number(fresh.periodNumber));
+          const counted = await tx.get(collegeRef.collection("studentAttendance").doc(ownId));
+          if (counted.exists && counted.get("status") === "SUBMITTED" && counted.get("assignmentId") !== fresh.assignmentId) {
+            why = `CRT for this period was already marked by ${String(counted.get("facultyName") ?? "a colleague")}, so it is recorded on its own here.`;
+          } else {
+          // CRT in an empty period (no subject under it) is a real class of its own: the marks count for the students
+          // under the subject "CRT" - held and attended once, on a session the reports read (same id as the CRT session).
+          mirror = {
+            ref: collegeRef.collection("studentAttendance").doc(ownId),
+            doc: {
+              ...buildMirrorSession({
+                crtSessionId: id, crt: { ...fresh, entries }, hostAssignmentId: fresh.assignmentId,
+                host: { subjectId: fresh.subjectId, subjectName: fresh.subjectName, subjectCode: fresh.subjectCode, facultyName: fresh.facultyName },
+                hostFacultyUid: session.uid, crtMarkerName: fresh.facultyName, now,
+              }),
+              crtOwn: true,
+            },
+          };
+          }
+        } else if (hostId) {
           const hostRef = collegeRef.collection("studentAttendance").doc(`${hostId}_${fresh.date}_${fresh.periodNumber}`);
           const [hostAssignSnap, hostSessionSnap] = await Promise.all([tx.get(assignments.doc(hostId)), tx.get(hostRef)]);
           const hostAssign = hostAssignSnap.exists ? (hostAssignSnap.data() as TeachingAssignment) : null;
@@ -234,7 +255,7 @@ export async function PATCH(
             } else why = "The subject faculty has no login, so CRT is recorded on its own.";
           }
         }
-        if (mirror) update.mirrorsToAssignmentId = hostId; else update.mirrorNote = why ?? "CRT is recorded on its own.";
+        if (mirror) update.mirrorsToAssignmentId = hostId ?? fresh.assignmentId; else update.mirrorNote = why ?? "CRT is recorded on its own.";
       }
 
       tx.update(ref, update);

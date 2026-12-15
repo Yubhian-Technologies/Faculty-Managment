@@ -1514,9 +1514,17 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                       >
                         <div className={mergeMode || assignMode ? "space-y-1 pointer-events-none" : "space-y-1"}>
                             {crtSlotsFor(d, row.period).map((c) => (
-                              <div key={c.id} className="rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-900" title="CRT runs in this period; its attendance is taken by this person">
-                                CRT - {c.facultyName}
-                              </div>
+                              entries.length === 0 ? (
+                                // An empty period given to CRT is a period like any other: same block as a subject period.
+                                <div key={c.id} className={`w-full text-left rounded-md border p-2 ${cellTint(c.assignmentId)}`}>
+                                  <p className="text-xs font-bold leading-tight uppercase tracking-wide">CRT</p>
+                                  <p className="text-[11px] text-muted-foreground mt-0.5">{c.facultyName}</p>
+                                </div>
+                              ) : (
+                                <div key={c.id} className="rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-900" title="CRT runs in this period; its attendance is taken by this person">
+                                  CRT - {c.facultyName}
+                                </div>
+                              )
                             ))}
                             {entries.map((entry, entryIdx) => {
                               // Faculty of one subject sharing this cell: one block, subject once.
@@ -1633,7 +1641,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                             })}
 
                             {entries.length === 0 ? (
-                              <button
+                              crtSlotsFor(d, row.period).length > 0 && !(mode === "draft" && isEditing) ? null : <button
                                 type="button"
                                 disabled={!(mode === "draft" && isEditing) || busy !== null}
                                 onClick={() => {

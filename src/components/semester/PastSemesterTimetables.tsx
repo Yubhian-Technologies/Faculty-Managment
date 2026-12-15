@@ -12,6 +12,7 @@ import { toast } from "@/hooks/useToast";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { buildFacultyTimetablePdfHtml, romanYear } from "@/lib/timetable/facultyTimetablePdf";
+import { showsOnFacultyTimetable, type AssignmentLike } from "@/lib/timetable/visibleSlots";
 import { dmy, formatDMY } from "@/lib/utils";
 import type { Course, DayOfWeek, Department, PeriodTiming, TeachingAssignment, TimetableSlot } from "@/types";
 
@@ -64,7 +65,8 @@ export function PastSemesterTimetables({ facultyId, displayName, emptyText }: { 
 
   const html = useMemo(() => {
     if (!sem) return "";
-    const slots = sem.slots.filter((s) => s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad);
+    const byAssignment = new Map(sem.assignments.map((a) => [a.id, a as AssignmentLike]));
+    const slots = sem.slots.filter((s) => showsOnFacultyTimetable(s, byAssignment));
     const timeOf = new Map(sem.timing.periods.map((p) => [p.period, p]));
     const maxPeriod = slots.reduce((m, s) => Math.max(m, s.periodNumber), sem.timing.periods.length);
     const breaks = new Set(sem.timing.breaksAfter);

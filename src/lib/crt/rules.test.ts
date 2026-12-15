@@ -9,6 +9,13 @@ describe("cleanItem", () => {
     expect(item.countsForSubject).toBe(true);
     expect(item.replacesSubjectLoad).toBe(false);
   });
+  it("stays off the teaching assignments unless asked, and only for a faculty marker", () => {
+    expect(item.inTeachingLoad).toBe(false);
+    expect(cleanItem({ ...base, markerType: "FACULTY" as const, id: "i2", inTeachingLoad: true }).item?.inTeachingLoad).toBe(true);
+    expect(cleanItem({ ...base, markerType: "FACULTY" as const, id: "i3" }).item?.inTeachingLoad).toBe(false);
+    // Supporting staff have no teaching load, so the option never sticks to them.
+    expect(cleanItem({ ...base, id: "i4", inTeachingLoad: true }).item?.inTeachingLoad).toBe(false);
+  });
   it("refuses a missing marker, bad cell and reversed dates", () => {
     expect(cleanItem({ ...base, markerUid: "" }).item).toBeUndefined();
     expect(cleanItem({ ...base, day: "FUN" }).item).toBeUndefined();
@@ -18,9 +25,12 @@ describe("cleanItem", () => {
 
 describe("precheckItem", () => {
   const sub = { assignmentId: "a1", facultyId: "f1", subjectId: "m" };
-  it("blocks an empty cell and a second CRT", () => {
-    expect(precheckItem(item, [], []).some((i) => i.code === "NO_SUBJECT_IN_CELL" && i.blocking)).toBe(true);
-    expect(precheckItem(item, [sub], [{ id: "x", day: "MON", periodNumber: 3 }]).some((i) => i.code === "CELL_HAS_CRT")).toBe(true);
+  it("allows an empty cell, blocks the same person twice, and lets another faculty join the period", () => {
+    const same = { id: "x", day: "MON", periodNumber: 3, markerType: "STAFF" as const, markerId: "s1" };
+    expect(precheckItem(item, [], [])).toEqual([]);
+    expect(precheckItem(item, [sub], [same]).some((i) => i.code === "CELL_HAS_CRT" && i.blocking)).toBe(true);
+    expect(precheckItem(item, [], [same]).some((i) => i.code === "CELL_HAS_CRT" && i.blocking)).toBe(true);
+    expect(precheckItem(item, [], [{ ...same, markerId: "s2" }])).toEqual([]);
   });
   it("allows a clean cell, and only warns when the marker teaches there", () => {
     expect(precheckItem(item, [sub], [])).toEqual([]);
@@ -29,7 +39,9 @@ describe("precheckItem", () => {
     expect(w[0].blocking).toBe(false);
   });
   it("ignores a counselling slot as the host", () => {
-    expect(precheckItem(item, [{ ...sub, kind: "COUNSELLING" }], []).some((i) => i.code === "NO_SUBJECT_IN_CELL")).toBe(true);
+    // Only the person's own subject can be "teaching here" - a counselling slot is not a host, so no warning either.
+    expect(precheckItem(item, [{ ...sub, kind: "COUNSELLING", facultyId: "s1" }], [])).toEqual([]);
+    expect(hostOf([{ ...sub, kind: "COUNSELLING" }]).reason).toBe("NONE");
   });
 });
 

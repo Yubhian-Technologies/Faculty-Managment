@@ -262,8 +262,10 @@ export interface TeachingAssignment {
   counsellorUid?: string;
   /**
    * A CRT overlay assignment (lib/crt): `facultyId` is the marker's own record id (faculty OR supporting staff, `markerType`),
-   * `markerUid` their login. It shares a cell with the regular subject (`hostAssignmentId`); `countsForSubject` = its
-   * attendance is also the subject's for that period; `replacesSubjectLoad` = the subject faculty's load drops by it.
+   * `markerUid` their login. It shares a cell with the regular subject (`hostAssignmentId`, absent when the period is empty);
+   * `countsForSubject` = its attendance is also the subject's for that period; `replacesSubjectLoad` = the subject
+   * faculty's load drops by it; `inTeachingLoad` = it is an ordinary row in the marker's Teaching Assignments / load
+   * (then `isNonTeachingLoad` / `excludeFromResume` are false, otherwise true).
    */
   crt?: boolean;
   crtItemId?: string;
@@ -272,6 +274,7 @@ export interface TeachingAssignment {
   hostAssignmentId?: string;
   countsForSubject?: boolean;
   replacesSubjectLoad?: boolean;
+  inTeachingLoad?: boolean;
   activeFrom?: string;
   activeTo?: string;
   isNonTeachingLoad?: boolean;

@@ -27,7 +27,7 @@ import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { CRT_COLLECTION } from "@/lib/crt/mirror";
+import { CRT_COLLECTION, crtOwnSessionId } from "@/lib/crt/mirror";
 import { findLabClash, labClashMessage, sharedSessionMessage } from "@/lib/studentAttendance/labClash";
 import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 import type { FacultyMember, Section, StudentAttendanceEntry, StudentAttendanceSession, TeachingAssignment } from "@/types";
@@ -253,6 +253,13 @@ export async function POST(request: Request) {
         adjustedFrom?.fromFacultyId ?? covered?.facultyId, adjustedFrom?.fromSubjectName ?? covered?.subjectName);
       if (clash.length > 0) {
         return NextResponse.json({ error: labClashMessage(sectionName, clash, inchargeName), code: "LAB_BATCHES_NEEDED" }, { status: 409 });
+      }
+    }
+    // CRT held on its own (no subject under it) by several faculty is one class: the first to submit counts for the students.
+    if (crt && sectionId && !assignment.hostAssignmentId) {
+      const counted = await collegeRef.collection("studentAttendance").doc(crtOwnSessionId(sectionId, date, windowCheck.slot.periodNumber)).get();
+      if (counted.exists && counted.get("status") === "SUBMITTED" && counted.get("assignmentId") !== assignmentId) {
+        return NextResponse.json({ error: `CRT for ${sectionName} in this period was already marked by ${String(counted.get("facultyName") ?? "a colleague")}.`, code: "ALREADY_MARKED" }, { status: 409 });
       }
     }
     // A CRT period shares the cell with the regular subject on purpose, so it is never "the same class" as the subject.

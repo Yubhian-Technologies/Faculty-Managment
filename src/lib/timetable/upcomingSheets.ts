@@ -1,6 +1,7 @@
 import { defaultPeriodTimings } from "./buildGrid";
 import { buildFacultyTimetablePdfHtml, romanYear } from "./facultyTimetablePdf";
 import { formatDMY } from "@/lib/utils";
+import { showsOnFacultyTimetable, type AssignmentLike } from "./visibleSlots";
 import type { Course, CourseYearTiming, DayOfWeek, Department, TeachingAssignment, TimetableSlot } from "@/types";
 
 // The "include upcoming timetable" part of a faculty timetable download: one print-ready sheet per course-year
@@ -10,9 +11,20 @@ import type { Course, CourseYearTiming, DayOfWeek, Department, TeachingAssignmen
 const DAYS: DayOfWeek[] = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
 type Slot = TimetableSlot & { id: string; upcomingFrom?: string };
 
+/** One course-year semester, the way a sheet is keyed. */
+export const semesterSheetKey = (s: { courseId: string; year: number; semester?: number | null }) => `${s.courseId}|${s.year}|${s.semester}`;
+
+/** The semesters a list of slots already covers - hand these to `skipSemesters` so they are not printed twice. */
+export const semesterSheetKeys = (slots: { courseId: string; year: number; semester?: number | null }[]) => new Set(slots.map(semesterSheetKey));
+
 export interface UpcomingSheetOptions {
   /** Another faculty member (HOD / Principal downloading for them); omitted = the signed-in faculty. */
   facultyId?: string;
+  /**
+   * Semesters (see `semesterSheetKeys`) the current-week sheet already shows. A semester whose class work starts inside the
+   * week being printed is both "this week" and "upcoming"; without this it would be printed twice.
+   */
+  skipSemesters?: Set<string>;
   name: string;
   department?: string;
   courses: Course[];
@@ -40,7 +52,10 @@ export interface UpcomingSheetData {
 export async function fetchUpcomingSheetData(o: UpcomingSheetOptions): Promise<UpcomingSheetData[]> {
   const who = o.facultyId ? `facultyId=${encodeURIComponent(o.facultyId)}` : "myAssignments=true";
   const data = await getJson<{ assignments?: (TeachingAssignment & { id: string })[]; timetableSlots?: Slot[] }>(`/api/college/teaching-assignments?${who}&upcoming=1`);
-  const slots = (data.timetableSlots ?? []).filter((s) => !s.id.startsWith("substitute_") && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad);
+  const visibleBy = new Map((data.assignments ?? []).map((a) => [a.id, a as AssignmentLike]));
+  const slots = (data.timetableSlots ?? [])
+    .filter((s) => showsOnFacultyTimetable(s, visibleBy))
+    .filter((s) => !o.skipSemesters?.has(semesterSheetKey(s)));
   if (slots.length === 0) return [];
 
   const courseIds = Array.from(new Set(slots.map((s) => s.courseId).filter(Boolean))).slice(0, 30);
@@ -50,7 +65,7 @@ export async function fetchUpcomingSheetData(o: UpcomingSheetOptions): Promise<U
 
   const groups = new Map<string, { key: string; courseId: string; year: number; semester: number; from: string; slots: Slot[] }>();
   for (const s of slots) {
-    const key = `${s.courseId}|${s.year}|${s.semester}`;
+    const key = semesterSheetKey(s);
     const g = groups.get(key) ?? { key, courseId: s.courseId, year: s.year, semester: Number(s.semester), from: s.upcomingFrom ?? "", slots: [] };
     g.slots.push(s);
     groups.set(key, g);

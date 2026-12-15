@@ -12,6 +12,7 @@ import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { buildFacultyTimetablePdfHtml, romanYear } from "@/lib/timetable/facultyTimetablePdf";
+import { showsOnFacultyTimetable, type AssignmentLike } from "@/lib/timetable/visibleSlots";
 import { dmy, formatDMY } from "@/lib/utils";
 import type { Course, CourseYearTiming, DayOfWeek, Department, TeachingAssignment, TimetableSlot } from "@/types";
 
@@ -55,8 +56,9 @@ export function UpcomingSemesterTimetables({ emptyText }: { emptyText?: string }
 
   const groups = useMemo<Group[]>(() => {
     const byKey = new Map<string, Group>();
+    const byAssignment = new Map((q.data?.assignments ?? []).map((a) => [a.id, a as AssignmentLike]));
     for (const s of q.data?.timetableSlots ?? []) {
-      if (s.subjectType === "NON_TEACHING" || (s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad) continue;
+      if (!showsOnFacultyTimetable(s, byAssignment)) continue;
       const key = `${s.courseId}|${s.year}|${s.semester}`;
       const g = byKey.get(key) ?? { key, courseId: s.courseId, year: s.year, semester: Number(s.semester), from: s.upcomingFrom ?? "", slots: [] };
       g.slots.push(s);
