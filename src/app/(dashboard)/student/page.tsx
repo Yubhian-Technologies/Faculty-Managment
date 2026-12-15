@@ -80,7 +80,7 @@ export default function StudentDashboardPage() {
   const isHidden = (href: string) => !!user?.role && isPathHidden(href, user.role, hiddenModules, hiddenItems);
 
   // A Class Representative (picked by the class in-charge) also gets their class's view; it moves with the place.
-  // Read through the shared query client (2 min fresh) so going back to the dashboard does not ask the server again.
+  // Read through the shared query client (5 min fresh) so going back to the dashboard does not ask the server again.
   const crQuery = useQuery({
     queryKey: ["student-home", "cr", uid],
     enabled: !!uid,
