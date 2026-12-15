@@ -7,6 +7,7 @@
 // Same shared grid/column derivation as the on-screen table and the PDF
 // (lib/timetable/gridModel.ts), so the three renderings can't drift.
 
+import { withoutCrtReplaced } from "./overlay";
 import { subjectAbbreviation } from "@/lib/timetable/subjectAbbreviation";
 import ExcelJS from "exceljs";
 import type { CourseYearTiming, DayOfWeek, Department, PeriodTiming, Subject, TeachingAssignment, TimetableSlot } from "@/types";
@@ -24,6 +25,8 @@ import { resolveSignatureRows } from "./signatureAuthority";
 import { buildTimetableHeaderLines, collegeHeading, departmentHeading, facultyClassLabel, facultyTimetableTitle, groupAllocationByType, facultyInitials, timetableTitle } from "./timetableHeader";
 
 export interface SectionTimetableXlsxOptions {
+  /** Keep subjects a CRT period replaces (default false: they are left out). */
+  showCrtReplaced?: boolean;
   collegeName?: string;
   collegeCode?: string;
   affiliation?: string;
@@ -135,12 +138,13 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
     semesterLabel,
     classInchargeName,
     periodTimings,
-    slots,
+    slots: allSlots,
     subjects = [],
     assignments = [],
     lunchBreak,
     shortBreaks,
   } = opts;
+  const slots = opts.showCrtReplaced ? allSlots : withoutCrtReplaced(allSlots);
 
   const days = resolveTimetableDays(null, opts.days?.length ? opts.days : slots.map((s) => s.day));
   const columns = buildTimetableColumns(

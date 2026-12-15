@@ -1,10 +1,11 @@
 "use client";
 
+import { istDateKey } from "@/lib/attendance/istTime";
 import { FacultyTimetableLookup } from "@/components/timetable/FacultyTimetableLookup";
 import { AttendanceAssigneeDialog } from "@/components/timetable/AttendanceAssigneeDialog";
 import { CounsellingPeriodsButton } from "@/components/timetable/CounsellingPeriodsButton";
 import { CrtPeriodsButton } from "@/components/timetable/CrtPeriodsButton";
-import { isOverlaySlot } from "@/lib/timetable/overlay";
+import { isCrtReplaced, isOverlaySlot } from "@/lib/timetable/overlay";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -677,9 +678,12 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
     );
   }
 
+  const isReplaced = (day: DayOfWeek, period: number) => isCrtReplaced({ day, periodNumber: period }, slots, istDateKey());
   function cellEntriesFor(day: DayOfWeek, period: number): { slot: TimetableSlot | DraftSlot; isPinned: boolean }[] {
     const entries = rawCellEntriesFor(day, period);
-    return typeFilter === "ALL" ? entries : entries.filter((e) => e.slot.subjectType === typeFilter);
+    // A period CRT replaced shows only CRT; while editing the subject stays so it can still be moved or removed.
+    const shown = !isEditing && isReplaced(day, period) ? [] : entries;
+    return typeFilter === "ALL" ? shown : shown.filter((e) => e.slot.subjectType === typeFilter);
   }
 
   /** Starts an empty draft so the whole timetable can be built by hand. */
@@ -1486,9 +1490,12 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                         ].join(" ")}
                       >
                         <div className={mergeMode || assignMode ? "space-y-1 pointer-events-none" : "space-y-1"}>
-                            {crtSlotsFor(d, row.period).map((c) => (
+                            {isEditing && entries.length > 0 && isReplaced(d, row.period) && (
+                              <p className="text-[10px] font-medium text-violet-900">Replaced by CRT</p>
+                            )}
+                            {Array.from({ length: spans.get(idx) ?? 1 }, (_, i) => row.period + i).flatMap((p) => crtSlotsFor(d, p)).map((c) => (
                               <div key={c.id} className="rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-900" title="CRT runs in this period; its attendance is taken by this person">
-                                CRT - {c.facultyName}
+                                CRT{(spans.get(idx) ?? 1) > 1 ? ` (P${c.periodNumber})` : ""} - {c.facultyName}
                               </div>
                             ))}
                             {entries.map((entry, entryIdx) => {

@@ -17,6 +17,8 @@ export interface CrtItem {
   countsForSubject: boolean;
   /** true: the subject faculty's weekly load drops by this period while the item is active. */
   replacesSubjectLoad: boolean;
+  /** true: the period shows only CRT - the subject is off the timetable and off its faculty's Mark Attendance. */
+  replacesInTimetable?: boolean;
   /** YYYY-MM-DD, inclusive; absent = the whole semester. */
   fromDate?: string;
   toDate?: string;
@@ -56,6 +58,7 @@ export function cleanItem(raw: Partial<CrtItem> & { id?: string }): { item?: Crt
       id: String(raw.id ?? ""), day, periodNumber, markerType: raw.markerType as CrtMarkerType,
       markerId: String(raw.markerId), markerUid: String(raw.markerUid), markerName: String(raw.markerName ?? ""),
       countsForSubject: raw.countsForSubject !== false, replacesSubjectLoad: raw.replacesSubjectLoad === true,
+      replacesInTimetable: raw.replacesInTimetable === true,
       ...(fromDate ? { fromDate } : {}), ...(toDate ? { toDate } : {}),
     },
   };

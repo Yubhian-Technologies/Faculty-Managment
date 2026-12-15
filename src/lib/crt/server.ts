@@ -6,6 +6,7 @@ import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stamp
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { notify } from "@/lib/notify";
 import { CRT_SLOT_KIND } from "@/lib/timetable/overlay";
+import { forgetCrtReplacers } from "@/lib/timetable/crtReplace";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 import { CRT_COLLECTION } from "./mirror";
@@ -107,7 +108,7 @@ export async function addCrtItem(db: Firestore, collegeId: string, sectionId: st
   const list = added.map((i) => i.periodNumber);
   await writeAuditLogSafe(db, collegeId, {
     action: "CRT_PERIOD_ADDED", performedBy: actor.uid, performedByName: actor.name ?? "", targetId: sectionId,
-    details: { sectionName: ctx.section.name, day: first.day, periodNumbers: list, marker: first.markerName, countsForSubject: first.countsForSubject, replacesSubjectLoad: first.replacesSubjectLoad },
+    details: { sectionName: ctx.section.name, day: first.day, periodNumbers: list, marker: first.markerName, countsForSubject: first.countsForSubject, replacesSubjectLoad: first.replacesSubjectLoad, replacesInTimetable: first.replacesInTimetable === true },
   });
   await notify(db, collegeId, first.markerUid, "CRT_PERIOD", "CRT added to your timetable",
     `You take CRT attendance for ${ctx.section.name} on ${first.day} period${list.length > 1 ? "s" : ""} ${list.join(", ")}.`, first.markerType === "STAFF" ? "/college-staff" : "/panel/mark-attendance");
@@ -176,14 +177,15 @@ export async function syncCrtSlots(db: Firestore, collegeId: string, sectionId: 
       collegeId, department: ctx.section.department, assignmentId: aid, facultyId: item.markerId, facultyName: item.markerName,
       courseId: ctx.section.courseId, year: ctx.section.year, sectionId: ctx.section.id, subjectId: CRT_SUBJECT_ID, subjectName: CRT_TOPIC,
       day: item.day, periodNumber: item.periodNumber, classroom: null, source: "MANUAL", isPinned: false,
-      kind: CRT_SLOT_KIND, crtItemId: item.id, markerUid: item.markerUid, markerType: item.markerType,
+      kind: CRT_SLOT_KIND, replacesInTimetable: item.replacesInTimetable === true, crtItemId: item.id, markerUid: item.markerUid, markerType: item.markerType,
       ...(host ? { hostAssignmentId: host.assignmentId } : {}),
       ...(item.fromDate ? { activeFrom: item.fromDate } : {}), ...(item.toDate ? { activeTo: item.toDate } : {}),
       ...(ctx.semester != null ? { semester: ctx.semester } : {}), academicYear: ctx.academicYear, updatedAt: now,
     }, deptIndex);
-    await col.collection("timetableSlots").doc(sid).set({ ...slot, ...(exists ? {} : { createdAt: now }) }, { merge: true });
+    await col.collection("timetableSlots").doc(sid).set({ ...slot, ...(exists ? {} : { createdAt: now, replacesFrom: item.fromDate ?? istDateKey(now) }) }, { merge: true });
     if (exists) updated++; else added++;
   }
+  forgetCrtReplacers();
   return { added, removed: plan.remove.length, updated };
 }
 

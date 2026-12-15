@@ -501,6 +501,9 @@ export interface TimetableSlot {
   subjectType?: SubjectType;
   /** Written by overlay features (counselling, CRT). Absent on ordinary periods. */
   kind?: "COUNSELLING" | "CRT";
+  /** A CRT slot that takes its cell over (lib/timetable/overlay.ts), from `replacesFrom`. */
+  replacesInTimetable?: boolean;
+  replacesFrom?: string;
   counsellorUid?: string;
   /** CRT overlay: the slot of the regular subject in the same cell, and who takes the attendance. */
   hostSlotId?: string;

@@ -40,6 +40,8 @@ export interface ExpectedSlot {
   counsellorUid?: string | null;
   /** First IST date this slot is part of the timetable (its publish date). Absent = always. */
   activeFromISO?: string | null;
+  /** Date ranges in which CRT replaces this subject in the timetable. */
+  offBetween?: { from?: string; to?: string }[];
   /** Clock end of this slot's period ("HH:MM"), if its timing could be resolved. */
   endTime?: string | null;
   /** The mid exam this slot is scoped to (see lib/timetable/slotScope.ts); absent = the whole semester. */
@@ -97,6 +99,7 @@ export function listExpectedPeriods(args: {
     for (const slot of args.slots) {
       if (slot.day !== day) continue;
       if (slot.activeFromISO && date < slot.activeFromISO) continue;
+      if (slot.offBetween?.some((w) => (!w.from || date >= w.from) && (!w.to || date <= w.to))) continue;
       // A slot scoped to one mid only counts inside that mid's teaching stretch.
       if (slot.midScope != null && !slotActiveOn({ midScope: slot.midScope }, date, args.midWindows ?? {})) continue;
       // Today's periods only count once they have ended - the same rule the

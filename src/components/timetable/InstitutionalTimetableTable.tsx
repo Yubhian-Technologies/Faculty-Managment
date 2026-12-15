@@ -1,5 +1,6 @@
 "use client";
 
+import { withoutCrtReplaced } from "@/lib/timetable/overlay";
 import { Fragment, useMemo, useState } from "react";
 import { FileDown, FileSpreadsheet, Printer, Loader2, FlaskConical, LayoutGrid, CalendarDays, ListFilter, Info, MapPin, User, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -77,6 +78,9 @@ export interface InstitutionalTimetableTableProps {
   className?: string;
 }
 
+// Shown beside a period that several groups share: a lab batch, or an elective batch (taught by its own faculty).
+const batchTag = (s: TimetableSlot) => s.labBatch || (s as TimetableSlot & { electiveBatch?: string }).electiveBatch || "";
+
 export function InstitutionalTimetableTable({
   section,
   timing,
@@ -142,6 +146,9 @@ export function InstitutionalTimetableTable({
   const cellEntries = (cell: TimetableSlot[]) => mergeCoTaughtSlots(cell);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingXlsx, setIsExportingXlsx] = useState(false);
+  // Off = a period a CRT replaces shows only CRT. On = the replaced subject shows too (view, PDF, Excel, print).
+  const [showCrtReplaced, setShowCrtReplaced] = useState(false);
+  const hasCrtReplaced = useMemo(() => withoutCrtReplaced(slotsProp).length !== slotsProp.length, [slotsProp]);
 
   // Mobile view modes: "matrix" (compact short-code grid across all days), "day" (day-by-day tabs), "list" (full vertical list)
   const [mobileViewMode, setMobileViewMode] = useState<"matrix" | "day" | "list">("matrix");
@@ -175,8 +182,9 @@ export function InstitutionalTimetableTable({
 
   // Filter slots if type filter is active
   const filteredSlots = useMemo(() => {
-    if (typeFilter === "ALL") return slots;
-    return slots.filter((s) => {
+    const shown = showCrtReplaced ? slots : withoutCrtReplaced(slots);
+    if (typeFilter === "ALL") return shown;
+    return shown.filter((s) => {
       const type = (s as TimetableSlot & { subjectType?: string }).subjectType;
       if (typeFilter === "THEORY") {
         if (type === "THEORY") return true;
@@ -192,7 +200,7 @@ export function InstitutionalTimetableTable({
       }
       return true;
     });
-  }, [slots, typeFilter]);
+  }, [slots, typeFilter, showCrtReplaced]);
 
   // The download always represents exactly what is on screen: the same
   // working-day list, the same type filter. Previously the PDF/XLS were built
@@ -234,6 +242,7 @@ export function InstitutionalTimetableTable({
       periodTimings: timing.periods ?? [],
       timing,
       slots: filteredSlots,
+      showCrtReplaced,
       lunchBreak: timing.lunchBreak,
       shortBreaks: timing.shortBreaks,
       subjects,
@@ -243,7 +252,7 @@ export function InstitutionalTimetableTable({
     [
       activeCollegeName, activeCollegeCode, activeAffiliation, activePhone, collegeInfo?.city,
       collegeInfo?.logoUrl, collegeInfo?.timetableSignatureRows, logoUrl, departmentName, headingDepartment, headingDepartmentCode, courseName, academicYear, semesterLabel,
-      effectiveDateProp, section, classroom, classInchargeName, visibleDays, timing, filteredSlots, subjects, assignments,
+      effectiveDateProp, section, classroom, classInchargeName, visibleDays, timing, filteredSlots, showCrtReplaced, subjects, assignments,
     ]
   );
 
@@ -339,6 +348,12 @@ export function InstitutionalTimetableTable({
         )}
 
         <div className="flex flex-wrap items-center gap-2">
+          {hasCrtReplaced && (
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
+              <input type="checkbox" checked={showCrtReplaced} onChange={(e) => setShowCrtReplaced(e.target.checked)} />
+              Show subjects replaced by CRT
+            </label>
+          )}
           {onTypeFilterChange && (
             <div className="flex items-center gap-1">
               <span className="text-xs font-medium text-muted-foreground mr-1">Show:</span>
@@ -552,9 +567,9 @@ export function InstitutionalTimetableTable({
                                   <div className="text-[10px] font-extrabold uppercase truncate leading-tight">
                                     {shortCode}
                                   </div>
-                                  {s.labBatch && (
+                                  {batchTag(s) && (
                                     <div className="text-[8px] font-semibold text-violet-700 dark:text-violet-300 leading-none">
-                                      {s.labBatch}
+                                      {batchTag(s)}
                                     </div>
                                   )}
                                 </button>
@@ -644,7 +659,7 @@ export function InstitutionalTimetableTable({
                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground mt-1">
                                   {faculty && <span>Faculty: {faculty}</span>}
                                   {s.classroom && <span>· Room {s.classroom}</span>}
-                                  {s.labBatch && <span className="font-semibold text-violet-600">· {s.labBatch}</span>}
+                                  {batchTag(s) && <span className="font-semibold text-violet-600">· {batchTag(s)}</span>}
                                 </div>
                               </button>
                             );
@@ -716,7 +731,7 @@ export function InstitutionalTimetableTable({
                                   title={`${s.subjectName}${faculty ? ` · ${faculty}` : ""}${s.classroom ? ` · Room ${s.classroom}` : ""}`}
                                 >
                                   <span className="font-bold">{shortCode}</span>
-                                  {s.labBatch && <span className="text-muted-foreground"> · {s.labBatch}</span>}
+                                  {batchTag(s) && <span className="text-muted-foreground"> · {batchTag(s)}</span>}
                                   {faculty && <span className="text-muted-foreground"> · {faculty}</span>}
                                   {isSub && <span className="text-amber-700 dark:text-amber-400 font-medium"> · Sub: {s.substituteFacultyName}</span>}
                                   {s.classroom && <span className="text-muted-foreground"> · Room {s.classroom}</span>}
@@ -846,8 +861,8 @@ export function InstitutionalTimetableTable({
                                     <div className="font-extrabold text-[10px] sm:text-[11px] tracking-wide text-foreground uppercase truncate">
                                       {shortCode}
                                     </div>
-                                    {s.labBatch && (
-                                      <div className="text-[8.5px] font-semibold text-muted-foreground truncate">{s.labBatch}</div>
+                                    {batchTag(s) && (
+                                      <div className="text-[8.5px] font-semibold text-muted-foreground truncate">{batchTag(s)}</div>
                                     )}
                                     {facultyInitials(faculty) && (
                                       <div className="font-extrabold text-[10px] sm:text-[11px] tracking-wide text-foreground uppercase truncate">
@@ -972,10 +987,10 @@ export function InstitutionalTimetableTable({
                   )}
                 </div>
 
-                {selectedMobileSlot.slot.labBatch && (
+                {batchTag(selectedMobileSlot.slot) && (
                   <div className="p-2.5 rounded-lg border bg-card col-span-2">
-                    <span className="text-muted-foreground block text-[11px]">Lab Batch</span>
-                    <span className="font-semibold text-foreground text-sm">{selectedMobileSlot.slot.labBatch}</span>
+                    <span className="text-muted-foreground block text-[11px]">{selectedMobileSlot.slot.labBatch ? "Lab Batch" : "Elective Batch"}</span>
+                    <span className="font-semibold text-foreground text-sm">{batchTag(selectedMobileSlot.slot)}</span>
                   </div>
                 )}
               </div>

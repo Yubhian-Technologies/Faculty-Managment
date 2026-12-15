@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     const session = await requireCollegeMember(...EDITOR_ROLES);
     const body = (await readJsonBody(request)) as {
       sectionId?: string; day?: unknown; periodNumbers?: unknown; markerType?: unknown; markerId?: unknown;
-      countsForSubject?: unknown; replacesSubjectLoad?: unknown; fromDate?: unknown; toDate?: unknown;
+      countsForSubject?: unknown; replacesSubjectLoad?: unknown; replacesInTimetable?: unknown; fromDate?: unknown; toDate?: unknown;
     };
     const sectionId = body.sectionId?.trim();
     const auth = await authorise(session, sectionId);
@@ -88,7 +88,7 @@ export async function POST(request: Request) {
     const actor = await actorOf(db, session.collegeId, session.uid, session.email);
     const out = await addCrtItem(db, session.collegeId, sectionId!, {
       day: typeof body.day === "string" ? body.day.toUpperCase() : "", periodNumbers: Array.isArray(body.periodNumbers) ? body.periodNumbers.map(Number) : [], ...who.marker,
-      countsForSubject: body.countsForSubject !== false, replacesSubjectLoad: body.replacesSubjectLoad === true,
+      countsForSubject: body.countsForSubject !== false, replacesSubjectLoad: body.replacesSubjectLoad === true, replacesInTimetable: body.replacesInTimetable === true,
       ...(typeof body.fromDate === "string" && body.fromDate ? { fromDate: body.fromDate } : {}),
       ...(typeof body.toDate === "string" && body.toDate ? { toDate: body.toDate } : {}),
     }, { uid: session.uid, name: actor.name });

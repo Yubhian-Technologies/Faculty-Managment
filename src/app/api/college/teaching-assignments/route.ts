@@ -1,5 +1,8 @@
 export const dynamic = "force-dynamic";
 
+import { withoutCrtReplaced } from "@/lib/timetable/overlay";
+import { loadCrtReplacers } from "@/lib/timetable/crtReplace";
+import { istDateKey } from "@/lib/attendance/istTime";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
@@ -202,7 +205,10 @@ export async function GET(request: Request) {
         .collection("timetableSlots")
         .where("facultyId", "==", facultyId)
         .get();
-      const rawOwnSlots = slotsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as TimetableSlot & { id: string }));
+      const rawOwnSlots = withoutCrtReplaced(
+        slotsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as TimetableSlot & { id: string })),
+        istDateKey(), await loadCrtReplacers(db, session.collegeId),
+      );
       // A faculty's own slots can span several different courses/years, each
       // with its own independent semester calendar (or none) - resolved once
       // per distinct (courseId, year) pair here (small set for one person)
