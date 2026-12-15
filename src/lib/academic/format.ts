@@ -142,6 +142,20 @@ export function yearSemesterLabel(semester: number, semestersPerYear = 2): strin
 }
 
 /**
+ * The one on-screen label for a stored semester number: "<year>-<position in the year>", e.g. "2-1".
+ * Display only - the stored number is never changed. With the year known (the usual case) the position is read
+ * from the number whichever way it is stored (1-2 within the year, or 3-4 across the course); with no year the
+ * label falls back to yearSemesterLabel (year from the number alone).
+ */
+export function semLabel(semester: number | null | undefined, year?: number | null): string {
+  const n = Number(semester);
+  if (!Number.isFinite(n) || n < 1) return "";
+  const y = Number(year);
+  if (Number.isFinite(y) && y >= 1) return `${y}-${((n - 1) % 2) + 1}`;
+  return yearSemesterLabel(n);
+}
+
+/**
  * A semester's label from the YEAR it belongs to and its position within that
  * year: "2-1" for the first semester of second year.
  *

@@ -16,6 +16,7 @@ import { MidMarksError } from "@/lib/midMarks/sheet";
 import { midMarksErrorResponse } from "@/lib/midMarks/http";
 import type { MidMarksSheet } from "@/types/midMarks";
 import type { TeachingAssignment } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // Exam Cell > Mid Marks > Upload Mid Files (Mid exam format colleges). The page reads each workbook (one per subject
 // per section, a sheet per component) and sends its cells, at most 10 files a call:
@@ -107,7 +108,7 @@ export async function POST(request: Request) {
       if ("error" in parsed) { r.errors.push(parsed.error); continue; }
       r.subjectCode = parsed.subjectCode;
       const subj = subjectByCode.get(parsed.subjectCode);
-      if (!subj) { r.errors.push(`${parsed.subjectCode || "The subject"} is not a subject of this Mid (${plan.courseName}, Year ${plan.year}, Semester ${plan.semester}).`); continue; }
+      if (!subj) { r.errors.push(`${parsed.subjectCode || "The subject"} is not a subject of this Mid (${plan.courseName}, Year ${plan.year}, Semester ${semLabel(plan.semester, plan.year)}).`); continue; }
       r.subjectName = subj.subjectName;
       const fmt = await formatOf(subj.subjectId);
       if (!fmt) { r.errors.push(`${subj.subjectCode} has no Mid exam format. Set it in Mid Configuration › Marks.`); continue; }

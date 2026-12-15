@@ -18,6 +18,7 @@ import { fetchUpcomingSheetHtmls } from "@/lib/timetable/upcomingSheets";
 import { IncludeUpcomingDialog } from "@/components/timetable/IncludeUpcomingDialog";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { buildFacultyTimetablePdfHtml } from "@/lib/timetable/facultyTimetablePdf";
+import { filterFacultyTimetableSlots } from "@/lib/timetable/facultyTimetableSlots";
 import { downloadFacultyTimetableXlsx } from "@/lib/timetable/timetableExport";
 import { UpcomingSemesterTimetables } from "@/components/semester/UpcomingSemesterTimetables";
 import { PastSemesterTimetables } from "@/components/semester/PastSemesterTimetables";
@@ -128,15 +129,8 @@ export default function HODTeachingPage() {
     })();
   }, [weekStart, refreshKey]);
 
-  const nonTeachingAssignmentIds = new Set(
-    assignments
-      .filter((a) => a.isNonTeachingLoad || a.excludeFromResume || (a as { subjectType?: string }).subjectType === "NON_TEACHING")
-      .map((a) => a.id)
-  );
   const assignmentById = new Map(assignments.map((a) => [a.id, a]));
-  const filteredSlots = timetableSlots.filter(
-    (s) => !nonTeachingAssignmentIds.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad
-  );
+  const filteredSlots = filterFacultyTimetableSlots(timetableSlots, { includeSubstitutes: true });
   // Every period of the college day, not just the ones with a class in them: the longest day among the
   // loaded course-year timings, or a placed slot beyond it.
   const timingPeriodCount = timings.reduce((max, t) => Math.max(max, t.periods?.length || t.numberOfPeriods || 0), 0);
@@ -175,9 +169,7 @@ export default function HODTeachingPage() {
 
   // The sheet as it downloads and prints: letterhead, grid, class list and signatures. Also what the page shows.
   function buildSheetHtml() {
-    const semesterSlots = timetableSlots
-      .filter((s) => !s.id.startsWith("substitute_"))
-      .filter((s) => !nonTeachingAssignmentIds.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad)
+    const semesterSlots = filterFacultyTimetableSlots(timetableSlots)
       .filter((s) => typeFilter === "ALL" || s.subjectType === typeFilter);
     const semesterNums = Array.from(new Set(semesterSlots.map((sl) => sl.semester).filter((n): n is number => n != null))).sort((a, b) => a - b);
     return buildFacultyTimetablePdfHtml({
@@ -232,9 +224,7 @@ export default function HODTeachingPage() {
     if (periods.length === 0) return;
     setIsExportingXlsx(true);
     try {
-      const semesterSlots = timetableSlots
-        .filter((s) => !s.id.startsWith("substitute_"))
-        .filter((s) => !nonTeachingAssignmentIds.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad)
+      const semesterSlots = filterFacultyTimetableSlots(timetableSlots)
         .filter((s) => typeFilter === "ALL" || s.subjectType === typeFilter);
       const courseCodeById = new Map(courses.map((c) => [c.id, c.code || c.name]));
       await downloadFacultyTimetableXlsx(

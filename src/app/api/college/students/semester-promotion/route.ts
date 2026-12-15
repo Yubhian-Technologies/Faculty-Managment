@@ -45,7 +45,7 @@ export async function GET(request: Request) {
     }
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const timing = section.courseId ? await loadEffectiveTiming(db, session.collegeId, section.courseId, section.year) : null;
-    const window = promotionWindow(timing);
+    const window = promotionWindow(timing, new Date(), section.year);
     const identity = { department: section.department, sectionName: section.name, year: section.year, courseId: section.courseId };
     const [roster, former] = await Promise.all([
       fetchSectionStudents(collegeRef, identity),
@@ -54,7 +54,7 @@ export async function GET(request: Request) {
     const from = window.ok ? window.from : 0;
     const to = window.ok ? window.to : 0;
     const row = (s: StudentRecord & { id: string }) => {
-      const v = window.ok ? promotionVerdict(s, from, to) : { eligible: false, reason: window.reason };
+      const v = window.ok ? promotionVerdict(s, from, to, section.year) : { eligible: false, reason: window.reason };
       return {
         id: s.id, rollNumber: s.rollNumber ?? "", name: s.name, status: s.status ?? "REGULAR",
         currentSemester: typeof s.currentSemester === "number" ? s.currentSemester : null,
@@ -96,7 +96,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "This section is outside your department." }, { status: 403 });
     }
     const timing = section.courseId ? await loadEffectiveTiming(db, session.collegeId, section.courseId, section.year) : null;
-    const window = promotionWindow(timing);
+    const window = promotionWindow(timing, new Date(), section.year);
     if (!window.ok) return NextResponse.json({ error: window.reason }, { status: 400 });
 
     const collegeRef = db.collection("colleges").doc(session.collegeId);
@@ -110,7 +110,7 @@ export async function POST(request: Request) {
       const s = snap.data() as StudentRecord;
       const inSection = s.section === section.name && s.year === section.year && (s.department === section.department || s.secondaryDepartment === section.department);
       if (!inSection) { skipped.push({ id: snap.id, name: s.name, reason: `Not in section ${section.name}` }); continue; }
-      const verdict = promotionVerdict(s, window.from, window.to);
+      const verdict = promotionVerdict(s, window.from, window.to, section.year);
       if (!verdict.eligible) { skipped.push({ id: snap.id, name: s.name, reason: verdict.reason ?? "Not eligible" }); continue; }
       batch.update(snap.ref, { currentSemester: window.to, semesterPromotedAt: now, updatedAt: now });
       promoted += 1;

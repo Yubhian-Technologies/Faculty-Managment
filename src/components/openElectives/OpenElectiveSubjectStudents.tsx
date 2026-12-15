@@ -13,6 +13,7 @@ import type { Subject } from "@/types";
 import { subjectShortLabel, type ElectiveEnrollment } from "@/components/openElectives/OpenElectiveAssignedTiles";
 import { inSection, sectionOptions } from "@/lib/openElectives/sectionFilter";
 import { batchChoices } from "@/lib/openElectives/batchNames";
+import { semLabel } from "@/lib/academic/format";
 
 // The students enrolled in one subject of an elective group: its own page because the list is long. Remove a
 // student's pick (they go back to the waiting list on the Electives page) or move them into batches.
@@ -145,7 +146,7 @@ export function OpenElectiveSubjectStudents() {
     <div className="space-y-4">
       <PageHeader
         title={title}
-        description={`${groupName ? `${groupName} · ` : ""}Year ${year}, Semester ${semester}${academicYear ? ` · Academic Year ${academicYear}` : ""}`}
+        description={`${groupName ? `${groupName} · ` : ""}Year ${year}, Semester ${semLabel(Number(semester), Number(year))}${academicYear ? ` · Academic Year ${academicYear}` : ""}`}
       />
       <button type="button" onClick={goBack} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4" />Back

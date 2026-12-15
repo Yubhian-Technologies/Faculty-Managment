@@ -4,6 +4,7 @@ import { buildReportPdfHtml, reportCell, type ReportCollege } from "@/lib/timeta
 import { escapeHtml } from "@/lib/timetable/facultyTimetablePdf";
 import { dmy } from "@/lib/utils";
 import type { SectionMidReport } from "@/lib/midMarks/sectionReport";
+import { semLabel } from "@/lib/academic/format";
 
 // A section's frozen Mid marks as the college's template: SL NO | REGISTRATION NUMBER | NAME OF THE STUDENT | SUBJ1 |
 // SUBJ2 ... - a header row of subject codes and a "Max Marks" row under it, the college / Mid / class header above,
@@ -16,7 +17,7 @@ export interface SectionMidReportView extends SectionMidReport {
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 export const reportTitle = (r: SectionMidReportView) => `MID-${r.midNumber} EXAMINATION MARKS`;
 export const classLine = (r: SectionMidReportView) =>
-  [r.courseName, r.year ? `${ROMAN[r.year] ?? r.year} Year` : "", r.semester ? `Semester ${r.semester}` : "", r.department, `Section ${r.sectionName}`].filter(Boolean).join(" · ");
+  [r.courseName, r.year ? `${ROMAN[r.year] ?? r.year} Year` : "", r.semester ? `Semester ${semLabel(r.semester, r.year)}` : "", r.department, `Section ${r.sectionName}`].filter(Boolean).join(" · ");
 const cellText = (v: number | "AB" | null | undefined) => (v == null ? "-" : String(v));
 const fileBase = (r: SectionMidReportView) => `Mid${r.midNumber}_Marks_${r.department}_${r.year ?? ""}_${r.sectionName}`.replace(/[^\w-]+/g, "_");
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { semLabel } from "@/lib/academic/format";
 import { useEffect, useMemo, useState } from "react";
 import { FlaskConical, Pencil } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,7 +36,7 @@ function toBlocks(periods: LabPeriod[]): Block[] {
   return out;
 }
 
-export function LabPeriodBatches({ sectionId }: { sectionId: string }) {
+export function LabPeriodBatches({ sectionId, year }: { sectionId: string; year?: number }) {
   const [periods, setPeriods] = useState<LabPeriod[] | null>(null);
   const [batches, setBatches] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -130,7 +131,7 @@ export function LabPeriodBatches({ sectionId }: { sectionId: string }) {
             <div key={b.id} className="space-y-2">
               {newSemester && b.semester != null && (
                 <div className="flex items-center gap-2 pt-2 first:pt-0">
-                  <p className="text-sm font-semibold">Semester {b.semester}</p>
+                  <p className="text-sm font-semibold">Semester {semLabel(b.semester, year)}</p>
                   {b.semesterStatus === "CURRENT" && <Badge variant="approved" className="text-[10px]">Running</Badge>}
                   {b.semesterStatus === "UPCOMING" && <Badge variant="outline" className="text-[10px]">Not started</Badge>}
                   {b.semesterStatus === "ENDED" && <Badge variant="outline" className="text-[10px]">Ended</Badge>}

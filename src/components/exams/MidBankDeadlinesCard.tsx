@@ -17,6 +17,7 @@ import { ordinalYearLabel } from "@/lib/college/courseYears";
 import { istDateKey } from "@/lib/attendance/istTime";
 import type { Course, CourseYearTiming, MidBankDeadline } from "@/types";
 import { formatDate, dmy } from "@/lib/utils";
+import { semLabel } from "@/lib/academic/format";
 
 // Exam Cell > Mid Timings & Dates: the question bank deadline, set BEFORE the
 // Mid's timings. Publishing one opens the Question Bank module for every faculty
@@ -172,7 +173,7 @@ export function MidBankDeadlinesCard({ midCount }: { midCount: number }) {
                 {rows.map((r) => (
                   <tr key={r.id} className="border-t">
                     <td className="p-2 font-medium">{r.courseName}</td>
-                    <td className="p-2">{ordinalYearLabel(r.year)} · Semester {r.semester}</td>
+                    <td className="p-2">{ordinalYearLabel(r.year)} · Semester {semLabel(r.semester, r.year)}</td>
                     <td className="p-2">Mid {r.midNumber}</td>
                     <td className="p-2">
                       <Badge variant={r.locked ? "secondary" : "outline"}>{r.locked && <Lock className="mr-1 h-3 w-3" />}{deadlineLabel(r.deadline)}</Badge>
@@ -197,7 +198,7 @@ export function MidBankDeadlinesCard({ midCount }: { midCount: number }) {
               <DialogHeader>
                 <DialogTitle>Edit question bank deadline</DialogTitle>
                 <DialogDescription>
-                  {editing.row.courseName} · {ordinalYearLabel(editing.row.year)} · Semester {editing.row.semester} · Mid {editing.row.midNumber}
+                  {editing.row.courseName} · {ordinalYearLabel(editing.row.year)} · Semester {semLabel(editing.row.semester, editing.row.year)} · Mid {editing.row.midNumber}
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4">

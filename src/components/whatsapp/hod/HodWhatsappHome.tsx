@@ -14,6 +14,7 @@ import { CAMPAIGN_STATUS_LABEL, type CampaignCounts, type CampaignStatus, type R
 import { NewNotification } from "./NewNotification";
 import { MessagePreview } from "./MessagePreview";
 import { AutomaticMessagesPanel } from "./AutomaticMessagesPanel";
+import { semLabel } from "@/lib/academic/format";
 
 // HOD > WhatsApp Notifications: Dashboard (totals, the automatic messages to their classes + schedule, latest activity), New Notification, Campaigns (history and each
 // campaign's per-student delivery, Refresh Status, Retry Failed, Continue Sending). Everything is this HOD's own.
@@ -88,7 +89,7 @@ function CampaignList({ campaigns, loading, onOpen, bare }: { campaigns: Campaig
         <li key={c.id}>
           <button type="button" onClick={() => onOpen(c.id)} className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-3 text-left text-sm hover:bg-muted/40">
             <span className="min-w-0">
-              <span className="block font-medium">MID-{c.midNumber} · Year {c.year} · Semester {c.semester} · {c.sectionLabels.join(", ")}</span>
+              <span className="block font-medium">MID-{c.midNumber} · Year {c.year} · Semester {semLabel(c.semester, c.year)} · {c.sectionLabels.join(", ")}</span>
               <span className="block text-xs text-muted-foreground">{formatDateTime(new Date(c.initiatedAt))} · {c.initiatedByName} · {c.academicYear}</span>
             </span>
             <span className="flex flex-wrap items-center gap-2 text-xs">
@@ -143,7 +144,7 @@ function CampaignView({ id, onBack }: { id: string; onBack: () => void }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-base font-semibold">MID-{c.midNumber} · Year {c.year} · Semester {c.semester} · {c.sectionLabels.join(", ")}</p>
+          <p className="text-base font-semibold">MID-{c.midNumber} · Year {c.year} · Semester {semLabel(c.semester, c.year)} · {c.sectionLabels.join(", ")}</p>
           <p className="text-xs text-muted-foreground">{formatDateTime(new Date(c.initiatedAt))} · {c.initiatedByName} · {c.academicYear} · <Tag tone={tone(c.status)}>{CAMPAIGN_STATUS_LABEL[c.status]}</Tag></p>
         </div>
         <div className="flex flex-wrap gap-2">
