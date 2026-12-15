@@ -14,7 +14,7 @@ export default function PrincipalAttendanceReportPage() {
     <AttendanceWithPermissionsTabs>
     <AttendanceReportView
       title="Attendance Report"
-      description="Daily attendance across the college, verified by face and location."
+      description="Daily attendance of the faculty, verified by face and location."
       groupByDepartmentAndCourse
       collegeWide
       allowManualMark
