@@ -12,11 +12,12 @@ import type { ElectiveSlotDoc } from "@/lib/openElectives/slotDisplay";
  * If the enrolments cannot be read, elective slots are hidden rather than shown to the wrong student.
  */
 export async function studentSlotFilter(
-  db: Firestore, collegeId: string, studentId: string, semester: number | null,
+  db: Firestore, collegeId: string, studentId: string, semester: number | null, knownAcademicYear?: string,
 ): Promise<(slot: { electiveGroupId?: string; electiveBatch?: string; subjectId?: string }) => boolean> {
   let enrolments: { groupId: string; subjectId: string; electiveBatch: string }[] | null = [];
   try {
-    const academicYear = await resolveCollegeAcademicYear(db, collegeId);
+    // A caller that has just worked out the college's academic year passes it, so it is not read twice.
+    const academicYear = knownAcademicYear ?? await resolveCollegeAcademicYear(db, collegeId);
     const enrolled = await db.collection("colleges").doc(collegeId).collection("openElectiveEnrollments")
       .where("studentId", "==", studentId).where("academicYear", "==", academicYear).get();
     enrolments = enrolled.docs

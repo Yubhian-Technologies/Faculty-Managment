@@ -1,19 +1,25 @@
 export const dynamic = "force-dynamic";
 
 import { usableDocIds } from "@/lib/firestore/reservedIds";
-import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
+import { effectiveLabBatch, loadLabBatchModes, type LabBatchModes } from "@/lib/students/labBatchMode";
 import { NextResponse } from "next/server";
 import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/students/passwordGate";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { findOwnStudent, isLiveAcademicYear, loadOwnSectionContext, slotVisibleToStudent } from "@/lib/students/ownContext";
+import { findOwnStudent, isLiveAcademicYear, slotVisibleToStudent } from "@/lib/students/ownContext";
+import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
+import { labModesOf } from "@/lib/students/sectionCore";
+import { storeSectionToday } from "@/lib/students/sectionToday";
+import { peekTodaySources, type TodaySources } from "@/lib/students/sectionSources";
+import { loadEffectiveTiming } from "@/lib/college/semester";
+import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
-import { matchesCurrentSemester } from "@/lib/college/semester";
+import { matchesCurrentSemester, resolveCurrentSemester } from "@/lib/college/semester";
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import { istDateKey, istDayOfWeek } from "@/lib/attendance/istTime";
 import { formatStudentClass } from "@/lib/academic/format";
 import { buildTimetableColumns } from "@/lib/timetable/gridModel";
-import type { DayOfWeek, TimetableSlot } from "@/types";
+import type { Course, CourseYearTiming, DayOfWeek, Section, TimetableSlot } from "@/types";
 
 const UNLINKED_MESSAGE =
   "Your login is not linked to a student record yet. Contact your College Office.";
@@ -37,8 +43,9 @@ export async function GET() {
       return NextResponse.json({ student: null, message: UNLINKED_MESSAGE });
     }
     if (passwordChangeRequired(found.student)) return passwordChangeRequiredResponse();
-    const ctx = await loadOwnSectionContext(db, session.collegeId, found.student);
-    const { student, section, course, timing } = ctx;
+    const student = found.student;
+    const sectionDoc = await findCurrentSectionDoc(db, session.collegeId, student);
+    const section = sectionDoc ? ({ ...(sectionDoc.data() as Section), id: sectionDoc.id }) : null;
 
     const now = new Date();
     const today = istDateKey(now);
@@ -49,93 +56,165 @@ export async function GET() {
       day,
       hasSection: Boolean(section),
     };
-    if (!section || !timing || !day) {
-      return NextResponse.json({ ...base, className: "", periods: [], hasTiming: Boolean(timing) });
+    if (!section) return NextResponse.json({ ...base, className: "", periods: [], hasTiming: false });
+
+    // The section's own data - course, timing, academic year, the day's slots, lab-batch settings, short codes - is the same for every
+    // student of the section, so it is taken from the fleet-wide cache when somebody stored it (lookups: no Firestore read, no loading):
+    //   1. `sectionToday` - what this route itself read for this weekday (lib/students/sectionToday.ts);
+    //   2. `sectionCore`  - the whole section, stored by the weekly timetable page (lib/students/sectionCore.ts);
+    //   3. otherwise the narrow reads this route has always made - and what they return is stored as `sectionToday`.
+    // Both lookups run together (lib/students/sectionSources.ts). Cached data is checked element by element before use; should
+    // anything built from it still fail, the answer is built again from Firestore, never an error.
+    const sources = await peekTodaySources(session.collegeId, section, day);
+    const none: TodaySources = { today: null, core: null };
+    const build = async (src: TodaySources) => {
+      const { today: cachedToday, core: cachedCore } = src;
+      let course: (Course & { id: string }) | null;
+      let timing: CourseYearTiming | null;
+      let academicYear = "";
+      let daySlots: (TimetableSlot & { id: string })[] = [];
+      if (cachedToday) {
+        ({ course, timing, academicYear } = cachedToday);
+        daySlots = cachedToday.slots;
+      } else if (cachedCore) {
+        ({ course, timing, academicYear } = cachedCore);
+        daySlots = day ? cachedCore.slots.filter((s) => s.day === day) : [];
+      } else if (!day) {
+        // Sunday: only whether the class has a timing is told.
+        course = null;
+        timing = (await loadEffectiveTiming(db, session.collegeId, section.courseId, section.year)) ?? null;
+      } else {
+        const [courseSnap, effectiveTiming, year] = await Promise.all([
+          collegeRef.collection("courses").doc(section.courseId).get(),
+          loadEffectiveTiming(db, session.collegeId, section.courseId, section.year),
+          resolveCollegeAcademicYear(db, session.collegeId),
+        ]);
+        course = courseSnap.exists ? ({ ...(courseSnap.data() as Course), id: courseSnap.id }) : null;
+        timing = effectiveTiming ?? null;
+        academicYear = year;
+      }
+      if (!timing || !day) {
+        return { ...base, className: "", periods: [], hasTiming: Boolean(timing) };
+      }
+      const currentSemester = resolveCurrentSemester(timing);
+      if (!cachedToday && !cachedCore) {
+        const slotsSnap = await collegeRef.collection("timetableSlots").where("sectionId", "==", section.id).where("day", "==", day).get();
+        daySlots = slotsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string });
+      }
+
+      // A period scoped to one mid exam shows only within that mid's teaching stretch (lib/timetable/slotScope.ts).
+      const liveSlots = await activeSlotsOn(
+        db, session.collegeId,
+        daySlots.filter((s) => isLiveAcademicYear(s, academicYear) && matchesCurrentSemester(s.semester, currentSemester)),
+        today,
+      );
+      // A lab the section's faculty incharge set to "no batch" is for the whole section, so every
+      // student sees it; otherwise a split lab period is shown only to its own batch.
+      const livePairs = liveSlots.map((s) => ({ sectionId: section.id, subjectId: s.subjectId }));
+      let labModes: LabBatchModes;
+      let labChecked: string[] = [];
+      if (cachedCore) {
+        labModes = labModesOf(cachedCore);
+      } else if (cachedToday) {
+        // Settings the entry's first request never looked up (a period that was not live then) are read now, and only those.
+        labModes = new Map(cachedToday.labModes);
+        const known = new Set(cachedToday.labChecked);
+        const unknown = livePairs.filter((p) => p.subjectId && !known.has(p.subjectId));
+        if (unknown.length > 0) for (const [k, v] of await loadLabBatchModes(db, session.collegeId, unknown)) labModes.set(k, v);
+      } else {
+        labModes = await loadLabBatchModes(db, session.collegeId, livePairs);
+        labChecked = livePairs.map((p) => p.subjectId).filter((id): id is string => !!id);
+      }
+      const slots = liveSlots.filter((s) =>
+        slotVisibleToStudent({ labBatch: effectiveLabBatch(s.labBatch, labModes, section.id, s.subjectId, s.facultyId, s.batchPinned, s) }, student.labBatch));
+
+      // A substitution belongs to one calendar date - only today's applies to today's list.
+      const subs = slots.length > 0 ? await getActiveSubstitutionsForDates(db, session.collegeId, [today], { sectionIds: Array.from(new Set(slots.map((s) => s.sectionId).filter(Boolean))) }) : [];
+      const subBySlot = new Map(subs.filter((s) => s.date === today).map((s) => [s.timetableSlotId, s]));
+
+      // Short codes: from the cached copy where it has them; any subject it does not hold (another course's, or one this student sees
+      // and the first one did not) is read by id, as it always was.
+      const shortCodeById = new Map<string, string>();
+      if (cachedToday) for (const [id, code] of Object.entries(cachedToday.shortCodes)) shortCodeById.set(id, code);
+      if (cachedCore) for (const sub of cachedCore.subjects) shortCodeById.set(sub.id, (sub as { shortCode?: string }).shortCode || (sub as { code?: string }).code || "");
+      const missingIds = usableDocIds(new Set(slots.map((s) => s.subjectId).filter((id) => !shortCodeById.has(id))));
+      const readShortCodes = new Map<string, string>();
+      if (missingIds.length > 0) {
+        const snaps = await db.getAll(...missingIds.map((id) => collegeRef.collection("subjects").doc(id)));
+        for (const sn of snaps) {
+          const d = sn.data() as { shortCode?: string; code?: string } | undefined;
+          const code = d?.shortCode || d?.code || "";
+          shortCodeById.set(sn.id, code);
+          readShortCodes.set(sn.id, code);
+        }
+      }
+
+      // The first request of a section stores what it just read, in the background - nothing is read for this and nothing waits for it.
+      if (!cachedToday && !cachedCore) {
+        storeSectionToday({ collegeId: session.collegeId, section, day, course, timing, academicYear, slots: daySlots, labModes, labChecked, shortCodes: readShortCodes });
+      }
+
+      const timeByPeriod = new Map(
+        buildTimetableColumns(timing).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []))
+      );
+
+      const rows = slots
+        .sort((a, b) => a.periodNumber - b.periodNumber)
+        .map((s) => {
+          const sub = subBySlot.get(s.id);
+          const col = timeByPeriod.get(s.periodNumber);
+          return {
+            id: s.id,
+            periodNumber: s.periodNumber,
+            startTime: col?.startTime ?? "",
+            endTime: col?.endTime ?? "",
+            code: shortCodeById.get(s.subjectId) || s.subjectName,
+            subjectName: s.subjectName,
+            faculty: sub?.substituteFacultyName || s.facultyName || "",
+            isSubstitute: Boolean(sub),
+            room: s.classroom ?? "",
+            labBatch: effectiveLabBatch(s.labBatch, labModes, section.id, s.subjectId, s.facultyId, s.batchPinned, s) ?? "",
+            subjectId: s.subjectId,
+          };
+        });
+      // Faculty of one subject in the same period show as one entry: the subject once, every faculty listed.
+      const merged = new Map<string, (typeof rows)[number]>();
+      for (const r of rows) {
+        const key = `${r.periodNumber}_${r.subjectId}`;
+        const have = merged.get(key);
+        if (!have) { merged.set(key, { ...r }); continue; }
+        const join = (a: string, b: string) => Array.from(new Set([...a.split(", "), ...b.split(", ")].filter(Boolean))).join(", ");
+        have.faculty = join(have.faculty, r.faculty);
+        have.labBatch = join(have.labBatch, r.labBatch);
+        have.room = have.room || r.room;
+        have.isSubstitute = have.isSubstitute || r.isSubstitute;
+      }
+      const periods = Array.from(merged.values()).map(({ subjectId: _subjectId, ...rest }) => { void _subjectId; return rest; });
+
+      return {
+        ...base,
+        hasTiming: true,
+        // "III B.Tech. I-Sem, CSE-A" (the semester running now; left out when none is).
+        className: formatStudentClass({
+          year: section.year,
+          courseName: course?.name,
+          courseCode: course?.code,
+          semester: currentSemester,
+          sectionName: section.name,
+        }),
+        periods,
+      };
+    };
+
+    let answer;
+    try {
+      answer = await build(sources);
+    } catch (err) {
+      if (!sources.today && !sources.core) throw err;
+      console.error("[college/student/me/today GET] cached section data unusable, reading Firestore", err);
+      answer = await build(none);
     }
-
-    const slotsSnap = await collegeRef
-      .collection("timetableSlots")
-      .where("sectionId", "==", section.id)
-      .where("day", "==", day)
-      .get();
-    // A period scoped to one mid exam shows only within that mid's teaching stretch (lib/timetable/slotScope.ts).
-    const liveSlots = await activeSlotsOn(
-      db, session.collegeId,
-      slotsSnap.docs
-        .map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string })
-        .filter((s) => isLiveAcademicYear(s, ctx.academicYear) && matchesCurrentSemester(s.semester, ctx.currentSemester)),
-      today,
-    );
-    // A lab the section's faculty incharge set to "no batch" is for the whole section, so every
-    // student sees it; otherwise a split lab period is shown only to its own batch.
-    const labModes = await loadLabBatchModes(db, session.collegeId, liveSlots.map((s) => ({ sectionId: section.id, subjectId: s.subjectId })));
-    const slots = liveSlots.filter((s) =>
-      slotVisibleToStudent({ labBatch: effectiveLabBatch(s.labBatch, labModes, section.id, s.subjectId, s.facultyId, s.batchPinned, s) }, student.labBatch));
-
-    // A substitution belongs to one calendar date - only today's applies to today's list.
-    const subs = slots.length > 0 ? await getActiveSubstitutionsForDates(db, session.collegeId, [today], { sectionIds: Array.from(new Set(slots.map((s) => s.sectionId).filter(Boolean))) }) : [];
-    const subBySlot = new Map(subs.filter((s) => s.date === today).map((s) => [s.timetableSlotId, s]));
-
-    const subjectIds = usableDocIds(new Set(slots.map((s) => s.subjectId)));
-    const subjectRefs = subjectIds.map((id) => collegeRef.collection("subjects").doc(id));
-    const subjectSnaps = subjectRefs.length > 0 ? await db.getAll(...subjectRefs) : [];
-    const shortCodeById = new Map(
-      subjectSnaps.map((s) => {
-        const d = s.data() as { shortCode?: string; code?: string } | undefined;
-        return [s.id, d?.shortCode || d?.code || ""] as const;
-      })
-    );
-
-    const timeByPeriod = new Map(
-      buildTimetableColumns(timing).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []))
-    );
-
-    const rows = slots
-      .sort((a, b) => a.periodNumber - b.periodNumber)
-      .map((s) => {
-        const sub = subBySlot.get(s.id);
-        const col = timeByPeriod.get(s.periodNumber);
-        return {
-          id: s.id,
-          periodNumber: s.periodNumber,
-          startTime: col?.startTime ?? "",
-          endTime: col?.endTime ?? "",
-          code: shortCodeById.get(s.subjectId) || s.subjectName,
-          subjectName: s.subjectName,
-          faculty: sub?.substituteFacultyName || s.facultyName || "",
-          isSubstitute: Boolean(sub),
-          room: s.classroom ?? "",
-          labBatch: effectiveLabBatch(s.labBatch, labModes, section.id, s.subjectId, s.facultyId, s.batchPinned, s) ?? "",
-          subjectId: s.subjectId,
-        };
-      });
-    // Faculty of one subject in the same period show as one entry: the subject once, every faculty listed.
-    const merged = new Map<string, (typeof rows)[number]>();
-    for (const r of rows) {
-      const key = `${r.periodNumber}_${r.subjectId}`;
-      const have = merged.get(key);
-      if (!have) { merged.set(key, { ...r }); continue; }
-      const join = (a: string, b: string) => Array.from(new Set([...a.split(", "), ...b.split(", ")].filter(Boolean))).join(", ");
-      have.faculty = join(have.faculty, r.faculty);
-      have.labBatch = join(have.labBatch, r.labBatch);
-      have.room = have.room || r.room;
-      have.isSubstitute = have.isSubstitute || r.isSubstitute;
-    }
-    const periods = Array.from(merged.values()).map(({ subjectId: _subjectId, ...rest }) => { void _subjectId; return rest; });
-
-    return NextResponse.json({
-      ...base,
-      hasTiming: true,
-      // "III B.Tech. I-Sem, CSE-A" (the semester running now; left out when none is).
-      className: formatStudentClass({
-        year: section.year,
-        courseName: course?.name,
-        courseCode: course?.code,
-        semester: ctx.currentSemester,
-        sectionName: section.name,
-      }),
-      periods,
-    });
+    return NextResponse.json(answer);
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
