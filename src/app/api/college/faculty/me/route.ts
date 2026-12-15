@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { resolveDisplayName } from "@/lib/faculty/displayName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -279,6 +280,8 @@ export async function PATCH(request: Request) {
 
     // Drop the old-named twin of any key written above on a not-yet-migrated doc.
     await facultyDoc.ref.update(withLegacyFacultyKeysDeleted(facultyUpdates, FieldValue.delete()));
+    // The record is saved: a display name may have changed, so the cached list of display names is out of date.
+    expireDisplayNames(session.collegeId);
 
     // A faculty's display name is copied into teachingAssignments/timetableSlots/
     // Section at assignment/incharge-set time and never re-read afterward - a

@@ -1,5 +1,6 @@
 "use client";
 
+import { queryClient } from "@/lib/queryClient";
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -59,6 +60,7 @@ export function DisplayNameSettingsCard() {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(err.error);
       }
+      void queryClient.invalidateQueries({ queryKey: ["faculty-display-names"] });
       toast({ variant: "success", title: "Saved", description: on ? "Display names will be used there." : "The usual name will be used there." });
     } catch (err) {
       setSurfaces(before);
