@@ -46,7 +46,7 @@ export function normalizeDoi(raw: string | null | undefined): string {
   return (raw ?? "")
     .trim()
     .replace(/^doi:\s*/i, "")
-    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
+    .replace(/^(https?:\/\/)?(dx\.)?doi\.org\//i, "")
     .replace(/\/+$/, "")
     .toLowerCase();
 }
@@ -135,6 +135,33 @@ export function publicationWarnings(
   const keyOf = (r: StoredPublication) =>
     opts.keys?.has(r.id) ? opts.keys.get(r.id) ?? null : identityOf(r.details ?? {})?.key ?? null;
   const matches = college.filter((r) => r.id !== opts.excludeId && keyOf(r) === mine.key);
+  return describeMatches(matches, profileUid, mine);
+}
+
+/**
+ * The early warning shown when a DOI is fetched, before anything else is filled
+ * in: a DOI names one work, so it is compared on its own here, whatever the
+ * record's type. It only warns - what is refused on save is still the type's
+ * pair (identityOf).
+ */
+export function doiWarnings(
+  doi: string | null | undefined,
+  college: StoredPublication[],
+  profileUid: string,
+  opts: { excludeId?: string } = {}
+): string[] {
+  const wanted = normalizeDoi(doi);
+  if (!wanted) return [];
+  const matches = college.filter((r) => r.id !== opts.excludeId && normalizeDoi(r.details?.doi) === wanted);
+  return describeMatches(matches, profileUid, { shown: `DOI ${wanted}`, label: "DOI", plural: false });
+}
+
+/** The wording for the records found, split by whose profile they are on. */
+function describeMatches(
+  matches: StoredPublication[],
+  profileUid: string,
+  mine: Pick<Identity, "shown" | "label" | "plural">
+): string[] {
   if (matches.length === 0) return [];
 
   const onProfile = (r: StoredPublication) => r.uid === profileUid || (r.internalAuthorUids ?? []).includes(profileUid);

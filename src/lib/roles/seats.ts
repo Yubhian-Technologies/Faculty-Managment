@@ -1,4 +1,5 @@
 import { ACADEMIC_SEAT_ROLES, officeOnlyBlock } from "@/lib/faculty/officeOnly";
+import { routePendingToCoordinator } from "@/lib/research/coordinatorReview";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { getAdminAuth } from "@/lib/firebase/admin";
 import { notify } from "@/lib/notify";
@@ -290,6 +291,10 @@ export async function assignSeat(
   if (outgoingUid && outgoingAction) await retireAccount(db, collegeId, outgoingUid, outgoingAction);
   if (outgoingUid) await syncHolderAccess(db, collegeId, outgoingUid);
   if (newHolder) await syncHolderAccess(db, collegeId, newHolder.uid);
+  // A new R&D Coordinator: their department's records still with R&D go to their review first.
+  if (newHolder && seat.role === "RND_COORDINATOR") {
+    try { await routePendingToCoordinator(db, collegeId, newHolder.uid); } catch (err) { console.error("[assignSeat routePendingToCoordinator]", err); }
+  }
 
   await auditSeat(db, collegeId, newHolder ? "ROLE_SEAT_ASSIGNED" : "ROLE_SEAT_VACATED", actor, seatId, {
     seat: seat.label,

@@ -210,3 +210,67 @@ export async function notifyReviewer(
     await notifyRole(db, collegeId, "R_AND_D", n.type, n.title, n.message, n.rndLink);
   }
 }
+
+/**
+ * When a department gets an R&D Coordinator, everything of that department still waiting with R&D (PENDING, never
+ * seen by a coordinator, never decided) goes to the coordinator's "To review" list first - including records R&D
+ * entered for staff and records saved before the seat existed - and reaches R&D only once forwarded. Records of a
+ * department with no coordinator, and the coordinator's own records, are left with R&D. Best-effort: the seat
+ * assignment never fails because of it. Returns how many records moved.
+ */
+export async function routePendingToCoordinator(db: Firestore, collegeId: string, coordinatorUid: string): Promise<number> {
+  const college = db.collection("colleges").doc(collegeId);
+  const seats = await coordinatorSeats(db, collegeId);
+  if (!seats.some((s) => s.holderUid === coordinatorUid)) return 0;
+  type Dept = { id: string; name?: string; parentDepartmentId?: string };
+  const depts: Dept[] = (await college.collection("departments").get()).docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Dept, "id">) }));
+  const coordinatorOf = (department: string) => {
+    let cur = depts.find((d) => sameDept(d.name, department));
+    const chain: { id?: string; name: string }[] = [];
+    if (!cur) chain.push({ name: department });
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      chain.push({ id: cur.id, name: cur.name ?? department });
+      cur = cur.parentDepartmentId ? depts.find((d) => d.id === cur!.parentDepartmentId) : undefined;
+    }
+    for (const level of chain) {
+      const seat = seats.find((s) => s.holderUid
+        && (level.id && s.departmentId ? s.departmentId === level.id : sameDept(s.departmentName, level.name)));
+      if (seat?.holderUid) return { uid: seat.holderUid, department: seat.departmentName ?? level.name };
+    }
+    return null;
+  };
+  const ownerDept = new Map<string, string>();
+  const departmentOf = async (uid: string) => {
+    if (ownerDept.has(uid)) return ownerDept.get(uid)!;
+    const dept = (await resolveSubmitterDepartment(db, collegeId, uid)) ?? "";
+    ownerDept.set(uid, dept);
+    return dept;
+  };
+
+  const moves: { ref: FirebaseFirestore.DocumentReference; fields: Record<string, unknown> }[] = [];
+  for (const cfg of Object.values(REVIEWABLE_MODULES)) {
+    const snap = await college.collection(cfg.collection).where("status", "==", "PENDING").get();
+    for (const d of snap.docs) {
+      const r = d.data() as { uid?: string; reviewDepartment?: string; coordinatorReviewedAt?: unknown; reviewedAt?: unknown };
+      if (r.coordinatorReviewedAt || r.reviewedAt) continue;
+      const ownerUid = r.uid || d.id;
+      const dept = r.reviewDepartment || (await departmentOf(ownerUid));
+      if (!dept) continue;
+      const coord = coordinatorOf(dept);
+      if (!coord || coord.uid !== coordinatorUid || coord.uid === ownerUid) continue;
+      moves.push({ ref: d.ref, fields: { status: "COORDINATOR_REVIEW", reviewDepartment: coord.department, coordinatorUid: coord.uid, updatedAt: new Date() } });
+    }
+  }
+  for (let i = 0; i < moves.length; i += 400) {
+    const batch = db.batch();
+    for (const m of moves.slice(i, i + 400)) batch.update(m.ref, m.fields);
+    await batch.commit();
+  }
+  if (moves.length > 0) {
+    await notify(db, collegeId, coordinatorUid, "RESEARCH_PENDING_VERIFICATION", "Records are waiting for your review",
+      `${moves.length} record${moves.length === 1 ? "" : "s"} from your department now wait in To review. Check them, then forward them to R&D.`, "/rnd-coordinator");
+  }
+  return moves.length;
+}

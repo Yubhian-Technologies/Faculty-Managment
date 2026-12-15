@@ -23,7 +23,7 @@ export async function seatBlockReason(
   try {
     if (await isFacultyExited(db, collegeId, uid)) {
       return {
-        message: `${name?.trim() || "This person"} is resigned or retired and has read-only access - set them back to Active before giving them a seat`,
+        message: `${name?.trim() || "This person"} is resigned, retired or inactive and has read-only access - set them back to Active before giving them a seat`,
         status: 409,
       };
     }

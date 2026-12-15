@@ -6,9 +6,10 @@ import {
 } from "@/lib/auth/readOnlyAccess";
 
 describe("which statuses are read-only", () => {
-  it("only RESIGNED and RETIRED", () => {
+  it("only RESIGNED, RETIRED and INACTIVE", () => {
     expect(isReadOnlyFacultyStatus("RESIGNED")).toBe(true);
     expect(isReadOnlyFacultyStatus("RETIRED")).toBe(true);
+    expect(isReadOnlyFacultyStatus("INACTIVE")).toBe(true);
     for (const s of ["ACTIVE", "ON_LEAVE", "RETAINERSHIP", "INTERVIEW_DONE", "", undefined, null, 5]) {
       expect(isReadOnlyFacultyStatus(s)).toBe(false);
     }

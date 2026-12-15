@@ -95,7 +95,7 @@ export async function POST(request: Request) {
 
     if (body.action === "MARK") {
       if (isOfficeOnly(f)) return NextResponse.json({ error: `${f.name} is already Office-Only.` }, { status: 409 });
-      if (!canMarkStatus(f.status)) return NextResponse.json({ error: `${f.name} is resigned or retired.` }, { status: 409 });
+      if (!canMarkStatus(f.status)) return NextResponse.json({ error: `${f.name} is resigned, retired or inactive.` }, { status: 409 });
       const blockers = await officeOnlyBlockers(db, session.collegeId, facultyId, uid);
       if (body.dryRun === true) return NextResponse.json({ blockers });
       if (blockers.length) {
