@@ -372,6 +372,9 @@ export async function GET(request: Request) {
     if (requestedSemester != null) {
       assignments = assignments.filter((a) => matchesCurrentSemester(a.timetableSemester, requestedSemester));
     }
+    // A CRT period that was taken off is retired (isPast) so its attendance keeps a record to point at; it is not a
+    // teaching assignment any more, so it is never listed - not under Current Assignments, not under Previous.
+    assignments = assignments.filter((a) => !((a as { crt?: boolean }).crt === true && a.isPast === true));
     assignments.sort((a, b) => {
       const ta =
         a.createdAt && typeof (a.createdAt as { toMillis?: () => number }).toMillis === "function"

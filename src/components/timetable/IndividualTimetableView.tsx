@@ -5,7 +5,7 @@ import { FlaskConical } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { facultySpans } from "@/lib/timetable/facultySpans";
+import { facultySpans, slotOwnSpan } from "@/lib/timetable/facultySpans";
 import { formatTime12h, SHORT_DAY_LABELS, type FacultyTimetablePdfOptions } from "@/lib/timetable/facultyTimetablePdf";
 import { resolveLogoUrl } from "@/lib/timetable/logoAsset";
 import { resolveSignatureRows } from "@/lib/timetable/signatureAuthority";
@@ -170,7 +170,8 @@ export function IndividualTimetableView(opts: FacultyTimetablePdfOptions) {
                               departmentName: assignment?.department || extra.department || slot.department,
                             }) || "—";
                           const t = periodTimeFor(slot.courseId, slot.year, period);
-                          const lastT = span > 1 ? periodTimeFor(slot.courseId, slot.year, periods[pi + span - 1]) : undefined;
+                          const own = slotOwnSpan(periods, (p) => slots.filter((s) => s.day === day && s.periodNumber === p), pi, span, slot);
+                          const lastT = own > 1 ? periodTimeFor(slot.courseId, slot.year, periods[pi + own - 1]) : undefined;
                           const timeRange = t ? `${formatTime12h(t.startTime)} - ${formatTime12h((lastT ?? t).endTime)}` : "";
                           const colRange = columnTimeByPeriod.get(period);
                           const showSlotTime = Boolean(timeRange && (span > 1 || !colRange || colRange !== timeRange));
