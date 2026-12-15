@@ -69,7 +69,7 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     ["Regd. No", `<b>${esc(s.rollNumber || "-")}</b>`], ["Status", esc(titleCase(s.status))],
     ["Course", esc(s.course || "-")], ["Branch", esc(s.department)],
     ["Year / Section", `${roman(s.year)} Year${s.section ? ` / ${esc(s.section)}` : ""}`], ["Batch", esc(s.batch || "-")],
-    ["Regulation", esc(s.regulation || "-")], ["Mentor", esc(s.mentorName ?? "Not assigned")],
+    ["Regulation", esc(s.regulation || "-")], ["Counsellor", esc(s.mentorName ?? "Not assigned")],
   ]);
   const glance = [
     ["CGPA", latest ? num(latest.cgpa, decimals) : "-"],
@@ -126,7 +126,7 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
   const attendance = (semAtt + curAtt + life) || none("No attendance recorded yet.");
 
   // ---- 4 mentoring
-  const mentoring = kv([["Mentor", esc(p.mentoring.mentorName ?? "Not assigned")], ["Mentor Meetings Held", String(p.mentoring.meetings)]])
+  const mentoring = kv([["Counsellor", esc(p.mentoring.mentorName ?? "Not assigned")], ["Counsellor Meetings Held", String(p.mentoring.meetings)]])
     + p.mentoring.sections.map((m) => sub(m.title, table(m.columns, m.rows.map((r) => r.map(esc))))).join("");
 
   // ---- 5 other records
@@ -181,7 +181,7 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     ${section(1, "Personal Details", personal)}
     ${section(2, "Academic Performance", academics)}
     ${section(3, "Attendance", attendance)}
-    ${section(4, "Mentoring", mentoring)}
+    ${section(4, "Counselling", mentoring)}
     ${section(5, "Other Records", certs + perms + fees)}
     ${p.missing.length ? `<p class="none">Not available when this profile was made: ${esc(p.missing.join(", "))}.</p>` : ""}
     <div class="foot">Generated on ${istDateTime(p.generatedAt)} by ${esc(d.issuedBy.name)} (${esc(d.issuedBy.role)}). Verify at ${esc(d.verification.url)}. This profile is confidential to the college and the student.</div>

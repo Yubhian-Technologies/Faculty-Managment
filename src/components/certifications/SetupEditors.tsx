@@ -15,7 +15,7 @@ import type { StaffOption } from "./configApi";
 const KIND_OPTIONS = [
   { value: "ROLE", label: "A role" },
   { value: "STUDENT_DEPARTMENT_HOD", label: "HOD of the student's department" },
-  { value: "STUDENT_MENTOR", label: "Student's mentor" },
+  { value: "STUDENT_MENTOR", label: "Student's counsellor" },
   { value: "CLASS_INCHARGE", label: "Class in-charge" },
   { value: "USER", label: "A named person" },
 ];

@@ -48,6 +48,8 @@ export interface CreateAssignmentInput {
   /** A PRACTICAL subject (still informational here: the faculty cap is the same for every subject). */
   isLab: boolean;
   slots: AssignmentSlotRequest[];
+  /** Extra fields stamped onto every slot document written here (e.g. a Counselling slot's counsellor). */
+  stampSlot?: (data: Record<string, unknown>) => Record<string, unknown>;
   currentAcademicYear: string;
   writer: string;
   now?: Date;
@@ -133,7 +135,7 @@ export async function createAssignmentWithSlots(input: CreateAssignmentInput): P
     tx.set(assignmentRef, input.assignment);
     if (staged) {
       input.slots.forEach((slot, i) => {
-        tx.set(slotRefs[i], {
+        const slotData: Record<string, unknown> = {
           collegeId,
           department: input.department,
           assignmentId: assignmentRef.id,
@@ -152,7 +154,8 @@ export async function createAssignmentWithSlots(input: CreateAssignmentInput): P
           academicYear: input.currentAcademicYear,
           createdAt: now,
           updatedAt: now,
-        });
+        };
+        tx.set(slotRefs[i], input.stampSlot ? input.stampSlot(slotData) : slotData);
         slotIds.push(slotRefs[i].id);
       });
     }

@@ -147,3 +147,35 @@ describe("configured-years filter", () => {
     expect(ids).toEqual(["o2", "o3", "o4"]);
   });
 });
+
+// The Office / Principal Students page: the matching ids are kept for a short time, so turning pages reads only that
+// page's students instead of the whole filtered roster again.
+describe("fetchStudentsPage with the shared id list", () => {
+  const many = () => fakeStudentsCollection(Array.from({ length: 45 }, (_, i) => ({
+    id: `s${String(i).padStart(2, "0")}`,
+    data: { name: `Student ${String(i).padStart(2, "0")}`, rollNumber: `24A${String(i).padStart(3, "0")}`, department: "Civil", year: 2 },
+  })));
+  const q = (page: number) => ({ page, pageSize: 20, search: "", departments: ["Civil"], course: "", year: null, studentType: "", status: "", rollFrom: "", rollTo: "", coreDepartment: "", years: [], section: "", mentor: "" });
+
+  it("reads the roster once; the next pages read only their own students", async () => {
+    const { collection, stats } = many();
+    const first = await fetchStudentsPage(collection, q(1) as never, { collegeId: "t-cache-1" });
+    const afterFirst = stats.docsRead;
+    expect(first.total).toBe(45);
+    expect(first.students).toHaveLength(20);
+    expect(afterFirst).toBe(45 + 20);  // the roster once (45) + the 20 students of the page
+    const third = await fetchStudentsPage(collection, q(3) as never, { collegeId: "t-cache-1" });
+    expect(stats.docsRead - afterFirst).toBe(5);   // page 3 = the last 5 students, nothing else
+    expect(third.total).toBe(45);
+    expect(third.students.map((s) => s.id)).toEqual(["s40", "s41", "s42", "s43", "s44"]);
+  });
+
+  it("answers exactly what the uncached call answers", async () => {
+    const a = many(); const b = many();
+    const cached = await fetchStudentsPage(a.collection, q(2) as never, { collegeId: "t-cache-2" });
+    const plain = await fetchStudentsPage(b.collection, q(2) as never);
+    expect(cached.students.map((s) => s.id)).toEqual(plain.students.map((s) => s.id));
+    expect(cached.total).toBe(plain.total);
+    expect(cached.mentorOptions).toEqual(plain.mentorOptions);
+  });
+});

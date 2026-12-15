@@ -26,7 +26,7 @@ export function StudentProfilesSearch() {
   }, [q]);
   return (
     <div className="space-y-5">
-      <PageHeader title="Student Profiles" description="Find a student by Regd. No or name and download their full profile (results, attendance, records) as a PDF with a QR to verify it." />
+      <PageHeader title="Student Profiles" description="Select a student by Regd. No or name and download their full profile (results, attendance, records) as a PDF with a QR to verify it." />
       <Card><CardContent className="space-y-3 p-4">
         <Input autoFocus placeholder="Regd. No or name (at least 3 characters)" value={q} onChange={(e) => setQ(e.target.value)} />
         {error && <p className="text-sm text-destructive">{error}</p>}

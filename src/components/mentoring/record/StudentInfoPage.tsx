@@ -21,7 +21,7 @@ import { ParentDetailsEditor } from "./ParentDetailsEditor";
 
 function SourceTag({ field }: { field: RecordFieldView }) {
   if (field.source === "HOD") return <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">Edited by HOD</Badge>;
-  if (field.source === "MENTOR") return <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">Added by mentor</Badge>;
+  if (field.source === "MENTOR") return <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">Added by counsellor</Badge>;
   if (field.source === "STUDENT" || field.source === "DERIVED") {
     return <Lock className="h-3 w-3 text-muted-foreground/60 print:hidden" aria-label="From the student's record" />;
   }

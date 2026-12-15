@@ -36,7 +36,7 @@ function nothingToAsk(s: CheckOutState): boolean {
 // (api/college/attendance/check-out) re-checks all of it. With Check-In for Classes on (Settings, per college), every
 // class of today that has started must be marked first (lib/attendance/checkInRule.ts) - attendance saved on this
 // device with no internet is synced before asking.
-export function EarlyCheckOutButton({ onProceed }: { onProceed: (earlyReason?: string) => void }) {
+export function EarlyCheckOutButton({ onProceed, variant, size }: { onProceed: (earlyReason?: string) => void; variant?: "secondary"; size?: "sm" }) {
   const [checking, setChecking] = useState(false);
   const [state, setState] = useState<CheckOutState | null>(null);
   const [reason, setReason] = useState("");
@@ -78,7 +78,7 @@ export function EarlyCheckOutButton({ onProceed }: { onProceed: (earlyReason?: s
 
   return (
     <>
-      <Button onClick={() => void start()} loading={checking && !state}>
+      <Button onClick={() => void start()} loading={checking && !state} variant={variant} size={size}>
         <LogOut className="h-4 w-4 mr-1.5" /> Check Out
       </Button>
 

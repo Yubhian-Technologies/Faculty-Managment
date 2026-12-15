@@ -12,6 +12,7 @@ import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/s
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { matchesCurrentSemester, resolveRequestedSemester } from "@/lib/college/semester";
 import type { DraftSlot, TimetableDraft, TimetableSlot } from "@/types";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 
 // "Unlock" a section's pinned periods: live periods placed directly on the published
 // timetable (source not GENERATED) show in the draft editor locked, because the draft
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
         .map((d) => ({ id: d.id, ref: d.ref, data: d.data() as TimetableSlot }))
         // An elective batch's period stays pinned: it is one placement shared by every section the batch sits in and it
         // carries the tags attendance / the student timetable read - the draft would copy it into this section only, untagged.
-        .filter((s) => s.data.source !== "GENERATED" && !s.data.electiveGroupId && matchesCurrentSemester(s.data.semester, ctx.currentSemester));
+        .filter((s) => s.data.source !== "GENERATED" && !s.data.electiveGroupId && !isOverlaySlot(s.data) && matchesCurrentSemester(s.data.semester, ctx.currentSemester));
       if (pinned.length === 0) return { unlocked: 0 };
 
       // A lab block's 2nd..Nth period is the only field needing recomputing.

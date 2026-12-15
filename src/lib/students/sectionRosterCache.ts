@@ -1,3 +1,4 @@
+import { expireSharedTags } from "@/lib/cache/sharedCache";
 import type { StudentRecord } from "@/types";
 import { fetchSectionStudents, type SectionIdentity } from "@/lib/students/sectionRoster";
 
@@ -32,13 +33,16 @@ interface CacheEntry { at: number; students: (StudentRecord & { id: string })[] 
 const cache = new Map<string, CacheEntry>();
 
 function keyFor(collegeId: string, identity: SectionIdentity): string {
-  return `${collegeId}/${identity.department}/${identity.sectionName}/${identity.year ?? ""}/${identity.courseId ?? ""}/${identity.labBatch ?? ""}`;
+  return `${collegeId}/${identity.department}/${identity.sectionName}/${identity.year ?? ""}/${identity.courseId ?? ""}/${identity.labBatch ?? ""}/${identity.counsellorUid ?? ""}`;
 }
 
 /** Forget a college's saved rosters - a student moved out of / into a section (detained, placed, discontinued) must not stay on today's marking lists. */
 export function invalidateSectionRosterCache(collegeId?: string): void {
   if (!collegeId) { cache.clear(); return; }
   for (const k of Array.from(cache.keys())) if (k.startsWith(`${collegeId}/`)) cache.delete(k);
+  // Every route that adds, moves or removes students (or changes their counsellor) calls this, so the answers shared by
+  // all server instances (lib/cache/sharedCache.ts) are expired in the same place.
+  expireSharedTags([`students:${collegeId}`]);
 }
 
 export async function fetchSectionStudentsCached(

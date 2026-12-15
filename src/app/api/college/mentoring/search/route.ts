@@ -37,6 +37,6 @@ export async function GET(request: Request) {
     const students = hits.filter((_, i) => viewable[i]).sort(compareStudentsForList).slice(0, MAX_RESULTS);
     return NextResponse.json({ students: students.map(toMenteeSummary) });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/search GET]");
+    return mentoringErrorResponse(err, "[college/counselling/search GET]");
   }
 }

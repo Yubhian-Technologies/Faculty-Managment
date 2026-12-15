@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -102,7 +103,7 @@ export async function GET(request: Request) {
 
     // Non-teaching subjects (Counselling, Library, ... - "Don't include in teaching load" or
     // type NON_TEACHING) are not classes being taught, so they are left out of the list.
-    const subjectIds = Array.from(new Set(inSession.map((s) => s.subjectId).filter(Boolean)));
+    const subjectIds = usableDocIds(new Set(inSession.map((s) => s.subjectId)));
     const subjectSnaps = subjectIds.length > 0
       ? await db.getAll(...subjectIds.map((id) => collegeRef.collection("subjects").doc(id)))
       : [];

@@ -8,6 +8,8 @@ import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { getInChunks } from "@/lib/firestore/inQuery";
 import { loadHodStudentScope } from "@/lib/mentoring/access";
 import { announceMentorChange, resolveMentorForHod } from "@/lib/mentoring/assignMentor";
+import { syncForStudents } from "@/lib/counselling/server";
+import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
 import {
   ROLL_ASSIGN_MAX, classifyRoll, parseRollNumbers, summarizeRollPlan, type RollPlanItem, type RollStudent,
@@ -26,7 +28,7 @@ export async function POST(request: Request) {
     const body = (await readJsonBody(request)) as { mentorUid?: string; rollNumbers?: string; mode?: string };
     const mentorUid = typeof body.mentorUid === "string" ? body.mentorUid.trim() : "";
     const mode = body.mode === "commit" ? "commit" : "validate";
-    if (!mentorUid) return NextResponse.json({ error: "Pick a mentor first" }, { status: 400 });
+    if (!mentorUid) return NextResponse.json({ error: "Pick a counsellor first" }, { status: 400 });
     const { rolls, repeated } = parseRollNumbers(body.rollNumbers ?? "");
     if (rolls.length === 0) return NextResponse.json({ error: "Enter at least one Regd. No" }, { status: 400 });
     if (rolls.length > ROLL_ASSIGN_MAX) {
@@ -77,9 +79,12 @@ export async function POST(request: Request) {
       assigned.push(item.studentId);
     }
     await writer.commit();
+    // Counselling rosters are saved for the day: a changed counsellor must show at once.
+    invalidateSectionRosterCache(session.collegeId);
     await announceMentorChange(db, session, { mentorUid, mentorName: mentor.name, studentIds: assigned });
+    await syncForStudents(db, session.collegeId, plan.filter((i) => i.status === "ASSIGN" && i.studentId).map((i) => studentByRoll.get(i.roll)!.data), { uid: session.uid });
     return NextResponse.json({ ok, mode, mentor: mentorSummary, plan, counts });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/assign-by-roll POST]");
+    return mentoringErrorResponse(err, "[college/counselling/assign-by-roll POST]");
   }
 }

@@ -123,7 +123,7 @@ export function StudentFinder({ byDepartment, byMentor }: { byDepartment: Mentor
       <CardContent className="pt-5 space-y-3">
         <div>
           <h2 className="text-base font-semibold">Look up a student</h2>
-          <p className="text-xs text-muted-foreground">Select a department or a mentor to see their students (refine by year, section, mentor or name), or type a Regd. No. Read only; referrals, the health record and the mentor&apos;s private notes are not shown.</p>
+          <p className="text-xs text-muted-foreground">Select a department or a counsellor to see their students (refine by year, section, counsellor or name), or type a Regd. No. Read only; referrals, the health record and the counsellor&apos;s private notes are not shown.</p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <FilterSelect label="Department" value={department} onChange={(v) => { setDepartment(v); setYear(ANY); setSection(ANY); setMentor(ANY); }}
@@ -132,8 +132,8 @@ export function StudentFinder({ byDepartment, byMentor }: { byDepartment: Mentor
             options={[{ value: ANY, label: "All years" }, ...years.map((y) => ({ value: String(y), label: `Year ${y}` }))]} />
           <FilterSelect label="Section" value={section} disabled={department === ANY} onChange={setSection}
             options={[{ value: ANY, label: "All sections" }, ...sections.map((n) => ({ value: n, label: n }))]} />
-          <FilterSelect label="Mentor" value={mentor} onChange={setMentor}
-            options={[{ value: ANY, label: "All mentors" }, ...mentors.map((m) => ({ value: `uid:${m.uid}`, label: nameFor("mentoring", { uid: m.uid }, m.name) }))]} />
+          <FilterSelect label="Counsellor" value={mentor} onChange={setMentor}
+            options={[{ value: ANY, label: "All counsellors" }, ...mentors.map((m) => ({ value: `uid:${m.uid}`, label: nameFor("mentoring", { uid: m.uid }, m.name) }))]} />
           <div className="min-w-[12rem] flex-1 max-w-xs">
             <label className="text-xs text-muted-foreground mb-1 block">{department === ANY ? "Regd. No" : "Name or Regd. No (optional)"}</label>
             <Input className="h-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder={department === ANY ? "e.g. 22A91A05" : "Narrow the list"} />
@@ -142,11 +142,11 @@ export function StudentFinder({ byDepartment, byMentor }: { byDepartment: Mentor
 
         {stats && (
           <p className="rounded-lg bg-muted/40 px-3 py-2 text-sm">
-            <strong>{stats.label}</strong>: {stats.students} student{stats.students === 1 ? "" : "s"} · {stats.mentored} with a mentor · {stats.metRecently} met recently · {stats.openActions} open action{stats.openActions === 1 ? "" : "s"} · {stats.openEscalations} open referral{stats.openEscalations === 1 ? "" : "s"}
+            <strong>{stats.label}</strong>: {stats.students} student{stats.students === 1 ? "" : "s"} · {stats.mentored} with a counsellor · {stats.metRecently} met recently · {stats.openActions} open action{stats.openActions === 1 ? "" : "s"} · {stats.openEscalations} open referral{stats.openEscalations === 1 ? "" : "s"}
           </p>
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}
-        {!ready && <p className="text-sm text-muted-foreground">Choose a department or a mentor, or type at least 3 characters of a Regd. No.</p>}
+        {!ready && <p className="text-sm text-muted-foreground">Choose a department or a counsellor, or type at least 3 characters of a Regd. No.</p>}
         {ready && state === "loading" && rows.length === 0 && <p className="text-sm text-muted-foreground">Loading…</p>}
         {ready && state === "done" && rows.length === 0 && !error && <p className="text-sm text-muted-foreground">No student matches these filters.</p>}
         {ready && rows.length > 0 && (
@@ -154,13 +154,13 @@ export function StudentFinder({ byDepartment, byMentor }: { byDepartment: Mentor
             <ul className="divide-y rounded-lg border">
               {rows.map((s) => (
                 <li key={s.id}>
-                  <Link href={`/principal/mentoring/${s.id}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm hover:bg-muted/50">
+                  <Link href={`/principal/counselling/${s.id}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm hover:bg-muted/50">
                     <span className="min-w-0">
                       <span className="font-medium">{s.name}</span>
                       <span className="text-muted-foreground"> · {s.rollNumber || "No Regd. No"}</span>
                       <span className="block text-xs text-muted-foreground">{[s.department, `Year ${s.year}`, s.section && `Section ${s.section}`].filter(Boolean).join(" · ")}</span>
                     </span>
-                    <span className="text-xs text-muted-foreground">{s.mentorName ? `Mentor: ${nameFor("mentoring", { uid: s.mentorUid }, s.mentorName)}` : "No mentor"}</span>
+                    <span className="text-xs text-muted-foreground">{s.mentorName ? `Counsellor: ${nameFor("mentoring", { uid: s.mentorUid }, s.mentorName)}` : "No counsellor"}</span>
                   </Link>
                 </li>
               ))}

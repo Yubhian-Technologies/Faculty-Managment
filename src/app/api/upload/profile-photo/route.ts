@@ -29,6 +29,8 @@ export async function POST(request: Request) {
       "PURCHASE_DEPT",
       "WEBMASTER", "HR", "THEATRE_ADMIN",
       "ADMINISTRATION",
+      "DEPUTY_CHIEF_WARDEN",
+      "WARDEN",
       "SUPER_ADMIN",
       "STUDENT"
     );

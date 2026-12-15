@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -50,6 +51,8 @@ export async function PUT(request: Request) {
       updatedAt: new Date(),
       updatedByName,
     });
+    // The setting is saved: the cached list of display names (or its being empty) is out of date.
+    expireDisplayNames(session.collegeId);
     await db.collection("auditLogs").add({
       action: "DISPLAY_NAME_SETTINGS_UPDATED",
       performedBy: session.uid,

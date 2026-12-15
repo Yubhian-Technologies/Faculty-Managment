@@ -47,7 +47,7 @@ export function MenteeList({ students, basePath, empty }: { students: MenteeSumm
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="relative flex-1 sm:min-w-56">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or Regd. No" className="pl-9" aria-label="Search mentees" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or Regd. No" className="pl-9" aria-label="Search counselees" />
         </div>
         {branches.length > 1 && (
           <Select value={branch} onValueChange={(v) => { setBranch(v); setSection(ALL); }}>

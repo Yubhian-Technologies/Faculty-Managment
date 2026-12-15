@@ -19,6 +19,7 @@ import { electiveSessionId } from "@/lib/openElectives/groupPeriods";
 import { marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
 import type { Firestore } from "firebase-admin/firestore";
 import type { StudentAttendanceSession, StudentRecord } from "@/types";
+import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 
 // Attendance for ONE elective batch of a period, marked once - the batch's students come from several sections and are
 // one list for its faculty. The list is saved as one ordinary SUBMITTED session per section, built on that section's own
@@ -155,6 +156,8 @@ export async function POST(request: Request) {
       applyTallyDeltaInTx(writer, ctx.db, session.collegeId, before.exists ? (before.data() as StudentAttendanceSession) : null, doc as unknown as StudentAttendanceSession);
     }
     await writer.commit();
+    // The period counts in the Students overview, which keeps the days before today.
+    expireAttendanceHistory(session.collegeId, [date]);
     return NextResponse.json({ saved: ctx.students.length, sections: bySection.size });
   } catch (err) {
     return errorResponse(err, "[open-elective-attendance POST]");

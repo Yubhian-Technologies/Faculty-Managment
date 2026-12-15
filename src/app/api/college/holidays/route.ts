@@ -13,8 +13,10 @@ import { readHolidayScope } from "@/lib/college/holidayScopeServer";
 import { holidayAppliesToClass, holidayAppliesToFaculty, isScopedHoliday } from "@/lib/college/holidayScope";
 import { facultyDepartmentOf } from "@/lib/leave/holidaysCount";
 import { ownClassScope } from "@/lib/students/ownContext";
+import { cachedValue } from "@/lib/firestore/sharedReads";
 import type { Holiday, HolidayAudience, HolidayCategory, HolidayType } from "@/types";
 
+const HOLIDAYS_CACHE_MS = 90_000;
 const HOLIDAY_TYPES: HolidayType[] = ["NATIONAL", "REGIONAL", "COLLEGE", "RESTRICTED", "FESTIVAL", "PUBLIC"];
 const HOLIDAY_AUDIENCES: HolidayAudience[] = ["STUDENTS", "BOTH"];
 const HOLIDAY_CATEGORIES: HolidayCategory[] = ["REGULAR", "BRIDGE", "CLASS_SUSPENDED"];
@@ -36,11 +38,17 @@ export async function GET() {
       "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "PLACEMENT_DEPT", "PURCHASE_DEPT"
     );
     const db = getAdminDb();
-    const snap = await db
-      .collection("colleges").doc(session.collegeId).collection("holidays")
-      .orderBy("date", "asc")
-      .get();
-    let holidays = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Holiday);
+    // The whole year's list is the same for everyone and changes only when the office edits it, so one read is shared
+    // for HOLIDAYS_CACHE_MS per server instance (a holiday just added reaches every page within that time).
+    // The roles that edit the list always read it fresh, so a holiday they just added shows at once.
+    const cacheMs = ["PRINCIPAL", "VICE_PRINCIPAL", "ACADEMICS", "COLLEGE_OFFICE"].includes(session.role) ? 0 : HOLIDAYS_CACHE_MS;
+    let holidays = await cachedValue(`holidays-list/${session.collegeId}`, cacheMs, async () => {
+      const snap = await db
+        .collection("colleges").doc(session.collegeId).collection("holidays")
+        .orderBy("date", "asc")
+        .get();
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Holiday);
+    });
     // A student sees the whole college's holidays and the ones given to their own year / branch - never another
     // class's (lib/college/holidayScope.ts). Staff see every holiday with its years / branches.
     if (session.role === "STUDENT" && holidays.some(isScopedHoliday)) {

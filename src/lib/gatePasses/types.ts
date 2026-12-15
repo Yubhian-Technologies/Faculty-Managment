@@ -13,7 +13,7 @@ export const GATE_PASS_STATUS_LABELS: Record<GatePassStatus, string> = {
 };
 
 export const GATE_PASS_CAPACITY_LABELS: Record<GatePassCapacity, string> = {
-  HOD: "HOD", CLASS_INCHARGE: "Class In-charge", MENTOR: "Mentor",
+  HOD: "HOD", CLASS_INCHARGE: "Class In-charge", MENTOR: "Counsellor",
 };
 
 export interface GatePassEvent {

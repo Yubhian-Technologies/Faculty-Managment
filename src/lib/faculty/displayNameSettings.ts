@@ -32,8 +32,8 @@ export const DISPLAY_NAME_SURFACES: DisplayNameSurface[] = [
     description: "Faculty names in the Leave History Register (and its export), leave profiles, leave approval cover lists, Faculty Not Posted and Faculty Attendance Completion reports." },
   { key: "dashboardName", module: "Dashboard", label: "Dashboard greeting and sidebar name", ready: true,
     description: "The faculty member's own name in the \"Hello, ...\" / \"Welcome, ...\" greeting on their dashboard (every role that has a dashboard greeting - Faculty, HOD, Principal, Vice Principal, College Office and the other college roles) and in the name card at the bottom of the sidebar / mobile menu." },
-  { key: "mentoring", module: "Mentoring", label: "Student mentoring", ready: true,
-    description: "The mentor's name on the HOD mentoring pages (assign, browse, my mentees) and the Principal's student finder." },
+  { key: "mentoring", module: "Counselling", label: "Student counselling", ready: true,
+    description: "The counsellor's name on the HOD counselling pages (assign, browse, my counselees) and the Principal's student finder." },
 ];
 
 export type DisplayNameSurfaceKey = (typeof DISPLAY_NAME_SURFACES)[number]["key"];

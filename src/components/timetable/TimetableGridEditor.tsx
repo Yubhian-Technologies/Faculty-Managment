@@ -2,6 +2,9 @@
 
 import { FacultyTimetableLookup } from "@/components/timetable/FacultyTimetableLookup";
 import { AttendanceAssigneeDialog } from "@/components/timetable/AttendanceAssigneeDialog";
+import { CounsellingPeriodsButton } from "@/components/timetable/CounsellingPeriodsButton";
+import { CrtPeriodsButton } from "@/components/timetable/CrtPeriodsButton";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -482,8 +485,8 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   // An elective batch's period is always pinned (placed once for every section; the draft never owns it).
   const electiveAssignmentIds = new Set(assignments.filter((a) => a.electiveGroupId && a.electiveBatch).map((a) => a.id));
   const isPinnedSlot = (x: TimetableSlot) => x.source !== "GENERATED" || !!x.electiveGroupId;
-  // Unlockable pinned periods: electives stay pinned (the unlock leaves them as they are).
-  const pinnedCount = slots.filter((x) => x.source !== "GENERATED" && !x.electiveGroupId).length;
+  // Unlockable pinned periods: electives stay pinned (the unlock leaves them as they are). CRT overlays are never pinned.
+  const pinnedCount = slots.filter((x) => x.source !== "GENERATED" && !x.electiveGroupId && !isOverlaySlot(x)).length;
   const [unlocking, setUnlocking] = useState(false);
   const unlockPinned = useCallback(async (quiet: boolean) => {
     setUnlocking(true);
@@ -572,7 +575,11 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   // period, see timetable-slots/route.ts's allowSplit) means a cell can now
   // hold more than one occupant.
   function publishedSlotsFor(day: DayOfWeek, period: number) {
-    return slots.filter((s) => s.day === day && s.periodNumber === period);
+    return slots.filter((s) => s.day === day && s.periodNumber === period && !isOverlaySlot(s));
+  }
+  /** CRT overlays sharing a cell with the subject: shown as a small chip, never pinned, moved or removed from the grid. */
+  function crtSlotsFor(day: DayOfWeek, period: number) {
+    return slots.filter((s) => s.day === day && s.periodNumber === period && isOverlaySlot(s));
   }
   function draftSlotsFor(day: DayOfWeek, period: number) {
     // An elective batch's period is shown from the live (pinned) timetable; a copy an older draft holds is not shown or published.
@@ -580,7 +587,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   }
   /** Pinned slots stay visible in draft mode - the generator scheduled around them. */
   function pinnedSlotsFor(day: DayOfWeek, period: number) {
-    return slots.filter((s) => s.day === day && s.periodNumber === period && isPinnedSlot(s));
+    return slots.filter((s) => s.day === day && s.periodNumber === period && isPinnedSlot(s) && !isOverlaySlot(s));
   }
   /**
    * Everything ACTUALLY occupying a cell, for whichever mode is showing -
@@ -1233,6 +1240,8 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
               >
                 <PencilLine className="h-4 w-4 mr-1.5" />Edit
               </Button>
+              <CounsellingPeriodsButton sectionId={sectionId} days={days} periods={rows.flatMap((r) => (r.kind === "period" ? [r.period] : []))} onChanged={() => void loadAll()} />
+              <CrtPeriodsButton sectionId={sectionId} days={days} periods={rows.flatMap((r) => (r.kind === "period" ? [r.period] : []))} onChanged={() => void loadAll()} />
             </div>
           )}
           {mode === "draft" && (
@@ -1270,6 +1279,12 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                   </Button>
                 </>
               ))}
+              {!isCrossDepartment && (
+                <>
+                <CounsellingPeriodsButton sectionId={sectionId} days={days} periods={rows.flatMap((r) => (r.kind === "period" ? [r.period] : []))} onChanged={() => void loadAll()} />
+              <CrtPeriodsButton sectionId={sectionId} days={days} periods={rows.flatMap((r) => (r.kind === "period" ? [r.period] : []))} onChanged={() => void loadAll()} />
+                </>
+              )}
               <Button size="sm" variant={isEditing ? "default" : "outline"} onClick={() => { setIsEditing((v) => !v); setSelected(null); }}>
                 {isEditing ? <><X className="h-4 w-4 mr-1.5" />Done editing</> : "Edit"}
               </Button>
@@ -1498,6 +1513,11 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                         ].join(" ")}
                       >
                         <div className={mergeMode || assignMode ? "space-y-1 pointer-events-none" : "space-y-1"}>
+                            {crtSlotsFor(d, row.period).map((c) => (
+                              <div key={c.id} className="rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-900" title="CRT runs in this period; its attendance is taken by this person">
+                                CRT - {c.facultyName}
+                              </div>
+                            ))}
                             {entries.map((entry, entryIdx) => {
                               // Faculty of one subject sharing this cell: one block, subject once.
                               const sameSubject = entries.filter((e) => e.slot.subjectId === entry.slot.subjectId);

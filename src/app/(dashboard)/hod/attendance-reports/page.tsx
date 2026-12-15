@@ -46,7 +46,7 @@ export default function HodAttendanceReportsPage() {
           { key: "dashboard", label: "Dashboard" },
           { key: "students", label: "Students" },
           { key: "individual", label: "Individual Student" },
-          { key: "faculty", label: "Faculty" },
+          { key: "faculty", label: "Pending Attendance" },
           ...(canEdit ? [{ key: "edit", label: "Edit Attendance" }] : []),
         ]}
       />

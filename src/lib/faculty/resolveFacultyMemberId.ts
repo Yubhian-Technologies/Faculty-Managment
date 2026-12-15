@@ -57,3 +57,17 @@ export async function resolveLoginUidForFacultyMember(
   const linkedUid = (snap.data() as { userUid?: string } | undefined)?.userUid;
   return linkedUid || facultyMemberId;
 }
+
+// The id a TIMETABLE SLOT is keyed by for a login that may be faculty OR supporting staff. A CRT period (lib/crt) can be
+// taken by supporting staff, whose slots carry their supportingStaff document id. Only the attendance routes use this;
+// every other caller keeps resolveFacultyMemberId, so a staff login never turns up in faculty-only code paths.
+export async function resolveSlotOwnerId(
+  db: FirebaseFirestore.Firestore,
+  collegeId: string,
+  uid: string
+): Promise<string> {
+  const faculty = await resolveFacultyMemberId(db, collegeId, uid);
+  if (faculty !== uid) return faculty;
+  const staff = await db.collection("colleges").doc(collegeId).collection("supportingStaff").where("userUid", "==", uid).limit(1).get();
+  return staff.empty ? uid : staff.docs[0].id;
+}

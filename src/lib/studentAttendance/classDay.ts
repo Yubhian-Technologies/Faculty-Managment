@@ -132,7 +132,9 @@ const noClassCache = new Map<string, { at: number; value: Promise<string | null>
 export function getNoClassReasonCached(db: Firestore, collegeId: string, dateISO: string, who?: ClassScope | null): Promise<string | null> {
   const key = `${collegeId}|${dateISO}|${who ? `${who.year}:${who.departments.join(",")}` : ""}`;
   const hit = noClassCache.get(key);
-  if (hit && Date.now() - hit.at < 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
+  // A day that is over keeps its answer longer (Missed Classes asks about a month of past days).
+  const pastDay = dateISO < new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  if (hit && Date.now() - hit.at < (pastDay ? 10 * 60_000 : 60_000) && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
   const value = getNoClassReason(db, collegeId, dateISO, who).catch(() => null);
   if (noClassCache.size > 500) noClassCache.clear();
   noClassCache.set(key, { at: Date.now(), value });
@@ -178,7 +180,9 @@ const scopedCache = new Map<string, { at: number; value: Promise<{ name: string;
 function scopedHolidaysOn(db: Firestore, collegeId: string, dateISO: string) {
   const key = `${collegeId}|${dateISO}`;
   const hit = scopedCache.get(key);
-  if (hit && Date.now() - hit.at < 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
+  // A day that is over keeps its answer longer (Missed Classes asks about a month of past days).
+  const pastDay = dateISO < new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  if (hit && Date.now() - hit.at < (pastDay ? 10 * 60_000 : 60_000) && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
   const value = loadClassCalendar(db, collegeId, dateISO, dateISO)
     .then((c) => c.holidays.filter((h) => h.dateKey === dateISO && isScopedHoliday(h)))
     .catch(() => []);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanLateMarkDays, daysBetween, lateMarkBlock, lateMarkDates, parseLateMark, permissionCoversPeriod } from "./lateMark";
+import { cleanLateMarkDays, daysBetween, groupMissedPeriods, lateMarkBlock, lateMarkDates, parseLateMark, permissionCoversPeriod } from "./lateMark";
 
 const base = { date: "2026-11-24", today: "2026-11-26", nowMinutes: 10 * 60, days: 3, closeTime: "16:30", onLeave: false, permissionCovers: false };
 
@@ -41,5 +41,72 @@ describe("Late Marking", () => {
   it("a permission blocks only when it covers the whole class", () => {
     expect(permissionCoversPeriod({ fromTime: "09:00", toTime: "10:00" }, { startTime: "09:00", endTime: "09:50" })).toBe(true);
     expect(permissionCoversPeriod({ fromTime: "09:30", toTime: "10:30" }, { startTime: "09:00", endTime: "09:50" })).toBe(false);
+  });
+
+  it("groups consecutive lab periods into one block while keeping theory periods separate", () => {
+    const slot = (p: number, start: string, end: string, extra: Record<string, unknown> = {}) => ({
+      date: "2026-11-21",
+      assignmentId: "a-lab",
+      periodNumber: p,
+      startTime: start,
+      endTime: end,
+      subjectName: "Python Programming",
+      sectionId: "sec1",
+      sectionName: "IT-D",
+      department: "Information Technology",
+      year: 2,
+      draft: false,
+      subjectType: "PRACTICAL",
+      ...extra,
+    });
+
+    const grouped = groupMissedPeriods([
+      slot(2, "09:50", "10:40", { draft: true }),
+      slot(3, "11:00", "11:50"),
+      slot(4, "11:50", "12:40"),
+      slot(5, "13:30", "14:20", { assignmentId: "a-th", subjectName: "DBMS", subjectType: "THEORY" }),
+      slot(6, "14:20", "15:10", { assignmentId: "a-th", subjectName: "DBMS", subjectType: "THEORY" }),
+    ]);
+
+    expect(grouped).toHaveLength(3);
+    expect(grouped[0]).toMatchObject({
+      assignmentId: "a-lab",
+      periodNumbers: [2, 3, 4],
+      startTime: "09:50",
+      endTime: "12:40",
+      draft: true,
+    });
+    expect(grouped[1].periodNumbers).toEqual([5]);
+    expect(grouped[2].periodNumbers).toEqual([6]);
+  });
+
+  it("does not merge blocked periods with unblocked ones, or separate batches/dates", () => {
+    const slot = (p: number, extra: Record<string, unknown> = {}) => ({
+      date: "2026-11-21",
+      assignmentId: "a-lab",
+      periodNumber: p,
+      startTime: `0${p}:00`,
+      endTime: `0${p}:50`,
+      subjectName: "Workshop",
+      sectionId: "sec1",
+      sectionName: "IT-B",
+      department: "Information Technology",
+      year: 1,
+      draft: false,
+      subjectType: "PRACTICAL",
+      ...extra,
+    });
+
+    const grouped = groupMissedPeriods([
+      slot(2, { blocked: "You had a permission for the whole of this class, so it was not yours to take." }),
+      slot(3),
+      slot(4),
+      slot(6, { labBatch: "B1" }),
+      slot(7, { labBatch: "B2" }),
+    ]);
+
+    expect(grouped.map((g) => g.periodNumbers)).toEqual([[2], [3, 4], [6], [7]]);
+    expect(grouped[0].blocked).toBeTruthy();
+    expect(grouped[1].blocked).toBeUndefined();
   });
 });

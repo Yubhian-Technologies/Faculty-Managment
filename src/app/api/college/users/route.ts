@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember, isDepartmentOffice } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { syncDepartmentHod, getHodDepartmentScope, canHodEditDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
@@ -98,6 +99,20 @@ export async function GET(request: Request) {
       });
     }
 
+    // Staff Accounts page only (opt-in, so every other picker is unchanged): a Supporting Staff member's login is a
+    // COLLEGE_STAFF user too, but they have their own tab (and their own list) - leave those logins out here. A bare
+    // COLLEGE_STAFF login with no Supporting Staff record is still listed.
+    if (searchParams.get("excludeSupportingStaff") === "true") {
+      const staffSnap = await db
+        .collection("colleges")
+        .doc(session.collegeId)
+        .collection("supportingStaff")
+        .select("userUid")
+        .get();
+      const staffUids = new Set(staffSnap.docs.map((d) => d.get("userUid")).filter((v): v is string => typeof v === "string" && !!v));
+      if (staffUids.size > 0) users = users.filter((u) => !staffUids.has(u.uid));
+    }
+
     // HOD sees only their own department(s)' users unless allDepts=true - a
     // parent department that is split into sub-departments (e.g. Basic
     // Science -> BSC/BSM/BSP) has no HOD of its own, so its faculty/office/
@@ -121,6 +136,12 @@ export async function GET(request: Request) {
     // RESIGNED/RETIRED so the Department Office and Sub-HOD pickers can leave them out. Nothing is removed here.
     const exited = await exitedFacultyUidsOrNone(db, session.collegeId);
     if (exited.size > 0) users = users.map((u) => (exited.has(u.uid) ? { ...u, facultyExited: true } : u));
+
+    // A list of faculty / HODs / Department Office (the Sub-HOD and Department Office pickers): each department's people
+    // in its arranged order (Arrange Order on Staff Profiles). Mixed "all users" lists keep their name order.
+    if (roleFilter === "PANEL_MEMBER" || roleFilter === "HOD" || roleFilter === "DEPARTMENT_OFFICE") {
+      users = await arrangeFacultyRows(db, session.collegeId, users, (u) => ({ department: (u as unknown as { department?: string }).department, userUid: u.uid }));
+    }
 
     return NextResponse.json({ users });
   } catch (err) {

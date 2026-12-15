@@ -146,6 +146,33 @@ describe("Sign in", () => {
     expect(h.auth.users.get(uid)?.email).toBe("a@vwu.edu");
   });
 
+  it("with the Employee ID when the person has no College Email (placeholder login)", async () => {
+    const { id, uid } = await addStaff({ employeeId: "SVECW0156" });
+    expect(h.auth.users.get(uid)?.email).toBe(staffLoginEmailFor(id));
+    const res = await signIn("SVECW0156", "longenough1");
+    expect(res.status).toBe(200);
+    expect((await res.json()).customToken).toBe(`token:${uid}`);
+    expect((await signIn("SVECW0156", "wrongpass1")).status).toBe(401);
+  });
+
+  it("with the Employee ID even before the cross-college index is deployed", async () => {
+    const { uid } = await addStaff({ employeeId: "SVECW0156" });
+    // Only the staff group is missing its index (the faculty one is already deployed).
+    const realGroup = h.db.collectionGroup.bind(h.db);
+    h.db.collectionGroup = ((name: string) => {
+      if (name === "supportingStaff") throw new Error("9 FAILED_PRECONDITION: The query requires a COLLECTION_GROUP_ASC index");
+      return realGroup(name);
+    }) as never;
+    const realCollection = h.db.collection.bind(h.db);
+    h.db.collection = ((name: string) => {
+      const c = realCollection(name) as unknown as Record<string, unknown>;
+      return name === "colleges" ? { ...c, listDocuments: async () => [h.db.doc("colleges/c1")] } : c;
+    }) as never;
+    const res = await signIn("svecw0156", "longenough1");
+    expect(res.status).toBe(200);
+    expect((await res.json()).customToken).toBe(`token:${uid}`);
+  });
+
   it("refuses a wrong password and an unknown number with the same answer", async () => {
     await addStaff();
     expect((await signIn("9876543210", "wrongpass1")).status).toBe(401);

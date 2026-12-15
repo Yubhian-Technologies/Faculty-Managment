@@ -701,17 +701,17 @@ function OfficeStudentsContent() {
       <StudentsPageHeader
         description={
           activeTab === "strength"
-            ? "Live student counts by department, year and section - generated from the student records"
+            ? "Live Student Strength: Department, Year and Section-wise"
             : activeTab === "promotion"
-            ? "Move a cohort to the next year"
+            ? "Promote a cohort to the next year"
             : activeTab === "graduates"
-            ? "Every student who has completed their programme"
+            ? "List of students who have completed their programme"
             : undefined
         }
         tabs={<StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={setActiveTab} />}
         links={
           <>
-            <Button variant="outline" size="sm" asChild><Link href="/college-office/semester-promotion">Semester Promotion</Link></Button>
+            {activeTab === "promotion" && <Button variant="outline" size="sm" asChild><Link href="/college-office/semester-promotion">Semester Promotion</Link></Button>}
             <Button variant="outline" size="sm" asChild><Link href="/college-office/detained-students">Detained &amp; Discontinued</Link></Button>
           </>
         }

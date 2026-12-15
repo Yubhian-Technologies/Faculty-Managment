@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanMidReportConfig, midReportIsOn, readMidReportConfig, renderMidReportBody, SAMPLE_MID_REPORT_VARIABLES, VWU_APPROVED_TEMPLATE } from "./midReportConfig";
+import { cleanMidReportConfig, midReportIsOn, readMidReportConfig, renderMidReportBody, SAMPLE_MID_REPORT_VARIABLES, VIT_APPROVED_TEMPLATE, VWU_APPROVED_TEMPLATE } from "./midReportConfig";
 
 // The Super Admin's per-college setup of HOD WhatsApp Notifications: what is accepted, when it counts as on, the preview.
 
@@ -68,5 +68,24 @@ describe("values chosen per college", () => {
   });
   it("a setting saved before the choice reads as the original 8", () => {
     expect(readMidReportConfig({ enabled: true }).variables).toEqual(["studentName", "rollNumber", "reportDate", "held", "attended", "percent", "midLabel", "subjectMarks"]);
+  });
+});
+
+describe("the approved VIT template", () => {
+  const CH = "618e486b-7d85-442c-8b26-d654e9fc2564";
+  it("is accepted once the college's own Channel ID is entered, with all 15 values", () => {
+    const r = cleanMidReportConfig({ ...VIT_APPROVED_TEMPLATE, channelId: CH, enabled: true });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.value).toMatchObject({ templateName: "student_attendance_mid_marks_vit", templateId: "66d7776a-e02e-4166-8480-cfb342d0bc3d" });
+    expect(VIT_APPROVED_TEMPLATE.variables).toHaveLength(15);
+  });
+  it("cannot be switched on until a Channel ID is entered", () => {
+    expect(cleanMidReportConfig({ ...VIT_APPROVED_TEMPLATE, enabled: true }).ok).toBe(false);
+  });
+  it("its text holds {{1}} to {{15}} and the preview fills every one", () => {
+    const text = renderMidReportBody(VIT_APPROVED_TEMPLATE.body, ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o"]);
+    expect(text).not.toMatch(/\{\{\d+\}\}/);
+    expect(text).toContain("HOD: n (Mobile: o)");
+    expect(text).toContain("Vishnu Institute of Technology.");
   });
 });

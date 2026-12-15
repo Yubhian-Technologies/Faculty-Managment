@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { sharedGet, sharedSet } from "@/lib/cache/sharedCache";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -8,6 +9,8 @@ import { hodStudentsForOverview } from "@/lib/students/hodPagedList";
 import { compareStudentsForList } from "@/lib/students/listOrder";
 import { ACTIVE_HOD_DEPT_COOKIE } from "@/lib/roles/activeHodDepartment";
 import { fetchMatchingStudents } from "@/lib/students/paginatedList";
+import { loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
+import { nowInIndia } from "@/lib/leave/dayCounter";
 import { resolveRollupDepartmentNames } from "@/lib/students/departmentRollup";
 import type { DepartmentWithId } from "@/lib/college/academicStructure";
 
@@ -64,8 +67,14 @@ export async function GET(request: Request) {
     const pick = (await cookies()).get(ACTIVE_HOD_DEPT_COOKIE)?.value ?? "";
     // College-wide: one answer per college + filter (every Principal / VP sees the same), kept 5 minutes.
     const cacheKey = collegeWide ? `${session.collegeId}|college|${params.toString()}` : `${session.collegeId}|${session.uid}|${pick}|${params.toString()}`;
+    const ttlMs = collegeWide ? 300_000 : 60_000;
     const hit = cache.get(cacheKey);
-    if (hit && Date.now() - hit.at < (collegeWide ? 300_000 : 60_000) && !process.env.FIRESTORE_EMULATOR_HOST) return NextResponse.json(hit.body);
+    if (hit && Date.now() - hit.at < ttlMs && !process.env.FIRESTORE_EMULATOR_HOST) return NextResponse.json(hit.body);
+    // Another server instance may already have built it (this answer reads the whole roster): shared across instances.
+    if (!process.env.FIRESTORE_EMULATOR_HOST) {
+      const shared = await sharedGet<unknown>(cacheKey);
+      if (shared) { cache.set(cacheKey, { at: Date.now(), body: shared }); return NextResponse.json(shared); }
+    }
     const [all, sectionSnap] = await Promise.all([
       collegeWide ? collegeStudentsForOverview(db, session.collegeId, params) : hodStudentsForOverview(db, session, params),
       db.collection("colleges").doc(session.collegeId).collection("sections").select("name", "department", "year", "courseId", "courseName", "facultyInchargeName").get(),
@@ -75,15 +84,17 @@ export async function GET(request: Request) {
       { id: d.id, courseId: String(d.get("courseId") ?? ""), courseName: String(d.get("courseName") ?? ""), year: Number(d.get("year")), incharge: String(d.get("facultyInchargeName") ?? "") }]));
     const sectionIdOf = (s: { department?: string; year?: number; section?: string }) => (s.section ? sectionDoc.get(`${s.department}|${Number(s.year)}|${s.section}`)?.id ?? null : null);
     const usedSections = [...new Set(students.map(sectionIdOf).filter((x): x is string => !!x))];
+    // Students with an approved permission (student permission or gate pass) covering today - one document.
+    const onDuty = await loadOnDutyDay(db, session.collegeId, nowInIndia().dateISO);
     const att = await overviewAttendance(db, session.collegeId,
       [...sectionDoc.values()].filter((d) => usedSections.includes(d.id)),
       students.map((s) => ({ id: s.id, sectionId: sectionIdOf(s), dateOfJoining: (s as { dateOfJoining?: string }).dateOfJoining ?? null })), SHORT);
     const todayBy = att.today;
     const pctBy = att.pct;
 
-    const k = { total: students.length, boys: 0, girls: 0, admission: {} as Record<string, number>, below75: 0, below65: 0, absentToday: 0, onDutyToday: 0, noMobile: 0, noMentor: 0, noSection: 0 };
+    const k = { total: students.length, boys: 0, girls: 0, admission: {} as Record<string, number>, below75: 0, below65: 0, absentToday: 0, onDutyToday: 0, presentToday: 0, permissionToday: 0, absentWithoutPermissionToday: 0, noMobile: 0, noMentor: 0, noSection: 0 };
     const bySection = new Map<string, { key: string; name: string; department: string; year: number; strength: number; mentored: number }>();
-    const rows: Record<string, { r: string; n: string; s: string; t: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string; h: boolean | null; y: number; k: string }> = {};
+    const rows: Record<string, { r: string; n: string; s: string; t: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string; h: boolean | null; y: number; k: string; pm: boolean; pp: string }> = {};
     for (const s of students) {
       const g = genderOf(s.gender);
       if (g === "M") k.boys += 1; else if (g === "F") k.girls += 1;
@@ -95,6 +106,14 @@ export async function GET(request: Request) {
       const t = todayBy[s.id] ?? null;
       if (t === "A") k.absentToday += 1;
       if (t === "OD") k.onDutyToday += 1;
+      const cover = Object.values(onDuty?.byStudent[s.id] ?? {});
+      const pm = t === "OD" || cover.length > 0;
+      // Which periods the permission covers, for the list: "All day" or "Periods 5, 6, 7".
+      const periods = [...new Set(cover.flatMap((p) => (p === "ALL" ? [] : p)))].sort((a, b) => a - b);
+      const pp = cover.includes("ALL") ? "All day" : periods.length ? `Period${periods.length > 1 ? "s" : ""} ${periods.join(", ")}` : "";
+      if (pm) k.permissionToday += 1;
+      if (t === "P") k.presentToday += 1;
+      if (t === "A" && !pm) k.absentWithoutPermissionToday += 1;
       const mob = String(s.mobileNo ?? "").trim();
       const mentor = (s as { mentorUid?: string; mentorName?: string }).mentorUid ? String((s as { mentorName?: string }).mentorName ?? "Assigned") : null;
       if (!mob) k.noMobile += 1;
@@ -107,7 +126,7 @@ export async function GET(request: Request) {
         if (mentor) cur.mentored += 1;
         bySection.set(key, cur);
       }
-      rows[s.id] = { r: String(s.rollNumber ?? ""), n: String(s.name ?? ""), s: String(s.section ?? ""), t, p: pct, m: mentor, mob, adm, g, h: hostellerOf((s as { hosteller?: unknown }).hosteller), y: Number(s.year) || 0, k: s.section ? `${s.department}|${Number(s.year)}|${s.section}` : "" };
+      rows[s.id] = { r: String(s.rollNumber ?? ""), n: String(s.name ?? ""), s: String(s.section ?? ""), t, p: pct, m: mentor, mob, adm, g, h: hostellerOf((s as { hosteller?: unknown }).hosteller), y: Number(s.year) || 0, k: s.section ? `${s.department}|${Number(s.year)}|${s.section}` : "", pm, pp };
     }
 
     const sections = [...bySection.values()]
@@ -129,6 +148,7 @@ export async function GET(request: Request) {
 
     const body = { kpis: k, sections, students: rows, order: students.map((s) => s.id) };
     cache.set(cacheKey, { at: Date.now(), body });
+    void sharedSet(cacheKey, body, ttlMs, [`students:${session.collegeId}`]);
     if (cache.size > 200) cache.delete(cache.keys().next().value!);
     return NextResponse.json(body);
   } catch (err) {

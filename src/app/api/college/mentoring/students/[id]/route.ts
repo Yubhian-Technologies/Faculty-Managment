@@ -84,6 +84,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         return NextResponse.json({ error: "part must be profile, attendance, results, internal, record, semesters, sheet or entries" }, { status: 400 });
     }
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/students/[id] GET]");
+    return mentoringErrorResponse(err, "[college/counselling/students/[id] GET]");
   }
 }

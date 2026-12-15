@@ -36,7 +36,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     await ref.update({ values: clean.values, updatedAt: new Date(), updatedByUid: session.uid, updatedByName: actor.name });
     return NextResponse.json({ entry: toEntry(await ref.get()) });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/students/[id]/record/entries/[entryId] PATCH]");
+    return mentoringErrorResponse(err, "[college/counselling/students/[id]/record/entries/[entryId] PATCH]");
   }
 }
 
@@ -53,6 +53,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     await ref.delete();
     return NextResponse.json({ ok: true });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/students/[id]/record/entries/[entryId] DELETE]");
+    return mentoringErrorResponse(err, "[college/counselling/students/[id]/record/entries/[entryId] DELETE]");
   }
 }

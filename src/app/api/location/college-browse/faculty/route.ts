@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 
 // Read-only faculty lookup within one department of a college outside the
@@ -47,7 +48,8 @@ export async function GET(request: Request) {
     });
     faculty.sort((a, b) => a.name.localeCompare(b.name));
 
-    return NextResponse.json({ faculty });
+    // The department's arranged faculty order (Arrange Order on the HOD / Principal Staff Profiles page).
+    return NextResponse.json({ faculty: await arrangeFacultyRows(db, collegeId, faculty, (f) => ({ department, facultyId: f.id })) });
   } catch (err) {
     if (err instanceof Error && err.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

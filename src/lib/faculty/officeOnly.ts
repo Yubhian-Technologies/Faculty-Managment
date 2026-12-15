@@ -96,7 +96,7 @@ export async function officeOnlyBlockers(db: Firestore, collegeId: string, facul
   for (const d of mentees?.docs ?? []) {
     const s = d.data() as { name?: string; rollNumber?: string; status?: string };
     if (s.status === "DISCONTINUED" || s.status === "GRADUATED") continue;
-    out.push({ kind: "MENTEE", label: "Mentor of", detail: `${s.name ?? ""} ${s.rollNumber ? `(${s.rollNumber})` : ""}`.trim() });
+    out.push({ kind: "MENTEE", label: "Counsellor of", detail: `${s.name ?? ""} ${s.rollNumber ? `(${s.rollNumber})` : ""}`.trim() });
   }
   for (const d of incharge?.docs ?? []) out.push({ kind: "INCHARGE", label: "Class in-charge", detail: [d.get("department"), d.get("name")].filter(Boolean).join(" ") });
   for (const d of ttIncharge?.docs ?? []) out.push({ kind: "TT_INCHARGE", label: "Timetable in-charge", detail: [d.get("courseName"), d.get("departmentName"), `Year ${d.get("year") ?? ""}`].filter(Boolean).join(" · ") });

@@ -44,7 +44,7 @@ export function IndividualStudentAttendance() {
   const term = q.trim();
   return (
     <div className="space-y-4">
-      <PageHeader title="Individual Student" description="Find a student by Regd. No or name to see their attendance by month, for a period, a semester or till now - subject-wise, with Excel and PDF." />
+      <PageHeader title="Individual Student" description="Select a student by Regd. No or name to see their attendance by month, for a period, a semester or till now - subject-wise, with Excel and PDF." />
       <div className="relative max-w-xl">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Regd. No or student name" className="pl-9" aria-label="Search student" />

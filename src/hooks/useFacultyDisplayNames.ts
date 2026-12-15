@@ -23,7 +23,8 @@ export function useFacultyDisplayNames(): { nameFor: NameFor; enabled: (place: D
       return ((await r.json()) as { names?: Record<string, string> }).names ?? {};
     },
     enabled: Boolean(collegeId) && anyOn,
-    refetchOnMount: "always",
+    // Names change rarely (the server keeps them 10 minutes too); the screens that change one invalidate this query on save.
+    staleTime: 5 * 60_000,
   });
   const names = data ?? {};
   const enabled = useCallback((place: DisplayNameSurfaceKey) => surfaces[place] === true, [surfaces]);
