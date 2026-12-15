@@ -20,11 +20,14 @@ export async function sharedGet<T>(key: string): Promise<T | null> {
   try { return ((await c.get(key)) as T | null) ?? null; } catch { return null; }
 }
 
-/** Stores a plain-JSON value for `ttlMs`; `tags` let a write expire it for every instance (expireSharedTags). */
-export async function sharedSet(key: string, value: unknown, ttlMs: number, tags: string[] = []): Promise<void> {
+/**
+ * Stores a plain-JSON value for `ttlMs`; `tags` let a write expire it for every instance (expireSharedTags).
+ * `name` is only the label Vercel's observability shows for the item (default: the key's first 80 characters); it never changes the key.
+ */
+export async function sharedSet(key: string, value: unknown, ttlMs: number, tags: string[] = [], name?: string): Promise<void> {
   const c = rc();
   if (!c) return;
-  try { await c.set(key, value, { ttl: Math.max(1, Math.ceil(ttlMs / 1000)), tags, name: key.slice(0, 80) }); } catch { /* the next request reads again */ }
+  try { await c.set(key, value, { ttl: Math.max(1, Math.ceil(ttlMs / 1000)), tags, name: name ?? key.slice(0, 80) }); } catch { /* the next request reads again */ }
 }
 
 /** Expires everything stored with these tags, in every instance. Safe to call without awaiting. */
