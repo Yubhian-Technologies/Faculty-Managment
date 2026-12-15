@@ -9,6 +9,23 @@ import type { TimetableSlot } from "@/types";
  * slots, so a room or substitute difference must not break the merge.
  * `breakAfter(slot)` returns the periods a break follows for that slot's course-year.
  */
+/**
+ * How many of a wide cell's periods THIS slot occupies. A cell can hold two classes of different course-years, and the
+ * merge that widens it may belong to the other one (a first-year lab over periods 3-4 beside a third-year class that has
+ * only period 3): that class's time must end with its own period, not with the cell.
+ */
+export function slotOwnSpan(
+  periods: number[],
+  slotsAt: (period: number) => TimetableSlot[],
+  index: number,
+  cellSpan: number,
+  slot: Pick<TimetableSlot, "assignmentId" | "labBatch">,
+): number {
+  let n = 1;
+  while (n < cellSpan && slotsAt(periods[index + n]).some((s) => s.assignmentId === slot.assignmentId && (s.labBatch ?? "") === (slot.labBatch ?? ""))) n++;
+  return n;
+}
+
 export function facultySpans(
   periods: number[],
   slotsAt: (period: number) => TimetableSlot[],

@@ -13,7 +13,7 @@ vi.mock("@/lib/college/semester", async (orig) => ({
   resolveSectionCurrentSemester: async () => 1,
 }));
 
-import { addCrtItem, crtAttendanceView, describeCrt, removeCrtItem, resolveMarker, syncCrtSlots, crtSlotId } from "./server";
+import { addCrtItem, crtAttendanceView, describeCrt, removeCrtItem, resolveMarker, syncCrtSlots, crtSlotId, crtAssignmentId } from "./server";
 
 const C = "colleges/c1";
 const actor = { uid: "inc1", name: "Incharge" };
@@ -90,7 +90,16 @@ describe("CRT overlay", () => {
     if (!first.ok) throw new Error("setup");
     expect((await removeCrtItem(fs.firestore, "c1", "sec1", first.id, actor)).ok).toBe(true);
     expect(docs("timetableSlots").filter((s) => s.kind === "CRT")).toHaveLength(0);
-    expect(docs("teachingAssignments")[0]).toMatchObject({ isPast: true });
+    // Nothing was marked, so no assignment is left behind to be listed as current.
+    expect(docs("teachingAssignments").filter((x) => x.crt)).toHaveLength(0);
+  });
+
+  it("keeps a removed CRT period's assignment, retired, when attendance was recorded under it", async () => {
+    const r = await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumber: 3, ...marker }, actor);
+    if (!r.ok) throw new Error("setup");
+    fs.db.docs.set(`${C}/crtAttendance/${crtAssignmentId("sec1", r.id)}_2026-12-14_3`, { assignmentId: crtAssignmentId("sec1", r.id), status: "SUBMITTED" });
+    expect((await removeCrtItem(fs.firestore, "c1", "sec1", r.id, actor)).ok).toBe(true);
+    expect(docs("teachingAssignments").filter((x) => x.crt)).toMatchObject([{ isPast: true }]);
   });
 
   it("sync is idempotent and follows a republished host subject", async () => {
