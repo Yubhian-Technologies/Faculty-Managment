@@ -7,14 +7,16 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { actorOf } from "@/lib/audit/actorOf";
 import { COUNSELLING_EDITOR_ROLES, denyUnlessTimetableEditor } from "@/lib/counselling/access";
 import { istDateKey } from "@/lib/attendance/istTime";
-import { addDaysISO } from "@/lib/crt/rules";
+import { isReadOnlyFacultyStatus } from "@/lib/auth/readOnlyAccess";
+import { addDaysISO, type CrtItem } from "@/lib/crt/rules";
 import { addCrtItem, crtAttendanceView, describeCrt, removeCrtItem, resolveMarker, syncCrtSlots } from "@/lib/crt/server";
 
 // CRT (Campus Recruitment Training) overlays on a section's timetable. Same people as the timetable editors.
 //   GET ?sectionId=                       the section's CRT periods (with the subject each one overlays)
 //   GET ?sectionId=&attendance=1&days=14  (or &from=&to=)  each CRT period in the range: marked or not, by whom, whether the subject took it
-//   GET ?sectionId=&people=1&q=           people who can take CRT attendance (faculty + supporting staff with a login)
-//   POST {sectionId, day, periodNumbers: [..], markerType, markerId, countsForSubject?, replacesSubjectLoad?, fromDate?, toDate?}
+//   GET ?sectionId=&people=1              everyone who can handle CRT (faculty + supporting staff with a login), by name
+//   POST {sectionId, day, periodNumbers: [..], markers: [{markerType, markerId}, ..] (or one markerType + markerId), countsForSubject?, replacesSubjectLoad?, inTeachingLoad?, fromDate?, toDate?}
+//        (the period may be empty - CRT then runs on its own, as a subject called CRT; several faculty may handle one period; inTeachingLoad = show it in the faculty marker's Teaching Assignments)
 //   PATCH {sectionId}                     bring the slots in line with the saved periods now
 //   DELETE {sectionId, itemId}            remove one
 const EDITOR_ROLES = COUNSELLING_EDITOR_ROLES;
@@ -47,15 +49,15 @@ export async function GET(request: Request) {
     const { db } = auth;
     if (params.get("people") === "1") {
       const q = (params.get("q") ?? "").trim().toLowerCase();
-      if (q.length < 2) return NextResponse.json({ people: [] });
       const col = db.collection("colleges").doc(session.collegeId);
       const [faculty, staff] = await Promise.all([col.collection("facultyMembers").get(), col.collection("supportingStaff").get()]);
       const pick = (docs: typeof faculty.docs, markerType: "FACULTY" | "STAFF") => docs
         .map((d) => ({ d, x: d.data() as { userUid?: string; legalName?: string; displayName?: string; name?: string; status?: string; department?: string; employeeId?: string } }))
-        .filter(({ x }) => x.userUid && x.status !== "RESIGNED" && x.status !== "RETIRED")
+        .filter(({ x }) => x.userUid && !isReadOnlyFacultyStatus(x.status))
         .map(({ d, x }) => ({ markerType, markerId: d.id, name: String(x.legalName ?? x.displayName ?? x.name ?? ""), department: x.department ?? "", employeeId: x.employeeId ?? "" }))
-        .filter((p) => p.name.toLowerCase().includes(q) || p.employeeId.toLowerCase().includes(q));
-      return NextResponse.json({ people: [...pick(faculty.docs, "FACULTY"), ...pick(staff.docs, "STAFF")].slice(0, 20) });
+        .filter((p) => !q || p.name.toLowerCase().includes(q) || p.employeeId.toLowerCase().includes(q));
+      const people = [...pick(faculty.docs, "FACULTY"), ...pick(staff.docs, "STAFF")].sort((a, b) => a.name.localeCompare(b.name));
+      return NextResponse.json({ people: people.slice(0, 1000) });
     }
     if (params.get("attendance") === "1") {
       const today = istDateKey();
@@ -76,19 +78,27 @@ export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember(...EDITOR_ROLES);
     const body = (await readJsonBody(request)) as {
-      sectionId?: string; day?: unknown; periodNumbers?: unknown; markerType?: unknown; markerId?: unknown;
-      countsForSubject?: unknown; replacesSubjectLoad?: unknown; fromDate?: unknown; toDate?: unknown;
+      sectionId?: string; day?: unknown; periodNumbers?: unknown; markerType?: unknown; markerId?: unknown; markers?: unknown;
+      countsForSubject?: unknown; replacesSubjectLoad?: unknown; inTeachingLoad?: unknown; fromDate?: unknown; toDate?: unknown;
     };
     const sectionId = body.sectionId?.trim();
     const auth = await authorise(session, sectionId);
     if (auth.response) return auth.response;
     const { db } = auth;
-    const who = await resolveMarker(db, session.collegeId, body.markerType, body.markerId);
-    if (!who.ok) return NextResponse.json({ error: who.error }, { status: 400 });
+    const asked = Array.isArray(body.markers) && body.markers.length > 0
+      ? (body.markers as { markerType?: unknown; markerId?: unknown }[]).slice(0, 20)
+      : [{ markerType: body.markerType, markerId: body.markerId }];
+    const markers: Pick<CrtItem, "markerType" | "markerId" | "markerUid" | "markerName">[] = [];
+    for (const a of asked) {
+      const who = await resolveMarker(db, session.collegeId, a?.markerType, a?.markerId);
+      if (!who.ok) return NextResponse.json({ error: who.error }, { status: 400 });
+      if (!markers.some((m) => m.markerType === who.marker.markerType && m.markerId === who.marker.markerId)) markers.push(who.marker);
+    }
     const actor = await actorOf(db, session.collegeId, session.uid, session.email);
     const out = await addCrtItem(db, session.collegeId, sectionId!, {
-      day: typeof body.day === "string" ? body.day.toUpperCase() : "", periodNumbers: Array.isArray(body.periodNumbers) ? body.periodNumbers.map(Number) : [], ...who.marker,
+      day: typeof body.day === "string" ? body.day.toUpperCase() : "", periodNumbers: Array.isArray(body.periodNumbers) ? body.periodNumbers.map(Number) : [], markers,
       countsForSubject: body.countsForSubject !== false, replacesSubjectLoad: body.replacesSubjectLoad === true,
+      inTeachingLoad: body.inTeachingLoad === true,
       ...(typeof body.fromDate === "string" && body.fromDate ? { fromDate: body.fromDate } : {}),
       ...(typeof body.toDate === "string" && body.toDate ? { toDate: body.toDate } : {}),
     }, { uid: session.uid, name: actor.name });

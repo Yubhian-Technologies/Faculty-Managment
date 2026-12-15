@@ -1,5 +1,6 @@
-// CRT (Campus Recruitment Training) overlay: pure rules. A CRT item puts a second teacher (faculty or supporting staff)
-// into a cell that already holds the section's regular subject. Nothing here reads the database.
+// CRT (Campus Recruitment Training) overlay: pure rules. A CRT item puts a teacher (faculty or supporting staff) into a
+// period of the section: on top of the regular subject when the cell holds one, or on its own in an empty period.
+// Nothing here reads the database.
 
 export const CRT_TOPIC = "CRT";
 export type CrtMarkerType = "FACULTY" | "STAFF";
@@ -17,13 +18,19 @@ export interface CrtItem {
   countsForSubject: boolean;
   /** true: the subject faculty's weekly load drops by this period while the item is active. */
   replacesSubjectLoad: boolean;
+  /**
+   * true: this CRT period is an ordinary row in the marker's Teaching Assignments / Teaching Load (counted in their weekly
+   * load) and shows in their individual timetable. false (the default, and how every older item reads): it stays off those,
+   * like any "not in teaching load" subject. Only a faculty marker can have it - supporting staff have no teaching load.
+   */
+  inTeachingLoad?: boolean;
   /** YYYY-MM-DD, inclusive; absent = the whole semester. */
   fromDate?: string;
   toDate?: string;
 }
 
 export type CrtIssueCode =
-  | "BAD_CELL" | "BAD_MARKER" | "BAD_DATES" | "NO_SUBJECT_IN_CELL" | "CELL_HAS_CRT" | "MARKER_TEACHES_HERE";
+  | "BAD_CELL" | "BAD_MARKER" | "BAD_DATES" | "CELL_HAS_CRT" | "MARKER_TEACHES_HERE";
 
 export interface CrtIssue { code: CrtIssueCode; message: string; blocking: boolean }
 
@@ -42,7 +49,7 @@ export function cleanItem(raw: Partial<CrtItem> & { id?: string }): { item?: Crt
     issues.push({ code: "BAD_CELL", message: "Select a day and a period.", blocking: true });
   }
   if ((raw.markerType !== "FACULTY" && raw.markerType !== "STAFF") || !raw.markerId || !raw.markerUid) {
-    issues.push({ code: "BAD_MARKER", message: "Select the faculty or supporting staff who will take CRT attendance. They need a login.", blocking: true });
+    issues.push({ code: "BAD_MARKER", message: "Select the faculty or supporting staff who will handle CRT. They need a login.", blocking: true });
   }
   const fromDate = raw.fromDate ? String(raw.fromDate) : undefined;
   const toDate = raw.toDate ? String(raw.toDate) : undefined;
@@ -56,6 +63,7 @@ export function cleanItem(raw: Partial<CrtItem> & { id?: string }): { item?: Crt
       id: String(raw.id ?? ""), day, periodNumber, markerType: raw.markerType as CrtMarkerType,
       markerId: String(raw.markerId), markerUid: String(raw.markerUid), markerName: String(raw.markerName ?? ""),
       countsForSubject: raw.countsForSubject !== false, replacesSubjectLoad: raw.replacesSubjectLoad === true,
+      inTeachingLoad: raw.inTeachingLoad === true && raw.markerType === "FACULTY",
       ...(fromDate ? { fromDate } : {}), ...(toDate ? { toDate } : {}),
     },
   };
@@ -64,14 +72,13 @@ export function cleanItem(raw: Partial<CrtItem> & { id?: string }): { item?: Crt
 export interface CellSubjectSlot { assignmentId: string; facultyId: string; subjectId: string; kind?: string }
 
 /** Checks a new item against the live cell. `cell` = the slots already in that day + period of the section. */
-export function precheckItem(item: CrtItem, cell: CellSubjectSlot[], existing: Pick<CrtItem, "id" | "day" | "periodNumber">[]): CrtIssue[] {
+export function precheckItem(item: CrtItem, cell: CellSubjectSlot[], existing: Pick<CrtItem, "id" | "day" | "periodNumber" | "markerType" | "markerId">[]): CrtIssue[] {
   const issues: CrtIssue[] = [];
+  // An empty period is allowed: CRT then runs on its own, as a subject called CRT for the students. Several faculty may
+  // handle the same period; only the same person twice is refused.
   const host = cell.filter((s) => s.kind !== "CRT" && s.kind !== "COUNSELLING");
-  if (host.length === 0) {
-    issues.push({ code: "NO_SUBJECT_IN_CELL", message: "This period has no subject. Add the subject first; CRT runs on top of it.", blocking: true });
-  }
-  if (existing.some((e) => e.id !== item.id && e.day === item.day && e.periodNumber === item.periodNumber)) {
-    issues.push({ code: "CELL_HAS_CRT", message: "This period already has CRT. Remove it first or use another period.", blocking: true });
+  if (existing.some((e) => e.id !== item.id && e.day === item.day && e.periodNumber === item.periodNumber && e.markerType === item.markerType && e.markerId === item.markerId)) {
+    issues.push({ code: "CELL_HAS_CRT", message: "This person is already handling CRT in this period.", blocking: true });
   }
   if (host.some((s) => s.facultyId === item.markerId)) {
     issues.push({ code: "MARKER_TEACHES_HERE", message: "The selected person already teaches the subject in this period. Allowed, but check this is intended.", blocking: false });

@@ -9,6 +9,11 @@ import { shouldMirror } from "./rules";
 export const CRT_COLLECTION = "crtAttendance";
 /** CRT assignment / session ids start with this (crt_<sectionId>_<itemId>), so a bare id says which collection it is in. */
 export const isCrtId = (id: string) => id.startsWith("crt_");
+/**
+ * The counted session of a CRT period held on its own (no subject under it). One per section / day / period whoever of the
+ * faculty handling it marked it, so students are held and attended once even when several faculty are given the period.
+ */
+export const crtOwnSessionId = (sectionId: string, date: string, periodNumber: number) => `crtown_${sectionId}_${date}_${periodNumber}`;
 
 type HostSession = Pick<StudentAttendanceSession, "status" | "entries"> | null;
 

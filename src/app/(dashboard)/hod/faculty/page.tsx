@@ -55,8 +55,8 @@ const SELECT_CHECKBOX_CLASS =
 
 const LIST_PATH = "/hod/faculty";
 
-// The Status dropdown. The first group are the stored statuses; "Inactive" is anyone no longer
-// working here (Resigned or Retired), and Ratified / Non-Ratified read the ratification status.
+// The Status dropdown. The stored statuses (Inactive = not working for now, view-only login), and
+// Ratified / Non-Ratified, which read the ratification status.
 const STATUS_OPTIONS = [
   { key: "INTERVIEW_DONE", label: "Interview Done" },
   { key: "ACTIVE", label: "Active" },
@@ -74,7 +74,6 @@ const ALL = "__all";
 function matchesStatus(f: FacultyRow, key: string): boolean {
   if (!key) return true;
   const status = f.status as string | undefined;
-  if (key === "INACTIVE") return status === "RESIGNED" || status === "RETIRED";
   if (key === "RATIFIED") return f.ratificationStatus === "Ratified";
   if (key === "NOT_RATIFIED") return ["Not Ratified", "Attended", "Not Yet Attended"].includes(f.ratificationStatus as string);
   return status === key;

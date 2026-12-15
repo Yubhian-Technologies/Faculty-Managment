@@ -23,6 +23,7 @@ export const FACULTY_STATUS_VARIANTS: Record<FacultyStatus, "default" | "seconda
   ON_LEAVE: "outline",
   RESIGNED: "secondary",
   RETIRED: "secondary",
+  INACTIVE: "secondary",
   RETAINERSHIP: "default",
 };
 

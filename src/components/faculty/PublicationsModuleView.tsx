@@ -190,13 +190,14 @@ function PublicationFormFields({
   const ownCollegeId = useAuthStore((s) => s.user?.collegeId ?? "");
   const [details, setDetails] = useState<PublicationDetails>(() => initialDetails(editingPub));
   const [saving, setSaving] = useState(false);
+  const [duplicate, setDuplicate] = useState<string | null>(null);
   const editingId = editingPub?.id ?? null;
 
   const missing = publicationMissingFields(details);
   const isValid = missing.length === 0;
 
   async function handleSubmit() {
-    if (!isValid) return;
+    if (!isValid || duplicate) return;
     setSaving(true);
     try {
       const body = { details };
@@ -237,7 +238,7 @@ function PublicationFormFields({
         </DialogDescription>
       </DialogHeader>
       <div className="flex-1 min-h-0 overflow-y-auto pr-1">
-        <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} />
+        <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} publicationId={editingId ?? undefined} onDuplicateChange={setDuplicate} />
       </div>
       <DialogFooter className="sm:items-center">
         {!isValid && (
@@ -246,7 +247,7 @@ function PublicationFormFields({
           </p>
         )}
         <Button variant="outline" onClick={onCancel} disabled={saving}>Cancel</Button>
-        <Button onClick={() => void handleSubmit()} loading={saving} disabled={!isValid}>
+        <Button onClick={() => void handleSubmit()} loading={saving} disabled={!isValid || !!duplicate}>
           {editingId ? "Resubmit" : "Submit"}
         </Button>
       </DialogFooter>

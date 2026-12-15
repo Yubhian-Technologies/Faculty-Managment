@@ -262,8 +262,10 @@ export interface TeachingAssignment {
   counsellorUid?: string;
   /**
    * A CRT overlay assignment (lib/crt): `facultyId` is the marker's own record id (faculty OR supporting staff, `markerType`),
-   * `markerUid` their login. It shares a cell with the regular subject (`hostAssignmentId`); `countsForSubject` = its
-   * attendance is also the subject's for that period; `replacesSubjectLoad` = the subject faculty's load drops by it.
+   * `markerUid` their login. It shares a cell with the regular subject (`hostAssignmentId`, absent when the period is empty);
+   * `countsForSubject` = its attendance is also the subject's for that period; `replacesSubjectLoad` = the subject
+   * faculty's load drops by it; `inTeachingLoad` = it is an ordinary row in the marker's Teaching Assignments / load
+   * (then `isNonTeachingLoad` / `excludeFromResume` are false, otherwise true).
    */
   crt?: boolean;
   crtItemId?: string;
@@ -272,6 +274,7 @@ export interface TeachingAssignment {
   hostAssignmentId?: string;
   countsForSubject?: boolean;
   replacesSubjectLoad?: boolean;
+  inTeachingLoad?: boolean;
   activeFrom?: string;
   activeTo?: string;
   isNonTeachingLoad?: boolean;
@@ -291,6 +294,11 @@ export interface TeachingAssignment {
 
   // Cell color picked in the timetable editor (key of SUBJECT_COLORS); absent = default.
   cellColor?: string;
+
+  // Set on the per-section copies of an elective batch assignment (lib/openElectives): the elective group and the
+  // batch (one faculty, students of several sections). Such a period is placed pinned, once for every section.
+  electiveGroupId?: string;
+  electiveBatch?: string;
 
   // Who taught it before each "Replace Faculty" (lib/teaching/replaceFaculty.ts), oldest first. The assignment, its
   // timetable and its attendance stay; classes marked before `at` keep the earlier faculty's name on them.
@@ -450,6 +458,10 @@ export interface TimetableSlot {
   mergeWithNext?: boolean;
   /** Which of the subject's short codes this period shows (picked when it was placed). */
   displayCode?: string;
+  /** An elective batch's period (placed once for every section its students sit in): attendance, the student timetable
+   *  and marks read these. Only the pinned placement (timetable-slots POST) writes them - never the draft / publish. */
+  electiveGroupId?: string;
+  electiveBatch?: string;
   source?: TimetableSlotSource; // absent on rows written before this field existed - treat as MANUAL
   isPinned?: boolean;
   // Which of the course-year's configured semesters (CourseYearTiming.
