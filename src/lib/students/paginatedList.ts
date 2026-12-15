@@ -1,4 +1,5 @@
 import { sharedCached } from "@/lib/cache/sharedCache";
+import { candidateRosterKey, decodeRoster, encodeRoster, MAX_CACHED_CANDIDATES, type CandidateScope, type EncodedRoster } from "@/lib/students/candidateRoster";
 import type { StudentListItem, StudentRecord } from "@/types";
 import { matchesMentor, mentorOptionsOf } from "@/lib/students/mentorFilter";
 import { studentEntryType } from "@/lib/students/principalView";
@@ -160,18 +161,26 @@ function dedupeAndSortByName(docs: Doc[]): Doc[] {
   });
 }
 
-async function resolveCandidates(
-  studentsColl: FirebaseFirestore.CollectionReference,
-  params: Pick<StudentListQuery, "departments" | "year" | "course" | "status" | "section">
-): Promise<Doc[]> {
-  if (params.departments.length > 0) {
-    // "in" only when there's more than one name to match (the rollup case) -
-    // a bare "==" for the common single-name case needs no composite index,
-    // same reasoning as every other branch in this file (see top-of-file
-    // comment).
-    // Firestore's `in` takes at most 30 values - a rollup over a very wide
-    // hierarchy is capped rather than thrown, like every other `in` here.
-    const names = params.departments.slice(0, 30);
+/** The ONE filter pushed down to Firestore, in the order of preference (everything else is applied in memory). */
+export function candidateScope(params: Pick<StudentListQuery, "departments" | "year" | "course" | "status" | "section">): CandidateScope {
+  // Firestore's `in` takes at most 30 values - a rollup over a very wide hierarchy is capped rather than thrown.
+  if (params.departments.length > 0) return { kind: "departments", names: params.departments.slice(0, 30) };
+  if (params.year !== null) return { kind: "year", year: params.year };
+  if (params.course) return { kind: "course", course: params.course };
+  if (params.status) return { kind: "status", status: params.status };
+  // A section name alone (no department / year / course / status) is a bare equality too. "Unassigned" can't be: a
+  // student saved without the field has no value to match, so that one falls through to the full read below and is
+  // judged in memory by matchesRemaining.
+  if (params.section && params.section !== UNASSIGNED_SECTION) return { kind: "section", section: params.section };
+  // Search-only, no structural filter - the one case Firestore genuinely can't narrow server-side.
+  return { kind: "all" };
+}
+
+async function readCandidates(studentsColl: FirebaseFirestore.CollectionReference, scope: CandidateScope): Promise<Doc[]> {
+  if (scope.kind === "departments") {
+    // "in" only when there's more than one name to match (the rollup case) - a bare "==" for the common single-name case
+    // needs no composite index, same reasoning as every other branch in this file (see top-of-file comment).
+    const names = scope.names;
     const byDeptQuery = names.length > 1
       ? studentsColl.where("department", "in", names)
       : studentsColl.where("department", "==", names[0]);
@@ -181,25 +190,18 @@ async function resolveCandidates(
     const [byDept, bySecondary] = await Promise.all([byDeptQuery.get(), bySecondaryQuery.get()]);
     return dedupeAndSortByName([...byDept.docs, ...bySecondary.docs]);
   }
-  if (params.year !== null) {
-    return dedupeAndSortByName((await studentsColl.where("year", "==", params.year).get()).docs);
-  }
-  if (params.course) {
-    return dedupeAndSortByName((await studentsColl.where("course", "==", params.course).get()).docs);
-  }
-  if (params.status) {
-    return dedupeAndSortByName((await studentsColl.where("status", "==", params.status).get()).docs);
-  }
-  // A section name alone (no department / year / course / status) is a bare equality too.
-  // "Unassigned" can't be: a student saved without the field has no value to
-  // match, so that one falls through to the full read below and is judged in
-  // memory by matchesRemaining.
-  if (params.section && params.section !== UNASSIGNED_SECTION) {
-    return dedupeAndSortByName((await studentsColl.where("section", "==", params.section).get()).docs);
-  }
-  // Search-only, no structural filter - the one case Firestore genuinely
-  // can't narrow server-side (no field to key an equality filter off).
+  if (scope.kind === "year") return dedupeAndSortByName((await studentsColl.where("year", "==", scope.year).get()).docs);
+  if (scope.kind === "course") return dedupeAndSortByName((await studentsColl.where("course", "==", scope.course).get()).docs);
+  if (scope.kind === "status") return dedupeAndSortByName((await studentsColl.where("status", "==", scope.status).get()).docs);
+  if (scope.kind === "section") return dedupeAndSortByName((await studentsColl.where("section", "==", scope.section).get()).docs);
   return dedupeAndSortByName((await studentsColl.get()).docs);
+}
+
+async function resolveCandidates(
+  studentsColl: FirebaseFirestore.CollectionReference,
+  params: Pick<StudentListQuery, "departments" | "year" | "course" | "status" | "section">
+): Promise<Doc[]> {
+  return readCandidates(studentsColl, candidateScope(params));
 }
 
 function toListItem(d: Doc): StudentListItem {
@@ -214,25 +216,34 @@ export async function fetchStudentsPage(
   cache?: { collegeId: string }
 ): Promise<{ students: StudentListItem[]; total: number; mentorOptions: ReturnType<typeof mentorOptionsOf> }> {
   if (cache) {
-    // Same ids for every page of one filter: the roster is read once per filter per 30 s for the whole fleet. Each page
-    // then reads just its own students fresh, so a row never shows older data than the page you opened; only WHICH
-    // students match (and their order) can lag by the 30 s, or until a route that moves / adds / removes students expires it.
-    const { page, pageSize, ...filters } = params;
-    const list = await sharedCached(
-      `studentsList|${cache.collegeId}|${JSON.stringify(filters)}`, 30_000,
+    // The candidate roster depends on ONE filter only (candidateScope), so it is kept per college + that filter for 30 s for
+    // the whole fleet - NOT per search term: typing a name used to read the whole roster again for every new term. Search,
+    // mentor, entry, roll range and the other filters are applied in memory below, exactly as the uncached path does, and
+    // each page then reads just its own students fresh, so a row never shows older data than the page you opened; only
+    // WHICH students are candidates (and their order) can lag by the 30 s, or until a route that moves / adds / removes
+    // students expires it. A very large roster is read live rather than stored (it would not fit the cache's item limit).
+    const scope = candidateScope(params);
+    const load = async (): Promise<EncodedRoster> => encodeRoster((await readCandidates(studentsColl, scope)).map((d) => ({ id: d.id, data: d.data() })));
+    let live: EncodedRoster | null = null;
+    const stored = await sharedCached<EncodedRoster & { oversized?: true }>(
+      candidateRosterKey(cache.collegeId, scope), 30_000,
       async () => {
-        const candidates = await resolveCandidates(studentsColl, params);
-        const otherwise = candidates.filter((d) => matchesRemaining(d.data(), { ...params, mentor: "" }));
-        const filtered = params.mentor ? otherwise.filter((d) => matchesMentor(d.data(), params.mentor)) : otherwise;
-        return { ids: filtered.map((d) => d.id), mentorOptions: mentorOptionsOf(otherwise.map((d) => d.data())) };
+        live = await load();
+        // Too big for the cache's item limit: keep only a marker, and read live (as before this cache) until it shrinks.
+        return live.ids.length > MAX_CACHED_CANDIDATES ? { ids: [], table: [], rows: [], oversized: true } : live;
       },
       [`students:${cache.collegeId}`],
       { localMs: 20_000 },
     );
-    const start = (page - 1) * pageSize;
-    const pageIds = list.ids.slice(start, start + pageSize);
+    const encoded = stored.oversized ? (live ?? await load()) : stored;
+    const candidates = decodeRoster(encoded);
+    const otherwise = candidates.filter((c) => matchesRemaining(c.data, { ...params, mentor: "" }));
+    const filtered = params.mentor ? otherwise.filter((c) => matchesMentor(c.data, params.mentor)) : otherwise;
+    const ids = filtered.map((c) => c.id);
+    const start = (params.page - 1) * params.pageSize;
+    const pageIds = ids.slice(start, start + params.pageSize);
     const snaps = pageIds.length ? await studentsColl.firestore.getAll(...pageIds.map((id) => studentsColl.doc(id))) : [];
-    return { students: snaps.filter((d) => d.exists).map((d) => toListItem(d as Doc)), total: list.ids.length, mentorOptions: list.mentorOptions };
+    return { students: snaps.filter((d) => d.exists).map((d) => toListItem(d as Doc)), total: ids.length, mentorOptions: mentorOptionsOf(otherwise.map((c) => c.data)) };
   }
 
   // Every request - filtered or not - reads its candidates and sorts them in
