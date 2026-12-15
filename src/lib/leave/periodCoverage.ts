@@ -1,3 +1,4 @@
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { isGivenAway, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
 import type { ClassAdjustment } from "@/types/classAdjustment";
 import { leavePartOn, partCovers, type LeaveSpan } from "@/lib/leave/leaveDayParts";
@@ -284,7 +285,7 @@ export async function resolveRequiredPeriods(
   // already have rather than showing a gap.
   const sectionIds = Array.from(new Set(required.map((p) => p.sectionId)));
   const courseIds = Array.from(new Set(required.map((p) => p.courseId).filter((v): v is string => !!v)));
-  const subjectIds = Array.from(new Set(required.map((p) => p.subjectId).filter(Boolean)));
+  const subjectIds = usableDocIds(new Set(required.map((p) => p.subjectId)));
   const [sectionSnaps, courseSnaps, subjectSnaps] = await Promise.all([
     Promise.all(sectionIds.map((id) => collegeRef.collection("sections").doc(id).get())),
     Promise.all(courseIds.map((id) => collegeRef.collection("courses").doc(id).get())),

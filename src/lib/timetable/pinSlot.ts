@@ -1,3 +1,5 @@
+import { usableDocIds } from "@/lib/firestore/reservedIds";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import { matchesCurrentSemester } from "@/lib/college/semester";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
@@ -75,7 +77,7 @@ export async function pinSlotWithChecks(input: PinSlotInput): Promise<PinSlotOut
     // Same-semester / same-session occupants of this exact cell.
     const cellSlotsNow = cellSnap.docs
       .map((d) => d.data() as StoredSlot)
-      .filter((s) => matchesCurrentSemester(s.semester, input.semester) && matchesCurrentAcademicYear(s.academicYear, input.currentAcademicYear));
+      .filter((s) => !isOverlaySlot(s as { kind?: string }) && matchesCurrentSemester(s.semester, input.semester) && matchesCurrentAcademicYear(s.academicYear, input.currentAcademicYear));
     if (!input.allowSplit) {
       if (cellSlotsNow.length > 0) {
         return { ok: false, error: `Conflict: this section already has a subject scheduled on ${day} period ${periodNumber}` };
@@ -86,7 +88,7 @@ export async function pinSlotWithChecks(input: PinSlotInput): Promise<PinSlotOut
       // (Counselling, Mentoring, NSS, ...) is on either side the cap is lifted:
       // it splits freely with anything.
       const existingSubjectIdSet = new Set(cellSlotsNow.map((s) => s.subjectId));
-      const existingSubjectIds = Array.from(existingSubjectIdSet);
+      const existingSubjectIds = usableDocIds(existingSubjectIdSet);
       const [incomingSubjectDoc, ...existingSubjectDocs] = await tx.getAll(
         collegeRef.collection("subjects").doc(input.subjectId),
         ...existingSubjectIds.map((id) => collegeRef.collection("subjects").doc(id))

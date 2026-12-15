@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { withCurriculumSerial } from "@/lib/subjects/curriculumOrder";
 import { stampTimetableAdminUpdate } from "@/lib/timetable/adminStamp";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -116,7 +117,7 @@ export async function GET(request: Request) {
     // belong to a feeder Course doc, not section.courseId. Backfill any missing subject IDs so
     // slotShortCode and subjectType can be resolved accurately on the client.
     const missingSubjectIds = Array.from(
-      new Set(filteredSlots.map((s) => s.subjectId).filter((id): id is string => Boolean(id) && !subjectsById.has(id)))
+      new Set(usableDocIds(filteredSlots.map((s) => s.subjectId)).filter((id) => !subjectsById.has(id)))
     );
     if (missingSubjectIds.length > 0) {
       const extraSnaps = await Promise.all(

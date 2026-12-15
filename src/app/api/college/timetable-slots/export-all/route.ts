@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { withCurriculumSerial } from "@/lib/subjects/curriculumOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -182,7 +183,7 @@ export async function GET(request: Request) {
     }
 
     // Only the subjects these timetables actually use (not the whole subject catalogue).
-    const subjectIds = Array.from(new Set(result.flatMap((r) => r.slots.map((s) => s.subjectId)).filter((x): x is string => !!x)));
+    const subjectIds = usableDocIds(new Set(result.flatMap((r) => r.slots.map((s) => s.subjectId))));
     const subjectDocs = subjectIds.length > 0
       ? await db.getAll(...subjectIds.map((id) => collegeRef.collection("subjects").doc(id)))
       : [];

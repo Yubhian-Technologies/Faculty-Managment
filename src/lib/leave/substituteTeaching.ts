@@ -1,3 +1,4 @@
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import type { Firestore } from "firebase-admin/firestore";
 import type { TeachingAssignment, TimetableSlot } from "@/types";
 import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
@@ -87,7 +88,7 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
   }
   const modes = sameClass.size ? await loadLabBatchModes(db, collegeId, [...sameClass.keys()].map((id) => { const sl = slots.find((x) => x.id === id)!; return { sectionId: sl.sectionId, subjectId: sl.subjectId }; })) : null;
   // Which of the periods that could become their own subject are labs (those stay the absent faculty's).
-  const subjectIds = [...new Set(slots.filter((sl) => !sameClass.has(sl.id) && bySection.has(sl.sectionId)).map((sl) => sl.subjectId).filter(Boolean))];
+  const subjectIds = usableDocIds(new Set(slots.filter((sl) => !sameClass.has(sl.id) && bySection.has(sl.sectionId)).map((sl) => sl.subjectId)));
   const labSubjects = new Set(subjectIds.length
     ? (await db.getAll(...subjectIds.map((id) => collegeRef.collection("subjects").doc(id)))).filter((s) => isLabSubjectType(s.get("type"))).map((s) => s.id)
     : []);
