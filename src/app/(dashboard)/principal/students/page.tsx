@@ -2,7 +2,7 @@
 
 import { MentorFilterSelect, type MentorOptions } from "@/components/students/MentorFilterSelect";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Download, Search, Upload, Users } from "lucide-react";
 import { ExportStudentsDialog } from "@/components/students/ExportStudentsDialog";
@@ -19,7 +19,8 @@ import { departmentsOfferingCourse, yearOptionsForDepartment, yearOptionsForCour
 import { LIST_ROSTER_FIELDS, rosterFieldDisplay } from "@/lib/students/rosterFields";
 import { courseYearLabel, studentEntryType } from "@/lib/students/principalView";
 import { StudentDepartmentCell } from "@/components/students/StudentDepartmentCell";
-import { StudentPromotionsPanel } from "@/components/students/StudentPromotionsPanel";
+import { PROMOTION_MODES, PromotionTab, type PromotionMode } from "@/components/students/PromotionTab";
+import { DetainedRegister } from "@/components/students/lifecycle/DetainedRegister";
 import { StudentStrengthDashboard } from "@/components/students/StudentStrengthDashboard";
 import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
 import { GraduatedStudentsView } from "@/components/students/GraduatedStudentsView";
@@ -50,6 +51,7 @@ const STUDENT_TABS = [
   { key: "roster", label: "All Students" },
   { key: "strength", label: "Student Strength" },
   { key: "promotion", label: "Promotion" },
+  { key: "detained", label: "Detained & Discontinued" },
   { key: "graduates", label: "Graduated" },
 ] as const;
 type StudentTabKey = (typeof STUDENT_TABS)[number]["key"];
@@ -86,10 +88,14 @@ function PrincipalStudentsContent() {
     section: readListString(searchParams, "section", "all"),
     mentor: readListString(searchParams, "mentor", "all"),
     type: readListChoice<string>(searchParams, "type", ENTRY_TYPES, "all"),
+    promo: readListChoice(searchParams, "promo", PROMOTION_MODES, "year") as PromotionMode,
     page: readListInt(searchParams, "page", 1),
     pageSize: readListInt(searchParams, "pageSize", DEFAULT_PAGE_SIZE, { allowed: PAGE_SIZES }),
   }));
   const [activeTab, setActiveTab] = useState<StudentTabKey>(restored.tab);
+  const [promotionMode, setPromotionMode] = useState<PromotionMode>(restored.promo);
+  // Promotion and Detained move students, so the list is re-read when it is opened again after either.
+  const listStale = useRef(restored.tab === "promotion" || restored.tab === "detained");
   const isCollegeAdmin = useAuthStore((st) => st.user?.realRole === "COLLEGE_ADMIN");
   const [students, setStudents] = useState<StudentListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -159,6 +165,10 @@ function PrincipalStudentsContent() {
     }
   }, []);
 
+  // The ids of the list as last loaded: turning a page then reads only that page's students. Load / Refresh
+  // re-reads everything.
+  const loadedIds = useRef<{ filters: unknown; ids: string[] } | null>(null);
+
   const executeLoad = useCallback(async (targetPage = page, targetPageSize = pageSize) => {
     setIsFetching(true);
     try {
@@ -183,15 +193,19 @@ function PrincipalStudentsContent() {
         if (configured.length > 0) params.set("years", configured.join(","));
       }
 
-      const res = await fetch(`/api/college/students?${params.toString()}`);
-      const json = await res.json() as { students?: StudentListItem[]; total?: number; error?: string; mentorOptions?: MentorOptions };
+      const known = loadedIds.current?.filters === applied ? loadedIds.current.ids : null;
+      const pageIds = known?.slice((targetPage - 1) * targetPageSize, targetPage * targetPageSize);
+      params.set("withIds", "1");
+      const res = await fetch(pageIds?.length ? `/api/college/students?sem=1&pageIds=${pageIds.join(",")}` : `/api/college/students?${params.toString()}`);
+      const json = await res.json() as { students?: StudentListItem[]; total?: number; orderedIds?: string[]; error?: string; mentorOptions?: MentorOptions };
       if (json.mentorOptions) setMentorOptions(json.mentorOptions);
       if (!res.ok) {
         toast({ variant: "destructive", title: json.error ?? "Unable to load students" });
         return;
       }
       const data = json.students ?? [];
-      const grandTotal = json.total ?? 0;
+      if (json.orderedIds) loadedIds.current = { filters: applied, ids: json.orderedIds };
+      const grandTotal = json.total ?? (pageIds?.length ? known!.length : 0);
       if (data.length === 0 && targetPage > 1 && grandTotal > 0) {
         const lastPage = Math.max(1, Math.ceil(grandTotal / targetPageSize));
         setPage(lastPage);
@@ -242,10 +256,11 @@ function PrincipalStudentsContent() {
       {
         tab: activeTab, load: hasLoaded, department: applied?.dept ?? "all", coreDepartment: applied?.core ?? "all", course: applied?.course ?? "all",
         year: applied?.year ?? "all", section: applied?.section ?? "all", mentor: applied?.mentor ?? "all", type: applied?.type ?? "all", q: applied?.search ?? "", page, pageSize,
+        promo: activeTab === "promotion" ? promotionMode : "year",
       },
-      { tab: "roster", department: "all", coreDepartment: "all", course: "all", year: "all", section: "all", mentor: "all", type: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE }
+      { tab: "roster", department: "all", coreDepartment: "all", course: "all", year: "all", section: "all", mentor: "all", type: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE, promo: "year" }
     ),
-    [activeTab, hasLoaded, applied, page, pageSize]
+    [activeTab, promotionMode, hasLoaded, applied, page, pageSize]
   );
   useListUrlSync(listUrl, LIST_PATH);
 
@@ -409,6 +424,15 @@ function PrincipalStudentsContent() {
     </div>
   );
 
+  function changeTab(next: StudentTabKey) {
+    if (next === "promotion" || next === "detained") listStale.current = true;
+    else if (next === "roster" && listStale.current) {
+      listStale.current = false;
+      setApplied((prev) => prev && { ...prev, nonce: prev.nonce + 1 });
+    }
+    setActiveTab(next);
+  }
+
   return (
     <div className="space-y-6">
       <StudentsPageHeader
@@ -417,18 +441,14 @@ function PrincipalStudentsContent() {
           activeTab === "strength"
             ? "Live Student Strength: Department, Year and Section-wise"
             : activeTab === "promotion"
-            ? "Promote a cohort to the next year"
+            ? "Move students to the next year or the next semester"
+            : activeTab === "detained"
+            ? "Manage students who are detained, discontinued or reinstated"
             : activeTab === "graduates"
             ? "List of students who have completed their programme"
             : undefined
         }
-        tabs={<StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={setActiveTab} />}
-        links={
-          <>
-            {activeTab === "promotion" && <Button variant="outline" size="sm" asChild><Link href="/principal/semester-promotion">Semester Promotion</Link></Button>}
-            <Button variant="outline" size="sm" asChild><Link href="/principal/detained-students">Detained &amp; Discontinued</Link></Button>
-          </>
-        }
+        tabs={<StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={changeTab} />}
         actions={
           activeTab === "roster" ? (
             <>
@@ -447,14 +467,16 @@ function PrincipalStudentsContent() {
       {activeTab === "strength" ? (
         <StudentStrengthDashboard />
       ) : activeTab === "promotion" ? (
-        <StudentPromotionsPanel showHeader={false} />
+        <PromotionTab mode={promotionMode} onModeChange={setPromotionMode} />
+      ) : activeTab === "detained" ? (
+        <DetainedRegister showTotal />
       ) : activeTab === "graduates" ? (
         <GraduatedStudentsView showHeader={false} studentDetailHref={(id) => withListBack(`/principal/students/${id}`, listUrl, LIST_PATH)} />
       ) : (
         <>
           {hasLoaded && overviewQuery !== null && (
             <StudentsOverview key={overviewQuery} query={overviewQuery} reloadKey={applied} onData={setOverviewRows} onFocusChange={setOverviewFocus} onOpen={setPanelId}
-              principalView beforeList={overviewFocus ? filters : undefined} />
+              beforeList={overviewFocus ? filters : undefined} />
           )}
 
           {!overviewFocus && filters}
@@ -524,7 +546,6 @@ function PrincipalStudentsContent() {
 
           <StudentQuickPanel
             showDownloadProfile
-            principalView
             studentId={panelId}
             info={panelId ? overviewRows?.[panelId] ?? null : null}
             onClose={() => setPanelId(null)}
@@ -544,7 +565,7 @@ function PrincipalStudentsContent() {
           )}
         </>
       )}
-      <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="college" departments={departments} courses={courses} years={years} principalView />
+      <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="college" departments={departments} courses={courses} years={years} mergeCourseColumn />
     </div>
   );
 }

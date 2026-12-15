@@ -3,7 +3,7 @@
 import { MentorFilterSelect, type MentorOptions } from "@/components/students/MentorFilterSelect";
 import { StudentQuickPanel, StudentsOverview, type OverviewStudent } from "@/components/students/hod/StudentsOverview";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
-import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, Upload, Download, Search, Users, Pencil, KeyRound, FileText } from "lucide-react";
@@ -22,6 +22,10 @@ import { departmentsOfferingCourse, yearOptionsForDepartment, yearOptionsForCour
 import { StudentFormDialog } from "@/components/students/StudentFormDialog";
 import { StudentPasswordDialog } from "@/components/students/StudentPasswordDialog";
 import { LIST_ROSTER_FIELDS, rosterFieldDisplay } from "@/lib/students/rosterFields";
+import { courseYearLabel, studentEntryType } from "@/lib/students/principalView";
+
+// Course, Department, Section and Current year of Study are one column here ("Course and Year of Study").
+const COLUMNS = LIST_ROSTER_FIELDS.filter((f) => f.key !== "department" && f.key !== "year");
 import { StudentDepartmentCell } from "@/components/students/StudentDepartmentCell";
 import { GraduatedStudentsView } from "@/components/students/GraduatedStudentsView";
 import { StudentPromotionsPanel } from "@/components/students/StudentPromotionsPanel";
@@ -94,7 +98,8 @@ function filtersToParams(f: StudentListFilters): URLSearchParams {
   if (f.year !== "all") params.set("year", f.year);
   if (f.studentType === "Detained") params.set("status", "DETAINED");
   else if (f.studentType === "Discontinued") params.set("status", "DISCONTINUED");
-  else if (f.studentType !== "all") params.set("studentType", f.studentType);
+  // Regular / Lateral are read however they were recorded (REGULAR, blank, LE ...), not as an exact match.
+  else if (f.studentType === "Regular" || f.studentType === "Lateral") params.set("entry", f.studentType.toLowerCase());
   if (f.rollFrom) params.set("rollFrom", f.rollFrom);
   if (f.rollTo) params.set("rollTo", f.rollTo);
   if (f.section !== "all") params.set("section", f.section);
@@ -111,7 +116,7 @@ function filtersToParams(f: StudentListFilters): URLSearchParams {
 // promotion/graduation itself rather than asking Principal to.
 const STUDENT_TABS = [
   { key: "roster", label: "All Students" },
-  { key: "strength", label: "Students Strength" },
+  { key: "strength", label: "Student Strength" },
   { key: "promotion", label: "Promotion" },
   { key: "graduates", label: "Graduated" },
 ] as const;
@@ -264,6 +269,10 @@ function OfficeStudentsContent() {
     }
   }, []);
 
+  // The ids of the list as last loaded: turning a page then reads only that page's students. Load / Refresh, and
+  // any change made here (reloadStudents), re-reads everything.
+  const loadedIds = useRef<{ filters: unknown; ids: string[] } | null>(null);
+
   const loadStudents = useCallback(async () => {
     if (!appliedFilters) return;
     const seq = ++loadSeq.current;
@@ -272,9 +281,13 @@ function OfficeStudentsContent() {
       const params = filtersToParams(appliedFilters);
       params.set("page", String(page));
       params.set("pageSize", String(pageSize));
+      params.set("sem", "1"); // each student's running semester, for "Course and Year of Study"
 
-      const res = await fetch(`/api/college/students?${params.toString()}`);
-      const json = await res.json() as { students?: StudentListItem[]; total?: number; error?: string; mentorOptions?: MentorOptions };
+      const known = loadedIds.current?.filters === appliedFilters ? loadedIds.current.ids : null;
+      const pageIds = known?.slice((page - 1) * pageSize, page * pageSize);
+      params.set("withIds", "1");
+      const res = await fetch(pageIds?.length ? `/api/college/students?sem=1&pageIds=${pageIds.join(",")}` : `/api/college/students?${params.toString()}`);
+      const json = await res.json() as { students?: StudentListItem[]; total?: number; orderedIds?: string[]; error?: string; mentorOptions?: MentorOptions };
       if (seq !== loadSeq.current) return; // a newer Load / page change superseded this one
       if (json.mentorOptions) setMentorOptions(json.mentorOptions);
       if (!res.ok) {
@@ -282,7 +295,8 @@ function OfficeStudentsContent() {
         return;
       }
       const data = json.students ?? [];
-      const grandTotal = json.total ?? 0;
+      if (json.orderedIds) loadedIds.current = { filters: appliedFilters, ids: json.orderedIds };
+      const grandTotal = json.total ?? (pageIds?.length ? known!.length : 0);
       // The page we asked for came back empty even though matches exist - the
       // row that used to be here was just deleted, or a filter change
       // narrowed the count out from under the page we were on. Step back to
@@ -302,6 +316,11 @@ function OfficeStudentsContent() {
       }
     }
   }, [page, pageSize, appliedFilters]);
+
+  const reloadStudents = useCallback(() => {
+    loadedIds.current = null;
+    return loadStudents();
+  }, [loadStudents]);
 
   // Wrapped so the loaders' setState calls aren't reachable synchronously from
   // the effect body (react-hooks/set-state-in-effect).
@@ -558,7 +577,7 @@ function OfficeStudentsContent() {
       if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to remove" }); return; }
       toast({ variant: "success", title: `${deleteTarget.name} removed` });
       setDeleteTarget(null);
-      void loadStudents();
+      void reloadStudents();
     } catch {
       toast({ variant: "destructive", title: "Network error" });
     } finally {
@@ -607,7 +626,7 @@ function OfficeStudentsContent() {
       }
       setBulkDeleteOpen(false);
       setSelected({});
-      void loadStudents();
+      void reloadStudents();
     } catch {
       toast({ variant: "destructive", title: "Network error - try again" });
     } finally {
@@ -647,7 +666,7 @@ function OfficeStudentsContent() {
           ? `Password updated for ${s.name}`
           : json.alreadyExisted ? `${s.name} already has a login` : `Login created for ${s.name}`,
       });
-      if (!isReset) void loadStudents();
+      if (!isReset) void reloadStudents();
       return null;
     } catch {
       return "Network error - try again";
@@ -687,7 +706,7 @@ function OfficeStudentsContent() {
         });
       }
       setSelected({});
-      void loadStudents();
+      void reloadStudents();
       return null;
     } catch {
       return "Network error - try again";
@@ -696,9 +715,126 @@ function OfficeStudentsContent() {
     }
   }
 
+  // Search and filters (and the Regd. No range), shown directly above the student list, below the number and section cards.
+  const filtersBlock = (
+    <div className="space-y-3">
+      {/* Filters - editing any of these reads nothing; Load applies them. */}
+      <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") handleLoad(); }}
+            placeholder="Search by name, Regd. No or email"
+          aria-label="Search students"
+          className="pl-9"
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Select value={courseFilter} onValueChange={onCourseFilterChange}>
+          <SelectTrigger className="min-w-44 flex-1"><SelectValue placeholder="All courses" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All courses</SelectItem>
+            {courseNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={yearFilter} onValueChange={onYearFilterChange}>
+          <SelectTrigger className="min-w-32 flex-1"><SelectValue placeholder="All years" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All years</SelectItem>
+            {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <DepartmentPickSelect value={deptPick} onChange={onDeptPickChange} options={departmentPickOptions} className="min-w-56 flex-1" />
+        <Select value={sectionFilter} onValueChange={setSectionPick}>
+          <SelectTrigger className="min-w-36 flex-1"><SelectValue placeholder="All sections" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All sections</SelectItem>
+            <SelectItem value={UNASSIGNED_SECTION}>Unassigned</SelectItem>
+            {sectionOptions.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={studentTypeFilter} onValueChange={onStudentTypeFilterChange}>
+          <SelectTrigger className="min-w-40 flex-1" aria-label="Student Type"><SelectValue placeholder="All student types" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All student types</SelectItem>
+            <SelectItem value="Regular">Regular</SelectItem>
+            <SelectItem value="Lateral">Lateral</SelectItem>
+            <SelectItem value="Detained">Detained</SelectItem>
+            <SelectItem value="Discontinued">Discontinued</SelectItem>
+          </SelectContent>
+        </Select>
+        <MentorFilterSelect value={mentorFilter} onChange={(v, n) => { setMentorFilter(v); setMentorName(n); }} options={mentorOptions} pickedName={mentorName} className="min-w-44 flex-1" />
+        <Button onClick={handleLoad} loading={isFetching}>
+          <Search className="h-4 w-4 mr-2" />{appliedFilters ? "Reload" : "Load"}
+        </Button>
+      </div>
+
+      {/* Regd. No range - one more filter, applied by Load like the rest.
+          Inclusive, compared upper-cased; leave one end blank for "from here
+          on" / "up to here". */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted-foreground shrink-0">Regd. No. range:</span>
+        <Input
+          placeholder="From Regd. No."
+          value={rollFrom}
+          onChange={(e) => setRollFrom(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") handleLoad(); }}
+          className="h-9 w-40"
+          autoComplete="off"
+        />
+        <span className="text-xs text-muted-foreground">to</span>
+        <Input
+          placeholder="To Regd. No."
+          value={rollTo}
+          onChange={(e) => setRollTo(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") handleLoad(); }}
+          className="h-9 w-40"
+          autoComplete="off"
+        />
+        {(rollFrom || rollTo) && (
+          <Button variant="ghost" size="sm" onClick={() => { setRollFrom(""); setRollTo(""); }}>Clear range</Button>
+        )}
+        {filtersDirty && (
+          <span className="text-xs text-amber-600 sm:ml-auto">Filters changed - press Reload to apply.</span>
+        )}
+      </div>
+    </div>
+  );
+  const bulkBar = (
+    <>
+      {/* Bulk actions - appears once at least one row is selected. Selecting
+          every row of a department- or year-filtered list (via "Select all N
+          matching" once the page is fully checked) is how "delete this
+          department" / "delete all students" are done, rather than separate
+          dedicated actions. */}
+      {selectedCount > 0 && (
+        <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span>
+              <strong className="text-foreground">{selectedCount}</strong> student{selectedCount === 1 ? "" : "s"} selected
+            </span>
+            {allPageSelected && selectedCount < total && (
+              <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void selectAllMatching()} disabled={isSelectingAll}>
+                {isSelectingAll ? "Selecting…" : `Select all ${total} matching`}
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setSelected({})}>Clear selection</Button>
+            <Button variant="outline" size="sm" onClick={() => setPasswordDialog({ kind: "bulk" })} loading={isBulkCreatingLogins}>
+              <KeyRound className="h-4 w-4 mr-2" />Create Logins
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-6">
       <StudentsPageHeader
+        title="Students Data"
         description={
           activeTab === "strength"
             ? "Live Student Strength: Department, Year and Section-wise"
@@ -738,124 +874,12 @@ function OfficeStudentsContent() {
         <GraduatedStudentsView showHeader={false} studentDetailHref={(id) => withListBack(`/college-office/students/${id}`, listUrl, LIST_PATH)} />
       ) : (
         <>
-      {/* Summary */}
-      {appliedFilters && (
-        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          <Users className="h-4 w-4" />
-          <span><strong className="text-foreground">{total}</strong> students {appliedIsFiltered ? "match" : "total"}</span>
-        </div>
-      )}
-
-      {/* Filters - editing any of these reads nothing; Load applies them. */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-        <div className="relative flex-1 sm:min-w-64">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") handleLoad(); }}
-            placeholder="Search by name, Regd. No or email"
-            className="pl-9"
-          />
-        </div>
-        <Select value={courseFilter} onValueChange={onCourseFilterChange}>
-          <SelectTrigger className="sm:w-56"><SelectValue placeholder="All courses" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All courses</SelectItem>
-            {courseNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={yearFilter} onValueChange={onYearFilterChange}>
-          <SelectTrigger className="sm:w-40"><SelectValue placeholder="All years" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All years</SelectItem>
-            {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <DepartmentPickSelect value={deptPick} onChange={onDeptPickChange} options={departmentPickOptions} className="sm:w-56" />
-        <Select value={sectionFilter} onValueChange={setSectionPick}>
-          <SelectTrigger className="sm:w-40"><SelectValue placeholder="All sections" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All sections</SelectItem>
-            <SelectItem value={UNASSIGNED_SECTION}>Unassigned</SelectItem>
-            {sectionOptions.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={studentTypeFilter} onValueChange={onStudentTypeFilterChange}>
-          <SelectTrigger className="sm:w-40"><SelectValue placeholder="All types" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All types</SelectItem>
-            <SelectItem value="Regular">Regular</SelectItem>
-            <SelectItem value="Lateral">Lateral</SelectItem>
-            <SelectItem value="Detained">Detained</SelectItem>
-            <SelectItem value="Discontinued">Discontinued</SelectItem>
-          </SelectContent>
-        </Select>
-        <MentorFilterSelect value={mentorFilter} onChange={(v, n) => { setMentorFilter(v); setMentorName(n); }} options={mentorOptions} pickedName={mentorName} />
-        <Button onClick={handleLoad} loading={isFetching}>
-          <Search className="h-4 w-4 mr-2" />{appliedFilters ? "Reload" : "Load"}
-        </Button>
-      </div>
-
-      {/* Regd. No range - one more filter, applied by Load like the rest.
-          Inclusive, compared upper-cased; leave one end blank for "from here
-          on" / "up to here". */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs text-muted-foreground shrink-0">Regd. No. range:</span>
-        <Input
-          placeholder="From Regd. No."
-          value={rollFrom}
-          onChange={(e) => setRollFrom(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") handleLoad(); }}
-          className="h-9 w-40"
-          autoComplete="off"
-        />
-        <span className="text-xs text-muted-foreground">to</span>
-        <Input
-          placeholder="To Regd. No."
-          value={rollTo}
-          onChange={(e) => setRollTo(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") handleLoad(); }}
-          className="h-9 w-40"
-          autoComplete="off"
-        />
-        {(rollFrom || rollTo) && (
-          <Button variant="ghost" size="sm" onClick={() => { setRollFrom(""); setRollTo(""); }}>Clear range</Button>
-        )}
-        {filtersDirty && (
-          <span className="text-xs text-amber-600 sm:ml-auto">Filters changed - press Reload to apply.</span>
-        )}
-      </div>
-
-      {/* Bulk actions - appears once at least one row is selected. Selecting
-          every row of a department- or year-filtered list (via "Select all N
-          matching" once the page is fully checked) is how "delete this
-          department" / "delete all students" are done, rather than separate
-          dedicated actions. */}
-      {selectedCount > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span>
-              <strong className="text-foreground">{selectedCount}</strong> student{selectedCount === 1 ? "" : "s"} selected
-            </span>
-            {allPageSelected && selectedCount < total && (
-              <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void selectAllMatching()} disabled={isSelectingAll}>
-                {isSelectingAll ? "Selecting…" : `Select all ${total} matching`}
-              </Button>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setSelected({})}>Clear selection</Button>
-            <Button variant="outline" size="sm" onClick={() => setPasswordDialog({ kind: "bulk" })} loading={isBulkCreatingLogins}>
-              <KeyRound className="h-4 w-4 mr-2" />Create Logins
-            </Button>
-          </div>
-        </div>
-      )}
-
       {activeTab === "roster" && appliedFilters && overviewQuery !== null && (
-        <StudentsOverview key={overviewQuery} query={overviewQuery} reloadKey={appliedFilters} onData={setOverviewRows} onFocusChange={setOverviewFocus} onOpen={setPanelId} />
+        <StudentsOverview key={overviewQuery} query={overviewQuery} reloadKey={appliedFilters} onData={setOverviewRows} onFocusChange={setOverviewFocus} onOpen={setPanelId}
+          beforeList={overviewFocus ? filtersBlock : undefined} />
       )}
+      {!overviewFocus && filtersBlock}
+      {bulkBar}
       <StudentQuickPanel
         showDownloadProfile={user?.realRole === "COLLEGE_ADMIN"}
         studentId={panelId}
@@ -909,11 +933,8 @@ function OfficeStudentsContent() {
                       />
                     </th>
                     <th className="p-3 font-medium">S.No</th>
-                    {LIST_ROSTER_FIELDS.map((f) => (
-                      <Fragment key={f.key}>
-                        <th className="p-3 font-medium whitespace-nowrap">{f.label}</th>
-                        {f.key === "department" && <th className="p-3 font-medium whitespace-nowrap">Section</th>}
-                      </Fragment>
+                    {COLUMNS.map((f) => (
+                      <th key={f.key} className="p-3 font-medium whitespace-nowrap">{f.key === "course" ? "Course and Year of Study" : f.label}</th>
                     ))}
                     <th className="p-3 font-medium text-right">Actions</th>
                   </tr>
@@ -934,21 +955,19 @@ function OfficeStudentsContent() {
                         />
                       </td>
                       <td className="p-3 text-muted-foreground whitespace-nowrap">{(page - 1) * pageSize + i + 1}</td>
-                      {LIST_ROSTER_FIELDS.map((f) => {
-                        const value = rosterFieldDisplay(f, s);
+                      {COLUMNS.map((f) => {
+                        const value = f.key === "studentType" ? studentEntryType(s) : rosterFieldDisplay(f, s);
                         return (
-                          <Fragment key={f.key}>
-                            <td className={`p-3 whitespace-nowrap ${f.key === "name" ? "font-medium" : ""}`}>
-                              {f.key === "department"
-                                ? <StudentDepartmentCell department={value} coreDepartment={s.secondaryDepartment} />
-                                : value || <span className="text-muted-foreground/50">—</span>}
-                            </td>
-                            {f.key === "department" && (
-                              <td className="p-3 whitespace-nowrap">
-                                {s.section?.trim() || <span className="text-muted-foreground/50">—</span>}
-                              </td>
-                            )}
-                          </Fragment>
+                          <td key={f.key} className={`p-3 whitespace-nowrap ${f.key === "name" ? "font-medium" : ""}`}>
+                            {f.key === "course" ? (
+                              <div className="space-y-0.5">
+                                <div className="font-medium">{courseYearLabel(s, departments) || <span className="text-muted-foreground/50">—</span>}</div>
+                                <div className="text-xs text-muted-foreground">
+                                  <StudentDepartmentCell department={s.department} coreDepartment={s.secondaryDepartment} />
+                                </div>
+                              </div>
+                            ) : value || <span className="text-muted-foreground/50">—</span>}
+                          </td>
                         );
                       })}
                       {/* stopPropagation so the row's own "open details" click
@@ -999,14 +1018,14 @@ function OfficeStudentsContent() {
       )}
 
       {/* ── Export ── */}
-      <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="college" departments={departments} courses={courses} years={years} />
+      <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="college" departments={departments} courses={courses} years={years} mergeCourseColumn />
 
       {/* ── Add / Edit Student dialog ── */}
       <StudentFormDialog
         open={addOpen}
         onOpenChange={(o) => { setAddOpen(o); if (!o) setEditTarget(null); }}
         student={editTarget} rollEditable
-        onSaved={() => { setAddOpen(false); setEditTarget(null); void loadStudents(); }}
+        onSaved={() => { setAddOpen(false); setEditTarget(null); void reloadStudents(); }}
       />
 
       {/* ── Remove confirm ── */}

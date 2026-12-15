@@ -28,10 +28,11 @@ export function StudentsPageHeader({ title = "Students", description, tabs, link
         {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
       </div>
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="max-w-full overflow-x-auto">{tabs}</div>
+      {/* The buttons drop below the tabs when both don't fit on one line, rather than cutting the tabs off. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-full">{tabs}</div>
         {(links || actions) && (
-          <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             {links}
             {links && actions && <div className="mx-1 hidden h-6 w-px bg-border sm:block" aria-hidden />}
             {actions}
