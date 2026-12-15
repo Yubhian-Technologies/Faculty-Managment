@@ -5,6 +5,7 @@ import { readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { CURRICULUM_ROLES, subjectErrorResponse } from "@/lib/subjects/http";
 import { SubjectMasterService } from "@/lib/subjects/services/SubjectMasterService";
+import { expireCatalogSubjects } from "@/lib/timetable/catalogSubjects";
 
 // Academics / Principal / VP: change the Subject Departments of one or many master subjects -
 // { subjectIds: string[], mode: "SET" | "ADD" | "REMOVE", departmentIds: string[] } (SET with none =
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
       mode,
       departmentIds: body.departmentIds.map(String),
       actor: { uid: session.uid, name: session.email },
-    });
+    }).finally(() => expireCatalogSubjects(session.collegeId));
     return NextResponse.json(result);
   } catch (err) {
     return subjectErrorResponse(err, "[subjects/owner-department POST]");

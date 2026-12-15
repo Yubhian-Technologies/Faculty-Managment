@@ -12,9 +12,10 @@ import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { buildFacultyTimetablePdfHtml, romanYear } from "@/lib/timetable/facultyTimetablePdf";
-import { showsOnFacultyTimetable, type AssignmentLike } from "@/lib/timetable/visibleSlots";
+import { filterFacultyTimetableSlots } from "@/lib/timetable/facultyTimetableSlots";
 import { dmy, formatDMY } from "@/lib/utils";
 import type { Course, CourseYearTiming, DayOfWeek, Department, TeachingAssignment, TimetableSlot } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // "My Timetable": the semesters that have not started yet, as soon as the HOD has placed their periods - one sheet per
 // course-year semester, view only, labelled with its Class-Work Start. `GET teaching-assignments?upcoming=1` returns the
@@ -56,9 +57,7 @@ export function UpcomingSemesterTimetables({ emptyText }: { emptyText?: string }
 
   const groups = useMemo<Group[]>(() => {
     const byKey = new Map<string, Group>();
-    const byAssignment = new Map((q.data?.assignments ?? []).map((a) => [a.id, a as AssignmentLike]));
-    for (const s of q.data?.timetableSlots ?? []) {
-      if (!showsOnFacultyTimetable(s, byAssignment)) continue;
+    for (const s of filterFacultyTimetableSlots(q.data?.timetableSlots ?? [])) {
       const key = `${s.courseId}|${s.year}|${s.semester}`;
       const g = byKey.get(key) ?? { key, courseId: s.courseId, year: s.year, semester: Number(s.semester), from: s.upcomingFrom ?? "", slots: [] };
       g.slots.push(s);
@@ -107,15 +106,15 @@ export function UpcomingSemesterTimetables({ emptyText }: { emptyText?: string }
             departments: data.departments,
             formatDMY,
             college: collegeInfo ?? undefined,
-            title: `Time Table : ${romanYear(g.year)} Year Semester ${g.semester} (Upcoming)`,
+            title: `Time Table : ${romanYear(g.year)} Year Semester ${semLabel(g.semester, g.year)} (Upcoming)`,
           });
           return (
             <div key={g.key} className="space-y-2">
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-medium">{courseName(g.courseId)} · {romanYear(g.year)} Year · Semester {g.semester}</span>
+                <span className="font-medium">{courseName(g.courseId)} · {romanYear(g.year)} Year · Semester {semLabel(g.semester, g.year)}</span>
                 <Badge variant="outline" className="text-xs">Classes start {dmy(g.from)}</Badge>
               </div>
-              <TimetableSheetPreview html={html} title={`Upcoming Timetable - Semester ${g.semester}`} />
+              <TimetableSheetPreview html={html} title={`Upcoming Timetable - Semester ${semLabel(g.semester, g.year)}`} />
             </div>
           );
         })}

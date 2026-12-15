@@ -9,6 +9,7 @@ import { timeLabel, usualSessionOf } from "@/lib/midTimetable/rules";
 import type { ExamSeatingPlan, SeatingStudent } from "@/types/examSeating";
 import { offSessionExams, roomClashes, roomUses, type GroupExam } from "@/lib/exams/seatingTiming";
 import { loadExamConfig } from "@/lib/exams/internalExamMarks";
+import { semLabel } from "@/lib/academic/format";
 
 // Paired seating, server side: the Mid timetables to seat (one arrangement for
 // every exam day of the Mid), the (branch + year) groups in them, and each
@@ -59,7 +60,7 @@ export async function midSources(db: Firestore, collegeId: string) {
       times.set(k, e);
     }
     return {
-      id: d.id, label: `${p.courseName} · ${ordinalYearLabel(p.year)} · Sem ${p.semester} · Mid ${p.midNumber}`, midNumber: p.midNumber,
+      id: d.id, label: `${p.courseName} · ${ordinalYearLabel(p.year)} · Sem ${semLabel(p.semester, p.year)} · Mid ${p.midNumber}`, midNumber: p.midNumber,
       branches: mine.length, days, sessions: [...times.values()].sort((a, b) => a.time.localeCompare(b.time)),
       time: p.sessions.length === 1 ? timeKey(p.sessions[0].from, p.sessions[0].to) : "",
     };

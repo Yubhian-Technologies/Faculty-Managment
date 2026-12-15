@@ -12,7 +12,7 @@ interface StudentsViewTabsProps<K extends string> {
 
 export function StudentsViewTabs<K extends string>({ tabs, value, onChange }: StudentsViewTabsProps<K>) {
   return (
-    <div className="flex shrink-0 items-center gap-1.5" role="tablist" aria-label="Students views">
+    <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Students views">
       {tabs.map((t) => (
         <button
           key={t.key}

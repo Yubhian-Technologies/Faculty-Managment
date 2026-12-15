@@ -5,6 +5,8 @@ import { NextResponse } from "next/server";
 import { verifyFirebaseToken } from "@/lib/auth/verifyFirebaseToken";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
 import { LOCATION_SCOPED_ROLES } from "@/types";
+import { ROLE_SCOPE } from "@/types/core";
+import type { UserRole } from "@/types/core";
 import { signSession } from "@/lib/auth/sessionToken";
 import { orderHeldRoles } from "@/lib/roles/seatRoles";
 import { activeDelegatedRoles } from "@/lib/leave/roleDelegation";
@@ -32,8 +34,12 @@ export async function POST(request: Request) {
     let email = decoded.email ?? "";
 
     const claimsWereSet = !!role; // already in token - no need to backfill
+    const hasMissingScope =
+      role &&
+      ((ROLE_SCOPE[role as UserRole] === "LOCATION" && !locationId) ||
+        (ROLE_SCOPE[role as UserRole] === "COLLEGE" && !collegeId));
 
-    if (!role) {
+    if (!role || hasMissingScope) {
       try {
         const db = getAdminDb();
         const snap = await db.collection("systemUsers").doc(decoded.uid).get();
@@ -41,13 +47,13 @@ export async function POST(request: Request) {
           role?: string; collegeId?: string; locationId?: string;
           name?: string; email?: string;
         } | undefined;
-        role = data?.role ?? "UNKNOWN";
-        collegeId = data?.collegeId ?? "";
-        locationId = data?.locationId ?? "";
-        name = data?.name ?? name;
-        email = data?.email ?? email;
+        role = role || data?.role || "UNKNOWN";
+        collegeId = collegeId || data?.collegeId || "";
+        locationId = locationId || data?.locationId || "";
+        name = name || data?.name || "";
+        email = email || data?.email || "";
       } catch {
-        role = "UNKNOWN";
+        if (!role) role = "UNKNOWN";
       }
     }
 
@@ -86,7 +92,7 @@ export async function POST(request: Request) {
 
     // Backfill Firebase Auth custom claims so client-side Firestore rules work.
     // Only write when claims were missing from the token (avoid redundant writes).
-    if (!claimsWereSet && role !== "UNKNOWN") {
+    if ((!claimsWereSet || hasMissingScope) && role !== "UNKNOWN") {
       try {
         const adminAuth = await getAdminAuth();
         const claims: Record<string, string> = { role };
@@ -220,7 +226,7 @@ export async function POST(request: Request) {
 
     const sessionCookie = await signSession(sessionData);
 
-    const response = NextResponse.json({ ok: true, role, realRole, roles, delegatedDepartments, collegeId, locationId, name, email, profile, refreshToken: !claimsWereSet, ...(readOnlyAccess ? { readOnlyAccess: true } : {}) });
+    const response = NextResponse.json({ ok: true, role, realRole, roles, delegatedDepartments, collegeId, locationId, name, email, profile, refreshToken: !claimsWereSet || !!hasMissingScope, ...(readOnlyAccess ? { readOnlyAccess: true } : {}) });
     response.cookies.set("fms-session", sessionCookie, {
       httpOnly: true,
       // Not just a NODE_ENV check: a staging/preview deploy reachable over the

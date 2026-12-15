@@ -26,7 +26,7 @@ import { matchesCurrentSemester, defaultPrepareSemester } from "@/lib/college/se
 import { departmentPickNames } from "@/lib/departments/subjectCoverage";
 import { assignmentsForFilter } from "@/lib/teaching/assignmentView";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { yearSemesterLabelIn, semesterInYearLabel } from "@/lib/academic/format";
+import { yearSemesterLabelIn, semesterInYearLabel, semLabel } from "@/lib/academic/format";
 import type {
   Course, CourseYearTiming, Department, SectionListItem, Subject, SubjectSemesterAssignment,
   TeachingAssignment, FacultyMember, FacultyAssignmentRequest,
@@ -1204,7 +1204,7 @@ const effectiveSemester = semesterOptions.length === 0
           departmentName: topDepartment || "Department",
           courseName: course?.name,
           yearLabel: year ? ordinalYear(Number(year)) : undefined,
-          semesterLabel: effectiveSemester != null ? `Sem ${effectiveSemester}` : undefined,
+          semesterLabel: effectiveSemester != null ? `Sem ${semLabel(effectiveSemester, Number(year))}` : undefined,
           assignments: exportAssignments,
           facultyWorkload: Array.from(wlMap.values()),
           unstaffedGaps: gaps,
@@ -1267,7 +1267,7 @@ const effectiveSemester = semesterOptions.length === 0
           departmentName: topDepartment || "Department",
           courseName: course?.name,
           yearLabel: year ? ordinalYear(Number(year)) : undefined,
-          semesterLabel: effectiveSemester != null ? `Sem ${effectiveSemester}` : undefined,
+          semesterLabel: effectiveSemester != null ? `Sem ${semLabel(effectiveSemester, Number(year))}` : undefined,
           assignments: exportAssignments,
           facultyWorkload: Array.from(wlMap.values()),
           unstaffedGaps: gaps,
@@ -1445,7 +1445,7 @@ const effectiveSemester = semesterOptions.length === 0
               <p className="text-sm text-muted-foreground text-center py-6">No sections created yet for {course?.name} · {ordinalYear(Number(year))}.</p>
             ) : gapRows.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-6">
-                {emptyGapReason || `No subject is waiting for a faculty here. Subjects appear once Academics has assigned them to this department for Semester ${effectiveSemester ?? ""} (Curriculum > Assign).`}
+                {emptyGapReason || `No subject is waiting for a faculty here. Subjects appear once Academics has assigned them to this department for Semester ${effectiveSemester != null ? semLabel(effectiveSemester, Number(year)) : ""} (Curriculum > Assign).`}
               </p>
             ) : (
               <div className="space-y-3">
@@ -1697,7 +1697,7 @@ const effectiveSemester = semesterOptions.length === 0
                 <span>
                   {showAllAssignments
                     ? `Showing all ${assignments.length} assignments`
-                    : `Showing ${course.name} · ${ordinalYear(Number(year))}${effectiveSemester != null ? ` · Sem ${effectiveSemester}` : ""}${departmentFilter ? ` · ${departmentFilter}` : ""}${hiddenAssignmentCount > 0 ? ` - ${hiddenAssignmentCount} other${hiddenAssignmentCount === 1 ? "" : "s"} hidden` : ""}`}
+                    : `Showing ${course.name} · ${ordinalYear(Number(year))}${effectiveSemester != null ? ` · Sem ${semLabel(effectiveSemester, Number(year))}` : ""}${departmentFilter ? ` · ${departmentFilter}` : ""}${hiddenAssignmentCount > 0 ? ` - ${hiddenAssignmentCount} other${hiddenAssignmentCount === 1 ? "" : "s"} hidden` : ""}`}
                 </span>
                 {(showAllAssignments || hiddenAssignmentCount > 0) && (
                   <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setShowAllAssignments((v) => !v)}>
@@ -1748,7 +1748,7 @@ const effectiveSemester = semesterOptions.length === 0
                         <div>
                           <p className="text-sm font-medium flex items-center gap-1.5">
                             {a.subjectName} <span className="text-muted-foreground">({a.shortCode || a.subjectCode})</span>
-                            {a.timetableSemester != null && <Badge variant="outline" className="text-xs">Sem {a.timetableSemester}</Badge>}
+                            {a.timetableSemester != null && <Badge variant="outline" className="text-xs">Sem {semLabel(a.timetableSemester, Number(year))}</Badge>}
                             {a.accessLevel === "secondary" && <Badge variant="secondary" className="text-xs">View only</Badge>}
                           </p>
                           <p className="text-xs text-muted-foreground">{nameFor("teachingLoad", { facultyId: a.facultyId }, a.facultyName)} · {a.hoursPerWeek} hrs/wk</p>
@@ -1778,7 +1778,7 @@ const effectiveSemester = semesterOptions.length === 0
                           <p className="text-xs text-muted-foreground">
                             {nameFor("teachingLoad", { facultyId: a.facultyId }, a.facultyName)}
                             {a.academicYear ? ` · ${a.academicYear}` : ""}
-                            {a.semester ? ` · Sem ${a.semester}` : ""}
+                            {a.semester ? ` · Sem ${semLabel(a.semester, Number(year))}` : ""}
                             {a.section ? ` · Sec ${a.section}` : ""}
                             {" "}· {a.hoursPerWeek} hrs/wk
                           </p>
@@ -1807,7 +1807,7 @@ const effectiveSemester = semesterOptions.length === 0
           const assignmentCount = assignments.filter((a) => a.sectionId === resetTarget.sectionId && !a.isPast).length;
           const requestCount = assignmentRequests.filter((r) => r.sectionId === resetTarget.sectionId && (r.status === "PENDING" || r.status === "ALLOCATED")).length;
           const counts = `${assignmentCount} teaching assignment${assignmentCount === 1 ? "" : "s"} and ${requestCount} faculty request${requestCount === 1 ? "" : "s"}`;
-          return `${resetTarget.label}${effectiveSemester != null ? ` (Semester ${effectiveSemester})` : ""}: this will permanently delete ${counts}, plus the whole timetable booked for them (published and draft), so every subject shows fresh and unstaffed. This cannot be undone. Do you want to delete?`;
+          return `${resetTarget.label}${effectiveSemester != null ? ` (Semester ${semLabel(effectiveSemester, Number(year))})` : ""}: this will permanently delete ${counts}, plus the whole timetable booked for them (published and draft), so every subject shows fresh and unstaffed. This cannot be undone. Do you want to delete?`;
         })()}
         confirmLabel="Yes, delete"
         cancelLabel="No, keep"

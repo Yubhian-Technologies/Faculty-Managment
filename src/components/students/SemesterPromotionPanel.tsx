@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "@/hooks/useToast";
 import { dmy } from "@/lib/utils";
 import type { Section } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // Semester promotion: once a semester has ended, the section's Regular students move to the next semester.
 // Detained and discontinued students are listed but never promoted; backlogs do not hold anyone back. The
@@ -70,7 +71,7 @@ export function SemesterPromotionPanel() {
       if (!res.ok) throw new Error(d.error ?? "Unable to promote the students.");
       const skipped = d.skipped ?? [];
       toast({
-        title: `${d.promoted ?? 0} student${d.promoted === 1 ? "" : "s"} promoted to Semester ${open.to}.`,
+        title: `${d.promoted ?? 0} student${d.promoted === 1 ? "" : "s"} promoted to Semester ${semLabel(open.to, listing.data?.section.year)}.`,
         description: skipped.length ? `${skipped.length} not promoted: ${skipped[0].name ? `${skipped[0].name} - ` : ""}${skipped[0].reason}` : undefined,
         variant: skipped.length ? "destructive" : "success",
       });
@@ -112,9 +113,9 @@ export function SemesterPromotionPanel() {
               <div className="flex items-center gap-2 text-sm font-medium">
                 <Users className="h-4 w-4" />
                 {listing.data.section.department} - Year {listing.data.section.year} - Section {listing.data.section.name}
-                {open && <span className="flex items-center gap-1 text-muted-foreground">Semester {open.from} <ArrowRight className="h-3.5 w-3.5" /> Semester {open.to} (Semester {open.from} ended {dmy(open.endedOn)})</span>}
+                {open && <span className="flex items-center gap-1 text-muted-foreground">Semester {semLabel(open.from, listing.data.section.year)} <ArrowRight className="h-3.5 w-3.5" /> Semester {semLabel(open.to, listing.data.section.year)} (Semester {semLabel(open.from, listing.data.section.year)} ended {dmy(open.endedOn)})</span>}
               </div>
-              {open && <Button onClick={() => void promote()} loading={busy} disabled={picked.size === 0}>Promote {picked.size} to Semester {open.to}</Button>}
+              {open && <Button onClick={() => void promote()} loading={busy} disabled={picked.size === 0}>Promote {picked.size} to Semester {semLabel(open.to, listing.data.section.year)}</Button>}
             </div>
 
             <div className="overflow-x-auto">
@@ -134,7 +135,7 @@ export function SemesterPromotionPanel() {
                       <td className="px-3 py-2"><input type="checkbox" aria-label={`Select ${s.name}`} disabled={!s.eligible} checked={picked.has(s.id)} onChange={() => toggle(s.id)} /></td>
                       <td className="px-3 py-2 tabular-nums">{s.rollNumber || "-"}</td>
                       <td className="px-3 py-2 font-medium">{s.name}</td>
-                      <td className="px-3 py-2">{s.currentSemester ? `Semester ${s.currentSemester}` : "-"}</td>
+                      <td className="px-3 py-2">{s.currentSemester ? `Semester ${semLabel(s.currentSemester, listing.data.section.year)}` : "-"}</td>
                       <td className="px-3 py-2">
                         {s.eligible ? <Badge variant="outline">Ready to promote</Badge> : <Badge variant="secondary">{s.reason || s.status}</Badge>}
                       </td>

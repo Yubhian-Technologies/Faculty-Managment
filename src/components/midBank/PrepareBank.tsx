@@ -18,6 +18,7 @@ import { patternMax } from "@/lib/midPapers/pattern";
 import type { MidBankPrepare } from "@/lib/midBank/clientTypes";
 import type { OutcomeMapping } from "@/types";
 import { outcomeSwitches } from "@/lib/midBank/outcomeSwitches";
+import { semLabel } from "@/lib/academic/format";
 
 // The question bank setup as a 4-step wizard, the subject card and the steps on
 // the left: 1. Sections (own, and optionally colleagues' sections of the subject
@@ -215,7 +216,7 @@ export function PrepareBank({ data, step, onStep, onChanged }: {
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
               {[
                 ["Degree", subject.courseName], ["Branch", branch], ["Regulation", subject.regulation || "-"],
-                ["Year · Semester", `Year ${subject.year} · Semester ${subject.semester}`], ["Deadline", deadlineLabel(deadline.deadline)],
+                ["Year · Semester", `Year ${subject.year} · Semester ${semLabel(subject.semester, subject.year)}`], ["Deadline", deadlineLabel(deadline.deadline)],
               ].map(([k, v]) => (
                 <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="text-right font-medium">{v}</dd></div>
               ))}

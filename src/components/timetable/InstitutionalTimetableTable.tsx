@@ -122,7 +122,18 @@ export function InstitutionalTimetableTable({
   // Settings > Website Display Name > "Section timetable": faculty (in the cells, subject list and the Class I/C line)
   // shown by Display Name, on screen and in the PDF / print / Excel built from these same values. Display-only copies.
   const { nameFor } = useFacultyDisplayNames();
-  const slots = useMemo(() => slotsWithDisplayNames(slotsProp, "sectionTimetable", nameFor), [slotsProp, nameFor]);
+  // Permanent = the timetable as built for the semester (no leave substitutions); Daily = the week with its
+  // substitutions, as fetched. Display only: nothing stored changes.
+  const [view, setView] = useState<"permanent" | "daily">("permanent");
+  const slots = useMemo(() => {
+    const named = slotsWithDisplayNames(slotsProp, "sectionTimetable", nameFor);
+    if (view === "daily") return named;
+    return named.map((s) => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { substituteFacultyId, substituteFacultyName, substituteForName, substituteDate, ...rest } = s as typeof s & Record<string, unknown>;
+      return rest as typeof s;
+    });
+  }, [slotsProp, nameFor, view]);
   const assignments = useMemo(() => assignmentsWithDisplayNames(assignmentsProp, "sectionTimetable", nameFor), [assignmentsProp, nameFor]);
   // The Class I/C's designation is fetched from the faculty data and printed beside the name: "Mrs.M.SRILAKSHMI (Assistant Professor)".
   const designationOf = useFacultyDesignations([section?.facultyInchargeUid]);
@@ -324,9 +335,15 @@ export function InstitutionalTimetableTable({
 
   return (
     <div className={`space-y-4 ${className}`}>
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Timetable type">
+        {([["permanent", "Sem Timetable"], ["daily", "Daily Timetable"]] as const).map(([k, label]) => (
+          <Button key={k} role="tab" aria-selected={view === k} size="sm" variant={view === k ? "default" : "outline"} onClick={() => setView(k)} className="h-8 px-3 text-xs">{label}</Button>
+        ))}
+        <span className="text-xs text-muted-foreground">{view === "permanent" ? "As built for the semester, without leave substitutions." : "The week as it runs, with substitutions."}</span>
+      </div>
       {/* ── Toolbar ─────────────────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">
-        {showWeekNav && weekStart && onWeekChange ? (
+        {showWeekNav && weekStart && onWeekChange && view === "daily" ? (
           <WeekNavigator weekStart={weekStart} onChange={onWeekChange} />
         ) : hideTitle ? (
           <div />

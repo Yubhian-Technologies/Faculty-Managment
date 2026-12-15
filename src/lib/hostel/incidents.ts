@@ -1,7 +1,13 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import type { StudentRecord } from "@/types";
-import type { HostelAllotment, HostelBlock, HostelIncidentReport, HostelRoom } from "@/types/hostel";
+import type {
+  HostelAllotment,
+  HostelBlock,
+  HostelIncidentReport,
+  HostelIncidentStudent,
+  HostelRoom,
+} from "@/types/hostel";
 import { HostelRefused, allotmentId, canWorkOnBlock, cleanIncidentInput } from "./rules";
 import { hostelCol, listBlocks, type HostelActor } from "./server";
 
@@ -15,13 +21,94 @@ export interface IncidentFilter {
   status?: string | null;
 }
 
+function reportMatchesBlock(r: HostelIncidentReport, blockId: string): boolean {
+  return r.blockId === blockId || (Array.isArray(r.blockIds) && r.blockIds.includes(blockId));
+}
+
 function filterAndSort(docs: HostelIncidentReport[], f: IncidentFilter): HostelIncidentReport[] {
   const d = f.date?.trim();
   const b = f.blockId?.trim();
   const st = f.status?.trim();
   return docs
-    .filter((r) => (!d || r.date === d) && (!b || r.blockId === b) && (!st || r.status === st))
+    .filter((r) => (!d || r.date === d) && (!b || reportMatchesBlock(r, b)) && (!st || r.status === st))
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAtMs - a.createdAtMs);
+}
+
+async function resolveIncidentStudents(
+  db: Firestore,
+  locationId: string,
+  collegeId: string,
+  studentIds: string[],
+): Promise<HostelIncidentStudent[]> {
+  const snaps = await Promise.all(
+    studentIds.map((sid) =>
+      Promise.all([
+        db.collection("colleges").doc(collegeId).collection("students").doc(sid).get(),
+        hostelCol(db, locationId, "hostelAllotments").doc(allotmentId(collegeId, sid)).get(),
+      ]),
+    ),
+  );
+
+  const uniqueBlockIds = new Set<string>();
+  const uniqueRoomIds = new Set<string>();
+  const parsed = snaps.map(([studentSnap, allotSnap]) => {
+    if (!studentSnap.exists) throw NOT_FOUND("Student");
+    const student = studentSnap.data() as Partial<StudentRecord>;
+    const allot = allotSnap.exists ? withId<HostelAllotment>(allotSnap) : null;
+    const activeAllot = allot?.status === "ACTIVE" ? allot : null;
+    if (activeAllot?.blockId) uniqueBlockIds.add(activeAllot.blockId);
+    if (activeAllot?.roomId) uniqueRoomIds.add(activeAllot.roomId);
+    return { sid: studentSnap.id, student, activeAllot };
+  });
+
+  const [blockSnaps, roomSnaps] = await Promise.all([
+    Promise.all([...uniqueBlockIds].map((id) => hostelCol(db, locationId, "hostelBlocks").doc(id).get())),
+    Promise.all([...uniqueRoomIds].map((id) => hostelCol(db, locationId, "hostelRooms").doc(id).get())),
+  ]);
+  const blockMap = new Map(blockSnaps.filter((s) => s.exists).map((s) => [s.id, (s.data() as HostelBlock).name]));
+  const roomMap = new Map(roomSnaps.filter((s) => s.exists).map((s) => [s.id, s.data() as HostelRoom]));
+
+  return parsed.map(({ sid, student, activeAllot }) => {
+    const blockId = activeAllot?.blockId ?? "";
+    const roomId = activeAllot?.roomId ?? "";
+    const room = roomId ? roomMap.get(roomId) : undefined;
+    return {
+      studentId: sid,
+      studentName: student.name ?? activeAllot?.name ?? "",
+      regdNo: student.rollNumber ?? activeAllot?.regdNo ?? "",
+      department: student.secondaryDepartment || student.department || "",
+      course: student.course ?? "",
+      year: typeof student.year === "number" ? student.year : null,
+      blockId,
+      blockName: blockId ? (blockMap.get(blockId) ?? "") : "",
+      roomId,
+      roomNo: room?.roomNo ?? "",
+      floor: room ? room.floor : null,
+      bedNo: activeAllot?.bedNo ?? null,
+    };
+  });
+}
+
+function primaryFieldsFromStudents(students: HostelIncidentStudent[]) {
+  const first = students[0];
+  const blockIds = Array.from(new Set(students.map((s) => s.blockId).filter(Boolean)));
+  return {
+    studentId: first.studentId,
+    studentName: first.studentName,
+    regdNo: first.regdNo,
+    department: first.department,
+    course: first.course,
+    year: first.year,
+    blockId: first.blockId,
+    blockName: first.blockName,
+    roomId: first.roomId,
+    roomNo: first.roomNo,
+    floor: first.floor,
+    bedNo: first.bedNo,
+    students,
+    studentIds: students.map((s) => s.studentId),
+    blockIds,
+  };
 }
 
 export async function listHostelIncidents(
@@ -38,7 +125,7 @@ export async function listHostelIncidents(
 
   const docs = snap.docs
     .map((d) => withId<HostelIncidentReport>(d))
-    .filter((r) => !allowedBlocks || allowedBlocks.has(r.blockId));
+    .filter((r) => !allowedBlocks || [...allowedBlocks].some((id) => reportMatchesBlock(r, id)));
 
   return filterAndSort(docs, filter);
 }
@@ -71,30 +158,7 @@ export async function createHostelIncident(
   }
   const collegeName = (collegeSnap.data() as { name?: string }).name ?? v.collegeId;
 
-  const [studentSnap, allotSnap] = await Promise.all([
-    db.collection("colleges").doc(v.collegeId).collection("students").doc(v.studentId).get(),
-    hostelCol(db, locationId, "hostelAllotments").doc(allotmentId(v.collegeId, v.studentId)).get(),
-  ]);
-  if (!studentSnap.exists) throw NOT_FOUND("Student");
-  const student = studentSnap.data() as Partial<StudentRecord>;
-  const allot = allotSnap.exists ? withId<HostelAllotment>(allotSnap) : null;
-  const activeAllot = allot?.status === "ACTIVE" ? allot : null;
-
-  let blockName = "";
-  let roomNo = "";
-  let floor: number | null = null;
-  if (activeAllot) {
-    const [bSnap, rSnap] = await Promise.all([
-      hostelCol(db, locationId, "hostelBlocks").doc(activeAllot.blockId).get(),
-      hostelCol(db, locationId, "hostelRooms").doc(activeAllot.roomId).get(),
-    ]);
-    if (bSnap.exists) blockName = (bSnap.data() as HostelBlock).name;
-    if (rSnap.exists) {
-      const r = rSnap.data() as HostelRoom;
-      roomNo = r.roomNo;
-      floor = r.floor;
-    }
-  }
+  const students = await resolveIncidentStudents(db, locationId, v.collegeId, v.studentIds);
 
   const ref = hostelCol(db, locationId, "hostelIncidents").doc();
   const report: Omit<HostelIncidentReport, "id"> = {
@@ -102,18 +166,8 @@ export async function createHostelIncident(
     ...(v.time ? { time: v.time } : {}),
     collegeId: v.collegeId,
     collegeName,
-    studentId: v.studentId,
-    studentName: student.name ?? activeAllot?.name ?? "",
-    regdNo: student.rollNumber ?? activeAllot?.regdNo ?? "",
-    department: student.secondaryDepartment || student.department || "",
-    course: student.course ?? "",
-    year: typeof student.year === "number" ? student.year : null,
-    blockId: activeAllot?.blockId ?? "",
-    blockName,
-    roomId: activeAllot?.roomId ?? "",
-    roomNo,
-    floor,
-    bedNo: activeAllot?.bedNo ?? null,
+    ...primaryFieldsFromStudents(students),
+    ...(v.otherPersons ? { otherPersons: v.otherPersons } : {}),
     ...(v.category ? { category: v.category } : {}),
     whatHappened: v.whatHappened,
     actionTaken: v.actionTaken,
@@ -145,7 +199,8 @@ export async function updateHostelIncident(
     date: raw.date ?? cur.date,
     time: raw.time ?? cur.time ?? "",
     collegeId: cur.collegeId,
-    studentId: cur.studentId,
+    studentIds: raw.studentIds ?? (cur.studentIds?.length ? cur.studentIds : [cur.studentId]),
+    otherPersons: raw.otherPersons ?? cur.otherPersons ?? "",
     category: raw.category ?? cur.category ?? "",
     whatHappened: raw.whatHappened ?? cur.whatHappened,
     actionTaken: raw.actionTaken ?? cur.actionTaken,
@@ -154,13 +209,20 @@ export async function updateHostelIncident(
   const clean = cleanIncidentInput(merged, cur.date);
   if (!clean.ok) throw new HostelRefused("BAD_INPUT", clean.error, 400);
 
+  const studentsUpdated = Array.isArray(raw.studentIds) || typeof raw.studentId === "string";
+  const resolvedStudents = studentsUpdated
+    ? await resolveIncidentStudents(db, locationId, cur.collegeId, clean.value.studentIds)
+    : null;
+
   const patch: Record<string, unknown> = {
     date: clean.value.date,
     time: clean.value.time,
+    otherPersons: clean.value.otherPersons,
     category: clean.value.category,
     whatHappened: clean.value.whatHappened,
     actionTaken: clean.value.actionTaken,
     status: clean.value.status,
+    ...(resolvedStudents ? primaryFieldsFromStudents(resolvedStudents) : {}),
     updatedAtMs: now,
   };
   await ref.update(patch);

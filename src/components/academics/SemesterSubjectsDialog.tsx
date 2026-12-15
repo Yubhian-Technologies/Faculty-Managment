@@ -21,6 +21,7 @@ import {
   GraduationCap,
 } from "lucide-react";
 import type { SubjectSemesterAssignment, Course } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 interface SemesterSubjectsDialogProps {
   open: boolean;
@@ -90,7 +91,7 @@ export function SemesterSubjectsDialog({
               <span className="text-xs text-muted-foreground">·</span>
               <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                 <GraduationCap className="h-3.5 w-3.5" />
-                Year {year} · Semester {semester}
+                Year {year} · Semester {semLabel(semester, year)}
               </span>
               {batchLabel && (
                 <>
@@ -113,7 +114,7 @@ export function SemesterSubjectsDialog({
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {departmentName ? `${departmentName} · ` : ""}
-              Subject allocation for Year {year}, Semester {semester}
+              Subject allocation for Year {year}, Semester {semLabel(semester, year)}
             </DialogDescription>
           </DialogHeader>
 

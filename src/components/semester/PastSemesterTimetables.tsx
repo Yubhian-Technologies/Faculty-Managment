@@ -12,9 +12,10 @@ import { toast } from "@/hooks/useToast";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { buildFacultyTimetablePdfHtml, romanYear } from "@/lib/timetable/facultyTimetablePdf";
-import { showsOnFacultyTimetable, type AssignmentLike } from "@/lib/timetable/visibleSlots";
+import { filterFacultyTimetableSlots } from "@/lib/timetable/facultyTimetableSlots";
 import { dmy, formatDMY } from "@/lib/utils";
 import type { Course, DayOfWeek, Department, PeriodTiming, TeachingAssignment, TimetableSlot } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // A faculty member's past semesters (api/college/semester-archives/faculty): each semester whose class work has
 // ended, with the timetable and teaching assignments as they stood - view only, never counted anywhere. The sheet is
@@ -38,7 +39,7 @@ async function getJson<T>(url: string): Promise<T> {
   return d as T;
 }
 
-const label = (s: PastSemester) => `${s.courseName ? `${s.courseName} · ` : ""}${romanYear(s.year)} Year · Semester ${s.semester} · ${s.academicYear}`;
+const label = (s: PastSemester) => `${s.courseName ? `${s.courseName} · ` : ""}${romanYear(s.year)} Year · Semester ${semLabel(s.semester, s.year)} · ${s.academicYear}`;
 const isTeaching = (a: TeachingAssignment) => !a.isNonTeachingLoad && !a.excludeFromResume && (a as { subjectType?: string }).subjectType !== "NON_TEACHING";
 
 export function PastSemesterTimetables({ facultyId, displayName, emptyText }: { facultyId?: string; displayName?: string; emptyText?: string }) {
@@ -65,8 +66,7 @@ export function PastSemesterTimetables({ facultyId, displayName, emptyText }: { 
 
   const html = useMemo(() => {
     if (!sem) return "";
-    const byAssignment = new Map(sem.assignments.map((a) => [a.id, a as AssignmentLike]));
-    const slots = sem.slots.filter((s) => showsOnFacultyTimetable(s, byAssignment));
+    const slots = filterFacultyTimetableSlots(sem.slots);
     const timeOf = new Map(sem.timing.periods.map((p) => [p.period, p]));
     const maxPeriod = slots.reduce((m, s) => Math.max(m, s.periodNumber), sem.timing.periods.length);
     const breaks = new Set(sem.timing.breaksAfter);
@@ -86,7 +86,7 @@ export function PastSemesterTimetables({ facultyId, displayName, emptyText }: { 
       departments: refs.data?.departments ?? [],
       formatDMY,
       college: collegeInfo ?? undefined,
-      title: `Time Table : ${sem.academicYear} ${romanYear(sem.year)} Year Semester ${sem.semester} (Past)`,
+      title: `Time Table : ${sem.academicYear} ${romanYear(sem.year)} Year Semester ${semLabel(sem.semester, sem.year)} (Past)`,
     });
   }, [sem, name, q.data, refs.data, collegeInfo]);
 

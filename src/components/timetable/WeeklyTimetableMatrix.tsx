@@ -79,7 +79,7 @@ function getTodayISTDayOfWeek(): DayOfWeek | null {
 export function WeeklyTimetableMatrix({
   section,
   timing,
-  slots,
+  slots: slotsIn,
   workingDays,
   subjects = [],
   assignments = [],
@@ -87,6 +87,18 @@ export function WeeklyTimetableMatrix({
   className = "",
   defaultView = "grid",
 }: WeeklyTimetableMatrixProps) {
+  // Permanent = the timetable as built (no leave substitutions); Daily = the week as it runs, with them. Display only.
+  const [timetableType, setTimetableType] = useState<"permanent" | "daily">("permanent");
+  const slots = useMemo(() => {
+    if (timetableType === "daily") return slotsIn;
+    return slotsIn
+      .filter((s) => !String(s.id ?? "").startsWith("substitute_"))
+      .map((s) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { substituteFacultyId, substituteFacultyName, substituteForName, substituteDate, ...rest } = s as typeof s & Record<string, unknown>;
+        return rest as typeof s;
+      });
+  }, [slotsIn, timetableType]);
   const [viewMode, setViewMode] = useState<"grid" | "day">(defaultView);
   const [typeFilter, setTypeFilter] = useState<"ALL" | "THEORY" | "PRACTICAL">("ALL");
   const [batchFilter, setBatchFilter] = useState<string>("");
@@ -180,6 +192,12 @@ export function WeeklyTimetableMatrix({
 
   return (
     <div className={`space-y-4 ${className}`}>
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Timetable type">
+        {([["permanent", "Sem Timetable"], ["daily", "Daily Timetable"]] as const).map(([k, label]) => (
+          <Button key={k} role="tab" aria-selected={timetableType === k} size="sm" variant={timetableType === k ? "default" : "outline"} onClick={() => setTimetableType(k)} className="h-8 px-3 text-xs">{label}</Button>
+        ))}
+        <span className="text-xs text-muted-foreground">{timetableType === "permanent" ? "As built for the semester, without leave substitutions." : "The week as it runs, with substitutions."}</span>
+      </div>
       {/* ── Control Bar ── */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 rounded-xl border bg-card/70 shadow-xs">
         {/* View Mode Toggle: Grid vs Day Carousel */}

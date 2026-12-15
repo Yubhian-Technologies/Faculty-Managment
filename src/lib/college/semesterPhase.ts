@@ -16,6 +16,7 @@
 
 import { displayDate } from "@/lib/college/academicSession";
 import { fromStored, istDay, type SemesterDates, type StoredSemester } from "@/lib/college/semesterDates";
+import { semLabel } from "@/lib/academic/format";
 
 export type SemesterPhase = "NONE" | "SETUP" | "OPENED" | "CLASS_WORK" | "POSTING_ONLY";
 
@@ -29,10 +30,13 @@ export interface SemesterState {
   previous: SemesterDates | null;
 }
 
-type TimingLike = { semesters?: StoredSemester[] | null; pastSemesters?: StoredSemester[] | null } | null | undefined;
+type TimingLike = { year?: number | null; semesters?: StoredSemester[] | null; pastSemesters?: StoredSemester[] | null } | null | undefined;
 
 // fromStored per timing object, once (these checks run per slot / per period in hot loops).
 const parsed = new WeakMap<object, { live: SemesterDates[]; all: SemesterDates[] }>();
+/** "2-1" when the timing knows its year, else the plain number (as before). */
+const sl = (timing: TimingLike, n: number) => (timing?.year ? semLabel(n, timing.year) : String(n));
+
 function lists(timing: TimingLike) {
   if (!timing) return { live: [], all: [] };
   let hit = parsed.get(timing);
@@ -113,15 +117,15 @@ export function attendancePostingCheck(timing: TimingLike, classDate: Date | str
     return {
       ok: false, reason: "NO_SEMESTER",
       message: state.previous
-        ? `Attendance posting for Semester ${state.previous.semester} closed on ${displayDate(state.previous.end)}.${next ? ` Semester ${next.semester} starts on ${displayDate(next.start)}.` : ""}`
-        : `No semester is running.${next ? ` Semester ${next.semester} starts on ${displayDate(next.start)}.` : ""}`,
+        ? `Attendance posting for Semester ${sl(timing, state.previous.semester)} closed on ${displayDate(state.previous.end)}.${next ? ` Semester ${sl(timing, next.semester)} starts on ${displayDate(next.start)}.` : ""}`
+        : `No semester is running.${next ? ` Semester ${sl(timing, next.semester)} starts on ${displayDate(next.start)}.` : ""}`,
     };
   }
   if (day < sem.start || day > sem.end) {
-    return { ok: false, reason: "OTHER_SEMESTER", message: `That date is not in Semester ${sem.semester} (${displayDate(sem.start)} to ${displayDate(sem.end)}). Attendance of an earlier semester can't be changed.` };
+    return { ok: false, reason: "OTHER_SEMESTER", message: `That date is not in Semester ${sl(timing, sem.semester)} (${displayDate(sem.start)} to ${displayDate(sem.end)}). Attendance of an earlier semester can't be changed.` };
   }
   if (day < sem.classWorkStart || day > sem.classWorkEnd) {
-    return { ok: false, reason: "NOT_A_CLASS_DAY", message: `Classes of Semester ${sem.semester} run from ${displayDate(sem.classWorkStart)} to ${displayDate(sem.classWorkEnd)}; that date is not a class day.` };
+    return { ok: false, reason: "NOT_A_CLASS_DAY", message: `Classes of Semester ${sl(timing, sem.semester)} run from ${displayDate(sem.classWorkStart)} to ${displayDate(sem.classWorkEnd)}; that date is not a class day.` };
   }
   return { ok: true };
 }
