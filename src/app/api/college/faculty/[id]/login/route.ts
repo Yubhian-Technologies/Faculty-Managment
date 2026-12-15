@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -94,6 +95,8 @@ export async function POST(
       // Link the login account back to the faculty record
       batch.update(ref, { userUid: newUid, updatedAt: now });
       await batch.commit();
+      // The record is linked to a login now: the cached list of display names is out of date.
+      expireDisplayNames(session.collegeId);
       return newUid;
     });
 

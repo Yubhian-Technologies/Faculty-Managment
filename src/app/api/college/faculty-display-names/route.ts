@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { formatDisplayName, effectiveDisplayNameSettings } from "@/lib/faculty/displayNameSettings";
+import { loadDisplayNameDirectory, namesForCaller } from "@/lib/faculty/displayNameDirectory";
 
 // The faculty Display Names a screen or download swaps in for the Full Name (Settings > Website Display Name).
 // { names: { [facultyMemberId | loginUid]: "AV VENU GOPAL" } } - only people who filled in BOTH parts, and only when
@@ -18,26 +18,11 @@ export async function GET(request: Request) {
       "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "PLACEMENT_DEPT", "LIBRARY", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "STUDENT",
       "CLASS_LEADER"
     );
-    const db = getAdminDb();
-    const collegeRef = db.collection("colleges").doc(session.collegeId);
-    const settings = effectiveDisplayNameSettings((await collegeRef.collection("settings").doc("displayName").get()).data());
-    if (!Object.values(settings).some(Boolean)) return NextResponse.json({ names: {} });
-
-    const snap = await collegeRef.collection("facultyMembers").where("displaySurname", ">", "").get();
-    const names: Record<string, string> = {};
-    const ownEmail = session.email?.trim().toLowerCase();
-    for (const d of snap.docs) {
-      const f = d.data() as { displaySurname?: string; displayName?: string; honorific?: string; userUid?: string; collegeEmail?: string };
-      const surname = f.displaySurname?.trim();
-      const name = f.displayName?.trim();
-      if (!surname || !name) continue;
-      const shown = formatDisplayName(surname, name, f.honorific);
-      names[d.id] = shown;
-      if (f.userUid) names[f.userUid] = shown;
-      // A login whose faculty record is not linked by userUid (older HOD / Principal setups) is still matched by its college email,
-      // so the caller finds their own name under their login uid.
-      if (ownEmail && f.collegeEmail?.trim().toLowerCase() === ownEmail && !names[session.uid]) names[session.uid] = shown;
-    }
+    // The shared directory (who has which display name, kept 10 minutes for every server instance); the caller's own
+    // mapping is worked out per request from it, so the answer is the same as when it read the faculty each time.
+    const dir = await loadDisplayNameDirectory(getAdminDb(), session.collegeId);
+    if (!dir.on) return NextResponse.json({ names: {} });
+    const names = namesForCaller(dir, { uid: session.uid, email: session.email });
     return NextResponse.json({ names });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
