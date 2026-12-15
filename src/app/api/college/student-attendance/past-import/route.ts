@@ -24,6 +24,7 @@ import { applyTallyDeltaInTx } from "@/lib/studentAttendance/dayTally";
 import { effectiveJoiningDate, joinedBy } from "@/lib/studentAttendance/joiningDate";
 import type { ImportMark } from "@/lib/studentAttendance/pastImportGrid";
 import type { DayOfWeek, FacultyMember, Section, StudentAttendanceEntry, TeachingAssignment } from "@/types";
+import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DATES = 7; // per request: ~7 days x ~8 periods of sessions, written WRITE_CONCURRENCY at a time (the page chunks)
@@ -62,6 +63,10 @@ interface DayReport {
 // dashboard tally and on-duty handling all treat it as ordinary attendance. A period that already has a session
 // is never touched. `apply: false` returns the same report without writing anything.
 export async function POST(request: Request) {
+  // Days whose sessions were committed, so the Students overview's cached history is expired even when a later write fails
+  // (it runs in `finally`, after the commits, never before).
+  const committedDates = new Set<string>();
+  let committedCollege = "";
   try {
     // The College Office for any section; an HOD for the sections they manage (checked below).
     const session = await requireCollegeMember("COLLEGE_OFFICE", "HOD");
@@ -247,6 +252,8 @@ export async function POST(request: Request) {
           applyTallyDeltaInTx(batch, db, collegeId, null, p.doc as never);
           try {
             await batch.commit();
+            committedCollege = collegeId;
+            committedDates.add(date);
             return true;
           } catch (err) {
             if ((err as { code?: number }).code === 6) return false;
@@ -288,5 +295,7 @@ export async function POST(request: Request) {
     }
     console.error("[college/student-attendance/past-import POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    expireAttendanceHistory(committedCollege, committedDates);
   }
 }
