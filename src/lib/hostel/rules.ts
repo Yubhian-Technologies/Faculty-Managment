@@ -94,7 +94,19 @@ export function minBedsAllowed(occupiedBeds: number[]): number {
 
 export function cleanCaretakerInput(body: Record<string, unknown>): {
   ok: true;
-  value: { name: string; role: HostelSupportRole; mobile: string; aadharNumber: string; photoUrl: string; blockId: string };
+  value: {
+    name: string;
+    role: HostelSupportRole;
+    mobile: string;
+    aadharNumber: string;
+    photoUrl: string;
+    fatherName: string;
+    dateOfJoining: string;
+    address: string;
+    spouseGuardianName: string;
+    spouseGuardianPhone: string;
+    blockId: string;
+  };
 } | { ok: false; error: string } {
   const name = String(body.name ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
   if (!name) return { ok: false, error: "Enter the caretaker or ayah's full name." };
@@ -108,9 +120,27 @@ export function cleanCaretakerInput(body: Record<string, unknown>): {
   if (photoUrl && !photoUrl.startsWith("https://firebasestorage.googleapis.com/")) {
     return { ok: false, error: "Upload a valid photo." };
   }
+  const fatherName = String(body.fatherName ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
+  const dateOfJoining = String(body.dateOfJoining ?? "").trim();
+  if (dateOfJoining && !DATE_KEY_RE.test(dateOfJoining)) {
+    return { ok: false, error: "Enter a valid Date of Joining (YYYY-MM-DD)." };
+  }
+  const address = String(body.address ?? "").trim().slice(0, 300);
+  const spouseGuardianName = String(body.spouseGuardianName ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
+  const spouseGuardianPhone = String(body.spouseGuardianPhone ?? "").replace(/\D/g, "");
+  if (spouseGuardianPhone && !/^[6-9]\d{9}$/.test(spouseGuardianPhone)) {
+    return { ok: false, error: "Spouse/guardian mobile must be a valid 10-digit number." };
+  }
   const blockId = String(body.blockId ?? "").trim();
   if (!blockId) return { ok: false, error: "Select the assigned hostel block." };
-  return { ok: true, value: { name, role, mobile, aadharNumber, photoUrl, blockId } };
+  return {
+    ok: true,
+    value: {
+      name, role, mobile, aadharNumber, photoUrl,
+      fatherName, dateOfJoining, address, spouseGuardianName, spouseGuardianPhone,
+      blockId,
+    },
+  };
 }
 
 export function cleanCaretakerAssignment(
@@ -206,6 +236,8 @@ export function cleanIncidentInput(body: Record<string, unknown>, defaultDate: s
     time: string;
     collegeId: string;
     studentId: string;
+    studentIds: string[];
+    otherPersons: string;
     category: string;
     whatHappened: string;
     actionTaken: string;
@@ -216,13 +248,23 @@ export function cleanIncidentInput(body: Record<string, unknown>, defaultDate: s
   if (!DATE_KEY_RE.test(date)) return { ok: false, error: "Enter a valid incident date (YYYY-MM-DD)." };
   const time = String(body.time ?? "").trim().slice(0, 20);
   const collegeId = String(body.collegeId ?? "").trim();
-  const studentId = String(body.studentId ?? "").trim();
-  if (!collegeId || !studentId) return { ok: false, error: "Select the student involved in the incident." };
+  const rawList = Array.isArray(body.studentIds) ? body.studentIds : [];
+  const rawSingle = String(body.studentId ?? "").trim();
+  const studentIds = Array.from(
+    new Set(
+      [...rawList.map((v) => String(v ?? "").trim()), ...(rawSingle ? [rawSingle] : [])].filter(Boolean),
+    ),
+  ).slice(0, 50);
+  if (!collegeId || studentIds.length === 0) return { ok: false, error: "Select at least one student involved in the incident." };
+  const otherPersons = String(body.otherPersons ?? "").trim().replace(/\s+/g, " ").slice(0, 300);
   const category = String(body.category ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
   const whatHappened = String(body.whatHappened ?? "").trim().replace(/\s+/g, " ").slice(0, 1000);
   if (!whatHappened) return { ok: false, error: "Describe what happened." };
   const actionTaken = String(body.actionTaken ?? "").trim().replace(/\s+/g, " ").slice(0, 1000);
   if (!actionTaken) return { ok: false, error: "Enter the action taken." };
   const status: HostelIncidentStatus = body.status === "RESOLVED" ? "RESOLVED" : "OPEN";
-  return { ok: true, value: { date, time, collegeId, studentId, category, whatHappened, actionTaken, status } };
+  return {
+    ok: true,
+    value: { date, time, collegeId, studentId: studentIds[0], studentIds, otherPersons, category, whatHappened, actionTaken, status },
+  };
 }

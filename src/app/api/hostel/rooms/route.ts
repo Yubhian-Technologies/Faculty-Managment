@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { readJsonBody } from "@/lib/http/readJsonBody";
 import { hostelContext, hostelError } from "@/lib/hostel/http";
 import { HostelRefused, roomNumbersForFloor } from "@/lib/hostel/rules";
-import { addRooms, listBlocks, listRooms } from "@/lib/hostel/server";
+import { addRooms, bulkUpdateRooms, deleteRooms, listBlocks, listRooms } from "@/lib/hostel/server";
 
 export async function GET(request: Request) {
   try {
@@ -37,4 +37,26 @@ export async function POST(request: Request) {
     const added = await addRooms(db, locationId, body.blockId, rooms ?? [], Date.now());
     return NextResponse.json({ added }, { status: 201 });
   } catch (err) { return hostelError(err, "hostel/rooms POST"); }
+}
+
+// { roomIds: string[], ac?, beds?, active? } - Administration only.
+export async function PATCH(request: Request) {
+  try {
+    const { db, locationId } = await hostelContext(request, ["ADMINISTRATION", "SUPER_ADMIN"]);
+    const body = ((await readJsonBody(request)) ?? {}) as { roomIds?: unknown[]; ac?: boolean; beds?: number; active?: boolean };
+    const roomIds = Array.isArray(body.roomIds) ? body.roomIds.map(String) : [];
+    const updated = await bulkUpdateRooms(db, locationId, roomIds, body);
+    return NextResponse.json({ updated });
+  } catch (err) { return hostelError(err, "hostel/rooms PATCH"); }
+}
+
+// { roomIds: string[] } - Administration only.
+export async function DELETE(request: Request) {
+  try {
+    const { db, locationId } = await hostelContext(request, ["ADMINISTRATION", "SUPER_ADMIN"]);
+    const body = ((await readJsonBody(request)) ?? {}) as { roomIds?: unknown[] };
+    const roomIds = Array.isArray(body.roomIds) ? body.roomIds.map(String) : [];
+    const deleted = await deleteRooms(db, locationId, roomIds);
+    return NextResponse.json({ deleted });
+  } catch (err) { return hostelError(err, "hostel/rooms DELETE"); }
 }
