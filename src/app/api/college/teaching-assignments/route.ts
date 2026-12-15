@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
@@ -424,7 +425,7 @@ export async function GET(request: Request) {
     for (const a of assignments) if (a.subjectId) subjectIds.add(a.subjectId);
     for (const s of timetableSlots) if (s.subjectId) subjectIds.add(s.subjectId);
     const subjectTypeById = new Map<string, SubjectType | undefined>();
-    const subjectIdList = Array.from(subjectIds);
+    const subjectIdList = usableDocIds(subjectIds);
     for (let i = 0; i < subjectIdList.length; i += 30) {
       const chunk = subjectIdList.slice(i, i + 30);
       const chunkSnap = await collegeRef.collection("subjects").where(FieldPath.documentId(), "in", chunk).get();

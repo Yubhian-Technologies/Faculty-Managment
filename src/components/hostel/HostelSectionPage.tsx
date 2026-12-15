@@ -1,6 +1,6 @@
 "use client";
 
-import { PageHeader } from "@/components/shared/PageHeader";
+import { Suspense } from "react";
 import { HostelConsole, type HostelMode, type HostelTab } from "./HostelConsole";
 
 export function HostelSectionPage({
@@ -11,15 +11,20 @@ export function HostelSectionPage({
   sections,
 }: {
   title: string;
-  description: string;
+  description?: string;
   mode: HostelMode;
   section?: HostelTab;
   sections?: HostelTab[];
 }) {
   return (
-    <div className="space-y-6">
-      <PageHeader title={title} description={description} />
-      <HostelConsole mode={mode} section={section} sections={sections} />
-    </div>
+    <Suspense>
+      <HostelConsole
+        title={title}
+        description={description}
+        mode={mode}
+        section={section}
+        sections={sections}
+      />
+    </Suspense>
   );
 }

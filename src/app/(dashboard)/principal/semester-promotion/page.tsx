@@ -6,7 +6,7 @@ import { SemesterPromotionPanel } from "@/components/students/SemesterPromotionP
 export default function SemesterPromotionPage() {
   return (
     <div className="space-y-6">
-      <PageHeader title="Semester Promotion" description="Move the students who completed a semester to the next one. Detained and discontinued students are not promoted." />
+      <PageHeader backHref="/principal/students" title="Semester Promotion" description="Move the students who completed a semester to the next one. Detained and discontinued students are not promoted." />
       <SemesterPromotionPanel />
     </div>
   );

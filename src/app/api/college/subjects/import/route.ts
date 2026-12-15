@@ -6,6 +6,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { CURRICULUM_ROLES, subjectErrorResponse } from "@/lib/subjects/http";
 import { SubjectMasterService } from "@/lib/subjects/services/SubjectMasterService";
 import type { SubjectRowInput } from "@/lib/subjects/validation/SubjectValidator";
+import { expireCatalogSubjects } from "@/lib/timetable/catalogSubjects";
 
 // Bulk-imports subjects into the master list of ONE Course (catalog) + Regulation. No department,
 // year or semester here - assigning is the separate "Assign by code" step.
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
       records: body.records,
       dryRun,
       actor: { uid: session.uid, name: session.email },
-    });
+    }).finally(() => { if (!dryRun) expireCatalogSubjects(session.collegeId); }); // saved in chunks: a later chunk may fail after earlier ones saved
     const ok = result.failed.length === 0;
     const status = !ok ? 422 : dryRun ? 200 : 201;
     return NextResponse.json({ ...result, ok, mode: dryRun ? "validate" : "commit" }, { status });

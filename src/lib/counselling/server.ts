@@ -54,7 +54,12 @@ export async function loadContext(db: Firestore, collegeId: string, sectionId: s
   const courseIds = catalogId ? (await col.collection("courses").where("catalogId", "==", catalogId).get()).docs.map((d) => d.id) : [section.courseId];
   const assigned: { subjectId: string; subjectName: string; subjectCode: string; semester: number; year?: number }[] = [];
   for (let i = 0; i < courseIds.length; i += IN_LIMIT) {
-    const rows = await col.collection("subjectSemesterAssignments").where("courseId", "in", courseIds.slice(i, i + IN_LIMIT)).get();
+    let query: FirebaseFirestore.Query = col.collection("subjectSemesterAssignments").where("courseId", "in", courseIds.slice(i, i + IN_LIMIT));
+    // The semester is known: ask the database for that semester's rows only (the filter below keeps nothing else, and a plain
+    // equality filter needs no index). The whole catalog's curriculum across every semester and department was about 1,200
+    // documents on each call. No semester known (the course-year has no timing): every row is considered, as before.
+    if (semester != null) query = query.where("semester", "==", semester);
+    const rows = await query.get();
     for (const d of rows.docs) assigned.push(d.data() as (typeof assigned)[number]);
   }
   // Counselling went by other names in the curriculum ("Mentoring", "Counseling"): the semester's one subject of that

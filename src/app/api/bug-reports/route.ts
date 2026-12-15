@@ -5,6 +5,7 @@ import { requireRole } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { actorName } from "@/lib/fees/http";
 import { failure } from "@/lib/bugReports/http";
+import { resolveReporterId } from "@/lib/bugReports/identity";
 import { isOwnScreenshotUrl, reportInputSchema } from "@/lib/bugReports/rules";
 import { REPORTER_ROLES, type BugReport, type BugReportStatus } from "@/lib/bugReports/types";
 
@@ -53,6 +54,7 @@ export async function POST(request: Request) {
     if (session.collegeId) {
       collegeName = ((await db.collection("colleges").doc(session.collegeId).get()).data() as { name?: string } | undefined)?.name ?? "";
     }
+    const reporterId = await resolveReporterId(db, session);
     const now = new Date().toISOString();
     const ref = db.collection(COL).doc();
     const report: Omit<BugReport, "id"> = {
@@ -65,6 +67,8 @@ export async function POST(request: Request) {
       reporterName: name,
       reporterEmail: session.email ?? "",
       reporterRole: session.realRole || session.role,
+      reporterIdLabel: reporterId?.label ?? "",
+      reporterIdNumber: reporterId?.number ?? "",
       collegeId: session.collegeId ?? "",
       collegeName,
       createdAt: now,

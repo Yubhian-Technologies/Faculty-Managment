@@ -1,3 +1,4 @@
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { isGivenAway, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
 import type { ClassAdjustment } from "@/types/classAdjustment";
 import { leavePartOn, partCovers, type LeaveSpan } from "@/lib/leave/leaveDayParts";
@@ -19,6 +20,7 @@ import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { dmy } from "@/lib/utils";
 import { arrangeWithOrders, loadArrangedOrdersSafe } from "@/lib/faculty/facultyOrder";
 import { loadClassCalendar, noClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
+import { isLabSubjectType } from "@/lib/students/labBatchMode";
 
 // Resolves, for a batch of TimetableSlots spanning possibly many course-years,
 // which ones belong to the currently-live semester/session - the same "no
@@ -155,6 +157,11 @@ export interface RequiredPeriod {
   /** A period handed to this person through Work Adjustments (an ACCEPTED class adjustment) - they teach it that
    *  day, so it needs cover too. `subjectName` is then what they teach in it (their own subject). */
   takenFrom?: { facultyId: string; facultyName: string; subjectName: string };
+  /** A lab period of the applicant: the substitute takes that lab and batch, attendance only - never their own
+   *  subject (lib/leave/substituteTeaching.ts). */
+  isLab?: boolean;
+  /** The applicant's counselling period: the substitute takes the applicant's counselling students, attendance only. */
+  isCounselling?: boolean;
 }
 
 /** ACCEPTED class-adjustment legs on each date of [from, to] (one single-field range query). A failed read gives
@@ -182,8 +189,8 @@ export interface SubstituteCandidate {
    *  the whole college, so two colleagues can share a name and the department
    *  is what tells them apart. */
   facultyDepartment: string;
-  /** Set when they teach this period's section: as a leave substitute they teach this (their own) subject there;
-   *  otherwise they mark attendance only (lib/leave/substituteTeaching.ts). */
+  /** Set when they teach this period's section and it is not a lab: as a leave substitute they teach this (their own)
+   *  subject there; otherwise they mark attendance only (lib/leave/substituteTeaching.ts). */
   ownSubject?: string;
   /** They teach this very class with the requester in this period (a shared lab: same section + subject) - busy in
    *  the timetable only because they are already there, so they are offered (first). */
@@ -254,6 +261,7 @@ export async function resolveRequiredPeriods(
         date: dateISO, day, periodNumber: s.periodNumber, timetableSlotId: s.id,
         sectionId: s.sectionId, courseId: s.courseId, year: s.year, semester: s.semester ?? null,
         subjectId: s.subjectId, subjectName: s.subjectName,
+        ...(s.counsellorUid ? { isCounselling: true } : {}),
       });
     }
     for (const l of dayLegs) {
@@ -277,7 +285,7 @@ export async function resolveRequiredPeriods(
   // already have rather than showing a gap.
   const sectionIds = Array.from(new Set(required.map((p) => p.sectionId)));
   const courseIds = Array.from(new Set(required.map((p) => p.courseId).filter((v): v is string => !!v)));
-  const subjectIds = Array.from(new Set(required.map((p) => p.subjectId).filter(Boolean)));
+  const subjectIds = usableDocIds(new Set(required.map((p) => p.subjectId)));
   const [sectionSnaps, courseSnaps, subjectSnaps] = await Promise.all([
     Promise.all(sectionIds.map((id) => collegeRef.collection("sections").doc(id).get())),
     Promise.all(courseIds.map((id) => collegeRef.collection("courses").doc(id).get())),
@@ -296,7 +304,9 @@ export async function resolveRequiredPeriods(
       return [d.id, data?.shortCode || data?.code];
     })
   );
+  const labSubjectIds = new Set(subjectSnaps.filter((d) => d.exists && isLabSubjectType(d.data()?.type)).map((d) => d.id));
   for (const p of required) {
+    if (!p.takenFrom && labSubjectIds.has(p.subjectId)) p.isLab = true;
     p.sectionName = sectionNameById.get(p.sectionId) ?? p.sectionName ?? undefined;
     p.courseCode = (p.courseId ? courseCodeById.get(p.courseId) : undefined) ?? undefined;
     // A taken period's subjectId is the giver's slot subject; its code would name the wrong subject.
@@ -465,8 +475,9 @@ export async function buildPeriodCoverage(
         !unavailability.isCoveringAt(f.id, period.date, period.periodNumber)
       )
       .map((f) => {
-        const own = pickOwnAssignment(ownBySection.get(period.sectionId)?.get(f.id) ?? []);
-        const co = busyFacultyIds.has(f.id) && coTeaches(f.id);
+        const own = period.isLab || period.isCounselling ? null : pickOwnAssignment(ownBySection.get(period.sectionId)?.get(f.id) ?? []);
+        // A co-counsellor is offered like a co-teacher, but has their own students - not "already in this class".
+        const co = !period.isCounselling && busyFacultyIds.has(f.id) && coTeaches(f.id);
         return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", ...(own?.subjectName ? { ownSubject: own.subjectName } : {}), ...(co ? { coTeaching: true } : {}) };
       })
       // People who teach the section first (they teach their own subject), then own department - the usual choice
@@ -790,9 +801,16 @@ async function loadActiveSubstitutions(
   // sees on the grid instead of the live one. Restrict to current slots only,
   // same as every actual timetable read.
   const currentSlots = await filterToCurrentSlots(db, collegeId, rawSlots);
+  // Several slots can share one placement (every counsellor of a section; two faculty on one lab), so placement alone
+  // can name a colleague's slot: the stored slot is kept while it still sits there, and placement is only the fallback
+  // for a slot that was recreated (a counsellor's is told apart by their login).
+  const placement = (s: { sectionId?: string; day?: string; periodNumber?: number; subjectId?: string }) => `${s.sectionId}|${s.day}|${s.periodNumber}|${s.subjectId}`;
+  const placementById = new Map<string, string>();
   const currentSlotIdByPlacement = new Map<string, string>();
   for (const s of currentSlots) {
-    currentSlotIdByPlacement.set(`${s.sectionId}|${s.day}|${s.periodNumber}|${s.subjectId}`, s.id);
+    placementById.set(s.id, placement(s));
+    currentSlotIdByPlacement.set(placement(s), s.id);
+    if (s.counsellorUid) currentSlotIdByPlacement.set(`${placement(s)}|${s.counsellorUid}`, s.id);
   }
 
   // `dateISOs` now spans several weeks (see currentWeekDateKeys), so the same
@@ -804,7 +822,9 @@ async function loadActiveSubstitutions(
   // only surfaced when this week's slot has no substitution recorded at all.
   const bestByResolvedId = new Map<string, { req: { uid: string; employeeName: string }; sub: PeriodSubstitution; resolvedId: string }>();
   for (const { req, sub } of active) {
-    const resolvedId = currentSlotIdByPlacement.get(`${sub.sectionId}|${sub.day}|${sub.periodNumber}|${sub.subjectId}`) ?? sub.timetableSlotId;
+    const key = placement(sub);
+    const resolvedId = placementById.get(sub.timetableSlotId) === key ? sub.timetableSlotId
+      : currentSlotIdByPlacement.get(`${key}|${req.uid}`) ?? currentSlotIdByPlacement.get(key) ?? sub.timetableSlotId;
     const existing = bestByResolvedId.get(resolvedId);
     if (!existing || sub.date < existing.sub.date) {
       bestByResolvedId.set(resolvedId, { req, sub, resolvedId });

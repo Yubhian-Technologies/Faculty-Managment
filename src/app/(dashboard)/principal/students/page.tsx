@@ -2,7 +2,7 @@
 
 import { MentorFilterSelect, type MentorOptions } from "@/components/students/MentorFilterSelect";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
-import { Fragment, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Download, Search, Upload, Users } from "lucide-react";
 import { ExportStudentsDialog } from "@/components/students/ExportStudentsDialog";
@@ -17,6 +17,7 @@ import { Pagination } from "@/components/shared/Pagination";
 import { toast } from "@/hooks/useToast";
 import { departmentsOfferingCourse, yearOptionsForDepartment, yearOptionsForCourse } from "@/components/students/RosterFieldInputs";
 import { LIST_ROSTER_FIELDS, rosterFieldDisplay } from "@/lib/students/rosterFields";
+import { courseYearLabel, studentEntryType } from "@/lib/students/principalView";
 import { StudentDepartmentCell } from "@/components/students/StudentDepartmentCell";
 import { StudentPromotionsPanel } from "@/components/students/StudentPromotionsPanel";
 import { StudentStrengthDashboard } from "@/components/students/StudentStrengthDashboard";
@@ -38,13 +39,16 @@ import { buildListUrl, readListChoice, readListInt, readListString, withListBack
 const DEFAULT_PAGE_SIZE = 20;
 const PAGE_SIZES = [10, 20, 30, 50]; // Pagination's options
 const LIST_PATH = "/principal/students";
+const ENTRY_TYPES = ["regular", "lateral"] as const;
+// Course, Department, Section and Current year of Study are one column here ("Course and Year of Study").
+const COLUMNS = LIST_ROSTER_FIELDS.filter((f) => f.key !== "department" && f.key !== "year");
 
 // Promotion and Graduated Students used to be separate sidebar tabs; they now
 // live here as sub-tabs (top-right pills, next to the page title) so all
 // student-lifecycle actions sit under one "Students" entry in the nav.
 const STUDENT_TABS = [
   { key: "roster", label: "All Students" },
-  { key: "strength", label: "Students Strength" },
+  { key: "strength", label: "Student Strength" },
   { key: "promotion", label: "Promotion" },
   { key: "graduates", label: "Graduated" },
 ] as const;
@@ -81,6 +85,7 @@ function PrincipalStudentsContent() {
     year: /^\d+$/.test(searchParams.get("year") ?? "") ? (searchParams.get("year") as string) : "all",
     section: readListString(searchParams, "section", "all"),
     mentor: readListString(searchParams, "mentor", "all"),
+    type: readListChoice<string>(searchParams, "type", ENTRY_TYPES, "all"),
     page: readListInt(searchParams, "page", 1),
     pageSize: readListInt(searchParams, "pageSize", DEFAULT_PAGE_SIZE, { allowed: PAGE_SIZES }),
   }));
@@ -114,10 +119,11 @@ function PrincipalStudentsContent() {
   const [mentorFilter, setMentorFilter] = useState<string>(restored.mentor);
   const [mentorName, setMentorName] = useState("");
   const [mentorOptions, setMentorOptions] = useState<MentorOptions | null>(null);
-  type Applied = { search: string; dept: string; core: string; course: string; year: string; section: string; mentor: string; nonce: number };
+  const [typeFilter, setTypeFilter] = useState<string>(restored.type);
+  type Applied = { search: string; dept: string; core: string; course: string; year: string; section: string; type: string; mentor: string; nonce: number };
   const [applied, setApplied] = useState<Applied | null>(() =>
     restored.load
-      ? { search: restored.search.trim().toLowerCase(), dept: restored.department, core: restored.coreDepartment, course: restored.course, year: restored.year, section: restored.section, mentor: restored.mentor, nonce: 0 }
+      ? { search: restored.search.trim().toLowerCase(), dept: restored.department, core: restored.coreDepartment, course: restored.course, year: restored.year, section: restored.section, type: restored.type, mentor: restored.mentor, nonce: 0 }
       : null
   );
   const hasLoaded = applied !== null;
@@ -159,6 +165,7 @@ function PrincipalStudentsContent() {
       const params = new URLSearchParams();
       params.set("page", String(targetPage));
       params.set("pageSize", String(targetPageSize));
+      params.set("sem", "1");
       if (!applied) return;
       if (applied.search) params.set("search", applied.search);
       if (applied.dept !== "all") params.set("department", applied.dept);
@@ -166,6 +173,7 @@ function PrincipalStudentsContent() {
       if (applied.course !== "all") params.set("course", applied.course);
       if (applied.section !== "all") params.set("section", applied.section);
       if (applied.mentor !== "all") params.set("mentor", applied.mentor);
+      if (applied.type !== "all") params.set("entry", applied.type);
       if (applied.year !== "all") params.set("year", applied.year);
       // "All years" for a department means the years it actually teaches - a
       // department filter matches Core Department too, so without this a branch
@@ -233,9 +241,9 @@ function PrincipalStudentsContent() {
       LIST_PATH,
       {
         tab: activeTab, load: hasLoaded, department: applied?.dept ?? "all", coreDepartment: applied?.core ?? "all", course: applied?.course ?? "all",
-        year: applied?.year ?? "all", section: applied?.section ?? "all", mentor: applied?.mentor ?? "all", q: applied?.search ?? "", page, pageSize,
+        year: applied?.year ?? "all", section: applied?.section ?? "all", mentor: applied?.mentor ?? "all", type: applied?.type ?? "all", q: applied?.search ?? "", page, pageSize,
       },
-      { tab: "roster", department: "all", coreDepartment: "all", course: "all", year: "all", section: "all", mentor: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE }
+      { tab: "roster", department: "all", coreDepartment: "all", course: "all", year: "all", section: "all", mentor: "all", type: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE }
     ),
     [activeTab, hasLoaded, applied, page, pageSize]
   );
@@ -326,34 +334,98 @@ function PrincipalStudentsContent() {
 
   const filtersChanged = applied !== null && (
     applied.search !== search.trim().toLowerCase() || applied.dept !== deptFilter || applied.core !== coreDeptFilter
-    || applied.course !== courseFilter || applied.year !== yearFilter || applied.section !== sectionFilter || applied.mentor !== mentorFilter
+    || applied.course !== courseFilter || applied.year !== yearFilter || applied.section !== sectionFilter || applied.mentor !== mentorFilter || applied.type !== typeFilter
   );
 
   // The only thing that reads: freeze the pickers as `applied`; the effect above fetches.
   function handleLoad() {
     setPage(1);
     setApplied((prev) => ({
-      search: search.trim().toLowerCase(), dept: deptFilter, core: coreDeptFilter, course: courseFilter, year: yearFilter, section: sectionFilter, mentor: mentorFilter,
+      search: search.trim().toLowerCase(), dept: deptFilter, core: coreDeptFilter, course: courseFilter, year: yearFilter, section: sectionFilter, type: typeFilter, mentor: mentorFilter,
       nonce: (prev?.nonce ?? 0) + 1,
     }));
   }
 
+  // Search and filters, shown directly above the student list (below the number and section cards).
+  const filters = (
+    <div className="space-y-3">
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <Input
+          value={search}
+          onChange={(e) => onSearchChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              handleLoad();
+            }
+          }}
+          placeholder="Search by name, Regd. No or email"
+          aria-label="Search students"
+          className="pl-9"
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Select value={courseFilter} onValueChange={onCourseFilterChange}>
+          <SelectTrigger className="min-w-44 flex-1"><SelectValue placeholder="All courses" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All courses</SelectItem>
+            {courseNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={yearFilter} onValueChange={onYearFilterChange}>
+          <SelectTrigger className="min-w-32 flex-1"><SelectValue placeholder="All years" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All years</SelectItem>
+            {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <DepartmentPickSelect value={deptPick} onChange={onDeptPickChange} options={departmentPickOptions} className="min-w-56 flex-1" />
+        <Select value={sectionFilter} onValueChange={setSectionPick}>
+          <SelectTrigger className="min-w-36 flex-1"><SelectValue placeholder="All sections" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All sections</SelectItem>
+            <SelectItem value={UNASSIGNED_SECTION}>Unassigned</SelectItem>
+            {sectionOptions.map((s) => <SelectItem key={s} value={s}>Section {s}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={typeFilter} onValueChange={setTypeFilter}>
+          <SelectTrigger className="min-w-40 flex-1" aria-label="Student Type"><SelectValue placeholder="All student types" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All student types</SelectItem>
+            <SelectItem value="regular">Regular</SelectItem>
+            <SelectItem value="lateral">Lateral</SelectItem>
+          </SelectContent>
+        </Select>
+        <MentorFilterSelect value={mentorFilter} onChange={(v, n) => { setMentorFilter(v); setMentorName(n); }} options={mentorOptions} pickedName={mentorName} className="min-w-44 flex-1" />
+        <Button
+          type="button"
+          onClick={handleLoad}
+          disabled={isFetching || isMetadataLoading}
+          className="whitespace-nowrap"
+        >
+          {isFetching ? "Loading…" : filtersChanged ? "Apply filters" : hasLoaded ? "Refresh" : "Load"}
+        </Button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-6">
       <StudentsPageHeader
+        title="Students Data"
         description={
           activeTab === "strength"
-            ? "Live student counts by department, year and section - generated from the student records"
+            ? "Live Student Strength: Department, Year and Section-wise"
             : activeTab === "promotion"
-            ? "Move a cohort to the next year"
+            ? "Promote a cohort to the next year"
             : activeTab === "graduates"
-            ? "Every student who has completed their programme"
-            : "Every student across the college"
+            ? "List of students who have completed their programme"
+            : undefined
         }
         tabs={<StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={setActiveTab} />}
         links={
           <>
-            <Button variant="outline" size="sm" asChild><Link href="/principal/semester-promotion">Semester Promotion</Link></Button>
+            {activeTab === "promotion" && <Button variant="outline" size="sm" asChild><Link href="/principal/semester-promotion">Semester Promotion</Link></Button>}
             <Button variant="outline" size="sm" asChild><Link href="/principal/detained-students">Detained &amp; Discontinued</Link></Button>
           </>
         }
@@ -380,65 +452,12 @@ function PrincipalStudentsContent() {
         <GraduatedStudentsView showHeader={false} studentDetailHref={(id) => withListBack(`/principal/students/${id}`, listUrl, LIST_PATH)} />
       ) : (
         <>
-          {hasLoaded && (
-            <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <Users className="h-4 w-4" />
-              <span><strong className="text-foreground">{total}</strong> students total</span>
-            </div>
-          )}
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => onSearchChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    handleLoad();
-                  }
-                }}
-                placeholder="Search by name, Regd. No or email"
-                className="pl-9"
-              />
-            </div>
-            <Select value={courseFilter} onValueChange={onCourseFilterChange}>
-              <SelectTrigger className="sm:w-48"><SelectValue placeholder="All courses" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All courses</SelectItem>
-                {courseNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <Select value={yearFilter} onValueChange={onYearFilterChange}>
-              <SelectTrigger className="sm:w-36"><SelectValue placeholder="All years" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All years</SelectItem>
-                {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <DepartmentPickSelect value={deptPick} onChange={onDeptPickChange} options={departmentPickOptions} className="sm:w-56" />
-            <Select value={sectionFilter} onValueChange={setSectionPick}>
-              <SelectTrigger className="sm:w-40"><SelectValue placeholder="All sections" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All sections</SelectItem>
-                <SelectItem value={UNASSIGNED_SECTION}>Unassigned</SelectItem>
-                {sectionOptions.map((s) => <SelectItem key={s} value={s}>Section {s}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <MentorFilterSelect value={mentorFilter} onChange={(v, n) => { setMentorFilter(v); setMentorName(n); }} options={mentorOptions} pickedName={mentorName} />
-            <Button
-              type="button"
-              onClick={handleLoad}
-              disabled={isFetching || isMetadataLoading}
-              className="whitespace-nowrap"
-            >
-              {isFetching ? "Loading…" : filtersChanged ? "Apply filters" : hasLoaded ? "Refresh" : "Load"}
-            </Button>
-          </div>
-
           {hasLoaded && overviewQuery !== null && (
-            <StudentsOverview key={overviewQuery} query={overviewQuery} reloadKey={applied} onData={setOverviewRows} onFocusChange={setOverviewFocus} onOpen={setPanelId} />
+            <StudentsOverview key={overviewQuery} query={overviewQuery} reloadKey={applied} onData={setOverviewRows} onFocusChange={setOverviewFocus} onOpen={setPanelId}
+              principalView beforeList={overviewFocus ? filters : undefined} />
           )}
+
+          {!overviewFocus && filters}
 
           {overviewFocus ? null : !hasLoaded ? (
             <div className="flex flex-col items-center justify-center py-20 text-center border rounded-lg bg-card">
@@ -466,11 +485,8 @@ function PrincipalStudentsContent() {
                     <thead>
                       <tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
                         <th className="p-3 font-medium">S.No</th>
-                        {LIST_ROSTER_FIELDS.map((f) => (
-                          <Fragment key={f.key}>
-                            <th className="p-3 font-medium whitespace-nowrap">{f.label}</th>
-                            {f.key === "department" && <th className="p-3 font-medium whitespace-nowrap">Section</th>}
-                          </Fragment>
+                        {COLUMNS.map((f) => (
+                          <th key={f.key} className="p-3 font-medium whitespace-nowrap">{f.key === "course" ? "Course and Year of Study" : f.label}</th>
                         ))}
                       </tr>
                     </thead>
@@ -482,21 +498,19 @@ function PrincipalStudentsContent() {
                           className={`border-b last:border-0 cursor-pointer hover:bg-muted/40 transition-colors ${i % 2 === 0 ? "" : "bg-muted/20"}`}
                         >
                           <td className="p-3 text-muted-foreground whitespace-nowrap">{(page - 1) * pageSize + i + 1}</td>
-                          {LIST_ROSTER_FIELDS.map((f) => {
-                            const value = rosterFieldDisplay(f, s);
+                          {COLUMNS.map((f) => {
+                            const value = f.key === "studentType" ? studentEntryType(s) : rosterFieldDisplay(f, s);
                             return (
-                              <Fragment key={f.key}>
-                                <td className={`p-3 whitespace-nowrap ${f.key === "name" ? "font-medium" : ""}`}>
-                                  {f.key === "department"
-                                    ? <StudentDepartmentCell department={value} coreDepartment={s.secondaryDepartment} />
-                                    : value || <span className="text-muted-foreground/50">—</span>}
-                                </td>
-                                {f.key === "department" && (
-                                  <td className="p-3 whitespace-nowrap">
-                                    {s.section?.trim() || <span className="text-muted-foreground/50">—</span>}
-                                  </td>
-                                )}
-                              </Fragment>
+                              <td key={f.key} className={`p-3 whitespace-nowrap ${f.key === "name" ? "font-medium" : ""}`}>
+                                {f.key === "course" ? (
+                                  <div className="space-y-0.5">
+                                    <div className="font-medium">{courseYearLabel(s, departments) || <span className="text-muted-foreground/50">—</span>}</div>
+                                    <div className="text-xs text-muted-foreground">
+                                      <StudentDepartmentCell department={s.department} coreDepartment={s.secondaryDepartment} />
+                                    </div>
+                                  </div>
+                                ) : value || <span className="text-muted-foreground/50">—</span>}
+                              </td>
                             );
                           })}
                         </tr>
@@ -509,7 +523,8 @@ function PrincipalStudentsContent() {
           )}
 
           <StudentQuickPanel
-          showDownloadProfile
+            showDownloadProfile
+            principalView
             studentId={panelId}
             info={panelId ? overviewRows?.[panelId] ?? null : null}
             onClose={() => setPanelId(null)}
@@ -529,7 +544,7 @@ function PrincipalStudentsContent() {
           )}
         </>
       )}
-      <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="college" departments={departments} courses={courses} years={years} />
+      <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="college" departments={departments} courses={courses} years={years} principalView />
     </div>
   );
 }

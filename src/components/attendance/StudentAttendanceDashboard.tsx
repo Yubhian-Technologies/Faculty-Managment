@@ -113,7 +113,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Student Attendance" description={scope === "hod" ? "Department-wise attendance records with day-wise, section-wise, subject-wise, and student-wise." : "How the college's students are attending - by day, department, section, subject and student."} />
+      <PageHeader title="Student Attendance" description="Attendance tracking by day, department, section, subject and student." />
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-3 shadow-sm">
         {scope === "college" || departments.length > 1 ? (
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">Department

@@ -11,6 +11,9 @@ import type { SectionLabBatchSetting } from "@/types";
 
 export const LAB_BATCH_SETTINGS = "sectionLabBatchSettings";
 
+/** A lab = a PRACTICAL subject, the kind that has lab batches. */
+export const isLabSubjectType = (type: unknown) => type === "PRACTICAL";
+
 export const labBatchSettingId = (sectionId: string, subjectId: string) => `${sectionId}_${subjectId}`;
 
 export const normalizeBatch = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
