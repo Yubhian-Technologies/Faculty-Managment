@@ -87,7 +87,7 @@ export default function EditPublicationPage() {
         <CardHeader><CardTitle className="text-base">Publication Details</CardTitle></CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-5">
-            <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} />
+            <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} publicationId={publicationId} />
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end pt-4 border-t">
               {!isValid && (
                 <p className="text-xs text-destructive sm:mr-auto" role="status">

@@ -237,7 +237,7 @@ function PublicationFormFields({
         </DialogDescription>
       </DialogHeader>
       <div className="flex-1 min-h-0 overflow-y-auto pr-1">
-        <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} />
+        <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} publicationId={editingId ?? undefined} />
       </div>
       <DialogFooter className="sm:items-center">
         {!isValid && (

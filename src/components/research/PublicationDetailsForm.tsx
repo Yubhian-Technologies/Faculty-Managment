@@ -1,8 +1,8 @@
 "use client";
 
 import { InternalFacultyPicker } from "@/components/research/InternalFacultyPicker";
-import { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { RequiredMark } from "@/components/shared/ProfileFieldPrimitives";
 import { Label } from "@/components/ui/label";
@@ -93,9 +93,26 @@ function crossrefIsbn(m: Record<string, unknown>): string | undefined {
   return candidates.find((v) => isValidIsbn(v));
 }
 
+// Accept a pasted link as well as a bare DOI.
+function toBareDoi(doi: string): string {
+  return doi.trim().replace(/^(?:https?:\/\/)?(?:dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "");
+}
+
+// Whether the college already holds this DOI. Best effort: a failed check shows
+// nothing, and saving runs the duplicate check again on the server.
+async function fetchDoiWarnings(doi: string, excludeId: string | undefined): Promise<string[]> {
+  try {
+    const params = new URLSearchParams({ doi: toBareDoi(doi), ...(excludeId ? { excludeId } : {}) });
+    const res = await fetch(`/api/college/publications/doi-check?${params}`);
+    if (!res.ok) return [];
+    return ((await res.json()) as { warnings?: string[] }).warnings ?? [];
+  } catch {
+    return [];
+  }
+}
+
 async function fetchDoiMetadata(doi: string, type: PublicationType): Promise<Partial<PublicationDetails> | null> {
-  // Accept a pasted link as well as a bare DOI.
-  const bareDoi = doi.trim().replace(/^(?:https?:\/\/)?(?:dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "");
+  const bareDoi = toBareDoi(doi);
   const res = await fetch(`https://api.crossref.org/works/${encodeURIComponent(bareDoi)}`);
   if (!res.ok) return null;
   const json = await res.json() as { message?: Record<string, unknown> };
@@ -469,15 +486,20 @@ function AuthorFields({
 // picker chrome, no save/cancel buttons - each caller owns its own submit
 // wiring around this.
 export function PublicationDetailsForm({
-  value, onChange, ownCollegeId,
+  value, onChange, ownCollegeId, publicationId,
 }: {
   value: PublicationDetails;
   onChange: (next: PublicationDetails) => void;
   ownCollegeId: string;
+  /** The record being edited, so it is not reported as a duplicate of itself. */
+  publicationId?: string;
 }) {
   const colleges = useCollegeOptions();
   const [doiInput, setDoiInput] = useState("");
   const [doiFetchState, setDoiFetchState] = useState<"idle" | "loading" | "not-found">("idle");
+  const [doiDuplicates, setDoiDuplicates] = useState<string[]>([]);
+  // The latest lookup, so a slow answer for an earlier DOI is ignored.
+  const doiLookup = useRef(0);
 
   function set<K extends keyof PublicationDetails>(key: K, v: PublicationDetails[K]) {
     onChange({ ...value, [key]: v });
@@ -486,6 +508,13 @@ export function PublicationDetailsForm({
   async function handleFetchDoi() {
     if (!doiInput.trim()) return;
     setDoiFetchState("loading");
+    setDoiDuplicates([]);
+    // Alongside Crossref, not after it: the warning also shows for a DOI
+    // Crossref cannot resolve.
+    const lookup = ++doiLookup.current;
+    void fetchDoiWarnings(doiInput, publicationId).then((warnings) => {
+      if (lookup === doiLookup.current) setDoiDuplicates(warnings);
+    });
     try {
       const patch = await fetchDoiMetadata(doiInput, value.type);
       if (!patch) { setDoiFetchState("not-found"); return; }
@@ -569,7 +598,7 @@ export function PublicationDetailsForm({
           <div className="flex gap-2">
             <Input
               value={doiInput}
-              onChange={(e) => setDoiInput(e.target.value)}
+              onChange={(e) => { setDoiInput(e.target.value); doiLookup.current++; setDoiDuplicates([]); }}
               placeholder="10.nnnnnnn/example (bare DOI, not the full link)"
             />
             <Button type="button" variant="outline" onClick={() => void handleFetchDoi()} loading={doiFetchState === "loading"}>
@@ -577,6 +606,15 @@ export function PublicationDetailsForm({
             </Button>
           </div>
           {doiFetchState === "not-found" && <p className="text-xs text-destructive">Unable to fetch details for that DOI</p>}
+          {doiDuplicates.length > 0 && (
+            <div role="alert" className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+              <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+              <div className="space-y-0.5">
+                <p className="font-medium">Possible Duplicate</p>
+                {doiDuplicates.map((w) => <p key={w}>{w}</p>)}
+              </div>
+            </div>
+          )}
         </div>
       )}
     <div className="grid grid-cols-1 gap-x-8 gap-y-5 lg:grid-cols-2">
