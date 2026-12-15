@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { checkIsbn, isIsbnRequired, isValidIsbn } from "@/lib/publications/isbn";
+import { identityOf } from "@/lib/publications/duplicateWarning";
 import type {
   PublicationDetails, PublicationType, PublicationAuthor, PublicationIndex, PublicationQuartile,
   AuthorCategory, AuthorRoleType,
@@ -485,14 +486,25 @@ function AuthorFields({
 // r-and-d/publications/new and [id]/edit). Fields-only - no Dialog/staff-
 // picker chrome, no save/cancel buttons - each caller owns its own submit
 // wiring around this.
+/** The identifiers a save is judged on, or null while the pair is incomplete (nothing to compare). */
+function pairKeyOf(v: Pick<PublicationDetails, "type" | "doi" | "isbnNumber" | "issnNumber">): string | null {
+  return identityOf({ type: v.type, doi: v.doi, isbnNumber: v.isbnNumber, issnNumber: v.issnNumber })?.key ?? null;
+}
+
 export function PublicationDetailsForm({
-  value, onChange, ownCollegeId, publicationId,
+  value, onChange, ownCollegeId, publicationId, onDuplicateChange,
 }: {
   value: PublicationDetails;
   onChange: (next: PublicationDetails) => void;
   ownCollegeId: string;
   /** The record being edited, so it is not reported as a duplicate of itself. */
   publicationId?: string;
+  /**
+   * Told whether the DOI + ISBN / ISSN entered are already recorded (the message),
+   * or null. The caller keeps Submit disabled while it is set; the server refuses
+   * the save either way.
+   */
+  onDuplicateChange?: (message: string | null) => void;
 }) {
   const colleges = useCollegeOptions();
   const [doiInput, setDoiInput] = useState("");
@@ -500,6 +512,34 @@ export function PublicationDetailsForm({
   const [doiDuplicates, setDoiDuplicates] = useState<string[]>([]);
   // The latest lookup, so a slow answer for an earlier DOI is ignored.
   const doiLookup = useRef(0);
+
+  // DOI first (above), then the DOI together with the ISBN / ISSN as they are
+  // entered: only the two TOGETHER make a duplicate, so either one differing
+  // (or still missing) leaves the form free to submit. The answer is kept with
+  // the pair it was for, so an edit never shows the previous pair's result.
+  const pairKey = pairKeyOf(value);
+  const [pairCheck, setPairCheck] = useState<{ key: string; message: string | null } | null>(null);
+  useEffect(() => {
+    const key = pairKeyOf({ type: value.type, doi: value.doi, isbnNumber: value.isbnNumber, issnNumber: value.issnNumber });
+    if (!key) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      let message: string | null = null;
+      try {
+        const params = new URLSearchParams({
+          doi: toBareDoi(value.doi ?? ""), type: value.type,
+          isbn: value.isbnNumber ?? "", issn: value.issnNumber ?? "",
+          ...(publicationId ? { excludeId: publicationId } : {}),
+        });
+        const res = await fetch(`/api/college/publications/doi-check?${params}`);
+        if (res.ok) message = ((await res.json()) as { duplicate?: string | null }).duplicate ?? null;
+      } catch { /* best effort - the save checks again */ }
+      if (!cancelled) setPairCheck({ key, message });
+    }, 500);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [value.type, value.doi, value.isbnNumber, value.issnNumber, publicationId]);
+  const pairDuplicate = pairKey && pairCheck?.key === pairKey ? pairCheck.message : null;
+  useEffect(() => { onDuplicateChange?.(pairDuplicate); }, [pairDuplicate, onDuplicateChange]);
 
   function set<K extends keyof PublicationDetails>(key: K, v: PublicationDetails[K]) {
     onChange({ ...value, [key]: v });
@@ -615,6 +655,16 @@ export function PublicationDetailsForm({
               </div>
             </div>
           )}
+        </div>
+      )}
+      {pairDuplicate && (
+        <div role="alert" className="flex items-start gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+          <div className="space-y-0.5">
+            <p className="font-medium">Already Recorded</p>
+            <p>{pairDuplicate}</p>
+            <p>This can be submitted once the DOI, or the ISBN / ISSN, is different.</p>
+          </div>
         </div>
       )}
     <div className="grid grid-cols-1 gap-x-8 gap-y-5 lg:grid-cols-2">

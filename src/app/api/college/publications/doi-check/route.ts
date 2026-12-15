@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
-import { doiWarnings } from "@/lib/publications/duplicateWarning";
+import { doiWarnings, duplicateRefusal, type Identifiers } from "@/lib/publications/duplicateWarning";
 import { collegePublications } from "@/lib/publications/duplicateWarningServer";
 
 /**
@@ -17,11 +17,21 @@ export async function GET(request: Request) {
     const session = await requireCollegeMember(...PUBLICATION_ELIGIBLE_ROLES);
     const { searchParams } = new URL(request.url);
     const doi = searchParams.get("doi")?.trim() ?? "";
-    if (!doi) return NextResponse.json({ warnings: [] });
-
+    // A Text Book is identified by its ISBN alone, so no DOI is not "nothing to check".
     const records = await collegePublications(getAdminDb(), session.collegeId, true);
     const excludeId = searchParams.get("excludeId") ?? undefined;
-    return NextResponse.json({ warnings: doiWarnings(doi, records, session.uid, { excludeId }) });
+
+    // `duplicate` is what a save would be refused for: the DOI together with the
+    // ISBN / ISSN of the type. Judged exactly as the save is - a pair the record
+    // being edited already held is not re-judged.
+    const incoming: Identifiers = {
+      type: searchParams.get("type"), doi, isbnNumber: searchParams.get("isbn"), issnNumber: searchParams.get("issn"),
+    };
+    const previous = excludeId ? records.find((r) => r.id === excludeId)?.details : undefined;
+    return NextResponse.json({
+      warnings: doiWarnings(doi, records, session.uid, { excludeId }),
+      duplicate: duplicateRefusal(incoming, previous, records, session.uid, { excludeId }),
+    });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
