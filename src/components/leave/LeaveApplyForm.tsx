@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -894,28 +895,10 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                           </div>
                         </div>
                         <div className="w-full sm:w-64 shrink-0 space-y-1">
-                          <Select
-                            value={substituteByPeriod[key] ?? ""}
-                            onValueChange={(v) => { if (v) setSubstituteByPeriod((prev) => ({ ...prev, [key]: v })); }}
-                            disabled={candidates.length === 0}
-                          >
-                            <SelectTrigger className="w-full">
-                              {picked ? <span className="truncate">{picked.facultyName}</span>
-                                : <SelectValue placeholder={candidates.length === 0 ? "No faculty free" : "Select faculty"} />}
-                            </SelectTrigger>
-                            <SelectContent>
-                              {candidates.map((c) => (
-                                <SelectItem key={c.facultyId} value={c.facultyId}>
-                                  <span className="flex flex-col">
-                                    <span>{c.facultyName}</span>
-                                    <span className="text-xs text-muted-foreground">
-                                      {[c.facultyDepartment, (c as { ownSubject?: string }).ownSubject ? `Teaches ${(c as { ownSubject?: string }).ownSubject} here` : null].filter(Boolean).join(" · ")}
-                                    </span>
-                                  </span>
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <PersonSearchSelect value={substituteByPeriod[key] ?? ""} disabled={candidates.length === 0} selectedLabel={picked?.facultyName}
+                            placeholder={candidates.length === 0 ? "No faculty free" : "Select faculty"}
+                            options={candidates.map((c) => ({ value: c.facultyId, label: c.facultyName, hint: [c.facultyDepartment, (c as { ownSubject?: string }).ownSubject ? `Teaches ${(c as { ownSubject?: string }).ownSubject} here` : null].filter(Boolean).join(" · ") || undefined }))}
+                            onValueChange={(v) => { if (v) setSubstituteByPeriod((prev) => ({ ...prev, [key]: v })); }} />
                           {picked && (
                             <p className="px-1 text-xs text-muted-foreground">
                               {picked.ownSubject ? `Teaches ${picked.ownSubject} in this period` : "Marks attendance only"}
@@ -934,15 +917,8 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
             <div className="space-y-2">
               <Label>Handover / point of contact (optional)</Label>
               <p className="text-xs text-muted-foreground">Name someone to handle your other responsibilities while you are away, separate from the classes above. Only people available on your dates are listed.</p>
-              <Select value={handoverToUid || "NONE"} onValueChange={(v) => setHandoverToUid(v === "NONE" ? "" : v)}>
-                <SelectTrigger><SelectValue placeholder="None" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="NONE">None</SelectItem>
-                  {handoverCandidates.map((c) => (
-                    <SelectItem key={c.uid} value={c.uid}>{c.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <PersonSearchSelect value={handoverToUid || "NONE"} placeholder="None" leading={[{ value: "NONE", label: "None" }]}
+                options={handoverCandidates.map((c) => ({ value: c.uid, label: c.name }))} onValueChange={(v) => setHandoverToUid(v === "NONE" ? "" : v)} />
             </div>
           )}
 
@@ -957,13 +933,8 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                     {handoverDepts.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <Select value={roleToUid || "NONE"} onValueChange={(v) => setRoleToUid(v === "NONE" ? "" : v)} disabled={!roleDept}>
-                  <SelectTrigger><SelectValue placeholder="Person" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="NONE">Select Faculty / Staff Member</SelectItem>
-                    {rolePeople.map((p) => <SelectItem key={p.uid} value={p.uid}>{p.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <PersonSearchSelect value={roleToUid || "NONE"} disabled={!roleDept} placeholder="Person" leading={[{ value: "NONE", label: "Select Faculty / Staff Member" }]}
+                  options={rolePeople.map((p) => ({ value: p.uid, label: p.name }))} onValueChange={(v) => setRoleToUid(v === "NONE" ? "" : v)} />
               </div>
             </div>
           )}

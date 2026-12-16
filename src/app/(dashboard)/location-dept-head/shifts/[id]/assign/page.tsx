@@ -1,5 +1,6 @@
 "use client";
 
+import { Input } from "@/components/ui/input";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -18,6 +19,7 @@ export default function AssignShiftStaffPage() {
   const [shift, setShift] = useState<LocationShift | null>(null);
   const [staffList, setStaffList] = useState<LocationStaffMember[]>([]);
   const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
+  const [staffSearch, setStaffSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -109,6 +111,7 @@ export default function AssignShiftStaffPage() {
           <CardDescription className="text-xs">Choose the staff members assigned to this shift.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-1.5">
+          <Input className="mb-2" placeholder="Search staff by name…" value={staffSearch} onChange={(e) => setStaffSearch(e.target.value)} />
           {isLoading ? (
             <div className="space-y-1.5">
               {[1, 2, 3].map((i) => (
@@ -118,7 +121,7 @@ export default function AssignShiftStaffPage() {
           ) : staffList.length === 0 ? (
             <p className="text-xs text-muted-foreground text-center py-4">No active staff members.</p>
           ) : (
-            staffList.map((staff) => {
+            staffList.filter((x) => x.name.toLowerCase().includes(staffSearch.trim().toLowerCase())).map((staff) => {
               const isSelected = selectedStaffIds.includes(staff.id);
               const isDifferentShift = staff.shiftId && staff.shiftId !== shift?.id;
 

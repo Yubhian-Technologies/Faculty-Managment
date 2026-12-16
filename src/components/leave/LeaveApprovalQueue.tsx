@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { halfEndsNote } from "@/lib/leave/leaveDayParts";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useEffect, useState, useCallback } from "react";
@@ -615,25 +616,10 @@ export function LeaveApprovalQueue() {
                                 <p className="text-xs text-muted-foreground">
                                   One faculty member covers all {periodsById[r.id]!.length} affected period{periodsById[r.id]!.length === 1 ? "" : "s"} for the entire leave.
                                 </p>
-                                <Select
-                                  value={replacementFacultyById[r.id] ?? ""}
-                                  onValueChange={(v) => setReplacementFacultyById((prev) => ({ ...prev, [r.id]: v }))}
-                                >
-                                  <SelectTrigger className="w-56">
-                                    <SelectValue placeholder={replacementCandidates.length ? "Select replacement faculty" : "No one is free for every period"} />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {replacementCandidates.map((c) => (
-                                      <SelectItem key={c.facultyId} value={c.facultyId}>
-                          {nameFor("attendanceLeave", { facultyId: c.facultyId }, c.facultyName)}
-                          {c.facultyDepartment && (
-                            <span className="text-muted-foreground"> · {c.facultyDepartment}</span>
-                          )}
-                          {(c as { ownSubject?: string }).ownSubject ? <span className="text-xs text-blue-700"> · teaches {(c as { ownSubject?: string }).ownSubject} here</span> : null}
-                        </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
+                                <PersonSearchSelect className="w-56" value={replacementFacultyById[r.id] ?? ""}
+                                  placeholder={replacementCandidates.length ? "Select replacement faculty" : "No one is free for every period"}
+                                  options={replacementCandidates.map((c) => ({ value: c.facultyId, label: nameFor("attendanceLeave", { facultyId: c.facultyId }, c.facultyName), hint: [c.facultyDepartment, (c as { ownSubject?: string }).ownSubject ? `Teaches ${(c as { ownSubject?: string }).ownSubject} here` : null].filter(Boolean).join(" · ") || undefined }))}
+                                  onValueChange={(v) => setReplacementFacultyById((prev) => ({ ...prev, [r.id]: v }))} />
                                 {replacementCandidates.length === 0 && (
                                   <p className="text-xs text-destructive">
                                     No single faculty member is free for every affected period. Switch to Adjustment to cover periods individually.
@@ -657,30 +643,9 @@ export function LeaveApprovalQueue() {
                                       {formatTime12h(p.startTime)}&ndash;{formatTime12h(p.endTime)}
                                     </p>
                                   )}
-                                  <Select
-                                    value={substitutionsById[r.id]?.[key] ?? ""}
-                                    onValueChange={(v) =>
-                                      setSubstitutionsById((prev) => ({
-                                        ...prev,
-                                        [r.id]: { ...(prev[r.id] ?? {}), [key]: v },
-                                      }))
-                                    }
-                                  >
-                                    <SelectTrigger className="w-full">
-                                      <SelectValue placeholder="Not covered" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {p.candidates.map((c) => (
-                                        <SelectItem key={c.facultyId} value={c.facultyId}>
-                                          {nameFor("attendanceLeave", { facultyId: c.facultyId }, c.facultyName)}
-                                          {c.facultyDepartment && (
-                                            <span className="text-muted-foreground"> · {c.facultyDepartment}</span>
-                                          )}
-                                          {(c as { ownSubject?: string }).ownSubject ? <span className="text-xs text-blue-700"> · teaches {(c as { ownSubject?: string }).ownSubject} here</span> : null}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
+                                  <PersonSearchSelect value={substitutionsById[r.id]?.[key] ?? ""} placeholder="Not covered"
+                                    options={p.candidates.map((c) => ({ value: c.facultyId, label: nameFor("attendanceLeave", { facultyId: c.facultyId }, c.facultyName), hint: [c.facultyDepartment, (c as { ownSubject?: string }).ownSubject ? `Teaches ${(c as { ownSubject?: string }).ownSubject} here` : null].filter(Boolean).join(" · ") || undefined }))}
+                                    onValueChange={(v) => setSubstitutionsById((prev) => ({ ...prev, [r.id]: { ...(prev[r.id] ?? {}), [key]: v } }))} />
                                 </div>
                               )}
                             />

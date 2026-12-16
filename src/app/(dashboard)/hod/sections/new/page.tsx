@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -774,22 +775,9 @@ export default function NewSectionPage() {
 
             <div className="space-y-2">
               <Label>Faculty Incharge</Label>
-              <Select
-                value={form.facultyInchargeUid || "none"}
-                onValueChange={(v) => handleFacultySelect(v === "none" ? "" : v)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select faculty incharge" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">- Not assigned -</SelectItem>
-                  {facultyList.map((f) => (
-                    <SelectItem key={f.id} value={f.userUid || f.id} disabled={!f.userUid}>
-                      {f.name}{!f.userUid ? " (no login yet)" : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <PersonSearchSelect value={form.facultyInchargeUid || "none"} placeholder="Select faculty incharge" leading={[{ value: "none", label: "- Not assigned -" }]}
+                options={facultyList.map((f) => ({ value: f.userUid || f.id, label: `${f.name}${!f.userUid ? " (no login yet)" : ""}`, disabled: !f.userUid }))}
+                onValueChange={(v) => handleFacultySelect(v === "none" ? "" : v)} />
               {facultyList.length === 0 && (
                 <p className="text-xs text-muted-foreground">No active faculty found in your department.</p>
               )}

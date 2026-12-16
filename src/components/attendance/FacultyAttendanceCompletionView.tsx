@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { dmy, formatDateTime } from "@/lib/utils";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
@@ -314,31 +315,9 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
         {!byClass && (hodScoped || selectedCourseId) && (
           <div className="space-y-2">
             <Label htmlFor="completion-faculty">Faculty</Label>
-            <Select value={selectedFacultyId} onValueChange={setSelectedFacultyId} disabled={isLoadingFaculty}>
-              <SelectTrigger id="completion-faculty" className="w-64">
-                <SelectValue placeholder={isLoadingFaculty ? "Loading faculty…" : "Select Faculty"} />
-              </SelectTrigger>
-              <SelectContent>
-                {hodScoped && faculty.some((f) => f.outside) ? (
-                  <>
-                    <SelectGroup>
-                      <SelectLabel>Your Department</SelectLabel>
-                      {faculty.filter((f) => !f.outside).map((f) => (
-                        <SelectItem key={f.facultyId} value={f.facultyId}>{nameFor("attendanceLeave", { facultyId: f.facultyId }, f.name)}</SelectItem>
-                      ))}
-                    </SelectGroup>
-                    <SelectGroup>
-                      <SelectLabel>Teaching Your Classes</SelectLabel>
-                      {faculty.filter((f) => f.outside).map((f) => (
-                        <SelectItem key={f.facultyId} value={f.facultyId}>{nameFor("attendanceLeave", { facultyId: f.facultyId }, f.name)}{f.department ? ` · ${f.department}` : ""}</SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </>
-                ) : faculty.map((f) => (
-                  <SelectItem key={f.facultyId} value={f.facultyId}>{nameFor("attendanceLeave", { facultyId: f.facultyId }, f.name)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <PersonSearchSelect className="w-64" value={selectedFacultyId} onValueChange={setSelectedFacultyId} disabled={isLoadingFaculty}
+              placeholder={isLoadingFaculty ? "Loading faculty…" : "Select Faculty"}
+              options={faculty.map((f) => ({ value: f.facultyId, label: nameFor("attendanceLeave", { facultyId: f.facultyId }, f.name), hint: f.outside ? (f.department || "Teaching your classes") : undefined }))} />
           </div>
         )}
       </div>

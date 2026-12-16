@@ -1,12 +1,12 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { isoDateKey } from "@/lib/leave/dayCounter";
 import { toDate as toJsDate } from "@/lib/utils";
@@ -150,17 +150,9 @@ export default function ReviseAdjustmentPage() {
                       </p>
                     )}
                   </div>
-                  <Select value={pickByAssignee[a.assigneeUid] ?? ""} onValueChange={(v) => setPickByAssignee((prev) => ({ ...prev, [a.assigneeUid]: v }))}>
-                    <SelectTrigger><SelectValue placeholder={options.length === 0 ? "None available" : "Select a replacement"} /></SelectTrigger>
-                    <SelectContent>
-                      {options.map((c) => <SelectItem key={c.facultyId} value={c.facultyId}>
-                          {c.facultyName}
-                          {c.facultyDepartment && (
-                            <span className="text-muted-foreground"> · {c.facultyDepartment}</span>
-                          )}
-                        </SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                  <PersonSearchSelect value={pickByAssignee[a.assigneeUid] ?? ""} placeholder={options.length === 0 ? "None available" : "Select a replacement"}
+                    options={options.map((c) => ({ value: c.facultyId, label: c.facultyName, hint: c.facultyDepartment || undefined }))}
+                    onValueChange={(v) => setPickByAssignee((prev) => ({ ...prev, [a.assigneeUid]: v }))} />
                   <div className="flex justify-end">
                     <Button size="sm" loading={busyUid === a.assigneeUid} onClick={() => void submit(a)}>Send Request</Button>
                   </div>

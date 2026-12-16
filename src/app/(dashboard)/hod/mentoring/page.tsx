@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import type { MenteeSummary, MentorOption } from "@/types/mentoring";
@@ -260,15 +261,8 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
             </div>
             <div className="w-full max-w-xs">
               <p className="text-xs text-muted-foreground mb-1">Mentor</p>
-              <Select value={mentorUid} disabled={!sectionId} onValueChange={setMentorUid}>
-                <SelectTrigger><SelectValue placeholder={sectionId ? "Select" : "Select the section first"} /></SelectTrigger>
-                <SelectContent>
-                  {teachingMentors.length > 0 && <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Teaching this class</div>}
-                  {teachingMentors.map((m) => <SelectItem key={m.uid} value={m.uid}>{mentorLabel(m)}</SelectItem>)}
-                  {otherMentors.length > 0 && <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Other faculty of the department</div>}
-                  {otherMentors.map((m) => <SelectItem key={m.uid} value={m.uid}>{mentorLabel(m)}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <PersonSearchSelect value={mentorUid} disabled={!sectionId} placeholder={sectionId ? "Select" : "Select the section first"}
+                options={[...teachingMentors, ...otherMentors].map((m) => ({ value: m.uid, label: mentorLabel(m), hint: teachingMentors.includes(m) ? "Teaching this class" : undefined }))} onValueChange={setMentorUid} />
             </div>
           </div>
         </CardContent>
@@ -455,13 +449,8 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
             </div>
             <div className="w-56">
               <p className="text-xs text-muted-foreground mb-1">Mentor</p>
-              <Select value={mentorUid} onValueChange={setMentorUid}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Any mentor</SelectItem>
-                  {mentors.map((m) => <SelectItem key={m.uid} value={m.uid}>{`${nameFor("mentoring", { uid: m.uid }, m.name)}${m.isSelf ? " (You)" : ""}${m.otherDepartment && m.department ? ` (${m.department})` : ""} · ${m.menteeCount}`}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <PersonSearchSelect value={mentorUid} onValueChange={setMentorUid} leading={[{ value: "all", label: "Any mentor" }]}
+                options={mentors.map((m) => ({ value: m.uid, label: `${nameFor("mentoring", { uid: m.uid }, m.name)}${m.isSelf ? " (You)" : ""}${m.otherDepartment && m.department ? ` (${m.department})` : ""} · ${m.menteeCount}` }))} />
             </div>
             <LoadButton dirty={false} loading={loading} onClick={() => { setFetched(null); setRefreshKey((k) => k + 1); }} />
           </div>

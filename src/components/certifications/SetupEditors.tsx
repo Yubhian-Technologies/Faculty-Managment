@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { APPROVER_ROLES, recipientLabel } from "@/lib/certifications/typeConfig";
 import type { CertificateAttachmentDef, CertificateFieldDef, FlowStepDef, RecipientResolver, UserRole } from "@/types";
@@ -36,10 +37,9 @@ export function RecipientPicker({ value, onChange, staff, idPrefix }: { value: R
         </Select>
       )}
       {value.kind === "USER" && (
-        <Select value={value.uid || undefined} onValueChange={(uid) => onChange({ kind: "USER", uid, name: staff.find((s) => s.uid === uid)?.name ?? "" })}>
-          <SelectTrigger className="w-64"><SelectValue placeholder={value.name || "Pick a person"} /></SelectTrigger>
-          <SelectContent>{staff.map((s) => <SelectItem key={s.uid} value={s.uid}>{s.name} ({s.role.replace(/_/g, " ").toLowerCase()})</SelectItem>)}</SelectContent>
-        </Select>
+        <PersonSearchSelect className="w-64" value={value.uid || ""} placeholder={value.name || "Pick a person"} selectedLabel={value.name}
+          options={staff.map((s) => ({ value: s.uid, label: `${s.name} (${s.role.replace(/_/g, " ").toLowerCase()})` }))}
+          onValueChange={(uid) => onChange({ kind: "USER", uid, name: staff.find((s) => s.uid === uid)?.name ?? "" })} />
       )}
     </div>
   );
