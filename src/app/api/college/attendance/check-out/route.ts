@@ -14,7 +14,7 @@ import { checkOutClasses } from "@/lib/attendance/checkInRuleServer";
 import { CLASSES_NOT_MARKED_MESSAGE } from "@/lib/attendance/checkInRule";
 import type { College } from "@/types";
 
-const ROLES = ["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
+const ROLES = ["PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
 
 // GET: where today's check-out stands - before the college's End Time (Attendance Timings) it is early (a reason is
 // needed), and a faculty member's classes still left must each be adjusted or covered by a permission first
