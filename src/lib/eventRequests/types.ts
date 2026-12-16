@@ -1,18 +1,27 @@
 import type { ApprovalRequest } from "@/lib/approvals";
 import type { PeriodSubstitution } from "@/types/leave";
+import type { TrainingEntry } from "@/types";
 
 // Event Requests: a faculty member asks for permission to attend an event outside the college (External) or to run one
 // inside it, such as a hackathon (Internal). One request on the shared approvals engine (src/lib/approvals), approved
 // in order by the department's HOD, the Principal and Accounts. Once approved, the faculty adds a work adjustment plan before the event and a participation
 // report after it; both live on the same request so its history stays in one place.
 
+/** Inbox key of an approved request whose closure waits for Accounts to verify it. */
+export const CLOSURE_PENDING_KEY = "CLOSURE|*";
+
 export const EVENT_REQUEST_KIND = "FACULTY_EXTERNAL_EVENT";
 
 // COLLEGE_OFFICE was the last stage before Accounts took over. A request raised then still has it in its saved route, so it
 // is treated as Accounts everywhere (who decides it, who is told, which inbox it is in).
-export type EventRequestStage = "HOD" | "PRINCIPAL" | "ACCOUNTS" | "COLLEGE_OFFICE";
+export type EventRequestStage = "HOD" | "PRINCIPAL" | "MANAGEMENT" | "ACCOUNTS" | "COLLEGE_OFFICE";
 
 export type EventType = "INTERNAL" | "EXTERNAL";
+
+/** External events only: held in India or abroad. Older requests have none. */
+export type EventScope = "NATIONAL" | "INTERNATIONAL";
+
+export const EVENT_SCOPE_LABELS: Record<EventScope, string> = { NATIONAL: "National", INTERNATIONAL: "International" };
 
 export const EVENT_TYPE_LABELS: Record<EventType, string> = { INTERNAL: "Internal", EXTERNAL: "External" };
 
@@ -20,7 +29,7 @@ export const EVENT_TYPE_LABELS: Record<EventType, string> = { INTERNAL: "Interna
 export const EVENT_REQUEST_CHAIN: EventRequestStage[] = ["HOD", "PRINCIPAL", "ACCOUNTS"];
 
 export const EVENT_REQUEST_STAGE_LABELS: Record<EventRequestStage, string> = {
-  HOD: "HOD", PRINCIPAL: "Principal", ACCOUNTS: "Accounts", COLLEGE_OFFICE: "Accounts",
+  HOD: "HOD", PRINCIPAL: "Principal", MANAGEMENT: "Management", ACCOUNTS: "Accounts", COLLEGE_OFFICE: "Accounts",
 };
 
 export const MAX_PHOTOS = 12;
@@ -42,6 +51,45 @@ export interface EventRequestReport {
   photos: string[];
 }
 
+/** Older requests only: an industry expert invited to an internal event (now the profile entry's resource persons). */
+export interface EventGuest { name: string; designation?: string; organization?: string }
+
+/**
+ * The request IS the profile's Professional Development & Certifications entry (FDP / Workshop / NPTEL-MOOC / Certification):
+ * the fields below are that entry's own. Title, dates, place, National / International and the brochure are kept in the
+ * request's own fields (title, startDate, endDate, venue, eventScope, brochureUrl); the role is Conducted for an Internal
+ * event and Participated for an External one. See profileEntry.ts, which writes the entry to the profile once approved.
+ */
+export type EventTraining = Pick<TrainingEntry, "type"> & Partial<Pick<TrainingEntry,
+  "pleaseSpecifyType" | "participatedOrConducted" | "certificationType" | "numberOfWeeks" | "modeOfTheProgram" | "beneficiaries" | "totalCount" | "beneficiaryDepartments"
+  | "internalCount" | "externalCount" | "coConductingFaculty" | "remark" | "otherDetails"
+  | "numberOfResourcePersons" | "resourcePersonsDetails">>;
+
+/**
+ * The closing of the event, done by the faculty member who raised the request once the event is over. External: travel and
+ * daily allowance. Internal: the bill particulars. Both: the certificate and the outcomes. Submitting it is what adds the
+ * event to the faculty profile (with this certificate).
+ */
+export interface EventRequestClosure {
+  /** Accounts verifies every closure: PENDING until then; RETURNED = the faculty member corrects and sends it again. */
+  status: "PENDING" | "VERIFIED" | "RETURNED";
+  verifiedByName?: string;
+  verifiedAt?: string; // ISO
+  returnedByName?: string;
+  returnReason?: string;
+  submittedAt: string; // ISO
+  certificateUrl: string;
+  outcomes: string;
+  travelAllowance?: number; // External
+  dailyAllowance?: number; // External
+  bills?: { particulars: string; amount: number; proofUrl?: string }[]; // Internal
+}
+
+/** One line of an internal event's budget. The total of all lines is the event's budget; it is never copied to the faculty profile. */
+export interface BudgetItem { particulars: string; amount: number }
+
+export const budgetTotal = (items: readonly BudgetItem[] | undefined) => (items ?? []).reduce((n, b) => n + b.amount, 0);
+
 export interface EventRequestPayload {
   /** Older requests (all External) have none. */
   eventType?: EventType;
@@ -49,21 +97,39 @@ export interface EventRequestPayload {
   startDate: string; // YYYY-MM-DD (IST)
   endDate: string;
   venue: string;
-  description: string;
+  /** Older requests only. */
+  description?: string;
   brochureUrl?: string;
   /** External only. */
+  eventScope?: EventScope;
   registrationFee?: number;
   purpose?: string;
-  expectedOutcomes: string;
+  /** Older requests only. */
+  expectedOutcomes?: string;
   /** Internal only. */
   targetAudience?: string;
   accommodation?: boolean;
+  /** Internal: people from the college taking part (always asked; when accommodation is needed, those who need a place to stay). */
+  accommodationInside?: number;
+  /** Internal, only when accommodation is needed: people from outside the college who need a place to stay. */
+  accommodationOutside?: number;
   /** Internal only: what the event will cost, in rupees. */
   budget?: number;
+  /** How many times the requester changed the request after it was fully approved (each one went through all three approvals again). */
+  reRequests?: number;
+  /** Internal only: the budget, item by item. Shown through the whole request; not part of the profile entry. */
+  budgetItems?: BudgetItem[];
+  /** The profile entry this event adds to the faculty profile once fully approved. Older requests have none. */
+  training?: EventTraining;
+  /** Internal only, optional: industry experts / guests invited. */
+  guests?: EventGuest[];
+  /** Internal only: the faculty member confirmed no industry experts are invited (smaller events). */
+  noGuests?: boolean;
   facultyName: string;
   department: string;
   plan?: EventRequestPlan;
   report?: EventRequestReport;
+  closure?: EventRequestClosure;
 }
 
 export type EventRequest = ApprovalRequest<EventRequestPayload>;
