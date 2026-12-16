@@ -26,7 +26,7 @@ import {
 // POST { from, to, weekdays, checkInBy?, checkOutFrom?, reason, dryRun? }
 //   -> dryRun: { classesAfter: { [uid]: [...] } } (nothing written) | { permission, created: 1 }
 
-const SELF_ROLES = ["PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
+const SELF_ROLES = ["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
 
 function fail(err: unknown, tag: string) {
   const bad = badBodyResponse(err);

@@ -17,7 +17,7 @@ import { noticeRegistration } from "@/lib/attendance/registrationNotice";
 // resulting match distance/boolean is ever sent back to the server).
 export async function GET() {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES);
+    const session = await requireCollegeMember("PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES);
     const db = getAdminDb();
     const ref = await resolveOwnDocRef(db, session.collegeId, session.uid);
     const snap = await ref.get();
@@ -47,7 +47,7 @@ export async function GET() {
 // Principal resets it first (face-registration/reset).
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES);
+    const session = await requireCollegeMember("PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES);
     // `embeddings`: a few samples from consecutive frames (MarkAttendanceDialog); `embedding`: one (older pages).
     const body = (await readJsonBody(request)) as { embedding?: unknown; embeddings?: unknown };
     const samples = (Array.isArray(body.embeddings) ? body.embeddings : body.embedding !== undefined ? [body.embedding] : [])

@@ -9,7 +9,6 @@ import type { UserRole } from "@/types";
 const EXPECTED: Record<string, string[]> = {
   "VICE_PRINCIPAL": [
     "/vice-principal",
-    "/vice-principal/sports-approvals",
     "/principal/courses",
     "/principal/students",
     "/principal/hostel-students",
@@ -97,7 +96,6 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/semester-changeover",
     "/principal/role-assignments",
     "/principal/incident-record",
-    "/principal/special-faculty",
     "/principal/settings"
   ],
   "HOD": [
@@ -171,7 +169,6 @@ const EXPECTED: Record<string, string[]> = {
     "/panel/topics-covered",
     "/panel/counselling",
     "/panel/section",
-    "/panel/sports-approvals",
     "/panel/fees",
     "/panel/students",
     "/panel/students/batches",
