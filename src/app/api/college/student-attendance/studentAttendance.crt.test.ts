@@ -47,6 +47,7 @@ const C = "colleges/c1";
 const CRT_ID = "crt_sec1_i1";
 const SID = `${CRT_ID}_2026-12-14_3`;
 const HOST_SID = "a1_2026-12-14_3";
+const OWN_SID = "crtown_sec1_2026-12-14_3";
 const req = (body: unknown, method = "POST") => new Request("http://localhost/x", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const open = (assignmentId = CRT_ID) => POST(req({ assignmentId, date: "2026-12-14", periodNumber: 3 }));
 const submit = () => PATCH(req({ entries: [{ studentId: "s1", status: "PRESENT" }, { studentId: "s2", status: "ABSENT" }], submit: true }, "PATCH"), { params: Promise.resolve({ id: SID }) });
@@ -55,7 +56,7 @@ const hostDoc = () => h.db.get(`${C}/studentAttendance/${HOST_SID}`) as Record<s
 
 function seed(extra: Record<string, unknown> = {}, counts = true) {
   h.db = new FakeFirestore({
-    [`${C}/teachingAssignments/${CRT_ID}`]: { facultyId: "st1", facultyName: "Lab Asst", markerUid: "u9", markerType: "STAFF", crt: true, hostAssignmentId: "a1", countsForSubject: counts, sectionId: "sec1", subjectId: "__crt__", subjectName: "CRT", subjectCode: "CRT", subjectType: "NON_TEACHING", timetableSemester: 1 },
+    [`${C}/teachingAssignments/${CRT_ID}`]: { facultyId: "st1", facultyName: "Lab Asst", markerUid: "u9", markerType: "STAFF", crt: true, hostAssignmentId: "a1", countsForSubject: counts, sectionId: "sec1", subjectId: "crt-overlay", subjectName: "CRT", subjectCode: "CRT", subjectType: "NON_TEACHING", timetableSemester: 1 },
     [`${C}/teachingAssignments/a1`]: { facultyId: "f1", facultyName: "Dr Rao", sectionId: "sec1", subjectId: "maths", subjectName: "Maths", subjectCode: "M1", subjectType: "THEORY", timetableSemester: 1 },
     [`${C}/teachingAssignments/a2`]: { facultyId: "f1", facultyName: "Dr Rao", sectionId: "sec1", subjectId: "maths", subjectName: "Maths", subjectCode: "M1", timetableSemester: 1 },
     [`${C}/facultyMembers/f1`]: { userUid: "uRao", legalName: "Dr Rao" },
@@ -78,6 +79,33 @@ describe("CRT attendance", () => {
     expect(res.status).toBe(201);
     expect(crtDoc()).toMatchObject({ crt: true, classNotes: "CRT", totalStudents: 2, facultyId: "u9" });
     expect(h.db.get(`${C}/studentAttendance/${SID}`)).toBeUndefined();
+  });
+
+  it("in an empty period (no subject) there is no topic to enter - submits as CRT and counts for the students under the subject CRT", async () => {
+    seed({ [`${C}/teachingAssignments/${CRT_ID}`]: { facultyId: "st1", facultyName: "Lab Asst", markerUid: "u9", markerType: "STAFF", crt: true, countsForSubject: true, sectionId: "sec1", subjectId: "crt-overlay", subjectName: "CRT", subjectCode: "CRT", subjectType: "NON_TEACHING", timetableSemester: 1 } });
+    expect((await open()).status).toBe(201);
+    expect(crtDoc()).toMatchObject({ crt: true, classNotes: "CRT" });
+    const entries = [{ studentId: "s1", status: "PRESENT" }, { studentId: "s2", status: "ABSENT" }];
+    const res = await PATCH(req({ entries, submit: true }, "PATCH"), { params: Promise.resolve({ id: SID }) });
+    expect(res.status).toBe(200);
+    expect(crtDoc()).toMatchObject({ status: "SUBMITTED", classNotes: "CRT" });
+    // No subject under it: CRT is a subject of its own for the students - one counted session, held and attended once.
+    expect(h.db.get(`${C}/studentAttendance/${OWN_SID}`)).toMatchObject({ status: "SUBMITTED", subjectId: "crt-overlay", subjectName: "CRT", crtOwn: true, presentCount: 1, totalStudents: 2, facultyId: "u9" });
+    expect(h.tally).toHaveLength(1);
+    expect(h.tally[0]).toMatchObject({ subjectId: "crt-overlay" });
+  });
+
+  it("several faculty on one empty period: the first to submit counts once, a colleague is told it is already marked", async () => {
+    const own = (id: string, uid: string) => ({ facultyId: id, facultyName: id, markerUid: uid, markerType: "STAFF", crt: true, countsForSubject: false, sectionId: "sec1", subjectId: "crt-overlay", subjectName: "CRT", subjectCode: "CRT", subjectType: "NON_TEACHING", timetableSemester: 1 });
+    seed({ [`${C}/teachingAssignments/${CRT_ID}`]: own("st1", "u9"), [`${C}/teachingAssignments/crt_sec1_i2`]: own("st1", "u8") });
+    expect((await open()).status).toBe(201);
+    expect((await submit()).status).toBe(200);
+    expect(h.tally).toHaveLength(1);
+    h.uid = "u8";
+    const refused = await open("crt_sec1_i2");
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { code: string }).code).toBe("ALREADY_MARKED");
+    expect(h.tally).toHaveLength(1);
   });
 
   it("refuses a supporting-staff login on any ordinary subject", async () => {

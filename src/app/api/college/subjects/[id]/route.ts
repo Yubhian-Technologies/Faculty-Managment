@@ -5,6 +5,7 @@ import { readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { CURRICULUM_ROLES, subjectErrorResponse } from "@/lib/subjects/http";
 import { SubjectMasterService } from "@/lib/subjects/services/SubjectMasterService";
+import { expireCatalogSubjects } from "@/lib/timetable/catalogSubjects";
 
 // Edits one master subject. Code and Name are locked once the subject is assigned to any semester
 // (a renamed subject gets a new code, which makes it a new subject); every other field can change,
@@ -22,7 +23,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       id,
       patch,
       actor: { uid: session.uid, name: session.email },
-    });
+    }).finally(() => expireCatalogSubjects(session.collegeId));
     return NextResponse.json({ success: true, cascaded });
   } catch (err) {
     return subjectErrorResponse(err, "[subjects/[id] PATCH]");
@@ -34,7 +35,8 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   try {
     const session = await requireCollegeMember(...CURRICULUM_ROLES);
     const { id } = await params;
-    await new SubjectMasterService().remove({ collegeId: session.collegeId, id, actor: { uid: session.uid, name: session.email } });
+    await new SubjectMasterService().remove({ collegeId: session.collegeId, id, actor: { uid: session.uid, name: session.email } })
+      .finally(() => expireCatalogSubjects(session.collegeId));
     return NextResponse.json({ success: true });
   } catch (err) {
     return subjectErrorResponse(err, "[subjects/[id] DELETE]");

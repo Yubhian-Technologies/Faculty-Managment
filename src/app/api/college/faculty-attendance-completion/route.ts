@@ -10,6 +10,8 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { getHodDepartmentScope, canHodEditDepartment, canHodManageFacultyDepartment, editableDepartmentNames, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { resolveMergedCourseIds } from "@/lib/departments/courseGrouping";
+import { matchingClasses } from "@/lib/studentAttendance/classFilter";
+import { classRows, type OwnerCourse, type OwnerDepartment, type OwnerSection } from "@/lib/studentAttendance/classOwners";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { isFacultyAvailable } from "@/types";
 import { whereIn } from "@/lib/firestore/inQuery";
@@ -66,6 +68,23 @@ function formatISTTime(ts: Timestamp | null | undefined): string | null {
 }
 
 type Periods = Awaited<ReturnType<typeof getFacultyPeriodsForDate>>;
+
+/** Every section with the departments that run it; an HOD gets only the classes of their own departments. */
+async function loadClassRows(collegeRef: FirebaseFirestore.DocumentReference, hodScope: Awaited<ReturnType<typeof getHodDepartmentScope>> | null) {
+  const [secSnap, deptSnap, courseSnap] = await Promise.all([
+    collegeRef.collection("sections").get(),
+    collegeRef.collection("departments").get(),
+    collegeRef.collection("courses").get(),
+  ]);
+  const rows = classRows(
+    secSnap.docs.map((d) => ({ ...(d.data() as Omit<OwnerSection, "id">), id: d.id })),
+    deptSnap.docs.map((d) => ({ ...(d.data() as Omit<OwnerDepartment, "id">), id: d.id })),
+    courseSnap.docs.map((d) => ({ ...(d.data() as Omit<OwnerCourse, "id">), id: d.id })),
+  );
+  if (!hodScope) return rows;
+  const mine = new Set([...hodScope.ownDepartmentNames, ...hodScope.childDepartmentNames]);
+  return rows.filter((r) => r.departments?.some((d) => mine.has(d)));
+}
 
 function blockEndTimesFor(slots: Periods): string[] {
   return blockEffectiveEndTimes(
@@ -154,6 +173,13 @@ export async function GET(request: Request) {
     const yearParam = searchParams.get("year")?.trim() || "";
     const monthParam = searchParams.get("month")?.trim() || "";
     const hasRange = !!(fromParam || toParam || allTime || (yearParam && monthParam));
+
+    // The choices of the Pending Attendance filters (Department / Course / Year / Section).
+    if (searchParams.get("classes") === "true") {
+      const db = getAdminDb();
+      const hodScope = session.role === "HOD" ? await getHodDepartmentScope(db, session.collegeId, session.uid) : null;
+      return NextResponse.json({ classes: await loadClassRows(db.collection("colleges").doc(session.collegeId), hodScope) });
+    }
 
     if (!DATE_RE.test(date) && !hasRange) {
       return NextResponse.json({ error: "A valid date (YYYY-MM-DD) or range (from/to or allTime or year+month) is required" }, { status: 400 });
@@ -285,13 +311,28 @@ export async function GET(request: Request) {
       const hodScope = session.role === "HOD" ? await getHodDepartmentScope(db, session.collegeId, session.uid) : null;
       const hodDepartments = hodScope ? new Set(facultyManageableDepartmentNames(hodScope)) : null;
       const hodSees = hodScope ? await hodYearViewer(db, session.collegeId, hodScope) : undefined;
-      // A department + course narrows "everyone" to the faculty teaching that course.
-      let teachingCourse: Set<string> | null = null;
-      if (department && courseId) {
-        if (hodScope && !canHodEditDepartment(hodScope, department)) {
+      // Department / Course / Year / Section narrow the report to those CLASSES: the faculty teaching them, and only
+      // their periods there. Nothing chosen ("All" everywhere) reports every period, as before.
+      const filter = {
+        department: department || undefined,
+        course: searchParams.get("course")?.trim() || undefined,
+        year: Number(searchParams.get("studyYear")) || undefined,
+        sectionId: searchParams.get("sectionId") || undefined,
+      };
+      let classes: { sectionIds: Set<string>; assignmentIds: Set<string>; facultyIds: Set<string> } | null = null;
+      if (Object.values(filter).some(Boolean)) {
+        if (hodScope && department && !canHodEditDepartment(hodScope, department)) {
           return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 403 });
         }
-        teachingCourse = new Set(await facultyIdsTeachingCourse(collegeRef, department, courseId, hodSees));
+        const sectionIds = new Set(matchingClasses(await loadClassRows(collegeRef, hodScope), filter).map((r) => r.id));
+        const taDocs = sectionIds.size
+          ? (await whereIn(collegeRef.collection("teachingAssignments"), "sectionId", [...sectionIds]).get()).docs
+          : [];
+        classes = {
+          sectionIds,
+          assignmentIds: new Set(taDocs.map((d) => d.id)),
+          facultyIds: new Set(taDocs.map((d) => (d.data() as TeachingAssignment).facultyId).filter(Boolean)),
+        };
       }
       // An HOD's report covers the same people as the HOD dashboard: their departments' faculty, plus anyone from
       // another department who teaches one of their sections (e.g. Basic Science faculty taking 1st-year ECE) -
@@ -304,7 +345,7 @@ export async function GET(request: Request) {
           for (const d of taSnap.docs) {
             const ta = d.data() as TeachingAssignment;
             if (ta.isPast || !ta.facultyId || (hodSees && !hodSees(ta))) continue;
-            if (teachingCourse && !teachingCourse.has(ta.facultyId)) continue;
+            if (classes && !classes.facultyIds.has(ta.facultyId)) continue;
             outsideOnly.set(ta.facultyId, (outsideOnly.get(ta.facultyId) ?? new Set()).add(d.id));
           }
         }
@@ -314,7 +355,7 @@ export async function GET(request: Request) {
         .map((d) => ({ ...(d.data() as FacultyMember), id: d.id }))
         .filter((f) => isFacultyAvailable(f.status)
           && ((!hodDepartments || hodDepartments.has(f.department ?? "")) || outsideOnly.has(f.id))
-          && (!teachingCourse || teachingCourse.has(f.id)));
+          && (!classes || classes.facultyIds.has(f.id)));
       // Own-department faculty: every period they teach (as before). Others: only their periods in the HOD's sections.
       const limitTo = (f: FacultyMember & { id: string }) =>
         hodDepartments && !hodDepartments.has(f.department ?? "") ? outsideOnly.get(f.id) ?? new Set<string>() : null;
@@ -327,7 +368,8 @@ export async function GET(request: Request) {
           const only = limitTo(f);
           for (const d of dates) {
             const slots = (await getFacultyPeriodsForDate(db, session.collegeId, f.id, d, timingCache))
-              .filter((p) => !only || only.has(p.slot.assignmentId));
+              .filter((p) => !only || only.has(p.slot.assignmentId))
+              .filter((p) => !classes || classes.assignmentIds.has(p.slot.assignmentId) || (!!p.slot.sectionId && classes.sectionIds.has(p.slot.sectionId)));
             const snaps = await Promise.all(slots.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${d}_${p.slot.periodNumber}`).get()));
             const effectiveEnds = blockEndTimesFor(slots);
             slots.forEach((p, k) => {
@@ -346,7 +388,7 @@ export async function GET(request: Request) {
       rows.sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
       // Each department's people in its arranged order (Arrange Order on the HOD / Principal Staff Profiles page).
       const arrangedRows = await arrangeFacultyRows(db, session.collegeId, rows, (r) => ({ department: r.department, facultyId: r.facultyId }));
-      return NextResponse.json({ dates, rows: arrangedRows.filter((r) => r.totalPeriods > 0 || !hodDepartments || hodDepartments.has(r.department)) });
+      return NextResponse.json({ dates, rows: arrangedRows.filter((r) => r.totalPeriods > 0 || (!classes && (!hodDepartments || hodDepartments.has(r.department)))) });
     }
 
     // An HOD's Edit Attendance: one CLASS's periods that date, whoever taught them (date + sectionId) - the

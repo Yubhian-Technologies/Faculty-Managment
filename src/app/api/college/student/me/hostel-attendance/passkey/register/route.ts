@@ -8,12 +8,15 @@ import { readJsonBody } from "@/lib/http/readJsonBody";
 import { PasskeyError, registrationOptions, verifyRegistration } from "@/lib/attendance/passkeys";
 import { deviceKindOf } from "@/lib/attendance/passkeyDevice";
 import { findOwnStudent } from "@/lib/students/ownContext";
-import { hostelError } from "@/lib/hostel/http";
+import { hostelError, HOSTEL_OFF_MESSAGE } from "@/lib/hostel/http";
+import { HostelRefused } from "@/lib/hostel/rules";
+import { hostelEnabledForCollege } from "@/lib/hostel/enabled";
 
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("STUDENT");
     const db = getAdminDb();
+    if (!(await hostelEnabledForCollege(db, session.collegeId))) throw new HostelRefused("HOSTEL_OFF", HOSTEL_OFF_MESSAGE, 403);
     const own = await findOwnStudent(db, session.collegeId, session.uid);
     const labelName = own.ok ? (own.student.rollNumber || own.student.name || session.email) : session.email;
 

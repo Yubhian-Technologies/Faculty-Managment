@@ -9,6 +9,7 @@ import { downloadCSV, parseCSVWithRowNumbers, parseExcelWorkbook, readFileAsText
 import { dmy } from "@/lib/utils";
 import { ROMAN, semestersOfYear, templateRows, type CalendarSemester } from "@/lib/college/academicCalendar";
 import { IMPORT_HEADERS, parseCalendarWorkbook, type CalendarImport as Parsed, type ImportedSemester } from "@/lib/college/academicCalendarImport";
+import { semLabel } from "@/lib/academic/format";
 
 // Academic Calendar > Import: fills the calendar's rows from a sheet (Semester | Description | From | To) instead of
 // typing each line. The rows replace those of the semesters in the file on screen only - nothing is saved until the
@@ -80,7 +81,7 @@ export function CalendarImport({ year, programme, academicYear, current, onApply
               <p>These rows replace the ones now on screen. The Semester Dates choices are suggested again from them.</p>
               {parsed.semesters.map((s) => (
                 <div key={s.semester} className="rounded-md border p-2">
-                  <p className="font-medium">Semester {s.semester}: {s.rows.length} row{s.rows.length === 1 ? "" : "s"} (now {heldNow(s.semester)})</p>
+                  <p className="font-medium">Semester {semLabel(s.semester, year)}: {s.rows.length} row{s.rows.length === 1 ? "" : "s"} (now {heldNow(s.semester)})</p>
                   <ul className="mt-1 max-h-32 space-y-0.5 overflow-auto text-xs text-muted-foreground">
                     {s.rows.map((r, i) => <li key={i}>{r.description}{r.from ? ` - ${dmy(r.from)}${r.to ? ` to ${dmy(r.to)}` : ""}` : ""}</li>)}
                   </ul>

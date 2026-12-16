@@ -59,6 +59,7 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "ON_LEAVE", label: "On Leave" },
   { value: "RESIGNED", label: "Resigned" },
   { value: "RETIRED", label: "Retired" },
+  { value: "INACTIVE", label: "Inactive" },
 ];
 
 
@@ -590,7 +591,7 @@ function PrincipalFacultyContent() {
     <div className="space-y-6">
       <PageHeader
         title="Staff Profiles"
-        description="Staff records of the college."
+        description="Teaching Staff records."
         actions={
           <div className="flex items-center gap-2">
             {selectedIds.size > 0 && (

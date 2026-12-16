@@ -5,6 +5,7 @@ import { EMAIL_REGEX } from "@/lib/validations";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { notify } from "@/lib/notify";
 import { forgetHeldRoles } from "@/lib/auth/liveRoles";
+import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 
 // Changing a faculty member's COLLEGE EMAIL (their login username). Done by the College Office only, keyed on the
 // Employee ID (which never changes). The email lives in five places - Firebase Auth (the actual login), the faculty
@@ -171,6 +172,8 @@ export async function changeFacultyCollegeEmail(db: Firestore, auth: Auth, input
       batch.set(db.collection("systemUsers").doc(uid), { email: newEmail }, { merge: true });
     }
     await batch.commit();
+    // The college email is what a login without a uid link is matched to its display name by: the cached list is out of date.
+    expireDisplayNames(collegeId);
   } catch (e) {
     if (authChanged && uid) await auth.updateUser(uid, { email: authEmail }).catch((revertErr) => console.error("[changeCollegeEmail] could not restore the login email", uid, revertErr));
     await ref.update({ emailChangePending: FieldValue.delete() }).catch(() => undefined);

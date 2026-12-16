@@ -1,3 +1,4 @@
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import type { Section, SectionLabBatchSetting, TeachingAssignment, TimetableSlot } from "@/types";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
@@ -31,7 +32,7 @@ export async function labsOfSection(collegeId: string, sectionId: string): Promi
   const candidates = snap.docs.map((d) => d.data() as TeachingAssignment).filter((a) => !a.isPast && a.subjectId);
   const ended = await Promise.all(candidates.map(async (a) => (await semesterStatus(a)) === "ENDED"));
   const current = candidates.filter((_, i) => !ended[i]);
-  const subjectIds = Array.from(new Set(current.map((a) => a.subjectId)));
+  const subjectIds = usableDocIds(new Set(current.map((a) => a.subjectId)));
   if (subjectIds.length === 0) return [];
   const subjectSnaps = await db.getAll(...subjectIds.map((id) => collegeRef.collection("subjects").doc(id)));
   return subjectSnaps

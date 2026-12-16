@@ -11,6 +11,8 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
+import { useFormDraft } from "@/hooks/useFormDraft";
+import { DraftNotice } from "@/components/research/DraftNotice";
 import { useAuthStore } from "@/store/authStore";
 import { PublicationDetailsForm, emptyPublicationDetails, publicationMissingFields } from "@/components/research/PublicationDetailsForm";
 import { externalHref } from "@/lib/publications/externalHref";
@@ -190,13 +192,15 @@ function PublicationFormFields({
   const ownCollegeId = useAuthStore((s) => s.user?.collegeId ?? "");
   const [details, setDetails] = useState<PublicationDetails>(() => initialDetails(editingPub));
   const [saving, setSaving] = useState(false);
+  const [duplicate, setDuplicate] = useState<string | null>(null);
   const editingId = editingPub?.id ?? null;
+  const draft = useFormDraft("publications", editingId, details, setDetails);
 
   const missing = publicationMissingFields(details);
   const isValid = missing.length === 0;
 
   async function handleSubmit() {
-    if (!isValid) return;
+    if (!isValid || duplicate) return;
     setSaving(true);
     try {
       const body = { details };
@@ -218,6 +222,7 @@ function PublicationFormFields({
       for (const warning of json.warnings ?? []) {
         toast({ title: "Possible duplicate", description: warning });
       }
+      draft.clear();
       onSaved();
     } catch {
       toast({ variant: "destructive", title: "Network error. Try again." });
@@ -236,8 +241,9 @@ function PublicationFormFields({
             : "This is submitted to R&D for verification before it shows as an official record."}
         </DialogDescription>
       </DialogHeader>
+      <DraftNotice draft={draft} />
       <div className="flex-1 min-h-0 overflow-y-auto pr-1">
-        <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} />
+        <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} publicationId={editingId ?? undefined} onDuplicateChange={setDuplicate} />
       </div>
       <DialogFooter className="sm:items-center">
         {!isValid && (
@@ -245,8 +251,9 @@ function PublicationFormFields({
             Required: {missing.slice(0, 6).join(", ")}{missing.length > 6 ? ` and ${missing.length - 6} more` : ""}
           </p>
         )}
+        <Button variant="outline" onClick={draft.save} disabled={saving}>Save Draft</Button>
         <Button variant="outline" onClick={onCancel} disabled={saving}>Cancel</Button>
-        <Button onClick={() => void handleSubmit()} loading={saving} disabled={!isValid}>
+        <Button onClick={() => void handleSubmit()} loading={saving} disabled={!isValid || !!duplicate}>
           {editingId ? "Resubmit" : "Submit"}
         </Button>
       </DialogFooter>

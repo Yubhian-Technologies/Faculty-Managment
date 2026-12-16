@@ -7,16 +7,17 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import { api } from "@/lib/theatre/client";
+import { formatDate } from "@/lib/utils";
 import type { BlockSummary } from "@/lib/hostel/server";
 import type {
   HostelAsset, HostelAssetRequest, HostelAssetRequestStatus, HostelAssetRequestType, HostelRoom,
 } from "@/types/hostel";
 import type { HostelMode } from "./HostelConsole";
 
-const sel = "h-9 rounded-md border bg-background px-2 text-sm";
 const fail = (e: unknown) => toast({ title: e instanceof Error ? e.message : "Unable to complete the request.", variant: "destructive" });
 
 const COMMON_ASSETS = ["Mat", "Fan", "Cot", "Bed", "Chair", "Table", "Cupboard", "Light"];
@@ -35,24 +36,26 @@ const REQ_STATUS_VARIANT: Record<HostelAssetRequestStatus, "default" | "secondar
 };
 
 function fmtDate(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
+  return formatDate(new Date(ms));
 }
 
 export function AssetManagementTab({ mode, blocks }: { mode: HostelMode; blocks: BlockSummary[] }) {
   const qc = useQueryClient();
   const isWarden = mode === "warden";
   const isUpper = mode === "dcw" || mode === "admin";
-  const [blockFilter, setBlockFilter] = useState("");
+  const [subTab, setSubTab] = useState<"inventory" | "requests">("inventory");
+  const [blockFilter, setBlockFilter] = useState("ALL");
   const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<HostelAsset | null>(null);
   const [reqOpen, setReqOpen] = useState<{ open: boolean; asset?: HostelAsset }>({ open: false });
   const [reviewTarget, setReviewTarget] = useState<{ req: HostelAssetRequest; action: "APPROVE" | "REJECT" } | null>(null);
 
+  const blockParam = blockFilter !== "ALL" ? blockFilter : "";
   const q = useQuery({
-    queryKey: ["hostel", "assets", blockFilter],
+    queryKey: ["hostel", "assets", blockParam],
     refetchOnMount: "always",
     queryFn: () => api<{ assets: HostelAsset[]; requests: HostelAssetRequest[] }>(
-      `/api/hostel/assets${blockFilter ? `?blockId=${blockFilter}` : ""}`,
+      `/api/hostel/assets${blockParam ? `?blockId=${blockParam}` : ""}`,
     ),
   });
   const roomsQ = useQuery({
@@ -89,20 +92,41 @@ export function AssetManagementTab({ mode, blocks }: { mode: HostelMode; blocks:
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <select className={sel} value={blockFilter} onChange={(e) => setBlockFilter(e.target.value)}>
-            <option value="">All Assigned Blocks</option>
-            {blocks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-          {!isWarden && <Badge variant="outline">Inventory View Only (Maintained by Wardens)</Badge>}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant={subTab === "inventory" ? "default" : "outline"} onClick={() => setSubTab("inventory")}>
+          Block Assets Inventory
+        </Button>
+        <Button size="sm" variant={subTab === "requests" ? "default" : "outline"} onClick={() => setSubTab("requests")}>
+          Asset Requests{totals.pending > 0 ? ` (${totals.pending})` : ""}
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border bg-card p-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="asset-filter-block" className="text-xs text-muted-foreground">Hostel Block</Label>
+            <Select value={blockFilter} onValueChange={setBlockFilter}>
+              <SelectTrigger id="asset-filter-block" className="w-full sm:w-52 bg-background">
+                <SelectValue placeholder="All Assigned Blocks" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Assigned Blocks</SelectItem>
+                {blocks.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.name} ({b.gender === "BOYS" ? "Boys" : "Girls"})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {!isWarden && <Badge variant="outline" className="h-9 px-3">Inventory View Only (Maintained by Wardens)</Badge>}
         </div>
         {isWarden && (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => setReqOpen({ open: true })} disabled={!blocks.length}>
+            <Button variant="outline" onClick={() => setReqOpen({ open: true })} disabled={!blocks.length}>
               Raise Asset Request
             </Button>
-            <Button size="sm" onClick={() => setAddOpen(true)} disabled={!blocks.length}>
+            <Button onClick={() => setAddOpen(true)} disabled={!blocks.length}>
               Add Asset
             </Button>
           </div>
@@ -125,7 +149,7 @@ export function AssetManagementTab({ mode, blocks }: { mode: HostelMode; blocks:
 
       {!blocks.length && <p className="text-sm text-muted-foreground">No hostel blocks available.</p>}
 
-      {!!blocks.length && (
+      {!!blocks.length && subTab === "inventory" && (
         <div className="rounded-xl border bg-card p-4 space-y-3">
           <p className="font-semibold">Block Assets Inventory</p>
           <div className="overflow-x-auto">
@@ -177,7 +201,7 @@ export function AssetManagementTab({ mode, blocks }: { mode: HostelMode; blocks:
         </div>
       )}
 
-      {!!blocks.length && (
+      {!!blocks.length && subTab === "requests" && (
         <div className="rounded-xl border bg-card p-4 space-y-3">
           <p className="font-semibold">Asset Replacement &amp; New Asset Requests</p>
           <div className="overflow-x-auto">
@@ -253,7 +277,7 @@ export function AssetManagementTab({ mode, blocks }: { mode: HostelMode; blocks:
         <AssetFormDialog
           blocks={blocks}
           rooms={roomsQ.data?.rooms ?? []}
-          defaultBlockId={blockFilter || blocks[0]?.id || ""}
+          defaultBlockId={blockParam || blocks[0]?.id || ""}
           onClose={() => setAddOpen(false)}
           onSaved={() => { setAddOpen(false); reload(); }}
         />
@@ -274,7 +298,7 @@ export function AssetManagementTab({ mode, blocks }: { mode: HostelMode; blocks:
         <AssetRequestDialog
           blocks={blocks}
           assets={assets}
-          defaultBlockId={reqOpen.asset?.blockId ?? (blockFilter || blocks[0]?.id || "")}
+          defaultBlockId={reqOpen.asset?.blockId ?? (blockParam || blocks[0]?.id || "")}
           defaultAsset={reqOpen.asset}
           onClose={() => setReqOpen({ open: false })}
           onSaved={() => { setReqOpen({ open: false }); reload(); }}
@@ -342,19 +366,25 @@ function AssetFormDialog({
         <DialogHeader><DialogTitle>{edit ? `Update ${edit.name}` : "Add Block Asset"}</DialogTitle></DialogHeader>
         <div className="space-y-3">
           {!edit && (
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
                 <Label className="text-xs">Hostel Block *</Label>
-                <select className={`${sel} w-full`} value={blockId} onChange={(e) => { setBlockId(e.target.value); setRoomId(""); }}>
-                  {blocks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
+                <Select value={blockId} onValueChange={(v) => { setBlockId(v); setRoomId(""); }}>
+                  <SelectTrigger className="bg-background"><SelectValue placeholder="Select block" /></SelectTrigger>
+                  <SelectContent>
+                    {blocks.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <Label className="text-xs">Placement</Label>
-                <select className={`${sel} w-full`} value={roomId} onChange={(e) => setRoomId(e.target.value)}>
-                  <option value="">Entire Block</option>
-                  {blockRooms.map((r) => <option key={r.id} value={r.id}>Room {r.roomNo}</option>)}
-                </select>
+                <Select value={roomId || "__ENTIRE__"} onValueChange={(v) => setRoomId(v === "__ENTIRE__" ? "" : v)}>
+                  <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__ENTIRE__">Entire Block</SelectItem>
+                    {blockRooms.map((r) => <SelectItem key={r.id} value={r.id}>Room {r.roomNo}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           )}
@@ -449,39 +479,50 @@ function AssetRequestDialog({
       <DialogContent className="w-[calc(100vw-2rem)] rounded-2xl sm:max-w-md">
         <DialogHeader><DialogTitle>Raise Asset Request</DialogTitle></DialogHeader>
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
               <Label className="text-xs">Hostel Block *</Label>
-              <select className={`${sel} w-full`} value={blockId} onChange={(e) => { setBlockId(e.target.value); setAssetId(""); }}>
-                {blocks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
+              <Select value={blockId} onValueChange={(v) => { setBlockId(v); setAssetId(""); }}>
+                <SelectTrigger className="bg-background"><SelectValue placeholder="Select block" /></SelectTrigger>
+                <SelectContent>
+                  {blocks.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <Label className="text-xs">Request Type *</Label>
-              <select className={`${sel} w-full`} value={requestType} onChange={(e) => setRequestType(e.target.value as HostelAssetRequestType)}>
-                <option value="DAMAGED_REPLACEMENT">Damaged Replacement</option>
-                <option value="NEW_REQUIREMENT">New Asset Needed</option>
-                <option value="REPAIR">Repair</option>
-              </select>
+              <Select value={requestType} onValueChange={(v) => setRequestType(v as HostelAssetRequestType)}>
+                <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="DAMAGED_REPLACEMENT">Damaged Replacement</SelectItem>
+                  <SelectItem value="NEW_REQUIREMENT">New Asset Needed</SelectItem>
+                  <SelectItem value="REPAIR">Repair</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <Label className="text-xs">Existing Block Asset (optional)</Label>
-            <select
-              className={`${sel} w-full`}
-              value={assetId}
-              onChange={(e) => {
-                setAssetId(e.target.value);
-                const picked = blockAssets.find((a) => a.id === e.target.value);
+            <Select
+              value={assetId || "__NEW__"}
+              onValueChange={(v) => {
+                const id = v === "__NEW__" ? "" : v;
+                setAssetId(id);
+                const picked = blockAssets.find((a) => a.id === id);
                 if (picked) setAssetName(picked.name);
               }}
             >
-              <option value="">New / Other item</option>
-              {blockAssets.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}{a.roomNo ? ` (Room ${a.roomNo})` : ""} — {a.damagedCount} damaged</option>
-              ))}
-            </select>
+              <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__NEW__">New / Other item</SelectItem>
+                {blockAssets.map((a) => (
+                  <SelectItem key={a.id} value={a.id}>
+                    {a.name}{a.roomNo ? ` (Room ${a.roomNo})` : ""} — {a.damagedCount} damaged
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {!assetId && (

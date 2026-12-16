@@ -10,6 +10,7 @@ import { ownerDepartmentNamesLive } from "@/lib/subjects/ownerDepartment";
 import { subjectErrorResponse } from "@/lib/subjects/http";
 import { SubjectMasterService } from "@/lib/subjects/services/SubjectMasterService";
 import type { Subject } from "@/types";
+import { expireCatalogSubjects } from "@/lib/timetable/catalogSubjects";
 
 // Which branches prepare and approve their OWN Mid papers for one subject that has a Subject Department -
 // { subjectId: string, departmentIds: string[] } (the whole list; [] = none). In those branches the branch's own HOD
@@ -40,7 +41,7 @@ export async function PUT(request: Request) {
       subjectId: body.subjectId,
       departmentIds: body.departmentIds.map(String),
       actor: { uid: session.uid, name: session.email },
-    });
+    }).finally(() => expireCatalogSubjects(session.collegeId));
     return NextResponse.json(result);
   } catch (err) {
     return subjectErrorResponse(err, "[subjects/own-branch-papers PUT]");

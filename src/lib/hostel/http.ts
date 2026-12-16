@@ -4,6 +4,7 @@ import { requireCollegeMember, requireRole } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
 import { badBodyResponse } from "@/lib/http/readJsonBody";
+import { hostelEnabledForCollege, hostelEnabledForLocation } from "./enabled";
 import { HostelRefused } from "./rules";
 import type { HostelActor } from "./server";
 
@@ -11,6 +12,7 @@ export const HOSTEL_STAFF_ROLES = ["ADMINISTRATION", "DEPUTY_CHIEF_WARDEN", "WAR
 /** Who sets up wardens and appoints representatives for every block. */
 export const HOSTEL_HEAD_ROLES = ["ADMINISTRATION", "DEPUTY_CHIEF_WARDEN", "SUPER_ADMIN"] as const;
 
+export const HOSTEL_OFF_MESSAGE = "Hostel is not available for your college.";
 export const UNAUTHORIZED_MESSAGE = "You do not have access, or your session has expired. Sign in again to continue.";
 export const SERVER_ERROR_MESSAGE = "Unable to complete the request. Try again; if it continues, contact the administrator.";
 
@@ -23,6 +25,7 @@ export async function hostelContext(request: Request, roles: readonly string[] =
   const asked = new URL(request.url).searchParams.get("locationId");
   const locationId = session.role === "SUPER_ADMIN" ? (asked || session.locationId) : session.locationId;
   if (!locationId) throw new Error("NO_LOCATION_CONTEXT");
+  if (!(await hostelEnabledForLocation(db, locationId))) throw new HostelRefused("HOSTEL_OFF", HOSTEL_OFF_MESSAGE, 403);
   let name = "Super Admin";
   if (session.role !== "SUPER_ADMIN") {
     const me = await db.collection("locations").doc(locationId).collection("locationUsers").doc(session.uid).get();
@@ -38,6 +41,7 @@ export async function aoContext(roles: readonly string[] = ["HOSTEL"]) {
   const college = await db.collection("colleges").doc(session.collegeId).get();
   const locationId = (college.data() as { locationId?: string } | undefined)?.locationId ?? session.locationId;
   if (!locationId) throw new Error("NO_LOCATION_CONTEXT");
+  if (!(await hostelEnabledForCollege(db, session.collegeId))) throw new HostelRefused("HOSTEL_OFF", HOSTEL_OFF_MESSAGE, 403);
   return { db, locationId, collegeId: session.collegeId, session };
 }
 
@@ -50,6 +54,15 @@ export function hostelError(err: unknown, tag: string): NextResponse {
   }
   const auth = firebaseAuthErrorResponse(err);
   if (auth) return auth;
+  const code = err && typeof err === "object" && "code" in err ? (err as { code?: unknown }).code : undefined;
+  const msg = err instanceof Error ? err.message : "";
+  if (code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg)) {
+    console.error(`[${tag}]`, err);
+    return NextResponse.json(
+      { error: "Database quota exceeded for today. Try again after quota reset or use the local Firestore emulator." },
+      { status: 503 },
+    );
+  }
   console.error(`[${tag}]`, err);
   return NextResponse.json({ error: SERVER_ERROR_MESSAGE }, { status: 500 });
 }

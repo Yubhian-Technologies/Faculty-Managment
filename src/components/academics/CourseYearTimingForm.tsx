@@ -13,6 +13,7 @@ import { stripLeadingZeros, toDateInputValue, dmy } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { canSetSemesterDates } from "@/lib/college/semesterDates";
 import type { BreakConfig, CourseYearTiming } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // Dates are "YYYY-MM-DD". Class-work dates may be left blank = the semester's own start / end (lib/college/semesterDates.ts).
 type SemesterRangeForm = { semester: number; startDate: string; classWorkStart: string; classWorkEnd: string; endDate: string };
@@ -244,7 +245,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
       return cwStart < s.startDate || cwEnd < cwStart || s.endDate < cwEnd;
     });
     if (outOfOrder) {
-      toast({ variant: "destructive", title: `Semester ${outOfOrder.semester}: the dates must run Semester Start, Class-Work Start, Class-Work End, Semester End` });
+      toast({ variant: "destructive", title: `Semester ${semLabel(outOfOrder.semester, year)}: the dates must run Semester Start, Class-Work Start, Class-Work End, Semester End` });
       return;
     }
     if (sessionBounds) {
@@ -254,7 +255,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
       if (outOfBounds) {
         toast({
           variant: "destructive",
-          title: `Semester ${outOfBounds.semester} falls outside the ${sessionBounds.label ?? "current"} academic year`,
+          title: `Semester ${semLabel(outOfBounds.semester, year)} falls outside the ${sessionBounds.label ?? "current"} academic year`,
           description: `Academic year runs ${dmy(sessionBounds.startDate)} to ${dmy(sessionBounds.endDate)}.`,
         });
         return;

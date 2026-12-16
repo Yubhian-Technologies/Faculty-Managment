@@ -53,7 +53,7 @@ describe("semester promotion", () => {
     expect(j).toMatchObject({ ok: true, promoted: 1, from: 1, to: 2 });
     expect((await get(`${C}/students/a`))?.currentSemester).toBe(2);
     expect((await get(`${C}/students/det`))).not.toHaveProperty("currentSemester");
-    expect(j.skipped.map((s: { reason: string }) => s.reason).join("|")).toMatch(/Already in Semester 2/);
+    expect(j.skipped.map((s: { reason: string }) => s.reason).join("|")).toMatch(/Already in Semester 1-2/);
   });
 
   it("refuses while the semester is still running, and writes nothing", async () => {

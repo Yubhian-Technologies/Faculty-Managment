@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { withoutCrtReplaced } from "@/lib/timetable/overlay";
 import { loadCrtReplacers } from "@/lib/timetable/crtReplace";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
@@ -33,6 +34,7 @@ import { loadCrtReductions } from "@/lib/crt/server";
 import { classRunsOn } from "@/lib/college/semesterPhase";
 import { fromStored, istDay } from "@/lib/college/semesterDates";
 import { facultyElectiveSlots } from "@/lib/openElectives/slotQueries";
+import { loadFacultySlots } from "@/lib/timetable/facultySlots";
 import type { ElectiveSlotDoc } from "@/lib/openElectives/slotDisplay";
 
 export async function GET(request: Request) {
@@ -75,6 +77,7 @@ export async function GET(request: Request) {
     // Faculty view only: the declared semester timetable from the timetable in-charge with NO weekly modifications
     // (no substitutions, no adjustments, no lab-date / class-day week filtering).
     const declaredOnly = searchParams.get("declared") === "1";
+    const freshSlots = searchParams.get("fresh") === "1";
 
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
@@ -201,12 +204,9 @@ export async function GET(request: Request) {
       assignmentQuery = assignmentQuery.where("facultyId", "==", facultyId);
       electiveFacultyId = facultyId ?? "";
 
-      const slotsSnap = await collegeRef
-        .collection("timetableSlots")
-        .where("facultyId", "==", facultyId)
-        .get();
+      // The person's whole timetable, shared for 60 s by everyone who looks at it (lib/timetable/facultySlots.ts); ?fresh=1 reads it live.
       const rawOwnSlots = withoutCrtReplaced(
-        slotsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as TimetableSlot & { id: string })),
+        await loadFacultySlots(db, session.collegeId, facultyId as string, { fresh: freshSlots }),
         istDateKey(), await loadCrtReplacers(db, session.collegeId),
       );
       // A faculty's own slots can span several different courses/years, each
@@ -377,6 +377,9 @@ export async function GET(request: Request) {
     if (requestedSemester != null) {
       assignments = assignments.filter((a) => matchesCurrentSemester(a.timetableSemester, requestedSemester));
     }
+    // A CRT period that was taken off is retired (isPast) so its attendance keeps a record to point at; it is not a
+    // teaching assignment any more, so it is never listed - not under Current Assignments, not under Previous.
+    assignments = assignments.filter((a) => !((a as { crt?: boolean }).crt === true && a.isPast === true));
     assignments.sort((a, b) => {
       const ta =
         a.createdAt && typeof (a.createdAt as { toMillis?: () => number }).toMillis === "function"
@@ -409,11 +412,25 @@ export async function GET(request: Request) {
       // already treat it. A course-year with no semester dates keeps every period (classRunsOn = true). A semester
       // picked on the Teaching Load filter shows its whole timetable.
       if (weekParam && requestedSemester == null) {
+        // The week a semester's class work BEGINS is shown whole: a timetable that starts on a Wednesday is still the
+        // semester's timetable on its Monday and Tuesday. Without this the sheet lost those days (they are before
+        // Class-Work Start) while the "upcoming" sheet had them, so the two never matched. Any earlier week still shows
+        // nothing for that semester (its upcoming sheet does), and a week after Class-Work End is cut as before.
+        const weekFirst = weekDates[0];
+        const weekLast = weekDates[weekDates.length - 1];
+        const startsThisWeek = (sl: TimetableSlot): string | null => {
+          const ay = (sl as { academicYear?: string | null }).academicYear;
+          const e = fromStored(timingByCourseYear.get(`${sl.courseId} ${sl.year}`)?.semesters)
+            .find((x) => x.semester === sl.semester && (!ay || !x.academicYear || x.academicYear === ay));
+          return e && e.classWorkStart >= weekFirst && e.classWorkStart <= weekLast ? e.classWorkStart : null;
+        };
         timetableSlots = timetableSlots.filter((sl) => {
           const date = weekDates[dayIndex[sl.day] ?? -1];
           const key = `${sl.courseId} ${sl.year}`;
           if (!date || !timingByCourseYear.has(key) || sl.id.startsWith("substitute_")) return true;
-          return classRunsOn(timingByCourseYear.get(key), date, sl.semester ?? null, (sl as { academicYear?: string | null }).academicYear ?? null);
+          if (classRunsOn(timingByCourseYear.get(key), date, sl.semester ?? null, (sl as { academicYear?: string | null }).academicYear ?? null)) return true;
+          const start = startsThisWeek(sl);
+          return start != null && date < start;
         });
       }
       assignments = assignments.filter((a) => facultyActiveOnAny(labWindows, a.sectionId, a.subjectId, a.facultyId, weekDates));
@@ -430,7 +447,7 @@ export async function GET(request: Request) {
     for (const a of assignments) if (a.subjectId) subjectIds.add(a.subjectId);
     for (const s of timetableSlots) if (s.subjectId) subjectIds.add(s.subjectId);
     const subjectTypeById = new Map<string, SubjectType | undefined>();
-    const subjectIdList = Array.from(subjectIds);
+    const subjectIdList = usableDocIds(subjectIds);
     for (let i = 0; i < subjectIdList.length; i += 30) {
       const chunk = subjectIdList.slice(i, i + 30);
       const chunkSnap = await collegeRef.collection("subjects").where(FieldPath.documentId(), "in", chunk).get();
@@ -458,7 +475,7 @@ export async function GET(request: Request) {
     // are untouched, so teaching load never counts them. Only for periods of a semester still running.
     const electiveSlots: ElectiveSlotDoc[] = [];
     if (isFacultyView && electiveFacultyId) {
-      for (const s of await facultyElectiveSlots(db, session.collegeId, electiveFacultyId, null)) {
+      for (const s of await facultyElectiveSlots(db, session.collegeId, electiveFacultyId, null, { fresh: freshSlots })) {
         const m = s.memberSections?.[0];
         const running = m ? loadSemester(await loadEffectiveTiming(db, session.collegeId, m.courseId, m.year)) : null;
         if (matchesCurrentSemester(s.semester, running)) electiveSlots.push(s);

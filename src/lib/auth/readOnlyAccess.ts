@@ -1,6 +1,6 @@
-// Read-only access for RESIGNED / RETIRED faculty.
+// Read-only access for RESIGNED / RETIRED / INACTIVE faculty.
 //
-// A faculty member whose facultyMembers.status is RESIGNED or RETIRED can still
+// A faculty member whose facultyMembers.status is RESIGNED, RETIRED or INACTIVE can still
 // sign in (their account is NOT disabled, isActive/Auth/role are untouched), but
 // can only VIEW their own profile and historical data. The state is DERIVED from
 // facultyMembers.status at check time - nothing is stored on users/systemUsers -
@@ -13,7 +13,7 @@
 // Applies to EVERY college - there is no per-college switch.
 
 /** facultyMembers.status values that make a login read-only. */
-export const READ_ONLY_FACULTY_STATUSES = ["RESIGNED", "RETIRED"] as const;
+export const READ_ONLY_FACULTY_STATUSES = ["RESIGNED", "RETIRED", "INACTIVE"] as const;
 
 export function isReadOnlyFacultyStatus(status: unknown): boolean {
   return typeof status === "string" && (READ_ONLY_FACULTY_STATUSES as readonly string[]).includes(status);

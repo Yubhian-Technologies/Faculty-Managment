@@ -10,6 +10,8 @@ import { getFacultyPeriodsForDate, UNAVAILABLE_MESSAGES, type FacultyPeriodOnDat
 import { getAllocatedPeriodsForDate, loadFacultyAllocations } from "@/lib/studentAttendance/labAllocation";
 import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
+import { classKey, coveredCounsellingKeys } from "@/lib/studentAttendance/labClash";
+import type { CoverSlot } from "@/lib/leave/substituteTeaching";
 import { lateMarkDays } from "@/lib/studentAttendance/lateMarkServer";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
 import type { UserRole } from "@/types";
@@ -107,7 +109,7 @@ export async function facultyDayPeriods(
       // nor asked at check-out. A setup problem (no college timings / period not in them) is still listed with its message.
       .filter((o) => o.unavailableReason !== "OTHER_SEMESTER")
       .filter((o) => !allocatedKeys.has(`${o.slot.assignmentId}_${o.slot.periodNumber}`)
-        && (!!o.adjustedFrom || facultyActiveOn(labWindows, o.slot.sectionId, o.slot.subjectId, o.slot.facultyId, date)))
+        && (!!o.adjustedFrom || !!(o.slot as CoverSlot).handedOverFrom || facultyActiveOn(labWindows, o.slot.sectionId, o.slot.subjectId, o.slot.facultyId, date)))
       .map((p) => ({ ...p, allocated: false })),
     ...allocatedSlots.map((p) => ({ ...p, allocated: true })),
   ].sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
@@ -146,8 +148,9 @@ export async function checkOutClasses(
   // The same lab shared by several faculty for the whole section - or for the SAME lab batch (e.g. "Labs in the Same
   // Period" gives one batch to a lab two faculty teach) - is one class: whoever opened it first marks it
   // (api/college/student-attendance POST refuses the second) - so a colleague's SUBMITTED copy counts as done.
+  const counsellingCover = coveredCounsellingKeys(periods);
   const sharedDone = async (p: DayPeriod): Promise<boolean> => {
-    if (!p.slot.sectionId) return false;
+    if (!p.slot.sectionId || counsellingCover.has(classKey(p.slot))) return false;
     const batch = effectiveLabBatch(p.slot.labBatch, labModes, p.slot.sectionId, p.slot.subjectId, p.slot.facultyId, p.slot.batchPinned, p.slot) ?? "";
     const q = await college.collection("studentAttendance")
       .where("sectionId", "==", p.slot.sectionId).where("date", "==", today).where("periodNumber", "==", p.slot.periodNumber)

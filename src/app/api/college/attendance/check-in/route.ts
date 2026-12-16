@@ -28,7 +28,7 @@ import type { College, UserRole } from "@/types";
 // geofence. The client's own "faceVerified" flag and match distance are ignored.
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES);
+    const session = await requireCollegeMember("PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES);
     // India's own wall-clock date/time, not the server process's ambient
     // timezone (commonly UTC on a hosted deployment) - see nowInIndia's own
     // doc-comment. Everything below (which day this is, what time the

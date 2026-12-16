@@ -15,6 +15,7 @@ import { resolveSlotOwnerId } from "@/lib/faculty/resolveFacultyMemberId";
 import { checkFacultyPeriodWindow, periodWindowMessage } from "@/lib/timetable/currentPeriod";
 import type { AdjustedFrom } from "@/lib/classAdjustments/rules";
 import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
+import { substituteDay, type CoverSlot } from "@/lib/leave/substituteTeaching";
 import { checkAllocatedAccess } from "@/lib/studentAttendance/labAllocation";
 import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
 import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
@@ -26,8 +27,9 @@ import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { CRT_COLLECTION } from "@/lib/crt/mirror";
+import { CRT_COLLECTION, crtOwnSessionId } from "@/lib/crt/mirror";
 import { findLabClash, labClashMessage, sharedSessionMessage } from "@/lib/studentAttendance/labClash";
+import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 import type { FacultyMember, Section, StudentAttendanceEntry, StudentAttendanceSession, TeachingAssignment } from "@/types";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -96,6 +98,10 @@ export async function POST(request: Request) {
           .where("assignmentId", "==", assignmentId).get();
         const matched = assignmentSlotsSnap.docs.find((d) => substituted.has(d.id));
         if (matched) substituteFor = substituted.get(matched.id) ?? null;
+        // A period the absent faculty had taken over through Adjust a Class sits on the colleague's slot, not on one
+        // of this assignment's (lib/leave/substituteTeaching.ts).
+        substituteFor ??= (await substituteDay(db, session.collegeId, facultyMemberId, date, { fresh: true }))
+          .attendanceOnly.find((s) => s.assignmentId === assignmentId && s.coverFor)?.coverFor ?? null;
       }
       if (!substituteFor) {
         return NextResponse.json({ error: "You are not assigned to teach this subject" }, { status: 403 });
@@ -242,9 +248,18 @@ export async function POST(request: Request) {
     // lab-clash nor the shared-class rules apply (lib/counselling).
     const counsellorUid = assignment.counselling === true && assignment.counsellorUid ? assignment.counsellorUid : undefined;
     if (!labBatch && sectionId && !counsellorUid && !crt) {
-      const clash = await findLabClash(db, session.collegeId, windowCheck.slot, date, adjustedFrom?.fromFacultyId, adjustedFrom?.fromSubjectName);
+      const covered = (windowCheck.slot as CoverSlot).handedOverFrom;
+      const clash = await findLabClash(db, session.collegeId, windowCheck.slot, date,
+        adjustedFrom?.fromFacultyId ?? covered?.facultyId, adjustedFrom?.fromSubjectName ?? covered?.subjectName);
       if (clash.length > 0) {
         return NextResponse.json({ error: labClashMessage(sectionName, clash, inchargeName), code: "LAB_BATCHES_NEEDED" }, { status: 409 });
+      }
+    }
+    // CRT held on its own (no subject under it) by several faculty is one class: the first to submit counts for the students.
+    if (crt && sectionId && !assignment.hostAssignmentId) {
+      const counted = await collegeRef.collection("studentAttendance").doc(crtOwnSessionId(sectionId, date, windowCheck.slot.periodNumber)).get();
+      if (counted.exists && counted.get("status") === "SUBMITTED" && counted.get("assignmentId") !== assignmentId) {
+        return NextResponse.json({ error: `CRT for ${sectionName} in this period was already marked by ${String(counted.get("facultyName") ?? "a colleague")}.`, code: "ALREADY_MARKED" }, { status: 409 });
       }
     }
     // A CRT period shares the cell with the regular subject on purpose, so it is never "the same class" as the subject.
@@ -308,7 +323,9 @@ export async function POST(request: Request) {
     // read + merge + write of the studentAttendance doc is atomic.
     let resultSession: StudentAttendanceSession & { id: string };
     let resultStatus: number | undefined;
+    let countedChange = false;
     await db.runTransaction(async (tx) => {
+      countedChange = false; // a retried transaction starts clean
       const existingSnap = await tx.get(ref);
       if (existingSnap.exists) {
         const existing = existingSnap.data() as StudentAttendanceSession;
@@ -320,6 +337,7 @@ export async function POST(request: Request) {
             const presentNow = presentCountOf(lifted);
             tx.update(ref, { entries: lifted, presentCount: presentNow, updatedAt: now });
             if (!crt) applyTallyDeltaInTx(tx, db, session.collegeId, existing, { ...existing, entries: lifted });
+            countedChange = !crt;
             resultSession = { ...existing, id, entries: lifted, presentCount: presentNow } as StudentAttendanceSession & { id: string };
             resultStatus = 200;
             return;
@@ -443,6 +461,9 @@ export async function POST(request: Request) {
       resultSession = { id, ...attendanceSession } as unknown as StudentAttendanceSession & { id: string };
       resultStatus = 201;
     });
+
+    // A submitted period of an earlier day was corrected: the Students overview keeps the days before today.
+    if (countedChange) expireAttendanceHistory(session.collegeId, [date]);
 
     // Warn-only (not enforced): another assignment already has a session for this very class and
     // period, so both would count as held. Logged so the data can be checked before enforcing.

@@ -31,6 +31,7 @@ const WAKE_EARLY_MS = 2 * 60_000;
 interface TodayPeriod {
   /** A Campus Recruitment Training period (lib/crt). */
   crt?: boolean;
+  /** CRT in an empty period: the topic taught is entered when submitting. */
   assignmentId: string;
   periodNumber: number;
   startTime: string;
@@ -56,7 +57,7 @@ interface TodayPeriod {
   allocated?: boolean;
   /** Taken over from a colleague through "Adjust / Swap a Class". */
   adjustedFrom?: { facultyName: string; subjectName: string; onLeave?: boolean } | null;
-  /** Leave substitute in a section they don't teach: attendance only (class work not needed). */
+  /** Leave substitute covering the absent faculty's own class (a lab, or a section they don't teach): attendance only. */
   attendanceOnly?: boolean;
   // The period's student list, kept on the phone for marking with no internet (today-periods?withRosters=1).
   roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; locked?: "GATE_PASS"; detained?: true }[] | null;
@@ -702,9 +703,11 @@ export default function MarkAttendancePage() {
   }, [expandedGroup, studentRoster, draft]);
 
   const allMarked = totalPossibleMarks > 0 && markedCount === totalPossibleMarks;
-  // A leave substitute in a section they don't teach marks attendance only - class work is optional there.
+  // A leave substitute covering the absent faculty's own class (a lab, or a section they don't teach) marks attendance only.
   const attendanceOnly = !!expandedGroup?.attendanceOnly;
-  const hasClassWorkRecord = classNotes.trim().length > 0 || attendanceOnly;
+  // A CRT period has no topic to record (the server saves it as "CRT"), same as a Counselling period.
+  const isCrtGroup = !!expandedGroup?.periods.some((p) => p.crt);
+  const hasClassWorkRecord = classNotes.trim().length > 0 || attendanceOnly || isCrtGroup;
   const canSubmit = allMarked && hasClassWorkRecord && isExpandedOpen && !isReadOnly;
 
   async function handleSubmit() {
@@ -1229,11 +1232,11 @@ export default function MarkAttendancePage() {
 
           <Card className="overflow-hidden">
             <div className="p-4 border-b">
-              <Label htmlFor="classNotes" className="text-sm font-medium">Record of the Class Work{attendanceOnly ? "" : " *"}</Label>
-              {attendanceOnly && <p className="text-xs text-muted-foreground mt-1">You are covering a colleague on leave in a section you don&apos;t teach - attendance only, class work is optional.</p>}
+              <Label htmlFor="classNotes" className="text-sm font-medium">Record of the Class Work{attendanceOnly || isCrtGroup ? "" : " *"}</Label>
+              {attendanceOnly && <p className="text-xs text-muted-foreground mt-1">You are covering a colleague&apos;s class while they are on leave - attendance only, class work is optional.</p>}
               <Textarea
                 id="classNotes"
-                placeholder={attendanceOnly ? "Optional" : "What was taught/done in this lab/class session? (required)"}
+                placeholder={attendanceOnly || isCrtGroup ? "Optional" : "What was taught/done in this lab/class session? (required)"}
                 value={classNotes}
                 onChange={(e) => setClassNotes(e.target.value)}
                 disabled={isReadOnly || !isExpandedOpen}

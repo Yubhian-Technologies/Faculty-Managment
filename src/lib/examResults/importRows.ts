@@ -5,6 +5,7 @@
 
 import type { ExamResultSubject, GradeRule } from "@/types/examResults";
 import { normalizeGrade } from "./rules";
+import { semLabel } from "@/lib/academic/format";
 
 /** One row of the sheet, as the page sends it. `row` is its sheet row number. */
 export interface RawResultRow {
@@ -287,7 +288,7 @@ export function applyPriorResults(
   examType: "REGULAR" | "SUPPLEMENTARY" | "REVALUATION",
   semester: number,
   academicYear = "",
-  opts: { batch?: string; targetBatchId?: string; targetByStudent?: Map<string, string> } = {}
+  opts: { year?: number; batch?: string; targetBatchId?: string; targetByStudent?: Map<string, string> } = {}
 ): { accepted: AcceptedStudentResult[]; failed: FailedResultRow[] } {
   const startOf = (ay: string) => Number(String(ay).slice(0, 4)) || 0;
   const byStudent = new Map<string, PriorResult[]>();
@@ -303,7 +304,7 @@ export function applyPriorResults(
       if (earlier.some((p) => p.examType === "REGULAR" && (!opts.batch || !p.batch || p.batch === opts.batch))) {
         a.subjects.forEach((s, i) => failed.push({
           row: a.rows[i], rollNumber: a.student.rollNumber, subjectCode: s.subjectCode,
-          error: `${a.student.rollNumber} already has Regular results for Semester ${semester} in another sheet`,
+          error: `${a.student.rollNumber} already has Regular results for Semester ${opts.year ? semLabel(semester, opts.year) : semester} in another sheet`,
         }));
         continue;
       }
@@ -331,7 +332,7 @@ export function applyPriorResults(
       if (!seen.has(code)) {
         return fail(unpublished.has(code)
           ? `${a.student.rollNumber}'s earlier result for ${s.subjectCode} is not published yet - publish it first`
-          : `${a.student.rollNumber} has no earlier result for ${s.subjectCode} in Semester ${semester}`);
+          : `${a.student.rollNumber} has no earlier result for ${s.subjectCode} in Semester ${opts.year ? semLabel(semester, opts.year) : semester}`);
       }
       if (passed.has(code)) return fail(`${a.student.rollNumber} has already passed ${s.subjectCode}`);
       const targetId = opts.targetByStudent ? opts.targetByStudent.get(a.student.id) : opts.targetBatchId;

@@ -45,15 +45,15 @@ export default function PrincipalMentoringPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Student Counselling" description="Counselling figures for your college. Search for a student to view their Counselling Record (read only)." />
+      <PageHeader title="Student Counselling" description="Counselling statistics, with a student search to open any student's Counselling Record in read-only mode." />
 
       <StudentFinder byDepartment={data.byDepartment} byMentor={data.byMentor} />
 
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         <Tile label="Students" value={totals.students} />
-        <Tile label="Have a counsellor" value={totals.mentored} hint={`${totals.unmentored} without one`} />
-        <Tile label="Met recently" value={`${totals.metRecently} of ${totals.mentored}`} hint={`Counselled students with a meeting in the last ${data.recentDays} days`} />
-        <Tile label="Never met" value={totals.neverMet} hint="Counselled students with no meeting recorded" />
+        <Tile label="Counsellors assigned" value={totals.mentored} hint={`${totals.unmentored} not yet assigned`} />
+        <Tile label="Met recently" value={`${totals.metRecently} of ${totals.mentored}`} hint={`Counselled students with meeting recorded in last ${data.recentDays} days.`} />
+        <Tile label="Never met" value={totals.neverMet} hint="Students with zero meetings in the record" />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-3">
@@ -82,8 +82,8 @@ export default function PrincipalMentoringPage() {
 
       <Card>
         <CardContent className="pt-5 space-y-3">
-          <h2 className="text-base font-semibold">What counsellors discuss</h2>
-          <p className="text-xs text-muted-foreground">{totals.meetings} meeting{totals.meetings === 1 ? "" : "s"} recorded; a meeting counts under every category it covered.</p>
+          <h2 className="text-base font-semibold">Topics covered in counselling sessions:</h2>
+          <p className="text-xs text-muted-foreground">{totals.meetings} meeting{totals.meetings === 1 ? "" : "s"} recorded; each meeting is counted under every category it addressed.</p>
           <ul className="space-y-2">
             {categories.map((c) => (
               <li key={c.value} className="grid grid-cols-[minmax(0,12rem)_1fr_2.5rem] items-center gap-3 text-sm">

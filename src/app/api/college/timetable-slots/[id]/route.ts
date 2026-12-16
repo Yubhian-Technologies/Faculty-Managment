@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { stampTimetableAdminUpdate } from "@/lib/timetable/adminStamp";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -66,6 +67,7 @@ export async function DELETE(
       await sib.ref.delete();
       await stampTimetableAdminUpdate(db, session.collegeId, sib.get("sectionId"), session);
     }
+    expireFacultySlots(session.collegeId);
     return NextResponse.json({ success: true });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

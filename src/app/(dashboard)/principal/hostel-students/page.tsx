@@ -143,7 +143,7 @@ export default function PrincipalHostelStudentsPage() {
       {tab === "incidents" ? (
         <CollegeIncidentReportsView
           blocks={data?.blocks}
-          studentHref={(r) => withListBack(`/principal/students/${r.studentId}`, LIST_PATH, LIST_PATH)}
+          studentHref={(r, sid) => withListBack(`/principal/students/${sid ?? r.studentId}`, LIST_PATH, LIST_PATH)}
         />
       ) : tab === "allotted" ? (
         <div className="overflow-x-auto rounded-xl border bg-card">

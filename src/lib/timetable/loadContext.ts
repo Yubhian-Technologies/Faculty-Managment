@@ -1,3 +1,4 @@
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { FieldPath, type Firestore } from "firebase-admin/firestore";
 import type {
   CourseYearTiming, FacultyAssignmentRequest, Section, Subject, TeachingAssignment, TimetableDraft, TimetableRules,
@@ -207,7 +208,7 @@ export async function loadTimetableContext(
   // courseId scoping for courseYearSubjects (the "what should this course-
   // year run" list, which a lent-in subject never belongs on).
   const missingSubjectIds = Array.from(
-    new Set(assignments.map((a) => a.subjectId).filter((id): id is string => Boolean(id) && !subjectsById.has(id))),
+    new Set(usableDocIds(assignments.map((a) => a.subjectId)).filter((id) => !subjectsById.has(id))),
   );
   if (missingSubjectIds.length > 0) {
     const extraSnaps = await Promise.all(

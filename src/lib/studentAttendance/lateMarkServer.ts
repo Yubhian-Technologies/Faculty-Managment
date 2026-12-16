@@ -13,7 +13,7 @@ import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/typ
 import type { StudentAttendanceSession } from "@/types";
 import { attendancePostingRef } from "@/lib/attendance/attendancePosting";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
-import { findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "./labClash";
+import { classKey, coveredCounsellingKeys, findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "./labClash";
 import { cleanLateMarkDays, DEFAULT_LATE_MARK_DAYS, lateMarkBlock, lateMarkDates, permissionCoversPeriod } from "./lateMark";
 
 const LIVE_PERMISSION: PermissionRequestStatus[] = [...PENDING_PERMISSION_STATUSES, "APPROVED"];
@@ -155,11 +155,12 @@ export async function missedPeriods(
       if (!gate.ok) dayBlock = gate.message;
     }
     const mine: MissedPeriod[] = [];
+    const counsellingCover = coveredCounsellingKeys(periods);
     periods.forEach((p, i) => {
       const s = sessions[i].exists ? (sessions[i].data() as StudentAttendanceSession) : null;
       if (s?.status === "SUBMITTED") return;
       const labBatch = effectiveLabBatch(p.slot.labBatch, labModes, p.slot.sectionId, p.slot.subjectId, p.slot.facultyId, p.slot.batchPinned, p.slot) ?? null;
-      if (findSharedSubmittedSession({
+      if (!counsellingCover.has(classKey(p.slot)) && findSharedSubmittedSession({
         assignmentId: p.slot.assignmentId,
         subjectId: p.slot.subjectId,
         sectionId: p.slot.sectionId,

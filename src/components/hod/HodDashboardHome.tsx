@@ -134,7 +134,7 @@ export function HodDashboardHome() {
       return rows.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time)).slice(0, 4);
     }),
   });
-  const myDay = useQuery({ queryKey: ["hdash", "mine", today], queryFn: () => getJson<{ periods?: MyPeriod[] }>("/api/college/student-attendance/today-periods").then((d) => d.periods ?? []), staleTime: 2 * 60_000, refetchInterval: 2 * 60_000 });
+  const myDay = useQuery({ queryKey: ["hdash", "mine", today], queryFn: () => getJson<{ periods?: MyPeriod[] }>("/api/college/student-attendance/today-periods").then((d) => d.periods ?? []), staleTime: 2 * 60_000 });
   // India time now ("HH:MM"), ticking every minute - My Teaching Schedule's Now / Next follows the clock, not the load.
   const [nowHM, setNowHM] = useState(istHHMM);
   useEffect(() => { const t = setInterval(() => setNowHM(istHHMM()), 30_000); return () => clearInterval(t); }, []);

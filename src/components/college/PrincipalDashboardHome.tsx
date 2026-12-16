@@ -190,7 +190,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   // The viewer's own classes today (a Principal / VP who teaches); the College Admin has no personal day here.
   const personal = user?.realRole !== "COLLEGE_ADMIN" && !viewOnly;
   const myDay = useQuery({
-    queryKey: ["pdash2", "mine", today], enabled: personal, staleTime: 2 * 60_000, refetchInterval: 2 * 60_000, retry: false,
+    queryKey: ["pdash2", "mine", today], enabled: personal, staleTime: 2 * 60_000, retry: false,
     queryFn: () => getJson<{ periods?: MyPeriod[] }>("/api/college/student-attendance/today-periods").then((d) => d.periods ?? []),
   });
   const [nowHM, setNowHM] = useState(istHHMM);

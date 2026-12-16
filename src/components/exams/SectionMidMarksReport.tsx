@@ -11,6 +11,7 @@ import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
 import type { MidReportClass } from "@/lib/midMarks/sectionReportServer";
 import { classLine, downloadSectionMidPdf, downloadSectionMidXlsx, type SectionMidReportView } from "./sectionMidMarksExport";
+import { semLabel } from "@/lib/academic/format";
 
 // A section's FROZEN Mid marks, a column per subject (api/college/mid-marks-report): HOD (their departments), class
 // in-charge (their sections), Principal / VP / Exam Cell. Excel and PDF in the college's template (SL NO,
@@ -19,7 +20,7 @@ import { classLine, downloadSectionMidPdf, downloadSectionMidXlsx, type SectionM
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 const selectClass = "h-9 w-full rounded-md border bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30";
 const optionLabel = (c: MidReportClass) =>
-  [c.courseName, c.year ? `${ROMAN[c.year] ?? c.year} Year` : "", c.semester ? `Sem ${c.semester}` : "", c.department, `Section ${c.sectionName}`].filter(Boolean).join(" · ")
+  [c.courseName, c.year ? `${ROMAN[c.year] ?? c.year} Year` : "", c.semester ? `Sem ${semLabel(c.semester, c.year)}` : "", c.department, `Section ${c.sectionName}`].filter(Boolean).join(" · ")
   + (c.frozen < c.total ? ` (${c.frozen} of ${c.total} subjects frozen)` : "");
 
 export function SectionMidMarksReport({ emptyText }: { emptyText?: string }) {

@@ -15,6 +15,7 @@ import { Tag } from "@/components/dashboard/DashboardParts";
 import { toast } from "@/hooks/useToast";
 import { INELIGIBLE_LABEL, type Ineligible, type SubjectMark } from "@/lib/whatsapp/midReport";
 import { MessagePreview, type MidReportMessage } from "./MessagePreview";
+import { semLabel } from "@/lib/academic/format";
 
 // HOD > WhatsApp Notifications > New Notification: filters -> Fetch Student Academic Reports -> the student table
 // (eligibility, masked number, marks status) with a per-student preview -> select -> Send (confirmation) -> the
@@ -129,7 +130,7 @@ export function NewNotification({ onSent }: { onSent: (campaignId: string) => vo
           <div className="space-y-1.5"><Label>Semester</Label>
             <Select value={effSem != null ? String(effSem) : ""} onValueChange={(v) => setSemester(Number(v))}>
               <SelectTrigger className="w-36"><SelectValue placeholder="Semester" /></SelectTrigger>
-              <SelectContent>{(yearOpt?.semesters ?? []).map((s) => <SelectItem key={s} value={String(s)}>Semester {s}{s === yearOpt?.currentSemester ? " (current)" : ""}</SelectItem>)}</SelectContent>
+              <SelectContent>{(yearOpt?.semesters ?? []).map((s) => <SelectItem key={s} value={String(s)}>Semester {semLabel(s, yearOpt?.year)}{s === yearOpt?.currentSemester ? " (current)" : ""}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5"><Label>Section</Label>

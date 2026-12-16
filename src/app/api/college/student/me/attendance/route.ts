@@ -5,7 +5,7 @@ import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/st
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { loadEffectiveTiming } from "@/lib/college/semester";
-import { formatShortCourseName } from "@/lib/academic/format";
+import { formatShortCourseName, semLabel } from "@/lib/academic/format";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { computeStudentAttendanceHistory, studentDepartmentsForHistory, STUDENT_SELF_VIEW_CACHE_MS } from "@/lib/studentAttendance/history";
@@ -111,7 +111,7 @@ export async function GET(request: Request) {
       if (current) {
         from = current.startDate;
         to = current.endDate;
-        label = `Semester ${current.semester} (till now)`;
+        label = `Semester ${semLabel(current.semester, current.year)} (till now)`;
       } else {
         const cfg = await loadAcademicYearConfig(db, session.collegeId);
         const win = windowForAcademicYear(cfg.currentLabel, cfg);

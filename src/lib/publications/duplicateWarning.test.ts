@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { duplicateRefusal, identifiersFromFlat, identityOf, normalizeDoi, normalizeIssn, publicationWarnings, repeatWarningsByRecord, type StoredPublication } from "./duplicateWarning";
+import { doiWarnings, duplicateRefusal, identifiersFromFlat, identityOf, normalizeDoi, normalizeIssn, publicationWarnings, repeatWarningsByRecord, type StoredPublication } from "./duplicateWarning";
+
+describe("doiWarnings: the check made as soon as a DOI is fetched", () => {
+  const college: StoredPublication[] = [
+    { id: "a", uid: "u1", title: "Mine", ownerName: "Owner One", details: { type: "JOURNAL", doi: "10.1/x" } },
+    { id: "b", uid: "u2", title: "Theirs", ownerName: "Owner Two", details: { doi: "https://doi.org/10.1/Y" } },
+  ];
+
+  it("finds a DOI on its own, however it was written and with no ISSN / ISBN", () => {
+    expect(doiWarnings("doi.org/10.1/X", college, "u1")).toEqual([`DOI 10.1/x is already recorded on "Mine".`]);
+    expect(doiWarnings("10.1/y", college, "u1")).toEqual([`This publication is already recorded by Owner Two as "Theirs" (same DOI).`]);
+  });
+
+  it("says nothing for a new DOI, a blank one, or the record being edited", () => {
+    expect(doiWarnings("10.1/z", college, "u1")).toEqual([]);
+    expect(doiWarnings("", college, "u1")).toEqual([]);
+    expect(doiWarnings("10.1/x", college, "u1", { excludeId: "a" })).toEqual([]);
+  });
+});
 
 describe("normalizeDoi", () => {
   it("reads the bare DOI out of every form the field receives", () => {

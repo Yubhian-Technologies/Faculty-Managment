@@ -57,9 +57,18 @@ const SUB_PAGE_PARENT: Record<string, string> = {
   "/hod/assignment-requests": "/hod/teaching-assignments", // button on the Teaching Assignments page
   "/academics/course-structure": "/principal/courses", // Assign-subjects deep link from a department's semester chip
   "/exam-cell/question-banks": "/exam-cell/question-banks", // a deadline's progress / one bank (else "/exam-cell" Dashboard also prefix-matches)
-  "/administration/hostel/students": "/administration/hostel/allotments",
-  "/deputy-chief-warden/students": "/deputy-chief-warden/allotments",
-  "/warden/students": "/warden/allotments",
+  "/administration/hostel/students": "/administration/hostel",
+  "/administration/hostel/allotments": "/administration/hostel",
+  "/administration/hostel/caretakers": "/administration/hostel/wardens",
+  "/deputy-chief-warden/rooms": "/deputy-chief-warden",
+  "/deputy-chief-warden/allotments": "/deputy-chief-warden",
+  "/deputy-chief-warden/students": "/deputy-chief-warden",
+  "/deputy-chief-warden/caretakers": "/deputy-chief-warden/wardens",
+  "/deputy-chief-warden/representatives": "/deputy-chief-warden/wardens",
+  "/warden/rooms": "/warden",
+  "/warden/allotments": "/warden",
+  "/warden/students": "/warden",
+  "/warden/caretakers": "/warden/representatives",
 };
 
 export function isNavItemActive(item: NavItem, pathname: string, allItems: NavItem[]): boolean {
@@ -114,13 +123,12 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/administration", iconName: "LayoutDashboard", roles: ["ADMINISTRATION"] },
   { label: "Staff & Role Assignments", href: "/administration/users", iconName: "Users", roles: ["ADMINISTRATION"], section: "Management" },
   { label: "Colleges", href: "/administration/colleges", iconName: "Building2", roles: ["ADMINISTRATION"] },
+  { label: "Sports", href: "/administration/sports", iconName: "Trophy", roles: ["ADMINISTRATION"] },
   { label: "Hiring Requests", href: "/administration/vacancies", iconName: "ClipboardList", roles: ["ADMINISTRATION"], section: "Hiring" },
   { label: "Interview Plans", href: "/administration/interviews", iconName: "CalendarCheck", roles: ["ADMINISTRATION"] },
   { label: "Offer Letters", href: "/administration/offers", iconName: "FileText", roles: ["ADMINISTRATION"] },
   { label: "Hostel Overview", href: "/administration/hostel", iconName: "Building2", roles: ["ADMINISTRATION"], section: "Campus Life Management" },
-  { label: "Allot Students", href: "/administration/hostel/allotments", iconName: "Building", roles: ["ADMINISTRATION"] },
   { label: "Wardens & Reps", href: "/administration/hostel/wardens", iconName: "UserCog", roles: ["ADMINISTRATION"] },
-  { label: "Caretakers & Ayahs", href: "/administration/hostel/caretakers", iconName: "Users", roles: ["ADMINISTRATION"] },
   { label: "Asset Management", href: "/administration/hostel/assets", iconName: "PackageCheck", roles: ["ADMINISTRATION"] },
   { label: "Incident Reports", href: "/administration/hostel/incidents", iconName: "AlertCircle", roles: ["ADMINISTRATION"] },
   { label: "My Profile", href: "/administration/profile", iconName: "UserCircle", roles: ["ADMINISTRATION"], section: "Personal" },
@@ -238,6 +246,7 @@ export const NAV_ITEMS: NavItem[] = [
   // is shared with Principal below (VICE_PRINCIPAL added to those roles arrays)
   // since the two roles carry equal authority per AGENTS.md.
   { label: "Dashboard", href: "/vice-principal", iconName: "LayoutDashboard", roles: ["VICE_PRINCIPAL"] },
+  { label: "Sports Approvals", href: "/vice-principal/sports-approvals", iconName: "Trophy", roles: ["VICE_PRINCIPAL"], section: "Approvals" },
 
   // Principal (shared with Vice Principal — see note above)
   // Full module set — Super Admin controls which modules/items are actually
@@ -267,6 +276,7 @@ export const NAV_ITEMS: NavItem[] = [
   // The shared certificate workspace (approve / issue / register / setup of the configurable certificates).
   { label: "Certificates", href: "/certificates", iconName: "FileCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Academics", "Academic Management"] },
   { label: "Faculty", href: "/principal/faculty", iconName: "UsersRound", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Faculty & Staff", movedFrom: ["Staff & HR", "Staff & HR Management"] },
+  { label: "Special Faculty", href: "/principal/special-faculty", iconName: "Trophy", roles: ["PRINCIPAL"], showOnlyForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Staff & HR", "Staff & HR Management"] },
   { label: "Profile Completion", href: "/principal/faculty/profile-completion", iconName: "ClipboardCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Staff & HR", "Staff & HR Management"] },
   // Was "Attendance": faculty / staff daily check-in / check-out (principal/attendance-report/page.tsx).
   { label: "Faculty Attendance", href: "/principal/attendance-report", iconName: "ClipboardCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
@@ -596,6 +606,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Apply Leave", href: "/panel/leave", iconName: "CalendarClock", roles: ["PANEL_MEMBER"], section: "My Leave & Attendance", legacyModule: "Leave & Attendance" },
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "Event Requests", href: "/panel/event-requests", iconName: "CalendarCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
+  { label: "Sports Requests", href: "/panel/sports-approvals", iconName: "Trophy", roles: ["PANEL_MEMBER"] },
   { label: "My Attendance", href: "/panel/attendance", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], module: "attendance", legacyModule: "Leave & Attendance" },
   { label: "Holidays", href: "/panel/holidays", iconName: "CalendarDays", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "My Profile", href: "/panel/profile", iconName: "UserCircle", roles: ["PANEL_MEMBER"], section: "Personal" },
@@ -664,7 +675,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Counselling", href: "/student/counselling", iconName: "UserCheck", roles: ["STUDENT"], section: "Counselling", movedFrom: ["Academics"] },
   { label: "Counsellor Meeting Requests", href: "/student/mentor-meetings", iconName: "CalendarDays", roles: ["STUDENT"] },
   { label: "Peer Learning Request", href: "/student/peer-learning", iconName: "UserCheck", roles: ["STUDENT"] },
-  { label: "Hostel Representative", href: "/student/hostel-rep", iconName: "Building2", roles: ["STUDENT"], section: "Campus Life" },
+  { label: "Hostel Representative", href: "/student/hostel-rep", iconName: "Building2", roles: ["STUDENT"], section: "Hostel" },
   { label: "Movie Shows", href: "/student/shows", iconName: "CalendarCheck", roles: ["STUDENT"], section: "Campus Life", movedFrom: ["Resources"] },
   // On hold: { label: "Hostel Attendance", href: "/student/hostel-attendance", iconName: "Fingerprint", roles: ["STUDENT"], movedFrom: ["Resources"] },
   // Reached from the avatar in the top bar (see getProfileHref), not the sidebar.
@@ -700,20 +711,13 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Today's Register", href: "/visitor-desk/register", iconName: "ClipboardList", roles: ["VISITOR_PASS_ADMIN"] },
   { label: "My Profile", href: "/visitor-desk/profile", iconName: "UserCircle", roles: ["VISITOR_PASS_ADMIN"], section: "Personal" },
   // Hostel (location, lib/hostel): the Deputy Chief Warden appoints Wardens; a Warden looks after the blocks given to them.
-  { label: "Overview", href: "/deputy-chief-warden", iconName: "LayoutDashboard", roles: ["DEPUTY_CHIEF_WARDEN"], section: "Hostel" },
-  { label: "Blocks & Rooms", href: "/deputy-chief-warden/rooms", iconName: "Building2", roles: ["DEPUTY_CHIEF_WARDEN"] },
-  { label: "Allot Students", href: "/deputy-chief-warden/allotments", iconName: "Building", roles: ["DEPUTY_CHIEF_WARDEN"] },
-  { label: "Wardens", href: "/deputy-chief-warden/wardens", iconName: "UserCog", roles: ["DEPUTY_CHIEF_WARDEN"], section: "People & Staff" },
-  { label: "Caretakers & Ayahs", href: "/deputy-chief-warden/caretakers", iconName: "Users", roles: ["DEPUTY_CHIEF_WARDEN"] },
-  { label: "Hostel Representatives", href: "/deputy-chief-warden/representatives", iconName: "UserCheck", roles: ["DEPUTY_CHIEF_WARDEN"] },
+  { label: "Hostel Overview", href: "/deputy-chief-warden", iconName: "Building2", roles: ["DEPUTY_CHIEF_WARDEN"], section: "Hostel" },
+  { label: "Wardens & Reps", href: "/deputy-chief-warden/wardens", iconName: "UserCog", roles: ["DEPUTY_CHIEF_WARDEN"], section: "People & Staff" },
   { label: "Asset Management", href: "/deputy-chief-warden/assets", iconName: "PackageCheck", roles: ["DEPUTY_CHIEF_WARDEN"], section: "Operations & Reports" },
   { label: "Incident Reports", href: "/deputy-chief-warden/incidents", iconName: "AlertCircle", roles: ["DEPUTY_CHIEF_WARDEN"] },
   { label: "My Profile", href: "/deputy-chief-warden/profile", iconName: "UserCircle", roles: ["DEPUTY_CHIEF_WARDEN"], section: "Personal" },
-  { label: "Overview", href: "/warden", iconName: "LayoutDashboard", roles: ["WARDEN"], section: "Hostel" },
-  { label: "Blocks & Rooms", href: "/warden/rooms", iconName: "Building2", roles: ["WARDEN"] },
-  { label: "Allot Students", href: "/warden/allotments", iconName: "Building", roles: ["WARDEN"] },
-  { label: "Caretakers & Ayahs", href: "/warden/caretakers", iconName: "Users", roles: ["WARDEN"], section: "People & Staff" },
-  { label: "Hostel Representatives", href: "/warden/representatives", iconName: "UserCheck", roles: ["WARDEN"] },
+  { label: "Hostel Overview", href: "/warden", iconName: "Building2", roles: ["WARDEN"], section: "Hostel" },
+  { label: "Reps & Caretakers", href: "/warden/representatives", iconName: "Users", roles: ["WARDEN"], section: "People & Staff" },
   { label: "Asset Management", href: "/warden/assets", iconName: "PackageCheck", roles: ["WARDEN"], section: "Operations & Reports" },
   { label: "Incident Reports", href: "/warden/incidents", iconName: "AlertCircle", roles: ["WARDEN"] },
   { label: "My Profile", href: "/warden/profile", iconName: "UserCircle", roles: ["WARDEN"], section: "Personal" },
@@ -740,6 +744,15 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Profile", href: "/purchase/profile", iconName: "UserCircle", roles: ["PURCHASE_DEPT"], section: "Personal" },
   { label: "My Leave", href: "/purchase/leave", iconName: "CalendarClock", roles: ["PURCHASE_DEPT"] },
   { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PURCHASE_DEPT"] },
+
+  // Special Faculty (Coaches, Counselors, etc.)
+  { label: "Dashboard", href: "/special-faculty", iconName: "LayoutDashboard", roles: ["SPECIAL_FACULTY"] },
+  { label: "Sports & Coaching", href: "/special-faculty/sports", iconName: "Trophy", roles: ["SPECIAL_FACULTY"], section: "Sports & Coaching" },
+  { label: "My Attendance", href: "/special-faculty/attendance", iconName: "ClipboardCheck", roles: ["SPECIAL_FACULTY"], section: "My Leave & Attendance" },
+  { label: "My Leave", href: "/special-faculty/leave", iconName: "CalendarClock", roles: ["SPECIAL_FACULTY"] },
+  { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["SPECIAL_FACULTY"], section: "Personal" },
+  { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["SPECIAL_FACULTY"] },
+  { label: "My Profile", href: "/special-faculty/profile", iconName: "UserCircle", roles: ["SPECIAL_FACULTY"] },
 ];
 
 export function getNavItemsForRole(role: UserRole): NavItem[] {
@@ -1358,6 +1371,12 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
     // { label: "Attendance", href: "/panel/attendance", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"] },
     // { label: "Payslips", href: "/panel/payslips", iconName: "Wallet", roles: ["PANEL_MEMBER"] },
     // My Interviews injected dynamically when assigned — see Sidebar.tsx
+  ],
+  SPECIAL_FACULTY: [
+    { label: "Home", href: "/special-faculty", iconName: "LayoutDashboard", roles: ["SPECIAL_FACULTY"] },
+    { label: "Sports", href: "/special-faculty/sports", iconName: "Trophy", roles: ["SPECIAL_FACULTY"] },
+    { label: "Attendance", href: "/special-faculty/attendance", iconName: "ClipboardCheck", roles: ["SPECIAL_FACULTY"] },
+    { label: "Profile", href: "/special-faculty/profile", iconName: "UserCircle", roles: ["SPECIAL_FACULTY"] },
   ],
   ACCOUNTS: [
     { label: "Home", href: "/accounts", iconName: "LayoutDashboard", roles: ["ACCOUNTS"] },

@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDialog";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { PhoneCheckInCard } from "@/components/attendance/PhoneCheckInCard";
-import { MyAttendancePermission } from "@/components/attendance/permissions/MyAttendancePermission";
+import { MyAttendancePermissionList, RequestPermissionButton, useMyAttendancePermissions } from "@/components/attendance/permissions/MyAttendancePermission";
 import { toast } from "@/hooks/useToast";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { formatDate, toDate } from "@/lib/utils";
@@ -62,6 +62,7 @@ export default function FacultyAttendancePage() {
   const [todayStatus, setTodayStatus] = useState<{ isSunday: boolean; isHoliday: boolean; holidayName: string | null; isOnLeave: boolean } | null>(null);
   const [dialogMode, setDialogMode] = useState<"check-in" | "check-out" | "register" | null>(null);
   const [earlyReason, setEarlyReason] = useState<string | undefined>(undefined);
+  const myPermissions = useMyAttendancePermissions();
 
   const loadFaceRegistration = useCallback(async () => {
     try {
@@ -175,35 +176,41 @@ export default function FacultyAttendancePage() {
         </Card>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
-          <SelectTrigger className="w-40">
-            <SelectValue placeholder="Month" />
-          </SelectTrigger>
-          <SelectContent>
-            {MONTH_NAMES.map((name, idx) => (
-              <SelectItem key={idx + 1} value={String(idx + 1)}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
+            <SelectTrigger className="w-40">
+              <SelectValue placeholder="Month" />
+            </SelectTrigger>
+            <SelectContent>
+              {MONTH_NAMES.map((name, idx) => (
+                <SelectItem key={idx + 1} value={String(idx + 1)}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
-          <SelectTrigger className="w-28">
-            <SelectValue placeholder="Year" />
-          </SelectTrigger>
-          <SelectContent>
-            {YEARS.map((y) => (
-              <SelectItem key={y} value={String(y)}>
-                {y}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
+            <SelectTrigger className="w-28">
+              <SelectValue placeholder="Year" />
+            </SelectTrigger>
+            <SelectContent>
+              {YEARS.map((y) => (
+                <SelectItem key={y} value={String(y)}>
+                  {y}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
+          <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
+        </div>
+
+        {!readOnly && <RequestPermissionButton state={myPermissions} />}
       </div>
+
+      <MyAttendancePermissionList state={myPermissions} />
 
       {noData && (
         <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
@@ -309,7 +316,6 @@ export default function FacultyAttendancePage() {
         </Card>
       )}
 
-      <MyAttendancePermission />
       {!readOnly && <PhoneCheckInCard onChanged={() => void loadFaceRegistration()} />}
 
       {dialogMode && (

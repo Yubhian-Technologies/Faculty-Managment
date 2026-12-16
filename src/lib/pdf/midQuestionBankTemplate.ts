@@ -5,6 +5,7 @@ import { outcomeSwitches } from "@/lib/midBank/outcomeSwitches";
 import { QUESTIONS_PER_UNIT } from "@/lib/midBank/constants";
 import { allowedFormats, formatOf, partLetter, partMarks } from "@/lib/midBank/validateQuestion";
 import type { MidQuestion, MidQuestionBank, SubjectOutcomes } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // The Mid Question Bank as a print-ready A4 document (rendered to PDF in the
 // browser by htmlToPdf): college letterhead, subject and Mid, then each unit's
@@ -85,7 +86,7 @@ export function getMidQuestionBankHTML(d: MidBankPdfData): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8" /><style>${d.katexCss}</style><style>${EXAM_HEADER_STYLE}${STYLE}</style></head><body><div class="page">
     ${examHeaderHTML({
       college: d.college,
-      lines: [`${s.courseName}${s.regulation ? ` (${s.regulation})` : ""} - Year ${s.year}${s.semester ? ` - Semester ${s.semester}` : ""} - Mid-${d.bank.midNumber} Examination`.toUpperCase()],
+      lines: [`${s.courseName}${s.regulation ? ` (${s.regulation})` : ""} - Year ${s.year}${s.semester ? ` - Semester ${semLabel(s.semester, s.year)}` : ""} - Mid-${d.bank.midNumber} Examination`.toUpperCase()],
       academicYear: d.college.academicYear,
       title: `${s.name} (${s.code}) - Mid ${d.bank.midNumber} Question Bank`,
       meta: [[`Branch: <b>${esc(s.department)}</b>`, `Units: <b>${d.bank.units.join(", ")}</b>`], ["", `Prepared by: <b>${esc(d.facultyName)}</b>`]],

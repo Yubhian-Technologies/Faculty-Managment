@@ -13,13 +13,16 @@ import { CRT_COLLECTION } from "./mirror";
 import { addDaysISO, cleanItem, expectedDates, hostOf, planSync, precheckItem, reductionByHost, CRT_TOPIC, type CellSubjectSlot, type CrtIssue, type CrtItem } from "./rules";
 
 // Reads and writes for CRT overlays. The items of a section live in `crtOverlays/{sectionId}`. Each item is turned into
-// ONE timetable slot (kind "CRT", same cell as the regular subject) plus ONE non-teaching assignment, both with a
-// deterministic id, so syncing is idempotent. The marker may be faculty OR supporting staff, so the assignment carries
+// ONE timetable slot (kind "CRT", same cell as the regular subject, or alone in an empty period) plus ONE assignment -
+// non-teaching unless the item says `inTeachingLoad` - both with a deterministic id, so syncing is idempotent. The marker may be faculty OR supporting staff, so the assignment carries
 // `markerType` / `markerUid`; its `facultyId` is the marker's own record id (a supporting-staff id is never looked up as
 // a faculty record). The subject is a virtual one (id CRT_SUBJECT_ID, no master document), flagged non-teaching.
 
 export const CRT_OVERLAYS = "crtOverlays";
-export const CRT_SUBJECT_ID = "__crt__";
+// Not "__crt__": Firestore reserves ids of that form, and every lookup of a subject by id (many routes do one for each
+// assignment / slot) throws INVALID_ARGUMENT on it. Periods saved earlier under the old id are moved by
+// scripts/fix-crt-subject-id.mjs; the lookups also leave a reserved id out (lib/firestore/reservedIds.ts).
+export const CRT_SUBJECT_ID = "crt-overlay";
 
 const collegeRef = (db: Firestore, collegeId: string) => db.collection("colleges").doc(collegeId);
 export const crtSlotId = (sectionId: string, itemId: string) => `crt_${sectionId}_${itemId}`;
@@ -59,17 +62,25 @@ async function liveSectionSlots(db: Firestore, collegeId: string, ctx: CrtContex
 
 const cellOf = (slots: SlotDoc[], day: string, periodNumber: number) => slots.filter((s) => s.day === day && Number(s.periodNumber) === periodNumber);
 
-export interface CrtView { items: (CrtItem & { host?: { subjectName: string; facultyName: string }; hostIssue?: "NONE" | "SEVERAL" })[] }
+export interface CrtView {
+  items: (CrtItem & { host?: { subjectName: string; facultyName: string }; hostIssue?: "NONE" | "SEVERAL" })[];
+  /** Cells ("MON_3") that hold a subject now - the add form asks the subject questions only for these. */
+  subjectCells: string[];
+}
 
 export async function describeCrt(db: Firestore, collegeId: string, sectionId: string): Promise<CrtView | null> {
   const ctx = await loadCrtContext(db, collegeId, sectionId);
   if (!ctx) return null;
   const [items, slots] = await Promise.all([loadItems(db, collegeId, ctx), liveSectionSlots(db, collegeId, ctx)]);
+  const subjectCells = Array.from(new Set(
+    slots.filter((s) => s.kind !== "CRT" && s.kind !== "COUNSELLING").map((s) => `${s.day}_${Number(s.periodNumber)}`),
+  ));
   return {
     items: items.map((i) => {
       const h = hostOf(cellOf(slots, i.day, i.periodNumber));
       return { ...i, ...(h.host ? { host: { subjectName: (h.host as SlotDoc).subjectName ?? "", facultyName: (h.host as SlotDoc).facultyName ?? "" } } : { hostIssue: h.reason }) };
     }),
+    subjectCells,
   };
 }
 
@@ -84,34 +95,38 @@ async function saveItems(db: Firestore, collegeId: string, ctx: CrtContext, item
 }
 
 /** Adds CRT to one or several periods of one day (`periodNumbers`). All or nothing: one refused period saves none. */
-export async function addCrtItem(db: Firestore, collegeId: string, sectionId: string, raw: Partial<CrtItem> & { periodNumbers?: number[] }, actor: { uid: string; name?: string }): Promise<AddResult> {
+export async function addCrtItem(db: Firestore, collegeId: string, sectionId: string, raw: Partial<CrtItem> & { periodNumbers?: number[]; markers?: Pick<CrtItem, "markerType" | "markerId" | "markerUid" | "markerName">[] }, actor: { uid: string; name?: string }): Promise<AddResult> {
   const ctx = await loadCrtContext(db, collegeId, sectionId);
   if (!ctx) return { ok: false, code: "NOT_FOUND", error: "Section not found. It may have been deleted.", issues: [] };
-  const { periodNumbers, ...one } = raw;
+  const { periodNumbers, markers, ...one } = raw;
+  const people = markers?.length ? markers : [{ markerType: one.markerType!, markerId: one.markerId!, markerUid: one.markerUid!, markerName: one.markerName ?? "" }];
   const periods = [...new Set(periodNumbers?.length ? periodNumbers : [one.periodNumber])].sort((a, b) => Number(a) - Number(b));
   const [items, slots] = await Promise.all([loadItems(db, collegeId, ctx), liveSectionSlots(db, collegeId, ctx)]);
   const added: CrtItem[] = [];
   const warnings: CrtIssue[] = [];
-  for (const periodNumber of periods) {
+  for (const person of people) for (const periodNumber of periods) {
     const id = `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const { item, issues: cleanIssues } = cleanItem({ ...one, periodNumber, id });
+    const { item, issues: cleanIssues } = cleanItem({ ...one, ...person, periodNumber, id });
     if (!item) return { ok: false, code: "INVALID", error: cleanIssues[0]?.message ?? "Check the details and try again.", issues: cleanIssues };
-    const issues = precheckItem(item, cellOf(slots, item.day, item.periodNumber), items);
+    const issues = precheckItem(item, cellOf(slots, item.day, item.periodNumber), [...items, ...added]);
     const blocking = issues.find((i) => i.blocking);
-    if (blocking) return { ok: false, code: blocking.code, error: periods.length > 1 ? `Period ${item.periodNumber}: ${blocking.message}` : blocking.message, issues };
+    const prefix = people.length > 1 ? `${item.markerName || "Selected person"}, ` : "";
+    if (blocking) return { ok: false, code: blocking.code, error: periods.length > 1 || people.length > 1 ? `${prefix}Period ${item.periodNumber}: ${blocking.message}` : blocking.message, issues };
     added.push(item);
     warnings.push(...issues);
   }
   await saveItems(db, collegeId, ctx, [...items, ...added], actor.uid);
   await syncCrtSlots(db, collegeId, sectionId, actor);
   const [first] = added;
-  const list = added.map((i) => i.periodNumber);
+  const list = periods;
   await writeAuditLogSafe(db, collegeId, {
     action: "CRT_PERIOD_ADDED", performedBy: actor.uid, performedByName: actor.name ?? "", targetId: sectionId,
-    details: { sectionName: ctx.section.name, day: first.day, periodNumbers: list, marker: first.markerName, countsForSubject: first.countsForSubject, replacesSubjectLoad: first.replacesSubjectLoad, replacesInTimetable: first.replacesInTimetable === true },
+    details: { sectionName: ctx.section.name, day: first.day, periodNumbers: list, marker: people.map((p) => p.markerName).join(", "), countsForSubject: first.countsForSubject, replacesSubjectLoad: first.replacesSubjectLoad, replacesInTimetable: first.replacesInTimetable === true, inTeachingLoad: first.inTeachingLoad === true },
   });
-  await notify(db, collegeId, first.markerUid, "CRT_PERIOD", "CRT added to your timetable",
-    `You take CRT attendance for ${ctx.section.name} on ${first.day} period${list.length > 1 ? "s" : ""} ${list.join(", ")}.`, first.markerType === "STAFF" ? "/college-staff" : "/panel/mark-attendance");
+  for (const p of people) {
+    await notify(db, collegeId, p.markerUid, "CRT_PERIOD", "CRT assigned to you",
+      `You have been assigned to handle CRT for ${ctx.section.name} on ${first.day}, period${list.length > 1 ? "s" : ""} ${list.join(", ")}.`, p.markerType === "STAFF" ? "/college-staff" : "/panel/mark-attendance");
+  }
   return { ok: true, id: first.id, warnings };
 }
 
@@ -150,7 +165,14 @@ export async function syncCrtSlots(db: Firestore, collegeId: string, sectionId: 
   for (const id of plan.remove) {
     const slot = slots.find((s) => s.id === id);
     await col.collection("timetableSlots").doc(id).delete();
-    if (slot?.assignmentId) await col.collection("teachingAssignments").doc(slot.assignmentId).update({ isPast: true, updatedAt: new Date() }).catch(() => undefined);
+    if (slot?.assignmentId) {
+      // A CRT period that was taken off leaves no assignment behind (it listed in Teaching Assignments as if still current).
+      // Only one with attendance recorded is kept, retired (isPast), because those sessions point at it.
+      const used = await col.collection(CRT_COLLECTION).where("assignmentId", "==", slot.assignmentId).limit(1).get();
+      const ref = col.collection("teachingAssignments").doc(slot.assignmentId);
+      if (used.empty) await ref.delete().catch(() => undefined);
+      else await ref.update({ isPast: true, updatedAt: new Date() }).catch(() => undefined);
+    }
   }
 
   let added = 0; let updated = 0;
@@ -165,7 +187,11 @@ export async function syncCrtSlots(db: Firestore, collegeId: string, sectionId: 
       department: ctx.section.department, departmentId: courseData.departmentId, courseId: ctx.section.courseId, courseName: courseData.name ?? "",
       year: ctx.section.year, sectionId: ctx.section.id, sectionName: ctx.section.name,
       subjectId: CRT_SUBJECT_ID, subjectName: CRT_TOPIC, subjectCode: CRT_TOPIC, subjectType: "NON_TEACHING",
-      isNonTeachingLoad: true, excludeFromResume: true, crt: true, crtItemId: item.id, hoursPerWeek: 1,
+      // Off the marker's Teaching Assignments / Teaching Load / resume / individual timetable unless the incharge chose to
+      // show it there (`inTeachingLoad`; older items have none, so they stay hidden as before). Every reader of these two
+      // flags - the Teaching Load tables, faculty-load, the timetable sheets - follows them, so nothing else changes.
+      isNonTeachingLoad: !item.inTeachingLoad, excludeFromResume: !item.inTeachingLoad,
+      crt: true, crtItemId: item.id, hoursPerWeek: 1, inTeachingLoad: item.inTeachingLoad === true,
       countsForSubject: item.countsForSubject, replacesSubjectLoad: item.replacesSubjectLoad,
       ...(host ? { hostAssignmentId: host.assignmentId } : {}),
       ...(item.fromDate ? { activeFrom: item.fromDate } : {}), ...(item.toDate ? { activeTo: item.toDate } : {}),
@@ -194,19 +220,20 @@ export type MarkerResult =
   | { ok: false; error: string };
 
 /**
- * The person who will take CRT attendance, read from their own record - the client only names the record. They need a
+ * The person who will handle CRT, read from their own record - the client only names the record. They need a
  * login (to sign in and mark) and must still be with the college.
  */
 export async function resolveMarker(db: Firestore, collegeId: string, markerType: unknown, markerId: unknown): Promise<MarkerResult> {
   if ((markerType !== "FACULTY" && markerType !== "STAFF") || typeof markerId !== "string" || !markerId.trim()) {
-    return { ok: false, error: "Select the faculty or supporting staff who will take CRT attendance." };
+    return { ok: false, error: "Select the faculty or supporting staff who will handle CRT." };
   }
   const coll = markerType === "FACULTY" ? "facultyMembers" : "supportingStaff";
   const snap = await collegeRef(db, collegeId).collection(coll).doc(markerId.trim()).get();
   if (!snap.exists) return { ok: false, error: "That person was not found. They may have been removed." };
   const d = snap.data() as { userUid?: string; legalName?: string; displayName?: string; name?: string; status?: string; officeOnly?: unknown };
-  if (!d.userUid) return { ok: false, error: "This person has no login yet. Create their login first so they can take attendance." };
+  if (!d.userUid) return { ok: false, error: "This person has no login yet. Create their login first so they can handle CRT." };
   if (d.status === "RESIGNED" || d.status === "RETIRED") return { ok: false, error: "This person has left the college and cannot be given CRT." };
+  if (d.status === "INACTIVE") return { ok: false, error: "This person is inactive and cannot be given CRT." };
   return { ok: true, marker: { markerType, markerId: snap.id, markerUid: d.userUid, markerName: String(d.legalName ?? d.displayName ?? d.name ?? "") } };
 }
 

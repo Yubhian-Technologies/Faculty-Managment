@@ -19,8 +19,8 @@ type Row = Record<string, unknown>;
 const ALL = "__all";
 const GENDER_OPTIONS = ["Male", "Female"];
 
-// "Inactive" is anyone no longer working here (Resigned or Retired); Ratified / Non-Ratified read the
-// ratification status.
+// "Inactive" is the stored Inactive status (not working for now, view-only login); Ratified /
+// Non-Ratified read the ratification status.
 const STATUS_OPTIONS = [
   { key: "INTERVIEW_DONE", label: "Interview Done" },
   { key: "ACTIVE", label: "Active" },
@@ -36,7 +36,6 @@ const STATUS_OPTIONS = [
 function matchesStatus(f: Row, key: string): boolean {
   if (!key) return true;
   const status = f.status as string | undefined;
-  if (key === "INACTIVE") return status === "RESIGNED" || status === "RETIRED";
   if (key === "RATIFIED") return f.ratificationStatus === "Ratified";
   if (key === "NOT_RATIFIED") return f.ratificationStatus === "Not Ratified";
   return status === key;

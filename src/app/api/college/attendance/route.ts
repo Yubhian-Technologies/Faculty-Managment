@@ -19,6 +19,7 @@ export async function GET(request: Request) {
       "PRINCIPAL",
       "SUPER_ADMIN",
       "PANEL_MEMBER",
+      "SPECIAL_FACULTY",
       "VICE_PRINCIPAL",
       "COLLEGE_STAFF",
       ...COLLEGE_STAFF_UNIT_HEAD_ROLES,

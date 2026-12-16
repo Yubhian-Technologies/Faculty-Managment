@@ -30,7 +30,7 @@ describe("seatBlockReason", () => {
       const { db } = fakeDb({ status });
       const r = await seatBlockReason(db, "c1", "u1", "Dr X");
       expect(r?.status).toBe(409);
-      expect(r?.message).toMatch(/Dr X is resigned or retired and has read-only access/);
+      expect(r?.message).toMatch(/Dr X is resigned, retired or inactive and has read-only access/);
       expect(r?.message).toMatch(/set them back to Active/);
     }
   });

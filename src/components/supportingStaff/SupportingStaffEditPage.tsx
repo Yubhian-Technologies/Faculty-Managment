@@ -355,7 +355,7 @@ export function SupportingStaffEditPage({
                   <Select value={form.status} onValueChange={(v) => set({ status: v as FacultyStatus })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {Object.entries(FACULTY_STATUS_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                      {Object.entries(FACULTY_STATUS_LABELS).filter(([v]) => v !== "INACTIVE" || form.status === "INACTIVE").map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>

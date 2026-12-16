@@ -4,9 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, Check, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { useResearchFilters } from "@/components/research/ResearchFilterBar";
+import { ACTIONS_CLASS, TIGHT_CLASS } from "@/components/research/tableLayout";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { researchRecordHref } from "@/lib/research/modules";
 import { ChangedFieldsButton } from "@/components/research/PendingChangesPanel";
+import { ProfileIdLink } from "@/components/research/ProfileIdLink";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -42,8 +45,10 @@ export default function RAndDResearchProfilesPage() {
 
   useEffect(() => { void load(); }, []);
 
-  const pending = useMemo(() => requests.filter((r) => r.status === "PENDING"), [requests]);
-  const verified = useMemo(() => requests.filter((r) => r.status !== "PENDING"), [requests]);
+  // Department, then Faculty Name, then the module's own filters narrow both tabs.
+  const { filtered: shown, bar: filterBar } = useResearchFilters(requests);
+  const pending = useMemo(() => shown.filter((r) => r.status === "PENDING"), [shown]);
+  const verified = useMemo(() => shown.filter((r) => r.status !== "PENDING"), [shown]);
 
   async function handleApprove(req: ResearchProfileRow) {
     setApproving(req.uid);
@@ -100,11 +105,11 @@ export default function RAndDResearchProfilesPage() {
   };
 
   const idColumns: Column<ResearchProfileRow>[] = [
-    { key: "orcidId", header: "ORCID iD", hideOnMobile: true, render: (row) => <span className="text-sm text-muted-foreground">{row.orcidId || "-"}</span> },
-    { key: "scopusAuthorId", header: "Scopus Author ID", hideOnMobile: true, render: (row) => <span className="text-sm text-muted-foreground">{row.scopusAuthorId || "-"}</span> },
-    { key: "researcherId", header: "Researcher ID", hideOnMobile: true, render: (row) => <span className="text-sm text-muted-foreground">{row.researcherId || "-"}</span> },
-    { key: "googleScholarId", header: "Google Scholar ID", hideOnMobile: true, render: (row) => <span className="text-sm text-muted-foreground">{row.googleScholarId || "-"}</span> },
-    { key: "irinsProfile", header: "IRINS Profile", hideOnMobile: true, render: (row) => <span className="text-sm text-muted-foreground">{row.irinsProfile || "-"}</span> },
+    { key: "orcidId", className: TIGHT_CLASS, header: "ORCID iD", hideOnMobile: true, render: (row) => <ProfileIdLink kind="orcid" value={row.orcidId} /> },
+    { key: "scopusAuthorId", className: TIGHT_CLASS, header: "Scopus Author ID", hideOnMobile: true, render: (row) => <ProfileIdLink kind="scopus" value={row.scopusAuthorId} /> },
+    { key: "researcherId", className: TIGHT_CLASS, header: "Researcher ID", hideOnMobile: true, render: (row) => <ProfileIdLink kind="researcherId" value={row.researcherId} /> },
+    { key: "googleScholarId", className: TIGHT_CLASS, header: "Google Scholar ID", hideOnMobile: true, render: (row) => <ProfileIdLink kind="googleScholar" value={row.googleScholarId} /> },
+    { key: "irinsProfile", className: TIGHT_CLASS, header: "IRINS Profile", hideOnMobile: true, render: (row) => <ProfileIdLink kind="irins" value={row.irinsProfile} /> },
   ];
 
   const verifiedColumns: Column<ResearchProfileRow>[] = [
@@ -116,7 +121,7 @@ export default function RAndDResearchProfilesPage() {
       render: (row) => <Badge variant={row.status === "APPROVED" ? "approved" : "rejected"} className="text-xs">{row.status === "APPROVED" ? "Verified" : "Rejected"}</Badge>,
     },
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -135,7 +140,7 @@ export default function RAndDResearchProfilesPage() {
     { ...ownerColumn, header: "Submitted By" },
     ...idColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -188,6 +193,8 @@ export default function RAndDResearchProfilesPage() {
           {pending.length > 0 && <Badge variant="destructive" className="text-xs">{pending.length}</Badge>}
         </button>
       </div>
+
+      {filterBar}
 
       {tab === "verified" ? (
         <DataTable

@@ -138,6 +138,7 @@ export async function POST(request: Request) {
       details: {
         semester: currentSemester, academicYear: currentAcademicYear,
         published: outcome.published, replaced: outcome.replaced, droppedStaleAssignments: outcome.droppedStaleAssignments,
+        ...(outcome.droppedSubjects.length > 0 ? { droppedSubjects: outcome.droppedSubjects } : {}),
       },
     });
 
@@ -147,6 +148,7 @@ export async function POST(request: Request) {
       published: outcome.published,
       replaced: outcome.replaced,
       droppedStaleAssignments: outcome.droppedStaleAssignments,
+      droppedSubjects: outcome.droppedSubjects,
     });
   } catch (err) {
     const badBody = badBodyResponse(err);
