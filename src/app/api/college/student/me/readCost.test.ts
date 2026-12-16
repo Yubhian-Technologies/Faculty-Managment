@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { asFirestore, FakeFirestore } from "@/test-support/fakeFirestore";
+import { Timestamp } from "firebase-admin/firestore";
 import { seedStudentWorld, WEDNESDAY } from "@/test-support/studentSectionWorld";
 import { startRequestScope, settleBackground } from "@/test-support/fleetCacheMock";
 
@@ -82,7 +83,7 @@ describe("read cost of the student timetable routes", () => {
   it("today with a leave substitute in the section (the substitution reads are untouched)", async () => {
     const out = await today({ substitution: true });
     console.log("READCOST hybrid-with-sectionToday today+substitution " + JSON.stringify(out));
-    expect(out).toEqual({ cold: 73, sameSection: 2, otherSection: 24, newInstance: 49 });
+    expect(out).toEqual({ cold: 73, sameSection: 2, otherSection: 24, newInstance: 48 }); // was 49: the one leave of the pool is no longer read again by a new instance
     for (const k of Object.keys(out) as (keyof typeof out)[]) expect(out[k]).toBeLessThanOrEqual(ORIGINAL.todaySubstitution[k]);
   });
 
@@ -114,5 +115,36 @@ describe("read cost of the student timetable routes", () => {
     console.log(`READCOST payload sectionCore=${core.length}B sectionToday=${day.length}B parse+revive sectionCore=${coreMs.toFixed(3)}ms sectionToday=${dayMs.toFixed(3)}ms`);
     expect(day.length).toBeLessThan(core.length);
     expect(core.length).toBeLessThan(2 * 1024 * 1024); // the Runtime Cache item limit
+  });
+});
+
+describe("the college's live leaves (the substitution pool) with 280 leaves in force", () => {
+  const withLeaves = () => {
+    world({ substitution: true });
+    for (let i = 0; i < 280; i++) {
+      fake.seed(`colleges/c1/leaveRequests/bulk${i}`, {
+        status: "APPROVED", uid: `b${i}`, employeeName: `Bulk ${i}`, periodSubstitutions: [],
+        fromDate: Timestamp.fromDate(new Date("2026-12-16T00:00:00Z")), toDate: Timestamp.fromDate(new Date("2026-12-18T00:00:00Z")),
+      });
+    }
+  };
+  const run = async (dropPool: boolean) => {
+    withLeaves();
+    cacheMode.dropSets = dropPool ? ["substitutionPool|"] : [];
+    const one = await fresh();
+    const first = await one.today("u1");
+    const two = await fresh(); // another server instance, while the fleet's cache is warm
+    const newInstance = await two.today("u1");
+    cacheMode.dropSets = [];
+    return { first, newInstance };
+  };
+
+  it("a new server instance no longer reads the 280 leaves again", async () => {
+    const before = await run(true); // as before: every instance builds its own pool
+    const after = await run(false);
+    console.log("READCOST leaves " + JSON.stringify({ before, after }));
+    expect(after.first).toBe(before.first); // the first instance of the fleet reads the leaves once, as ever
+    expect(before.newInstance - after.newInstance).toBe(281); // the 280 leaves and the one with the substitution
+    expect(after.newInstance).toBe(48); // the student, the section, and the section's slots for the substitute
   });
 });
