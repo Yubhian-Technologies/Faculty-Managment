@@ -1,4 +1,5 @@
 import { usableDocIds } from "@/lib/firestore/reservedIds";
+import { expireSharedPool, readSharedPool, writeSharedPool } from "@/lib/leave/substitutionPool";
 import { isGivenAway, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
 import type { ClassAdjustment } from "@/types/classAdjustment";
 import { leavePartOn, partCovers, type LeaveSpan } from "@/lib/leave/leaveDayParts";
@@ -648,6 +649,8 @@ const SUBSTITUTION_CACHE_MAX = 600;
 const substitutionCache = new Map<string, { at: number; value: Promise<DateSubstitution[]> }>();
 
 export function invalidateSubstitutionCache(collegeId?: string): void {
+  // The shared pool (lib/leave/substitutionPool.ts) goes too: for every server instance, not only this one.
+  expireSharedPool(collegeId);
   if (!collegeId) { substitutionCache.clear(); activeRawCache.clear(); return; }
   for (const key of substitutionCache.keys()) if (key.startsWith(`${collegeId}|`)) substitutionCache.delete(key);
   activeRawCache.delete(collegeId);
@@ -737,12 +740,36 @@ async function loadActiveRawCached(db: Firestore, collegeId: string, dateISOs: s
   if (!fresh && hit && now - hit.at < SUBSTITUTION_CACHE_TTL_MS && hit.start <= wantedStart) {
     pool = hit.value;
   } else {
-    pool = loadActiveRaw(db, collegeId, wantedStart);
-    activeRawCache.set(collegeId, { at: now, start: wantedStart, value: pool });
+    // Not `fresh`: the pool another server instance built within the last 2 minutes is used (one read of the college's live leaves for
+    // the whole fleet); this instance's copy then expires when THAT one does, so the two 2-minute windows never add up.
+    const loaded = fresh ? loadActiveRaw(db, collegeId, wantedStart).then((entries) => ({ entries, at: Date.now() })) : loadPoolShared(db, collegeId, wantedStart);
+    pool = loaded.then((l) => l.entries);
+    const rec = { at: now, start: wantedStart, value: pool };
+    activeRawCache.set(collegeId, rec);
+    loaded.then((l) => { rec.at = Math.min(l.at, Date.now()); }, () => undefined);
     pool.catch(() => { if (activeRawCache.get(collegeId)?.value === pool) activeRawCache.delete(collegeId); });
   }
   const dateSet = new Set(dateISOs);
   return (await pool).filter((a) => dateSet.has(a.sub.date));
+}
+
+/**
+ * Starts reading the substitution pool NOW, without waiting for it: a route that will ask for substitutions later (the student
+ * timetable views) calls this first, so the pool's lookup runs together with its other cache lookups instead of after them.
+ * The later `getActiveSubstitutionsForDates` finds the read already under way. Never throws.
+ */
+export function prewarmSubstitutions(db: Firestore, collegeId: string, dateISOs: string[]): void {
+  void loadActiveRawCached(db, collegeId, dateISOs).catch(() => undefined);
+}
+
+/** The shared pool when there is a usable one, else built from Firestore (and shared, in the background). */
+async function loadPoolShared(db: Firestore, collegeId: string, wantedStart: string): Promise<{ entries: ActiveSubstitution[]; at: number }> {
+  const shared = await readSharedPool(collegeId, wantedStart);
+  if (shared) return shared;
+  const entries = await loadActiveRaw(db, collegeId, wantedStart);
+  const at = Date.now();
+  writeSharedPool(collegeId, wantedStart, at, entries);
+  return { entries, at };
 }
 
 async function loadActiveRaw(db: Firestore, collegeId: string, startISO: string): Promise<ActiveSubstitution[]> {
@@ -761,7 +788,7 @@ async function loadActiveRaw(db: Firestore, collegeId: string, startISO: string)
     const r = doc.data() as LeaveRequest;
     if (!r.periodSubstitutions?.length) continue;
     for (const p of r.periodSubstitutions) {
-      if (p.date >= startISO && substitutionInForce(r, p)) active.push({ req: r, sub: p });
+      if (p.date >= startISO && substitutionInForce(r, p)) active.push({ req: { uid: r.uid, employeeName: r.employeeName }, sub: p });
     }
   }
   for (const doc of adjustmentsSnap.docs) {
