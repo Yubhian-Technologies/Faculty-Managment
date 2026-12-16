@@ -392,7 +392,6 @@ export default function AcademicsHolidaysPage() {
       {inPrincipal && <PrincipalHolidaysTabs active="holidays" />}
       <PageHeader
         title={inPrincipal ? "Holidays" : "List of Holidays"}
-        description="Holidays included in the Leave History Report."
         actions={viewOnly ? undefined :
           <div className="flex items-center gap-2">
             <Button variant="outline" asChild>
