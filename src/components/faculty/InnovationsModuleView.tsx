@@ -13,6 +13,8 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
+import { useFormDraft } from "@/hooks/useFormDraft";
+import { DraftNotice } from "@/components/research/DraftNotice";
 import { innovationMissingFields } from "@/lib/research/innovationValidation";
 import type { InnovationFacultyItem, InnovationRequest, InnovationType, InnovatorType } from "@/types";
 import { FACT_GRID_COLS_4 } from "@/components/shared/factGrid";
@@ -164,6 +166,7 @@ function RecordFormFields({
   const [form, setForm] = useState<RecordFormState>(() => initialFormState(editingRecord));
   const [saving, setSaving] = useState(false);
   const editingId = editingRecord?.id ?? null;
+  const draft = useFormDraft("innovations", editingId, form, setForm);
 
   function set<K extends keyof RecordFormState>(key: K, value: RecordFormState[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -222,6 +225,7 @@ function RecordFormFields({
         return;
       }
       toast({ variant: "success", title: editingId ? "Resubmitted for verification" : "Submitted for verification" });
+      draft.clear();
       onSaved();
     } catch {
       toast({ variant: "destructive", title: "Network error. Try again." });
@@ -240,6 +244,7 @@ function RecordFormFields({
             : "This is submitted to R&D for verification before it shows as an official record."}
         </DialogDescription>
       </DialogHeader>
+      <DraftNotice draft={draft} />
       <div className="flex-1 min-h-0 overflow-y-auto pr-1">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-5 items-start">
       <div className="space-y-5">
@@ -456,6 +461,7 @@ function RecordFormFields({
             Required: {missing.slice(0, 6).join(", ")}{missing.length > 6 ? ` and ${missing.length - 6} more` : ""}
           </p>
         )}
+        <Button variant="outline" onClick={draft.save} disabled={saving}>Save Draft</Button>
         <Button variant="outline" onClick={onCancel} disabled={saving}>Cancel</Button>
         <Button onClick={() => void handleSubmit()} loading={saving} disabled={!isValid}>
           {editingId ? "Resubmit" : "Submit"}
