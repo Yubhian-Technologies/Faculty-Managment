@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { autoWeeks, durationLabel, cleanCalendar, compareWithStored, resolveSemester, suggestMap, templateRows, weeksOf, type CalendarRow } from "./academicCalendar";
+﻿import { describe, expect, it } from "vitest";
+import { autoWeeks, durationLabel, cleanCalendar, cleanRevision, effectiveCalendar, compareWithStored, resolveSemester, suggestMap, templateRows, weeksOf, type CalendarRow } from "./academicCalendar";
 
 const r = (id: string, kind: CalendarRow["kind"], description: string, from: string, to = "", weeks?: number): CalendarRow => ({ id, kind, description, from, to, ...(weeks ? { weeks } : {}) });
 
@@ -119,5 +119,48 @@ describe("template and comparison", () => {
     expect(compareWithStored(d, undefined)).toBe("NOT_SET");
     expect(compareWithStored(d, d)).toBe("SAME");
     expect(compareWithStored(d, { ...d, end: "2026-12-13" })).toBe("DIFFERS");
+  });
+});
+
+describe("revised calendar", () => {
+  const original = { catalogId: "btech", academicYear: "2026-27", year: 2 };
+  // Mid 2 of semester 3 postponed by a week.
+  const moved = s3.map((x) => (x.id === "f" ? { ...x, from: "2026-11-23", to: "2026-11-28" } : x));
+  const revisedBody = (over: Record<string, unknown> = {}) => body({ semesters: [{ semester: 3, rows: moved, map: suggestMap(moved) }, { semester: 4, rows: s4, map: suggestMap(s4) }], reason: "Mid 2 postponed", ...over });
+
+  it("reads a revised calendar with its reason", () => {
+    const res = cleanRevision(revisedBody(), original);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.revision.reason).toBe("Mid 2 postponed");
+      expect(res.revision.semesters[0].rows.find((x) => x.id === "f")?.from).toBe("2026-11-23");
+    }
+  });
+  it("needs a reason", () => {
+    const res = cleanRevision(revisedBody({ reason: "  " }), original);
+    expect(res.ok).toBe(false);
+  });
+  it("is refused for another programme, academic year or year", () => {
+    expect(cleanRevision(revisedBody(), { ...original, year: 3 }).ok).toBe(false);
+    expect(cleanRevision(revisedBody(), { ...original, academicYear: "2027-28" }).ok).toBe(false);
+    expect(cleanRevision(revisedBody(), { ...original, catalogId: "mba" }).ok).toBe(false);
+  });
+  it("applies the same date rules as the original", () => {
+    const bad = moved.map((x) => (x.id === "f" ? { ...x, to: "2026-11-01" } : x));
+    expect(cleanRevision(revisedBody({ semesters: [{ semester: 3, rows: bad, map: {} }, { semester: 4, rows: s4, map: {} }] }), original).ok).toBe(false);
+  });
+  it("shows the revised calendar to a reader who must see only the current one, and the original when there is none", () => {
+    const base = { semesters: [{ semester: 3, rows: s3, map: {} }, { semester: 4, rows: s4, map: {} }], refNo: "ORIG", issuedOn: "2026-06-30" };
+    const plain = effectiveCalendar(base);
+    expect(plain.revised).toBe(false);
+    expect(plain.semesters).toBe(base.semesters);
+    const rev = { semesters: [{ semester: 3, rows: moved, map: {} }, { semester: 4, rows: s4, map: {} }], refNo: "REV", issuedOn: "2026-12-01", reason: "Mid 2 postponed" };
+    const eff = effectiveCalendar({ ...base, revision: rev });
+    expect(eff.revised).toBe(true);
+    expect(eff.refNo).toBe("REV");
+    expect(eff.semesters[0].rows.find((x) => x.id === "f")?.from).toBe("2026-11-23");
+    // the original object is untouched
+    expect(base.semesters[0].rows.find((x) => x.id === "f")?.from).toBe("2026-11-16");
+    expect("revision" in eff).toBe(false);
   });
 });
