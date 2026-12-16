@@ -204,6 +204,7 @@ const EXPECTED: Record<string, string[]> = {
     "/student/counselling",
     "/student/library",
     "/student/shows",
+    "/student/hostel-rep",
     "/student/documents",
     "/student/permissions",
     "/student/gate-pass",
@@ -268,7 +269,7 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
     const { groupNavItems } = await import("./navGroups");
     const { hiddenItemsFromMovedModules } = await import("./navConfig");
     expect(groupNavItems(getNavItemsForRole("STUDENT")).map((g) => g.title))
-      .toEqual([null, "Academic", "Examinations", "Fees Payment", "Permission Management", "Counselling", "Campus Life", "Personal"]);
+      .toEqual([null, "Academic", "Examinations", "Fees Payment", "Permission Management", "Counselling", "Hostel", "Campus Life", "Personal"]);
     expect(hiddenItemsFromMovedModules("STUDENT", ["Resources"]).sort())
       .toEqual(["/student/certificates", "/student/documents", "/student/library", "/student/profile", "/student/shows"]);
     expect(migrateHiddenModules("STUDENT", ["Academics"])).toEqual(["Academics"]);

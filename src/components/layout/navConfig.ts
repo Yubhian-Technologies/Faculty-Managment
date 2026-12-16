@@ -671,7 +671,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Counselling", href: "/student/counselling", iconName: "UserCheck", roles: ["STUDENT"], section: "Counselling", movedFrom: ["Academics"] },
   { label: "Counsellor Meeting Requests", href: "/student/mentor-meetings", iconName: "CalendarDays", roles: ["STUDENT"] },
   { label: "Peer Learning Request", href: "/student/peer-learning", iconName: "UserCheck", roles: ["STUDENT"] },
-  { label: "Hostel Representative", href: "/student/hostel-rep", iconName: "Building2", roles: ["STUDENT"], section: "Campus Life" },
+  { label: "Hostel Representative", href: "/student/hostel-rep", iconName: "Building2", roles: ["STUDENT"], section: "Hostel" },
   { label: "Movie Shows", href: "/student/shows", iconName: "CalendarCheck", roles: ["STUDENT"], section: "Campus Life", movedFrom: ["Resources"] },
   // On hold: { label: "Hostel Attendance", href: "/student/hostel-attendance", iconName: "Fingerprint", roles: ["STUDENT"], movedFrom: ["Resources"] },
   // Reached from the avatar in the top bar (see getProfileHref), not the sidebar.
