@@ -205,7 +205,6 @@ const EXPECTED: Record<string, string[]> = {
     "/student/library",
     "/student/hostel-rep",
     "/student/shows",
-    "/student/hostel-rep",
     "/student/documents",
     "/student/permissions",
     "/student/gate-pass",
