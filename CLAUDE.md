@@ -21,7 +21,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 npm run dev        # Next.js dev server (Turbopack); run `npm install` after pulling a changed package-lock.json
-npm run build      # production build (~180s)
+npm run build      # production build (~180s). Inside Vercel's build (VERCEL=1) the type-check step is skipped (next.config.ts: Vercel's 8 GB machine ran out of memory in it, 16/12/2026); CI's `typecheck` job (`npx tsc --noEmit`, tests included) and `npm run build` anywhere else still check types - keep CI green before merging
 npm run start      # serve production build
 npm run lint       # eslint 9 (CI runs lint, typecheck, test, build as parallel jobs on Node 22; lint is expected to pass with zero errors)
 npx tsc --noEmit   # typecheck (strict)
