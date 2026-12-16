@@ -203,6 +203,7 @@ const EXPECTED: Record<string, string[]> = {
     "/student/peer-learning",
     "/student/counselling",
     "/student/library",
+    "/student/hostel-rep",
     "/student/shows",
     "/student/documents",
     "/student/permissions",
@@ -318,5 +319,14 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
         }
       }
     }
+  });
+});
+
+describe("groupNavItems", () => {
+  it("a section that repeats the one just above continues that group (two pages that each carry it because either can be hidden)", async () => {
+    const { groupNavItems } = await import("./navGroups");
+    const item = (href: string, section?: string) => ({ label: href, href, iconName: "Building2", roles: ["STUDENT"], ...(section ? { section } : {}) }) as never;
+    const groups = groupNavItems([item("/a"), item("/b", "Campus Life"), item("/c", "Campus Life"), item("/d", "Personal"), item("/e", "Campus Life")]);
+    expect(groups.map((g) => [g.title, g.items.length])).toEqual([[null, 1], ["Campus Life", 2], ["Personal", 1], ["Campus Life", 1]]);
   });
 });
