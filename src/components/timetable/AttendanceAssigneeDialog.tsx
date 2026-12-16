@@ -1,8 +1,8 @@
 "use client";
 
+import { PersonCheckList } from "@/components/shared/PersonCheckList";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
@@ -143,13 +143,8 @@ export function AttendanceAssigneeDialog({ onOpenChange, sectionId, semesterBody
           ))}
 
         {step === 1 && (
-          <div className="space-y-2 rounded-md border p-3">
-            {faculty.map((a) => (
-              <label key={a.id} className="flex items-center gap-2 text-sm">
-                <Checkbox checked={picked.includes(a.id)} onCheckedChange={(c) => setPicked((p) => (c ? [...p, a.id] : p.filter((x) => x !== a.id)))} />
-                {a.facultyName}
-              </label>
-            ))}
+          <div className="rounded-md border p-3">
+            <PersonCheckList options={faculty.map((a) => ({ value: a.id, label: a.facultyName }))} selected={picked} onChange={setPicked} />
           </div>
         )}
 

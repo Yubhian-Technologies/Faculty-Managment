@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Sparkles, Users } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
@@ -144,10 +145,8 @@ export function HodBulkAdjustDialog({ faculty, onClose, onDone }: { faculty: Fac
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1.5 sm:col-span-1">
                 <Label>Faculty</Label>
-                <Select value={facultyId} onValueChange={(v) => { setFacultyId(v); setDays(null); setSelected({}); setPicks({}); }}>
-                  <SelectTrigger><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
-                  <SelectContent>{faculty.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}</SelectContent>
-                </Select>
+                <PersonSearchSelect value={facultyId} placeholder="Select a faculty member" options={faculty.map((f) => ({ value: f.id, label: f.name }))}
+                  onValueChange={(v) => { setFacultyId(v); setDays(null); setSelected({}); setPicks({}); }} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="bulk-from">From</Label>
@@ -178,10 +177,9 @@ export function HodBulkAdjustDialog({ faculty, onClose, onDone }: { faculty: Fac
                     <Button type="button" variant="outline" size="sm" onClick={selectAll}>Select All</Button>
                     <Button type="button" variant="outline" size="sm" disabled={keys.length === 0} onClick={() => setSelected({})}>Clear</Button>
                     <div className="ml-auto flex flex-wrap items-center gap-2">
-                      <Select value="" onValueChange={(v) => setPicks((p) => coverWith(days, keys, v, p))} disabled={keys.length === 0 || cover.length === 0}>
-                        <SelectTrigger className="h-8 w-[15rem]"><Users className="mr-1.5 h-3.5 w-3.5" /><SelectValue placeholder="Cover Selected With..." /></SelectTrigger>
-                        <SelectContent>{cover.map((c) => <SelectItem key={c.facultyId} value={c.facultyId}>{c.name} (can take {c.can} of {keys.length})</SelectItem>)}</SelectContent>
-                      </Select>
+                      <PersonSearchSelect className="h-8 w-[15rem]" value="" placeholder="Cover Selected With..." disabled={keys.length === 0 || cover.length === 0}
+                        options={cover.map((c) => ({ value: c.facultyId, label: `${c.name} (can take ${c.can} of ${keys.length})` }))}
+                        onValueChange={(v) => setPicks((p) => coverWith(days, keys, v, p))} />
                       <Button type="button" variant="outline" size="sm" disabled={keys.length === 0} onClick={() => setPicks((p) => suggest(days, keys, p))}>
                         <Sparkles className="mr-1.5 h-3.5 w-3.5" />Suggest for the Rest
                       </Button>
@@ -220,15 +218,12 @@ export function HodBulkAdjustDialog({ faculty, onClose, onDone }: { faculty: Fac
                               </label>
                               {on && (
                                 <div className="ml-6 grid gap-2 sm:grid-cols-2">
-                                  <Select value={pick?.toFacultyId ?? ""} onValueChange={(v) => {
-                                    const c = p.candidates.find((x) => x.facultyId === v);
-                                    setPicks((s) => ({ ...s, [key]: { toFacultyId: v, toAssignmentId: c?.assignments[0]?.id ?? "" } }));
-                                  }}>
-                                    <SelectTrigger className="h-8"><SelectValue placeholder={p.candidates.length ? "Select a colleague" : "No colleague teaches this section"} /></SelectTrigger>
-                                    <SelectContent>
-                                      {p.candidates.map((c) => <SelectItem key={c.facultyId} value={c.facultyId} disabled={!!c.busy}>{c.name}{c.busy ? " - busy" : ""}</SelectItem>)}
-                                    </SelectContent>
-                                  </Select>
+                                  <PersonSearchSelect className="h-8" value={pick?.toFacultyId ?? ""} placeholder={p.candidates.length ? "Select a colleague" : "No colleague teaches this section"}
+                                    options={p.candidates.map((c) => ({ value: c.facultyId, label: `${c.name}${c.busy ? " - busy" : ""}`, disabled: !!c.busy }))}
+                                    onValueChange={(v) => {
+                                      const c = p.candidates.find((x) => x.facultyId === v);
+                                      setPicks((s) => ({ ...s, [key]: { toFacultyId: v, toAssignmentId: c?.assignments[0]?.id ?? "" } }));
+                                    }} />
                                   {cand && cand.assignments.length > 1 && (
                                     <Select value={pick?.toAssignmentId ?? ""} onValueChange={(v) => setPicks((s) => ({ ...s, [key]: { ...s[key], toAssignmentId: v } }))}>
                                       <SelectTrigger className="h-8"><SelectValue placeholder="Subject they will teach" /></SelectTrigger>

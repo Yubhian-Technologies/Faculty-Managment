@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { fetchDepartments, invalidateDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -9,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
@@ -254,19 +254,8 @@ export default function NewSubDepartmentPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             {hods.length > 0 ? (
-              <Select value={hodUid || "none"} onValueChange={(v) => setHodUid(v === "none" ? "" : v)}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select Sub-HOD (optional)" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">- No Sub-HOD -</SelectItem>
-                  {hods.map((h) => (
-                    <SelectItem key={h.uid} value={h.uid}>
-                      {h.name} {h.department ? `(${h.department})` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <PersonSearchSelect value={hodUid || "none"} placeholder="Select Sub-HOD (optional)" leading={[{ value: "none", label: "- No Sub-HOD -" }]}
+                options={hods.map((h) => ({ value: h.uid, label: h.name, hint: h.department || undefined }))} onValueChange={(v) => setHodUid(v === "none" ? "" : v)} />
             ) : (
               <p className="text-sm text-muted-foreground border rounded-md px-3 py-2">No faculty in your department yet. Add faculty first, then appoint a Sub-HOD.</p>
             )}
