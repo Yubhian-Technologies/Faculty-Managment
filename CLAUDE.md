@@ -21,7 +21,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 npm run dev        # Next.js dev server (Turbopack); run `npm install` after pulling a changed package-lock.json
-npm run build      # production build (~180s)
+npm run build      # production build (~180s). Inside Vercel's build (VERCEL=1) the type-check step is skipped (next.config.ts: Vercel's 8 GB machine ran out of memory in it, 16/12/2026); CI's `typecheck` job (`npx tsc --noEmit`, tests included) and `npm run build` anywhere else still check types - keep CI green before merging
 npm run start      # serve production build
 npm run lint       # eslint 9 (CI runs lint, typecheck, test, build as parallel jobs on Node 22; lint is expected to pass with zero errors)
 npx tsc --noEmit   # typecheck (strict)
@@ -271,6 +271,14 @@ There is **no env switch** (the old `READ_ONLY_FACULTY_COLLEGES` is gone and ign
 - **Staleness: no writer expires either entry.** A timetable publish, subject / course / semester-date edit or lab-batch change reaches students within the 60 s TTL plus this instance's 10 s memo of a lookup - about 70 s, the contract `getSectionTimetableData` already had per instance. Tags exist for a later `expireSharedTags` from the writers.
 - **Timestamps:** Runtime Cache values are JSON and `semester.ts toJsDate` does not read `{_seconds,_nanoseconds}` (every semester would resolve as ended, -1), so every cached value goes through `reviveTimestamps` (also a private copy per request). Ids containing `|` are never cached.
 - **Cost:** a `sectionCore` load reads the whole section (44 slots, 40 subjects in the test world), more than `today` ever read - which is why `today` never loads it. Tests: route snapshots + cache-mode parity (`student/me/{today,timetable}/route.test.ts`), `today/route.hybrid.test.ts` (timeouts, breakers, corrupted entries, background writes, oversize, legacy labs), `route.fallback.test.ts`, `sectionCore.test.ts`, `sectionToday.test.ts`, `sharedPeek.test.ts`, `readCost.test.ts` (the read matrix).
+
+### Shared substitution pool (live leaves, one read per fleet)
+
+- `getActiveSubstitutionsForDates` (lib/leave/periodCoverage.ts) builds ONE pool per college of the substitutions in force (APPROVED leaves, or pending ones whose substitute ACCEPTED the period, plus ACTIVE manager adjustments): it reads every live leave (about 280) and every active adjustment. Every server instance built its own copy every 2 minutes - `leaveRequests` was 62% of `student/me/today`'s reads in the 15-16/12/2026 logs. `lib/leave/substitutionPool.ts` now shares it: key `substitutionPool|{college}`, 2 minutes, tag `substitutionPool:{college}`.
+- **Stored:** per entry the covered person's uid and name and the plain period substitution - never the leave request. The entry carries the time it was built (`at`) and is refused at 2 minutes of age, and an instance's own copy expires with THAT time, so the two windows never add up (the older per-request result copy, 2 minutes from when it was computed, is unchanged). Validated element by element; anything unusable, a cache failure, timeout or open breaker means the pool is read from Firestore as before. A pool that starts later than the earliest date asked for is not used.
+- **Writers:** `invalidateSubstitutionCache(college)` (called by `adjustment-response`) now also expires the entry for every instance. Leave decisions and adjustment writes do not call it (as before): they show within the 2 minutes. `fresh: true` (the attendance write gate, class adjustments) reads Firestore and neither reads nor writes the pool.
+- **Latency:** the student routes call `prewarmSubstitutions` first so the pool's lookup runs beside their section lookups: a hung cache costs one 250 ms wait, not two in a row (the breaker is per namespace: `substitutionPool` is its own).
+- Measured (FakeFirestore, 280 live leaves): a new server instance's `today` read 329 documents before, 48 now. Tests `substitutionPool.test.ts`, `readCost.test.ts`.
 
 ### Student attendance tally (cheap student views)
 

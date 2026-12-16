@@ -14,7 +14,7 @@ export type CacheModeName = "real" | "json" | "fail" | "garbage" | "throws" | "h
 export interface CacheMode {
   mode: CacheModeName;
   generation: number;
-  store: Map<string, { exp: number; json: string }>;
+  store: Map<string, { exp: number; json: string; tags?: string[] }>;
   gets: string[];
   sets: string[];
   keys: string[];
@@ -27,6 +27,8 @@ export interface CacheMode {
   afterUnavailable?: boolean;
   /** Lookups and stores of keys starting with one of these never answer, whatever the mode (to break ONE cache namespace). */
   hangPrefixes?: string[];
+  /** Tags passed to expireSharedTags, in order. */
+  expired?: string[];
 }
 
 export function fleetCacheModule(actual: typeof SharedCache, m: CacheMode): typeof SharedCache {
@@ -44,12 +46,12 @@ export function fleetCacheModule(actual: typeof SharedCache, m: CacheMode): type
       default: return null;
     }
   };
-  const set = async (key: string, value: unknown, ttlMs: number) => {
+  const set = async (key: string, value: unknown, ttlMs: number, tags: string[] = []) => {
     m.sets.push(key);
     if (m.dropSets?.some((prefix) => key.startsWith(prefix))) return;
     if (m.hangPrefixes?.some((prefix) => key.startsWith(prefix))) return new Promise<never>(() => undefined);
     switch (m.mode) {
-      case "json": m.store.set(key, { exp: Date.now() + ttlMs, json: JSON.stringify(value) }); return;
+      case "json": m.store.set(key, { exp: Date.now() + ttlMs, json: JSON.stringify(value), tags }); return;
       case "throws": throw new Error("cache unavailable");
       case "hang": return new Promise<never>(() => undefined);
       default: return;
@@ -59,6 +61,8 @@ export function fleetCacheModule(actual: typeof SharedCache, m: CacheMode): type
     ...actual,
     sharedGet: get as typeof SharedCache.sharedGet,
     sharedSet: set as typeof SharedCache.sharedSet,
+    // a writer expires every entry stored with one of these tags, for every simulated instance
+    expireSharedTags: ((tags: string[]) => { m.expired = [...(m.expired ?? []), ...tags]; if (m.mode === "json") for (const [k, v] of m.store) if (v.tags?.some((t) => tags.includes(t))) m.store.delete(k); }) as typeof SharedCache.expireSharedTags,
     sharedCached: (async (key: string, ttlMs: number, load: () => Promise<unknown>, tags?: string[], opts?: { localMs?: number }) => {
       m.keys.push(key); m.tags.push(tags ?? []);
       switch (m.mode) {

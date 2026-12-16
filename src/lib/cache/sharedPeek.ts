@@ -53,6 +53,14 @@ export function rememberPeek(key: string, value: unknown): void {
   memo.set(key, { at: Date.now(), value });
 }
 
+/** Drops this instance's memory of a key (a writer that has just changed the data: its own next lookup must go to the cache). */
+export function forgetPeek(key: string): void { memo.delete(key); }
+
+/** Drops this instance's memory of every key of a namespace. */
+export function forgetPeekNamespace(namespace: string): void {
+  for (const key of memo.keys()) if (namespaceOf(key) === namespace) memo.delete(key);
+}
+
 /** One lookup per key at a time. Never rejects; a timeout resolves null and opens the namespace's breaker. */
 function lookup(key: string, timeoutMs: number): Promise<unknown> {
   const running = inflight.get(key);
