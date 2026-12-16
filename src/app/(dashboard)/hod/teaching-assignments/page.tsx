@@ -1108,8 +1108,9 @@ const effectiveSemester = semesterOptions.length === 0
       year: Number(year),
       semester: effectiveSemester,
       departmentNames: filterDepartmentNames,
+      semesterSubjectIds: new Set(semesterAssignments.map((x) => x.subjectId)),
     });
-  }, [assignments, applied, showAllAssignments, course, year, activeCourseIds, effectiveSemester, filterDepartmentNames]);
+  }, [assignments, applied, showAllAssignments, course, year, activeCourseIds, effectiveSemester, filterDepartmentNames, semesterAssignments]);
   const hiddenAssignmentCount = assignments.length - assignmentsInView.length;
 
   // Group current assignments by course → year → section for display. Any assignment
@@ -1748,7 +1749,11 @@ const effectiveSemester = semesterOptions.length === 0
                         <div>
                           <p className="text-sm font-medium flex items-center gap-1.5">
                             {a.subjectName} <span className="text-muted-foreground">({a.shortCode || a.subjectCode})</span>
-                            {a.timetableSemester != null && <Badge variant="outline" className="text-xs">Sem {semLabel(a.timetableSemester, Number(year))}</Badge>}
+                            {(() => {
+                              // An assignment with no semester stamped is listed here because its subject is assigned to the picked semester.
+                              const shownSem = a.timetableSemester ?? (applied && !showAllAssignments ? effectiveSemester : null);
+                              return shownSem != null ? <Badge variant="outline" className="text-xs">Sem {semLabel(shownSem, Number(year))}</Badge> : null;
+                            })()}
                             {a.accessLevel === "secondary" && <Badge variant="secondary" className="text-xs">View only</Badge>}
                           </p>
                           <p className="text-xs text-muted-foreground">{nameFor("teachingLoad", { facultyId: a.facultyId }, a.facultyName)} · {a.hoursPerWeek} hrs/wk</p>

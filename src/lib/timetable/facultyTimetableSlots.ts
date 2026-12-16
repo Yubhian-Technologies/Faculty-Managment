@@ -12,8 +12,16 @@ export function filterFacultyTimetableSlots<T extends { id?: string; kind?: stri
   slots: readonly T[],
   opts: { includeSubstitutes?: boolean } = {},
 ): T[] {
-  return slots.filter((s) => {
-    if (!opts.includeSubstitutes && String(s.id ?? "").startsWith("substitute_")) return false;
-    return true;
-  });
+  if (opts.includeSubstitutes) return [...slots];
+  // Standing (Sem) timetable: no periods taken as a substitute, and no "Sub: <name>" / "For: <name>" note on the
+  // faculty's own periods (the API adds those for the week being viewed only).
+  return slots
+    .filter((s) => !String(s.id ?? "").startsWith("substitute_"))
+    .map((s) => {
+      const x = s as T & Record<string, unknown>;
+      if (!("substituteFacultyId" in x || "substituteFacultyName" in x || "substituteForName" in x || "substituteDate" in x)) return s;
+      const { substituteFacultyId, substituteFacultyName, substituteForName, substituteDate, ...rest } = x;
+      void substituteFacultyId; void substituteFacultyName; void substituteForName; void substituteDate;
+      return rest as T;
+    });
 }
