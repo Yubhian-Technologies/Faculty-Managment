@@ -1,12 +1,12 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectGroup, SelectLabel, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { useAuthStore } from "@/store/authStore";
 import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
@@ -82,19 +82,8 @@ export default function NewPublicationPage() {
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
               <Label>Staff Member <span className="text-destructive">*</span></Label>
-              <Select value={uid} onValueChange={setUid}>
-                <SelectTrigger><SelectValue placeholder="Select staff member..." /></SelectTrigger>
-                <SelectContent>
-                  {staffByRole.map((g) => (
-                    <SelectGroup key={g.role}>
-                      <SelectLabel>{ROLE_LABELS[g.role] ?? g.role}</SelectLabel>
-                      {g.members.map((s) => (
-                        <SelectItem key={s.uid} value={s.uid}>{s.name}</SelectItem>
-                      ))}
-                    </SelectGroup>
-                  ))}
-                </SelectContent>
-              </Select>
+              <PersonSearchSelect value={uid} placeholder="Select staff member..."
+                options={staffByRole.flatMap((g) => g.members.map((s) => ({ value: s.uid, label: s.name, hint: ROLE_LABELS[g.role] ?? g.role })))} onValueChange={setUid} />
             </div>
 
             <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} onDuplicateChange={setDuplicate} />

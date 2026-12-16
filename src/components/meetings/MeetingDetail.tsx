@@ -1,5 +1,7 @@
 "use client";
 
+import { PersonCheckList } from "@/components/shared/PersonCheckList";
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Pencil } from "lucide-react";
@@ -248,17 +250,10 @@ function PlanPanel({ meeting, onDone }: { meeting: Meeting; onDone: () => void }
         {!people ? <Loader2 className="h-4 w-4 animate-spin" /> : (
           <>
             <div><Label>Faculty Coordinator</Label>
-              <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={coordinator} onChange={(e) => setCoordinator(e.target.value)}>
-                <option value="">Select coordinator</option>
-                {people.map((p) => <option key={p.uid} value={p.uid}>{p.name}</option>)}
-              </select></div>
+              <PersonSearchSelect value={coordinator} placeholder="Select coordinator" options={people.map((p) => ({ value: p.uid, label: p.name }))} onValueChange={setCoordinator} /></div>
             <div><Label>Faculty Attending</Label>
-              <div className="grid max-h-56 gap-1 overflow-y-auto rounded-md border p-2 sm:grid-cols-2">
-                {people.filter((p) => p.uid !== coordinator).map((p) => (
-                  <label key={p.uid} className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={chosen.includes(p.uid)} onChange={(e) => setChosen((cur) => (e.target.checked ? [...cur, p.uid] : cur.filter((u) => u !== p.uid)))} />{p.name}
-                  </label>
-                ))}
+              <div className="rounded-md border p-2">
+                <PersonCheckList options={people.filter((p) => p.uid !== coordinator).map((p) => ({ value: p.uid, label: p.name }))} selected={chosen} onChange={setChosen} />
               </div></div>
             {changing && <div><Label>Reason for Changing the Coordinator</Label><Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></div>}
             <div className="flex gap-2">

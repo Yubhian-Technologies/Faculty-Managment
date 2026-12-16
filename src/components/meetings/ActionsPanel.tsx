@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,6 @@ import { StatusPill, todayIST } from "./common";
 // Action items of one meeting: the coordinator / HOD add, edit, remove and review them; the assignee submits the
 // summary of the work (and resubmits after a return). Every button follows the server's per-action `can` flags.
 
-const selectCls = "h-9 w-full rounded-md border bg-background px-2 text-sm";
 const blank = (): ActionInput => ({ title: "", details: "", responsibility: "", deadline: "", assigneeUid: "", mappings: [], linkedItemIds: [] });
 
 export function RoundHistory({ a }: { a: Pick<MeetingAction, "rounds"> }) {
@@ -48,10 +48,7 @@ function ActionForm({ meeting, record, initial, onSave, onCancel }: {
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2"><Label>Action Item</Label><Input value={v.title} onChange={(e) => set("title", e.target.value)} /></div>
         <div><Label>Assigned To</Label>
-          <select className={selectCls} value={v.assigneeUid} onChange={(e) => set("assigneeUid", e.target.value)}>
-            <option value="">Select faculty</option>
-            {assignees.map((p) => <option key={p.uid} value={p.uid}>{p.name}</option>)}
-          </select></div>
+          <PersonSearchSelect value={v.assigneeUid} placeholder="Select faculty" options={assignees.map((p) => ({ value: p.uid, label: p.name }))} onValueChange={(u) => set("assigneeUid", u)} /></div>
         <div><Label>Deadline</Label><Input type="date" min={meeting.date} value={v.deadline} onChange={(e) => set("deadline", e.target.value)} /></div>
         <div className="sm:col-span-2"><Label>Responsibility</Label><Textarea rows={2} value={v.responsibility} onChange={(e) => set("responsibility", e.target.value)} /></div>
         <div className="sm:col-span-2"><Label>Details (optional)</Label><Textarea rows={2} value={v.details} onChange={(e) => set("details", e.target.value)} /></div>

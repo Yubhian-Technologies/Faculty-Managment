@@ -75,6 +75,7 @@ export type UserRole =
   | "WARDEN"
   | "COLLEGE_ACCOUNTS"
   | "PANEL_MEMBER"
+  | "SPECIAL_FACULTY"
   | "ACCOUNTS"
   | "FINANCE"
   | "PURCHASE_DEPT"
@@ -116,6 +117,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   WARDEN: "Warden",
   COLLEGE_ACCOUNTS: "College Accounts",
   PANEL_MEMBER: "Faculty",
+  SPECIAL_FACULTY: "Special Faculty",
   ACCOUNTS: "Accounts",
   FINANCE: "Finance",
   PURCHASE_DEPT: "Purchase Department",
@@ -135,7 +137,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 export const MANAGEABLE_STAFF_ROLES: UserRole[] = [
   "HOD", "DEPARTMENT_OFFICE", "COLLEGE_OFFICE", "VICE_PRINCIPAL", "COLLEGE_ADMIN", "COLLEGE_STAFF",
   "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "EXAM_CELL",
-  "PANEL_MEMBER", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS",
+  "PANEL_MEMBER", "SPECIAL_FACULTY", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS",
 ];
 
 export const ROLE_DASHBOARD_PATHS: Record<UserRole, string> = {
@@ -173,6 +175,7 @@ export const ROLE_DASHBOARD_PATHS: Record<UserRole, string> = {
   WARDEN: "/warden",
   COLLEGE_ACCOUNTS: "/college-accounts",
   PANEL_MEMBER: "/panel",
+  SPECIAL_FACULTY: "/special-faculty",
   ACCOUNTS: "/accounts",
   FINANCE: "/finance",
   PURCHASE_DEPT: "/purchase",
@@ -225,6 +228,7 @@ export const ROLE_LEVEL: Record<UserRole, 0 | 1 | 2 | 3 | 4 | 5 | 6> = {
   WARDEN: 3,
   COLLEGE_ACCOUNTS: 4,
   PANEL_MEMBER: 5,
+  SPECIAL_FACULTY: 5,
   STUDENT: 6,
   CLASS_LEADER: 6,
 };
@@ -283,6 +287,7 @@ export const ROLE_SCOPE: Record<UserRole, RoleScope> = {
   VISITOR_PASS_ADMIN: "LOCATION",
   COLLEGE_ACCOUNTS: "COLLEGE",
   PANEL_MEMBER: "COLLEGE",
+  SPECIAL_FACULTY: "COLLEGE",
   STUDENT: "COLLEGE",
   CLASS_LEADER: "COLLEGE",
 };

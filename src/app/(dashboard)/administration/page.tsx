@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Users, Building2, ClipboardList, Settings2, CalendarCheck, FileText, UsersRound, ClipboardCheck } from "lucide-react";
+import { Users, Building2, ClipboardList, Settings2, CalendarCheck, FileText, UsersRound, ClipboardCheck, Trophy } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -63,6 +63,7 @@ export default function AdministrationDashboard() {
     { label: "Campus Staff Directory", href: "/location-staff-admin/staff", baseHref: "/location-staff-admin/staff", icon: UsersRound, desc: "Browse full staff roster with filters & detailed profiles" },
     { label: "Staff Attendance", href: "/location-staff-admin/attendance", baseHref: "/location-staff-admin/attendance", icon: ClipboardCheck, desc: "Campus-wide check-in / check-out daily attendance records" },
     { label: "Colleges", href: `/administration/colleges${collegeQuery}`, baseHref: "/administration/colleges", icon: Building2, desc: "View colleges & assign Principals" },
+    { label: "Sports & Games", href: "/administration/sports", baseHref: "/administration/sports", icon: Trophy, desc: "Manage location-wise games and participating colleges" },
   ].filter((a) => !isHidden(a.baseHref));
 
   return (

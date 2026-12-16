@@ -203,3 +203,35 @@ export const whatsappSweep = onSchedule(
     }
   }
 );
+
+// Sports 20-minute pre-session WhatsApp reminders - runs every 5 minutes (15-25 min lead window)
+// and sends once per enrolled student per session per day via src/app/api/cron/sports-reminders.
+export const sportsReminderSweep = onSchedule(
+  {
+    schedule: "every 5 minutes",
+    timeZone: "Asia/Kolkata",
+    secrets: [cronSecret],
+    timeoutSeconds: 120,
+  },
+  async () => {
+    const url = appUrl.value();
+    if (!url) {
+      logger.error("APP_URL is not configured - skipping sports reminder sweep.");
+      return;
+    }
+    try {
+      const res = await fetch(`${url}/api/cron/sports-reminders`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cronSecret.value()}` },
+      });
+      const body = await res.text();
+      if (!res.ok) {
+        logger.error(`sports reminder sweep failed: ${res.status} ${body}`);
+        return;
+      }
+      logger.info("sports reminder sweep ok", { body });
+    } catch (err) {
+      logger.error("sports reminder sweep threw", err);
+    }
+  }
+);

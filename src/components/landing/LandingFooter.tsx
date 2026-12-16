@@ -98,7 +98,7 @@ export function LandingFooter() {
   
           <div className="mt-12 border-t border-background/10 pt-6 text-center text-xs text-background/60">
             <p>© {year} Vishnu People. All rights reserved.</p>
-            <p className="mt-2 text-base font-medium text-background/80">Developed by Yubhian Technologies LLP</p>
+            <p className="mt-2 text-sm sm:text-base font-medium text-background/80">Developed by <a href="https://vishnutechhub.in" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-background hover:underline">Vishnu Tech Hub</a> &amp; Yubhian Technologies LLP</p>
           </div>
         </div>
       </RuixenGradientFooter>

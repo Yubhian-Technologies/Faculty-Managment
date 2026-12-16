@@ -1,9 +1,9 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { formatDate, formatTime12h } from "@/lib/utils";
 import { PeriodCoverageGrid, type PeriodCoverageEntry } from "@/components/leave/PeriodCoverageGrid";
@@ -120,25 +120,8 @@ export function AdjustCoverageDialog({
                       {formatTime12h(p.startTime)}&ndash;{formatTime12h(p.endTime)}
                     </p>
                   )}
-                  <Select
-                    value={picks[key] ?? ""}
-                    onValueChange={(v) => setPicks((prev) => ({ ...prev, [key]: v }))}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Not covered" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {p.candidates.map((c) => (
-                        <SelectItem key={c.facultyId} value={c.facultyId}>
-                          {c.facultyName}
-                          {c.facultyDepartment && (
-                            <span className="text-muted-foreground"> · {c.facultyDepartment}</span>
-                          )}
-                          {(c as { coTeaching?: boolean }).coTeaching ? <span className="text-xs text-blue-700"> · already in this class (shared lab)</span> : (c as { ownSubject?: string }).ownSubject ? <span className="text-xs text-blue-700"> · teaches {(c as { ownSubject?: string }).ownSubject} here</span> : null}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <PersonSearchSelect value={picks[key] ?? ""} placeholder="Not covered" onValueChange={(v) => setPicks((prev) => ({ ...prev, [key]: v }))}
+                    options={p.candidates.map((c) => ({ value: c.facultyId, label: c.facultyName, hint: [c.facultyDepartment, (c as { ownSubject?: string }).ownSubject ? `Teaches ${(c as { ownSubject?: string }).ownSubject} here` : null].filter(Boolean).join(" · ") || undefined }))} />
                 </div>
               )}
             />
