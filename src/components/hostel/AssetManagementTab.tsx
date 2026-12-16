@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import { api } from "@/lib/theatre/client";
+import { formatDate } from "@/lib/utils";
 import type { BlockSummary } from "@/lib/hostel/server";
 import type {
   HostelAsset, HostelAssetRequest, HostelAssetRequestStatus, HostelAssetRequestType, HostelRoom,
@@ -35,7 +36,7 @@ const REQ_STATUS_VARIANT: Record<HostelAssetRequestStatus, "default" | "secondar
 };
 
 function fmtDate(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
+  return formatDate(new Date(ms));
 }
 
 export function AssetManagementTab({ mode, blocks }: { mode: HostelMode; blocks: BlockSummary[] }) {
