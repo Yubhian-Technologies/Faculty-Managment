@@ -115,7 +115,7 @@ export function RoleAssignmentsPage({ collegeId, onlyRole }: { collegeId?: strin
         title={onlyRole ? `${ROLE_LABELS[onlyRole]}s` : "Role Assignments"}
         description={onlyRole
           ? "Appoint a faculty member as the R&D Coordinator of each department, and change them when needed. A department with no coordinator sends its R&D requests straight to the R&D head."
-          : "Appoint people to roles such as Principal, HOD of each department, Vice Principal and Academics. Everyone signs in with their own college email; a role adds its modules to their dashboard and stays with the position when the person changes."}
+          : "Assign roles such as Principal, Vice Principal, Academics, and department HODs. Everyone signs in with their own college email; roles add modules to the dashboard and stay with the position."}
         actions={
           <Button onClick={() => setAddOpen(true)}><Plus className="h-4 w-4 mr-2" />Add Role</Button>
         }

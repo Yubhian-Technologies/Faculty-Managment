@@ -310,7 +310,7 @@ export default function PrincipalTimetablePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Timetables" description="Published section timetables across the college." />
+      <PageHeader title="Timetables" />
 
       {canSeeLeisure && (
         <div className="flex flex-wrap gap-2" role="tablist">
@@ -341,6 +341,7 @@ export default function PrincipalTimetablePage() {
 
       {/* Kept mounted (just hidden) so the picked filters survive a visit to another tab. */}
       <div className={panel === "" ? "space-y-6" : "hidden"}>
+        <p className="text-sm text-muted-foreground">View the published timetables for all sections across the college.</p>
         {optionsLoading ? (
           <div className="h-20 rounded-md border bg-muted/30 animate-pulse" />
         ) : optionsError || optionSections === null ? (

@@ -4,7 +4,6 @@ import { dmy, formatDateTime } from "@/lib/utils";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -15,7 +14,6 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
-import { useAuth } from "@/hooks/useAuth";
 import { OfficeAttendanceEditor } from "@/components/attendance/OfficeAttendanceEditor";
 import { Card, CardContent } from "@/components/ui/card";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
@@ -107,18 +105,8 @@ interface FacultyAttendanceCompletionViewProps {
 export function FacultyAttendanceCompletionView({ title, description, hodScoped }: FacultyAttendanceCompletionViewProps) {
   // Settings > Website Display Name > "Attendance and leave": names shown (and exported) as Display Names - display only.
   const { nameFor } = useFacultyDisplayNames();
-  const { user } = useAuth();
-  const router = useRouter();
-
-  // Defense-in-depth: the nav item is already hidden from College Admin (see
-  // navConfig's hideForRealRoles) and the API 403s them regardless, but a
-  // direct URL hit should still bounce rather than render a page that then
-  // fails every fetch.
-  useEffect(() => {
-    if (user && user.realRole === "COLLEGE_ADMIN") {
-      router.replace("/principal");
-    }
-  }, [user, router]);
+  // No College Admin bounce here any more: a College Admin corrects attendance like the Principal (college-wide) and,
+  // working as "HOD - <department>", like that HOD - faculty-attendance-completion and office-correction accept both.
 
   const [date, setDate] = useState(todayISO());
   const [departments, setDepartments] = useState<Department[]>([]);

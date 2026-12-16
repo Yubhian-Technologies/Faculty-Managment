@@ -408,7 +408,7 @@ export default function HodInternalExamPage() {
       <MarksTabs tab={tab} setTab={setTab} />
       {tab === "mid" ? (
         <div className="space-y-5">
-          <PageHeader title="Mid Marks" description="Mid marks of your department's sections once the Exam Cell freezes them - download in the college template (PDF / Excel)." />
+          <PageHeader title="Mid Marks" description="Once the Exam Cell freezes the mid marks, those of your department's sections can be downloaded in the college template in either PDF or Excel format." />
           <SectionMidMarksReport />
         </div>
       ) : <HodInternalBatches />}
