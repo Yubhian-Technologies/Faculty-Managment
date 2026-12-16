@@ -55,6 +55,30 @@ export interface AcademicCalendar {
   rev: number;
   updatedByName?: string;
   updatedAt?: string;
+  /**
+   * The revised calendar (exams postponed, holidays moved ...). Kept BESIDE the original, never over it: `semesters`,
+   * `refNo` and `issuedOn` above stay the original calendar. Students see the revised one; staff see both.
+   */
+  revision?: CalendarRevision;
+}
+
+export interface CalendarRevision {
+  semesters: CalendarSemester[];
+  refNo: string;
+  /** The revised calendar's own date (YYYY-MM-DD). */
+  issuedOn: string;
+  /** Why it was revised - shown to everyone who sees it. */
+  reason: string;
+  revisedByName?: string;
+  /** ISO time it was saved. */
+  revisedAt?: string;
+}
+
+/** What a viewer who must see only the current calendar reads: the revised one when there is one, else the original. */
+export function effectiveCalendar<T extends Pick<AcademicCalendar, "semesters" | "refNo" | "issuedOn" | "revision">>(c: T): Omit<T, "revision"> & { revised: boolean } {
+  const { revision, ...rest } = c;
+  if (!revision) return { ...rest, revised: false };
+  return { ...rest, semesters: revision.semesters, refNo: revision.refNo || c.refNo, issuedOn: revision.issuedOn || c.issuedOn, revised: true };
 }
 
 export const MAX_ROWS = 40;
@@ -232,6 +256,22 @@ export function cleanCalendar(input: unknown): { ok: true; calendar: CalendarBod
   }
   if (total === 0) return { ok: false, error: "Add at least one row to the calendar." };
   return { ok: true, calendar: { catalogId, programme: text(b.programme, 60), academicYear, year, batch: text(b.batch, 40), refNo: text(b.refNo, 60), issuedOn, semesters } };
+}
+
+/**
+ * Reads a posted REVISED calendar: the same rules as the original (rows, dates, mapping), plus the reason it was revised.
+ * The programme, academic year and year of study must be those of the calendar it revises.
+ */
+export function cleanRevision(input: unknown, original: Pick<AcademicCalendar, "catalogId" | "academicYear" | "year">): { ok: true; revision: Omit<CalendarRevision, "revisedByName" | "revisedAt"> } | { ok: false; error: string } {
+  const read = cleanCalendar(input);
+  if (!read.ok) return read;
+  const c = read.calendar;
+  if (c.catalogId !== original.catalogId || c.academicYear !== original.academicYear || c.year !== original.year) {
+    return { ok: false, error: "A revised calendar is for the same programme, academic year and year as the original." };
+  }
+  const reason = text((input as { reason?: unknown } | null)?.reason, 300);
+  if (!reason) return { ok: false, error: "Enter the reason for the revision (for example: Mid Exams postponed)." };
+  return { ok: true, revision: { semesters: c.semesters, refNo: c.refNo, issuedOn: c.issuedOn, reason } };
 }
 
 /** What a semester's stored dates say about the calendar: "Same", "Differs", or "Not set". */
