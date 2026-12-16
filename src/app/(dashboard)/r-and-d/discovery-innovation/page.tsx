@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2, Check, X, Eye } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { useResearchFilters } from "@/components/research/ResearchFilterBar";
+import { WRAP_CLASS, ACTIONS_CLASS } from "@/components/research/tableLayout";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { researchRecordHref } from "@/lib/research/modules";
 import { ChangedFieldsButton } from "@/components/research/PendingChangesPanel";
@@ -50,8 +52,10 @@ export default function RAndDDiscoveryInnovationPage() {
 
   useEffect(() => { void load(); }, []);
 
-  const pending = useMemo(() => records.filter((r) => r.status === "PENDING"), [records]);
-  const official = useMemo(() => records.filter((r) => r.status !== "PENDING"), [records]);
+  // Department, then Faculty Name, then the module's own filters narrow both tabs.
+  const { filtered: shown, bar: filterBar } = useResearchFilters(records);
+  const pending = useMemo(() => shown.filter((r) => r.status === "PENDING"), [shown]);
+  const official = useMemo(() => shown.filter((r) => r.status !== "PENDING"), [shown]);
 
   async function handleDelete(record: DiscoveryInnovationRow) {
     setDeleting(true);
@@ -123,8 +127,8 @@ export default function RAndDDiscoveryInnovationPage() {
   };
 
   const sharedColumns: Column<DiscoveryInnovationRow>[] = [
-    { key: "title", header: "Title" },
-    { key: "applicationNumber", header: "Application No.", hideOnMobile: true },
+    { key: "title", className: WRAP_CLASS, header: "Title" },
+    { key: "applicationNumber", className: WRAP_CLASS, header: "Application No.", hideOnMobile: true },
     { key: "iprType", header: "Type", hideOnMobile: true, render: (row) => <span className="text-sm text-muted-foreground">{IPR_TYPE_LABELS[row.iprType]}</span> },
     { key: "iprStatus", header: "Status", hideOnMobile: true, render: (row) => <span className="text-sm text-muted-foreground">{IPR_STATUS_LABELS[row.iprStatus]}</span> },
   ];
@@ -133,7 +137,7 @@ export default function RAndDDiscoveryInnovationPage() {
     ownerColumn,
     ...sharedColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -152,7 +156,7 @@ export default function RAndDDiscoveryInnovationPage() {
     { ...ownerColumn, header: "Submitted By" },
     ...sharedColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -202,6 +206,8 @@ export default function RAndDDiscoveryInnovationPage() {
           {pending.length > 0 && <Badge variant="destructive" className="text-xs">{pending.length}</Badge>}
         </button>
       </div>
+
+      {filterBar}
 
       {tab === "official" ? (
         <DataTable

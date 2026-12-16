@@ -591,7 +591,7 @@ function PrincipalFacultyContent() {
     <div className="space-y-6">
       <PageHeader
         title="Staff Profiles"
-        description="Staff records of the college."
+        description="Teaching Staff records."
         actions={
           <div className="flex items-center gap-2">
             {selectedIds.size > 0 && (

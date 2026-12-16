@@ -31,6 +31,7 @@ import { loadCrtReductions } from "@/lib/crt/server";
 import { classRunsOn } from "@/lib/college/semesterPhase";
 import { fromStored, istDay } from "@/lib/college/semesterDates";
 import { facultyElectiveSlots } from "@/lib/openElectives/slotQueries";
+import { loadFacultySlots } from "@/lib/timetable/facultySlots";
 import type { ElectiveSlotDoc } from "@/lib/openElectives/slotDisplay";
 
 export async function GET(request: Request) {
@@ -73,6 +74,7 @@ export async function GET(request: Request) {
     // Faculty view only: the declared semester timetable from the timetable in-charge with NO weekly modifications
     // (no substitutions, no adjustments, no lab-date / class-day week filtering).
     const declaredOnly = searchParams.get("declared") === "1";
+    const freshSlots = searchParams.get("fresh") === "1";
 
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
@@ -199,11 +201,8 @@ export async function GET(request: Request) {
       assignmentQuery = assignmentQuery.where("facultyId", "==", facultyId);
       electiveFacultyId = facultyId ?? "";
 
-      const slotsSnap = await collegeRef
-        .collection("timetableSlots")
-        .where("facultyId", "==", facultyId)
-        .get();
-      const rawOwnSlots = slotsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as TimetableSlot & { id: string }));
+      // The person's whole timetable, shared for 60 s by everyone who looks at it (lib/timetable/facultySlots.ts); ?fresh=1 reads it live.
+      const rawOwnSlots = await loadFacultySlots(db, session.collegeId, facultyId as string, { fresh: freshSlots });
       // A faculty's own slots can span several different courses/years, each
       // with its own independent semester calendar (or none) - resolved once
       // per distinct (courseId, year) pair here (small set for one person)
@@ -372,6 +371,9 @@ export async function GET(request: Request) {
     if (requestedSemester != null) {
       assignments = assignments.filter((a) => matchesCurrentSemester(a.timetableSemester, requestedSemester));
     }
+    // A CRT period that was taken off is retired (isPast) so its attendance keeps a record to point at; it is not a
+    // teaching assignment any more, so it is never listed - not under Current Assignments, not under Previous.
+    assignments = assignments.filter((a) => !((a as { crt?: boolean }).crt === true && a.isPast === true));
     assignments.sort((a, b) => {
       const ta =
         a.createdAt && typeof (a.createdAt as { toMillis?: () => number }).toMillis === "function"
@@ -467,7 +469,7 @@ export async function GET(request: Request) {
     // are untouched, so teaching load never counts them. Only for periods of a semester still running.
     const electiveSlots: ElectiveSlotDoc[] = [];
     if (isFacultyView && electiveFacultyId) {
-      for (const s of await facultyElectiveSlots(db, session.collegeId, electiveFacultyId, null)) {
+      for (const s of await facultyElectiveSlots(db, session.collegeId, electiveFacultyId, null, { fresh: freshSlots })) {
         const m = s.memberSections?.[0];
         const running = m ? loadSemester(await loadEffectiveTiming(db, session.collegeId, m.courseId, m.year)) : null;
         if (matchesCurrentSemester(s.semester, running)) electiveSlots.push(s);

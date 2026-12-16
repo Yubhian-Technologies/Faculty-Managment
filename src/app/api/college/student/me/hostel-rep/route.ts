@@ -6,6 +6,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { findOwnStudent } from "@/lib/students/ownContext";
 import { allotmentId } from "@/lib/hostel/rules";
 import { hostelCol, listAllotments, listBlocks, listRooms } from "@/lib/hostel/server";
+import { hostelEnabledForCollege } from "@/lib/hostel/enabled";
 import { SERVER_ERROR_MESSAGE, UNAUTHORIZED_MESSAGE } from "@/lib/hostel/http";
 import type { HostelAllotment } from "@/types/hostel";
 
@@ -14,6 +15,7 @@ export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("STUDENT");
     const db = getAdminDb();
+    if (!(await hostelEnabledForCollege(db, session.collegeId))) return NextResponse.json({ isRep: false });
     const college = await db.collection("colleges").doc(session.collegeId).get();
     const locationId = (college.data() as { locationId?: string } | undefined)?.locationId;
     if (!locationId) return NextResponse.json({ isRep: false });

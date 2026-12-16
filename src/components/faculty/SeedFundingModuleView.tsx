@@ -16,6 +16,8 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
+import { useFormDraft } from "@/hooks/useFormDraft";
+import { DraftNotice } from "@/components/research/DraftNotice";
 import type {
   SeedFundingEquipmentItem, SeedFundingPaperItem, SeedFundingPatentItem,
   SeedFundingProjectRequest, SeedFundingProjectStatus, SeedFundingStudentItem,
@@ -200,6 +202,7 @@ function ProjectFormFields({
   const [form, setForm] = useState<ProjectFormState>(() => initialFormState(editingProject));
   const [saving, setSaving] = useState(false);
   const editingId = editingProject?.id ?? null;
+  const draft = useFormDraft("seed-funding", editingId, form, setForm);
 
   function set<K extends keyof ProjectFormState>(key: K, value: ProjectFormState[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -279,6 +282,7 @@ function ProjectFormFields({
         return;
       }
       toast({ variant: "success", title: editingId ? "Resubmitted for verification" : "Submitted for verification" });
+      draft.clear();
       onSaved();
     } catch {
       toast({ variant: "destructive", title: "Network error. Try again." });
@@ -297,6 +301,7 @@ function ProjectFormFields({
             : "This is submitted to R&D for verification before it shows as an official record."}
         </DialogDescription>
       </DialogHeader>
+      <DraftNotice draft={draft} />
       <div className="flex-1 min-h-0 overflow-y-auto pr-1">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-5 items-start">
       <div className="space-y-5">
@@ -496,6 +501,7 @@ function ProjectFormFields({
       </div>
       </div>
       <DialogFooter>
+        <Button variant="outline" onClick={draft.save} disabled={saving}>Save Draft</Button>
         <Button variant="outline" onClick={onCancel} disabled={saving}>Cancel</Button>
         <Button onClick={() => void handleSubmit()} loading={saving} disabled={!isValid}>
           {editingId ? "Resubmit" : "Submit"}

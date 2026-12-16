@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, Check, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { useResearchFilters } from "@/components/research/ResearchFilterBar";
+import { ACTIONS_CLASS } from "@/components/research/tableLayout";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { researchRecordHref } from "@/lib/research/modules";
 import { ChangedFieldsButton } from "@/components/research/PendingChangesPanel";
@@ -42,8 +44,10 @@ export default function RAndDCitationMetricsPage() {
 
   useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/set-state-in-effect
 
-  const pending = useMemo(() => requests.filter((r) => r.status === "PENDING"), [requests]);
-  const verified = useMemo(() => requests.filter((r) => r.status !== "PENDING"), [requests]);
+  // Department, then Faculty Name, then the module's own filters narrow both tabs.
+  const { filtered: shown, bar: filterBar } = useResearchFilters(requests);
+  const pending = useMemo(() => shown.filter((r) => r.status === "PENDING"), [shown]);
+  const verified = useMemo(() => shown.filter((r) => r.status !== "PENDING"), [shown]);
 
   async function handleApprove(req: CitationMetricsRow) {
     setApproving(req.uid);
@@ -115,7 +119,7 @@ export default function RAndDCitationMetricsPage() {
       render: (row) => <Badge variant={row.status === "APPROVED" ? "approved" : "rejected"} className="text-xs">{row.status === "APPROVED" ? "Verified" : "Rejected"}</Badge>,
     },
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -134,7 +138,7 @@ export default function RAndDCitationMetricsPage() {
     { ...ownerColumn, header: "Submitted By" },
     ...metricColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -187,6 +191,8 @@ export default function RAndDCitationMetricsPage() {
           {pending.length > 0 && <Badge variant="destructive" className="text-xs">{pending.length}</Badge>}
         </button>
       </div>
+
+      {filterBar}
 
       {tab === "verified" ? (
         <DataTable

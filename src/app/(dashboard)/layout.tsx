@@ -17,6 +17,8 @@ import { fromCollegeAdminPath, isCollegeAdminRewriteSource, isCollegeAdminRole, 
 import { useAuthStore } from "@/store/authStore";
 import { useUIStore } from "@/store/uiStore";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
+import { useHostelEnabled } from "@/hooks/useHostelEnabled";
+import { isHostelPagePath } from "@/lib/hostel/enabled";
 import { useSessionRevocationWatch } from "@/hooks/useSessionRevocationWatch";
 import { DashboardSkeleton } from "@/components/shared/SkeletonLoader";
 
@@ -74,7 +76,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if (strayPath) router.replace(strayPath + window.location.search);
   }, [strayPath, router]);
 
-  if (isLoading || navLoading || strayPath) {
+  // Hostel is off unless HOSTEL_COLLEGES switches it on: a direct visit to a hostel page goes to a safe page
+  // (the person's own home; a Deputy Chief Warden / Warden, whose home IS hostel, to their profile) and the page never shows.
+  const { hostelEnabled, settled: hostelSettled } = useHostelEnabled();
+  const hostelPage = !!user && isHostelPagePath(collegeAdmin ? fromCollegeAdminPath(pathname) : pathname);
+  const hostelBlocked = hostelPage && hostelSettled && !hostelEnabled;
+  const safePath =
+    user?.role === "DEPUTY_CHIEF_WARDEN" ? "/deputy-chief-warden/profile"
+    : user?.role === "WARDEN" ? "/warden/profile"
+    : collegeAdmin ? "/college-admin"
+    : (user ? ROLE_DASHBOARD_PATHS[user.role] : undefined) ?? "/";
+  useEffect(() => {
+    if (hostelBlocked) router.replace(safePath);
+  }, [hostelBlocked, safePath, router]);
+
+  if (isLoading || navLoading || strayPath || (hostelPage && (!hostelSettled || !hostelEnabled))) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="w-full max-w-4xl px-4">

@@ -313,8 +313,8 @@ const effectiveSemester = semesterOptions.length === 0
   // load was skipped) and subjects of the other semester were listed as unassigned.
   const semesterKey = `${key}_sem${effectiveSemester ?? ""}`;
   const semesterAssignments = useMemo(
-    () => (effectiveSemester != null ? semesterAssignmentsCache[semesterKey] : undefined) ?? [],
-    [semesterAssignmentsCache, semesterKey, effectiveSemester]
+    () => semesterAssignmentsCache[semesterKey] ?? [],
+    [semesterAssignmentsCache, semesterKey]
   );
   // The fetched subject list, plus any subject that is assigned for this semester
   // but missing from it (no courseId, so the course/catalog fetch never returns
@@ -323,7 +323,7 @@ const effectiveSemester = semesterOptions.length === 0
   // that cache and whichever lands last used to win, dropping these.
   const subjects = useMemo(() => {
     // This semester's own list once it has landed; until then the interim unfiltered one.
-    const base = (effectiveSemester != null ? semesterSubjectsCache[semesterKey] : undefined) ?? subjectsCache[key] ?? [];
+    const base = semesterSubjectsCache[semesterKey] ?? subjectsCache[key] ?? [];
     const have = new Set(base.map((s) => s.id));
     const extra: Subject[] = [];
     for (const a of semesterAssignments) {
@@ -348,7 +348,7 @@ const effectiveSemester = semesterOptions.length === 0
     // Sorted by name so a rebuilt subject sits beside its same-named siblings
     // instead of landing at the very bottom of every list built from this.
     return extra.length > 0 ? [...base, ...extra].sort((x, y) => x.name.localeCompare(y.name)) : base;
-  }, [subjectsCache, semesterSubjectsCache, semesterAssignments, semesterKey, effectiveSemester, key]);
+  }, [subjectsCache, semesterSubjectsCache, semesterAssignments, semesterKey, key]);
 
   // Whether `subjects` above can be trusted as this course-year's FINAL
   // list rather than the interim unfiltered one ensureCourseYearData seeds
@@ -364,9 +364,9 @@ const effectiveSemester = semesterOptions.length === 0
   // paint. Rendering a loading state instead in that window (see the
   // "Unstaffed Subjects" card below) avoids showing data that's about to change.
   const timingsReady = key in timingsCache;
-  const subjectsSemesterReady = timingsReady && (
-    semesterOptions.length === 0 || semesterFilterReadyKeys.has(`${key}_sem${effectiveSemester}`)
-  );
+  // A course-year with no semesters configured is narrowed too (to what this department has assigned, in any semester);
+  // before, it listed every subject of the catalog course - other departments' included - as "unassigned".
+  const subjectsSemesterReady = timingsReady && semesterFilterReadyKeys.has(`${key}_sem${effectiveSemester ?? ""}`);
 
   const fetchKey = `${key}_sem${effectiveSemester ?? ""}`;
   // Timings for the picked course-year have been looked up - Semester is only
@@ -428,8 +428,10 @@ const effectiveSemester = semesterOptions.length === 0
     // skipped filtering forever for any course lacking one (a legacy,
     // pre-catalog-migration course/group), leaving the raw "every subject for
     // this year" list in subjectsCache[key] in place with no way to recover.
-    if (!applied || effectiveSemester == null || activeCourseIds.length === 0 || !year) return;
-    const filterKey = `${key}_sem${effectiveSemester}`;
+    // Wait for the semester options: until the timings are in, "no semester" cannot be told from "not loaded yet".
+    if (!applied || !(key in timingsCache) || activeCourseIds.length === 0 || !year) return;
+    const filterKey = `${key}_sem${effectiveSemester ?? ""}`;
+    const semesterParam = effectiveSemester != null ? `&semester=${effectiveSemester}` : "";
     if (semesterFilteredKeys.current.has(filterKey)) return;
     semesterFilteredKeys.current.add(filterKey);
     void (async () => {
@@ -454,7 +456,7 @@ const effectiveSemester = semesterOptions.length === 0
       // course ids are the surest way to reach that branch's subjects.
       const sectionCourseIds = (await Promise.all(
         activeCourseIds.map((cId) =>
-          fetch(`/api/college/sections?courseId=${encodeURIComponent(cId)}&year=${encodeURIComponent(year)}&semester=${effectiveSemester}`)
+          fetch(`/api/college/sections?courseId=${encodeURIComponent(cId)}&year=${encodeURIComponent(year)}${semesterParam}`)
             .then((r) => r.json() as Promise<{ sections?: { courseId?: string }[] }>)
             .then((d) => (d.sections ?? []).map((s) => s.courseId).filter((x): x is string => !!x))
             .catch(() => [] as string[])
@@ -470,7 +472,7 @@ const effectiveSemester = semesterOptions.length === 0
       const [assignLists, subjectsLists] = await Promise.all([
         Promise.all(
           assignmentCourseIds.map((courseId) =>
-            fetch(`/api/college/subject-semester-assignments?courseId=${encodeURIComponent(courseId)}&year=${encodeURIComponent(year)}&semester=${effectiveSemester}`)
+            fetch(`/api/college/subject-semester-assignments?courseId=${encodeURIComponent(courseId)}&year=${encodeURIComponent(year)}${semesterParam}`)
               .then((r) => r.json() as Promise<{ assignments?: SubjectSemesterAssignment[] }>)
               .then((d) => d.assignments ?? [])
           )
@@ -528,7 +530,7 @@ const effectiveSemester = semesterOptions.length === 0
         toast({ variant: "destructive", title: "Unable to load subjects for this semester" });
       }
     })();
-  }, [applied, key, year, activeCourseIds, effectiveSemester, course, courses]);
+  }, [applied, key, year, activeCourseIds, effectiveSemester, course, courses, timingsCache]);
 
   // Queried once per course-doc id and merged, since the sections/timings
   // APIs take a single courseId and one programme spans several docs.
@@ -712,13 +714,10 @@ const effectiveSemester = semesterOptions.length === 0
   // department - that's precisely a subject nobody has assigned to this
   // department's semester yet, and offering it would let faculty get staffed
   // onto a subject the HOD never confirmed applies to their own students.
-  // The one legitimate "unrestricted" case is a course-year with no semester
-  // concept configured at all (effectiveSemester == null) - subjects never
-  // went through per-department semester mapping there, so nothing here can
-  // narrow them and the page behaves exactly as it did before that mapping
-  // existed.
+  // That holds for a course-year with no semester configured too: its subjects are
+  // narrowed to what this department has assigned (in any semester), never the
+  // whole catalog course.
   function sectionMatchesSubjectDepartment(section: SectionListItem, subjectId: string) {
-    if (effectiveSemester == null) return true;
     // An Open / Professional Elective is taken by students of every section (the elective group decides who), so it is
     // never tied to the section's department: it is listed and assignable for any section of the year.
     // Only one assigned to this course-year-semester though: before, any elective of the course (another year, another

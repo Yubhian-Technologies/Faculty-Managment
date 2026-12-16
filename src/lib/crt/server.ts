@@ -164,7 +164,14 @@ export async function syncCrtSlots(db: Firestore, collegeId: string, sectionId: 
   for (const id of plan.remove) {
     const slot = slots.find((s) => s.id === id);
     await col.collection("timetableSlots").doc(id).delete();
-    if (slot?.assignmentId) await col.collection("teachingAssignments").doc(slot.assignmentId).update({ isPast: true, updatedAt: new Date() }).catch(() => undefined);
+    if (slot?.assignmentId) {
+      // A CRT period that was taken off leaves no assignment behind (it listed in Teaching Assignments as if still current).
+      // Only one with attendance recorded is kept, retired (isPast), because those sessions point at it.
+      const used = await col.collection(CRT_COLLECTION).where("assignmentId", "==", slot.assignmentId).limit(1).get();
+      const ref = col.collection("teachingAssignments").doc(slot.assignmentId);
+      if (used.empty) await ref.delete().catch(() => undefined);
+      else await ref.update({ isPast: true, updatedAt: new Date() }).catch(() => undefined);
+    }
   }
 
   let added = 0; let updated = 0;
