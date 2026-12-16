@@ -1,3 +1,4 @@
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { notify } from "@/lib/notify";
 import { bumpGuards, lockGuards, sectionGuard } from "@/lib/timetable/guards";
@@ -53,7 +54,7 @@ export interface DeletedAssignment {
 }
 
 /** Deletes the assignment and its slots atomically. Returns null when it does not exist (already gone). */
-export async function deleteAssignmentWithSlots(
+async function deleteAssignmentWithSlotsUnwrapped(
   db: Firestore,
   collegeId: string,
   assignmentId: string,
@@ -139,4 +140,11 @@ async function reopenAllocatedRequests(db: Firestore, collegeId: string, assignm
   } catch (err) {
     console.error("[deleteAssignmentWithSlots] could not reopen the linked assignment request", err);
   }
+}
+
+/** Moves / removes timetable slots of faculty: their cached slot lists (lib/timetable/facultySlots.ts) are expired once it has saved. */
+export async function deleteAssignmentWithSlots(...args: Parameters<typeof deleteAssignmentWithSlotsUnwrapped>): Promise<Awaited<ReturnType<typeof deleteAssignmentWithSlotsUnwrapped>>> {
+  const out = await deleteAssignmentWithSlotsUnwrapped(...args);
+  if (out !== null) expireFacultySlots(args[1]);
+  return out;
 }
