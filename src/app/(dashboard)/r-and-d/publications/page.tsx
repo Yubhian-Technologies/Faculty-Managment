@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Eye, FlaskConical, Plus, Pencil, Trash2, Upload, Check, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { useResearchFilters, type ExtraFilter } from "@/components/research/ResearchFilterBar";
+import { WRAP_CLASS, ACTIONS_CLASS } from "@/components/research/tableLayout";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { researchRecordHref } from "@/lib/research/modules";
 import { ChangedFieldsButton } from "@/components/research/PendingChangesPanel";
@@ -34,6 +36,12 @@ async function serverError(res: Response): Promise<string> {
     return `Request failed (${res.status})`;
   }
 }
+
+const EXTRA_FILTERS: ExtraFilter<PublicationRow>[] = [
+  { id: "year", label: "Year", value: (r) => (r.publicationYear ? String(r.publicationYear) : "") },
+  { id: "type", label: "Type", value: (r) => String(r.venueType ?? "") },
+  { id: "indexing", label: "Indexing", value: (r) => String(r.indexing ?? "") },
+];
 
 export default function RAndDPublicationsPage() {
   const router = useRouter();
@@ -66,25 +74,27 @@ export default function RAndDPublicationsPage() {
   // PUBLICATION, which is right for a record list but wrong for a review
   // queue: a paper from 2010 submitted a minute ago landed halfway down a long
   // list and looked as though it had never arrived.
+  // Department, then Faculty Name, then the publication filters narrow both tabs.
+  const { filtered: shown, bar: filterBar } = useResearchFilters(publications, EXTRA_FILTERS);
   const pending = useMemo(
-    () => publications
+    () => shown
       .filter((p) => p.status === "PENDING")
       .sort((a, b) => submittedAt(b) - submittedAt(a)),
-    [publications],
+    [shown],
   );
   // A publication is either waiting for R&D or verified by them - every record
   // goes through verification now, whoever entered it (see
   // resolveSubmissionRoute). A record with no status predates that and was
   // R&D-entered, so it counts as verified.
   const verified = useMemo(
-    () => publications.filter((p) => !p.status || p.status === "APPROVED"),
-    [publications],
+    () => shown.filter((p) => !p.status || p.status === "APPROVED"),
+    [shown],
   );
   // A DOI / ISBN / ISSN repeated on the same profile, or the same paper on
   // another profile in the college - added by the API to every listed record,
   // old ones included. Shown, never acted on.
   const titleColumn: Column<PublicationRow> = {
-    key: "title",
+    key: "title", className: WRAP_CLASS,
     header: "Title",
     render: (row) => {
       const warnings = row.repeatWarnings;
@@ -180,7 +190,7 @@ export default function RAndDPublicationsPage() {
       ),
     },
     titleColumn,
-    { key: "journalOrConference", header: "Journal / Conference", hideOnMobile: true },
+    { key: "journalOrConference", className: WRAP_CLASS, header: "Journal / Conference", hideOnMobile: true },
     { key: "publicationYear", header: "Year" },
     {
       key: "indexing",
@@ -195,7 +205,7 @@ export default function RAndDPublicationsPage() {
       render: (row) => <span className="text-sm text-muted-foreground">{row.venueType || "-"}</span>,
     },
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -228,10 +238,10 @@ export default function RAndDPublicationsPage() {
       ),
     },
     titleColumn,
-    { key: "journalOrConference", header: "Journal / Conference", hideOnMobile: true },
+    { key: "journalOrConference", className: WRAP_CLASS, header: "Journal / Conference", hideOnMobile: true },
     { key: "publicationYear", header: "Year" },
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -294,6 +304,8 @@ export default function RAndDPublicationsPage() {
           {pending.length > 0 && <Badge variant="destructive" className="text-xs">{pending.length}</Badge>}
         </button>
       </div>
+
+      {filterBar}
 
       {tab === "verified" ? (
         <DataTable

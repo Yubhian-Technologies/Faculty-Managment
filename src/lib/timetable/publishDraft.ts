@@ -1,3 +1,4 @@
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import type { DraftSlot, TimetableDraft, TimetableSlot } from "@/types";
@@ -58,7 +59,7 @@ export function publishedSlotId(
 
 const cellOf = (day: string, period: number) => `${day}:${period}`;
 
-export async function publishSectionDraft(input: PublishInput): Promise<PublishOutcome> {
+async function publishSectionDraftUnwrapped(input: PublishInput): Promise<PublishOutcome> {
   const { db, collegeId, section, semester, currentAcademicYear } = input;
   const collegeRef = db.collection("colleges").doc(collegeId);
   const slotsCol = collegeRef.collection("timetableSlots");
@@ -236,4 +237,11 @@ export async function publishSectionDraft(input: PublishInput): Promise<PublishO
 
     return { ok: true, published: publishable.length, replaced: stale.length, droppedStaleAssignments: droppedCount, droppedSubjects: [...droppedSubjects], slotIds: newIds };
   });
+}
+
+/** Moves / removes timetable slots of faculty: their cached slot lists (lib/timetable/facultySlots.ts) are expired once it has saved. */
+export async function publishSectionDraft(...args: Parameters<typeof publishSectionDraftUnwrapped>): Promise<Awaited<ReturnType<typeof publishSectionDraftUnwrapped>>> {
+  const out = await publishSectionDraftUnwrapped(...args);
+  if ((out as { ok?: boolean }).ok) expireFacultySlots(args[0].collegeId);
+  return out;
 }

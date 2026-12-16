@@ -88,6 +88,21 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
   const watchIdRef = useRef<number | null>(null);
   const lateAfterRef = useRef<string | null>(null);
 
+  function startLocationWatch(): number {
+    return navigator.geolocation.watchPosition(
+      (pos) => {
+        const next: LocationFix = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() };
+        if (shouldTakeFix(coordsRef.current, next)) {
+          coordsRef.current = next;
+          setUserCoords({ latitude: next.latitude, longitude: next.longitude });
+          setUserAccuracy(next.accuracy);
+        }
+      },
+      () => { locationErrorRef.current = "Unable to get your location. Check location permissions and try again."; },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 },
+    );
+  }
+
   // Location starts as the dialog opens (check-in / check-out only) and keeps the most precise fix.
   useEffect(() => {
     if (!open || isRegister) return;
@@ -110,21 +125,6 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
       watchIdRef.current = null;
     };
   }, [open, isRegister, mode]);
-
-  function startLocationWatch(): number {
-    return navigator.geolocation.watchPosition(
-      (pos) => {
-        const next: LocationFix = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() };
-        if (shouldTakeFix(coordsRef.current, next)) {
-          coordsRef.current = next;
-          setUserCoords({ latitude: next.latitude, longitude: next.longitude });
-          setUserAccuracy(next.accuracy);
-        }
-      },
-      () => { locationErrorRef.current = "Unable to get your location. Check location permissions and try again."; },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 },
-    );
-  }
 
   // Starts the location watch again from nothing - what a person does after turning Precise location on.
   function retryLocation() {

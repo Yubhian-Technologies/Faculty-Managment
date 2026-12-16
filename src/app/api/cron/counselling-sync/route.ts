@@ -3,7 +3,7 @@ export const maxDuration = 300;
 
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { counsellingPeriodsOn } from "@/lib/counselling/rules";
+import { counsellingPeriodsEnabled } from "@/lib/counselling/enabled";
 import { sectionsWithCounselling, syncSections } from "@/lib/counselling/server";
 
 // Daily safety net (Bearer CRON_SECRET): brings every Counselling period's slots in line with the students' counsellors,
@@ -27,7 +27,8 @@ export async function POST(request: Request) {
     const db = getAdminDb();
     const colleges = await db.collection("colleges").select().get();
     let sections = 0;
-    for (const c of colleges.docs.filter((d) => counsellingPeriodsOn(d.id))) {
+    const on = await Promise.all(colleges.docs.map((d) => counsellingPeriodsEnabled(db, d.id)));
+    for (const c of colleges.docs.filter((_, i) => on[i])) {
       const ids = await sectionsWithCounselling(db, c.id);
       sections += ids.length;
       await syncSections(db, c.id, ids, { uid: "system", name: "Nightly sync" });

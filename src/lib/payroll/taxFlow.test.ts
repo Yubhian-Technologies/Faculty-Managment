@@ -1,9 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeFirestore, asFirestore } from "@/test-support/fakeFirestore";
 
 // Income tax through the REAL routes: nothing is worked out until Accounts confirm the year's rules;
 // the go-live import brings April-September; October's TDS spreads what's left; after October is
 // released, November spreads what's left again; a switch to the old regime with declarations lowers it.
+
+// The statement's estimate is for the month it is asked in (the real clock): fixed to the November the figures below were worked out in.
+beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-11-20T05:00:00Z")); });
+afterAll(() => { vi.useRealTimers(); });
 
 const fake = new FakeFirestore();
 const who = { uid: "office1", role: "COLLEGE_OFFICE", collegeId: "c1", locationId: "" };

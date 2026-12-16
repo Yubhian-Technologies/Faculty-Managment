@@ -155,6 +155,8 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   const [modeState, setModeState] = useState<Mode>("published");
   // View filter, independent of edit mode - "ALL" shows everything as before.
   const [typeFilter, setTypeFilter] = useState<"ALL" | "THEORY" | "PRACTICAL">("ALL");
+  // "CRT view": where CRT takes a period, show CRT instead of the subject it replaces; other periods stay as they are.
+  const [crtViewTicked, setCrtViewTicked] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [selected, setSelected] = useState<DraftSlot | null>(null);
   const [busy, setBusy] = useState<null | "publish" | "discard" | "move" | "blank" | "reset">(null);
@@ -349,7 +351,8 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   const spansFor = (d: DayOfWeek) =>
     continuousSpans(
       rows.map((r) => (r.kind === "period" ? { kind: "period", periodNumber: r.period } : { kind: "break" })),
-      (p) => cellEntriesFor(d, p).map((e) => e.slot) as TimetableSlot[],
+      // A period with a CRT overlay is not merged into its neighbours, so CRT shows only on the period it belongs to.
+      (p) => [...cellEntriesFor(d, p).map((e) => e.slot), ...crtSlotsFor(d, p)] as TimetableSlot[],
     );
 
   function toggleMergePick(d: DayOfWeek, firstPeriod: number, span: number) {
@@ -577,6 +580,8 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   function publishedSlotsFor(day: DayOfWeek, period: number) {
     return slots.filter((s) => s.day === day && s.periodNumber === period && !isOverlaySlot(s));
   }
+  const hasCrt = slots.some((s) => isOverlaySlot(s));
+  const crtOnly = crtViewTicked && hasCrt;
   /** CRT overlays sharing a cell with the subject: shown as a small chip, never pinned, moved or removed from the grid. */
   function crtSlotsFor(day: DayOfWeek, period: number) {
     return slots.filter((s) => s.day === day && s.periodNumber === period && isOverlaySlot(s));
@@ -683,6 +688,8 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   }
 
   function cellEntriesFor(day: DayOfWeek, period: number): { slot: TimetableSlot | DraftSlot; isPinned: boolean }[] {
+    // CRT view: a period CRT takes shows CRT only (crtSlotsFor draws it); every other period stays as it is.
+    if (crtOnly && crtSlotsFor(day, period).length > 0) return [];
     const entries = rawCellEntriesFor(day, period);
     return typeFilter === "ALL" ? entries : entries.filter((e) => e.slot.subjectType === typeFilter);
   }
@@ -1389,6 +1396,14 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
           and stays here in Draft, where it is used while placing subjects. */}
       {!lookupBelowGrid && <FacultyTimetableLookup embedded />}
 
+      {hasCrt && (
+        <label className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm cursor-pointer">
+          <input type="checkbox" checked={crtViewTicked} onChange={(e) => setCrtViewTicked(e.target.checked)} />
+          <span className="font-medium">CRT view</span>
+          <span className="text-xs text-muted-foreground">- periods CRT takes show CRT instead of the subject</span>
+        </label>
+      )}
+
       {/* ── Grid ──────────────────────────────────────────────────────────── */}
       {isLoading || (mode === "published" && isLoadingWeek) ? (
         <div className="h-96 rounded-lg border bg-muted/30 animate-pulse" />
@@ -1410,6 +1425,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
           showWeekNav={publishedWeekTools}
           typeFilter={typeFilter}
           onTypeFilterChange={setTypeFilter}
+          crtOnly={crtOnly}
           subjects={subjects}
         />
       ) : (
@@ -1526,6 +1542,15 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                                 </div>
                               )
                             ))}
+                            {/* CRT on the later periods of a merged block (a lab over P5-P7 with CRT on P6): those periods are
+                                swallowed by this cell, so their CRT is shown here, tagged with its period. */}
+                            {Array.from({ length: Math.max((spans.get(idx) ?? 1) - 1, 0) }, (_, i) => row.period + i + 1).flatMap((p) =>
+                              crtSlotsFor(d, p).map((c) => (
+                                <div key={c.id} className="rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-900" title={`CRT runs in period ${p}; its attendance is taken by this person`}>
+                                  CRT · P{p} - {c.facultyName}
+                                </div>
+                              )),
+                            )}
                             {entries.map((entry, entryIdx) => {
                               // Faculty of one subject sharing this cell: one block, subject once.
                               const sameSubject = entries.filter((e) => e.slot.subjectId === entry.slot.subjectId);
@@ -1643,19 +1668,19 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                             {entries.length === 0 ? (
                               crtSlotsFor(d, row.period).length > 0 && !(mode === "draft" && isEditing) ? null : <button
                                 type="button"
-                                disabled={!(mode === "draft" && isEditing) || busy !== null}
+                                disabled={!(mode === "draft" && isEditing) || busy !== null || crtOnly}
                                 onClick={() => {
                                   if (selected) void moveSelectedTo(d, row.period);
                                   else setAddingAt({ day: d, period: row.period });
                                 }}
                                 className={[
                                   "w-full rounded-md border border-dashed p-2 text-center text-[11px] text-muted-foreground",
-                                  mode === "draft" && isEditing
+                                  mode === "draft" && isEditing && !crtOnly
                                     ? "hover:border-primary hover:text-primary cursor-pointer"
                                     : "cursor-default",
                                 ].join(" ")}
                               >
-                                {mode === "draft" && isEditing
+                                {mode === "draft" && isEditing && !crtOnly
                                   ? (selected ? "Place here" : <span className="inline-flex items-center gap-1"><Plus className="h-3 w-3" />Add</span>)
                                   : "-"}
                               </button>

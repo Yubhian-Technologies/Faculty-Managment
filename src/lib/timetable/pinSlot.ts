@@ -1,3 +1,4 @@
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
@@ -47,7 +48,7 @@ export type PinSlotOutcome = { ok: true; id: string } | { ok: false; error: stri
 
 type StoredSlot = SlotIdentity & { facultyId: string; day: string; periodNumber: number; sectionId: string; subjectId: string };
 
-export async function pinSlotWithChecks(input: PinSlotInput): Promise<PinSlotOutcome> {
+async function pinSlotWithChecksUnwrapped(input: PinSlotInput): Promise<PinSlotOutcome> {
   const { db, collegeId, day, sectionId, facultyId } = input;
   const collegeRef = db.collection("colleges").doc(collegeId);
   const slotsCol = collegeRef.collection("timetableSlots");
@@ -139,4 +140,11 @@ export async function pinSlotWithChecks(input: PinSlotInput): Promise<PinSlotOut
     bumpGuards(tx, guards, input.writer);
     return { ok: true, id: ref.id };
   });
+}
+
+/** Places a slot for a faculty member: their cached slot list (lib/timetable/facultySlots.ts) is expired once it has saved. */
+export async function pinSlotWithChecks(...args: Parameters<typeof pinSlotWithChecksUnwrapped>): Promise<Awaited<ReturnType<typeof pinSlotWithChecksUnwrapped>>> {
+  const out = await pinSlotWithChecksUnwrapped(...args);
+  if (out.ok) expireFacultySlots(args[0].collegeId);
+  return out;
 }

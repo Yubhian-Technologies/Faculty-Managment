@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { Textarea } from "@/components/ui/textarea";
 import { PeriodCoverageGrid, type PeriodCoverageEntry } from "@/components/leave/PeriodCoverageGrid";
 import { toast } from "@/hooks/useToast";
@@ -89,12 +89,9 @@ export function WorkPlanDialog({ request, open, onOpenChange, onSaved }: {
                   {p.startTime && p.endTime && <p className="text-xs text-muted-foreground">{p.startTime} – {p.endTime}</p>}
                 </div>
                 <div className="w-full shrink-0 sm:w-64">
-                  <Select value={picks[key] ?? ""} onValueChange={(v) => setPicks((prev) => ({ ...prev, [key]: v }))} disabled={p.candidates.length === 0}>
-                    <SelectTrigger className="w-full"><SelectValue placeholder={p.candidates.length === 0 ? "No one is free" : "Select a colleague"} /></SelectTrigger>
-                    <SelectContent>
-                      {p.candidates.map((c) => <SelectItem key={c.facultyId} value={c.facultyId}>{c.facultyName}{c.facultyDepartment ? ` · ${c.facultyDepartment}` : ""}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                  <PersonSearchSelect value={picks[key] ?? ""} disabled={p.candidates.length === 0} placeholder={p.candidates.length === 0 ? "No one is free" : "Select a colleague"}
+                    options={p.candidates.map((c) => ({ value: c.facultyId, label: c.facultyName, hint: c.facultyDepartment || undefined }))}
+                    onValueChange={(v) => setPicks((prev) => ({ ...prev, [key]: v }))} />
                 </div>
               </div>
             )} />

@@ -92,11 +92,17 @@ export async function GET(request: Request) {
     const todayBy = att.today;
     const pctBy = att.pct;
 
-    const k = { total: students.length, boys: 0, girls: 0, admission: {} as Record<string, number>, below75: 0, below65: 0, absentToday: 0, onDutyToday: 0, presentToday: 0, permissionToday: 0, absentWithoutPermissionToday: 0, noMobile: 0, noMentor: 0, noSection: 0 };
+    const k = { total: students.filter((s) => !(String(s.status ?? "").toUpperCase() === "DETAINED" && !s.section)).length, boys: 0, girls: 0, admission: {} as Record<string, number>, below75: 0, below65: 0, absentToday: 0, onDutyToday: 0, presentToday: 0, permissionToday: 0, absentWithoutPermissionToday: 0, noMobile: 0, noMentor: 0, noSection: 0 };
     const bySection = new Map<string, { key: string; name: string; department: string; year: number; strength: number; mentored: number }>();
     const rows: Record<string, { r: string; n: string; s: string; t: "P" | "A" | "OD" | null; p: number | null; m: string | null; mob: string; adm: string; g: string; h: boolean | null; y: number; k: string; pm: boolean; pp: string }> = {};
     for (const s of students) {
+      // A detained student already taken out of their section (Unassigned) is not attending: listed, but kept out of every count.
+      const outOfClass = String(s.status ?? "").toUpperCase() === "DETAINED" && !s.section;
       const g = genderOf(s.gender);
+      if (outOfClass) {
+        rows[s.id] = { r: String(s.rollNumber ?? ""), n: String(s.name ?? ""), s: "", t: null, p: null, m: (s as { mentorUid?: string; mentorName?: string }).mentorUid ? String((s as { mentorName?: string }).mentorName ?? "Assigned") : null, mob: String(s.mobileNo ?? "").trim(), adm: String(s.admissionType ?? "").trim() || "Not set", g, h: hostellerOf((s as { hosteller?: unknown }).hosteller), y: Number(s.year) || 0, k: "", pm: false, pp: "" };
+        continue;
+      }
       if (g === "M") k.boys += 1; else if (g === "F") k.girls += 1;
       const adm = String(s.admissionType ?? "").trim() || "Not set";
       k.admission[adm] = (k.admission[adm] ?? 0) + 1;

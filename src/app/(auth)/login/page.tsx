@@ -365,6 +365,11 @@ function LoginForm() {
         </Card>
 
         <p className="text-center text-xs text-muted-foreground">Having trouble signing in? Contact your college administrator.</p>
+        <p className="text-center text-[11px] text-muted-foreground">
+          © 2026 Sri Vishnu Educational Society · Developed by{" "}
+          <a href="https://vishnutechhub.in" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline">Vishnu Tech Hub</a>{" "}
+          &amp; Yubhian Technologies LLP
+        </p>
         {forgotOpen && <ForgotPasswordDialog initial={identifier} onClose={() => setForgotOpen(false)} />}
       </div>
     </div>

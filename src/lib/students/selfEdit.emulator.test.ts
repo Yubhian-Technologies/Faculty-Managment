@@ -46,7 +46,8 @@ describe.skipIf(!EMULATOR)("student self-service edit (real Firestore)", () => {
   };
   const patchPhoto = async (photoUrl: unknown) => {
     const { PATCH } = await import("@/app/api/college/student/me/photo/route");
-    const res = await PATCH(new Request("http://x", { method: "PATCH", body: JSON.stringify({ photoUrl }) }));
+    void photoUrl;
+    const res = await PATCH();
     return { status: res.status, json: (await res.json()) as Json };
   };
   const officeEdit = async (id: string, body: Record<string, unknown>) => {
@@ -212,21 +213,9 @@ describe.skipIf(!EMULATOR)("student self-service edit (real Firestore)", () => {
   });
 
   describe("photo", () => {
-    it("updates the student record, the login and systemUsers together", async () => {
-      const r = await patchPhoto(photo("stu1"));
-      expect(r.status).toBe(200);
-      expect((await stu()).profilePhotoUrl).toBe(photo("stu1"));
-      expect((await login()).profilePhotoUrl).toBe(photo("stu1"));
-      expect((await sys())?.profilePhotoUrl).toBe(photo("stu1"));
-      expect((await patchPhoto("")).status).toBe(200);
-      expect((await stu()).profilePhotoUrl).toBeNull();
-      expect((await login()).profilePhotoUrl).toBe("");
-      expect((await sys())?.profilePhotoUrl).toBe("");
-    });
-    it("only accepts the student's own upload (400 foreign host, 403 someone else's path); nothing is written", async () => {
-      expect((await patchPhoto("https://evil.example.com/x.jpg")).status).toBe(400);
-      expect((await patchPhoto(photo("stu2"))).status).toBe(403);
-      expect((await patchPhoto(undefined)).status).toBe(400);
+    it("a student can't set or remove their own photo (403); nothing is written", async () => {
+      expect((await patchPhoto(photo("stu1"))).status).toBe(403);
+      expect((await patchPhoto("")).status).toBe(403);
       expect((await stu()).profilePhotoUrl).toBeUndefined();
       expect((await login()).profilePhotoUrl).toBeUndefined();
     });
