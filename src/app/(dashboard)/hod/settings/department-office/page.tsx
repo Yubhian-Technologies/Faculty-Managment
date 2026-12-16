@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useCallback, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { UserCog, Plus } from "lucide-react";
@@ -8,7 +9,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Avatar } from "@/components/shared/Avatar";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -250,33 +250,11 @@ export default function DepartmentOfficePage() {
           <div className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="do-faculty">Faculty or Technical Staff *</Label>
-              <Select value={pickedUid} onValueChange={setPickedUid}>
-                <SelectTrigger id="do-faculty">
-                  <SelectValue placeholder="Select a person" />
-                </SelectTrigger>
-                <SelectContent>
-                  {faculty.length > 0 && <SelectGroup><SelectLabel>Faculty</SelectLabel>
-                    {faculty.map((f) => {
-                      const employeeId = f.employeeId?.trim() || employeeIdByUid.get(f.uid);
-                      return (
-                        <SelectItem key={f.uid} value={f.uid}>
-                          {f.name}
-                          {employeeId ? ` (${employeeId})` : ""}
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectGroup>}
-                  {staff.length > 0 && <SelectGroup><SelectLabel>Technical Staff</SelectLabel>
-                    {staff.map((f) => (
-                      <SelectItem key={f.uid} value={f.uid}>
-                        {f.name}
-                        {f.employeeId ? ` (${f.employeeId})` : ""}
-                        {f.designation ? ` · ${f.designation}` : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>}
-                </SelectContent>
-              </Select>
+              <PersonSearchSelect value={pickedUid} placeholder="Select a person"
+                options={[
+                  ...faculty.map((f) => { const employeeId = f.employeeId?.trim() || employeeIdByUid.get(f.uid); return { value: f.uid, label: `${f.name}${employeeId ? ` (${employeeId})` : ""}`, hint: "Faculty" }; }),
+                  ...staff.map((f) => ({ value: f.uid, label: `${f.name}${f.employeeId ? ` (${f.employeeId})` : ""}${f.designation ? ` · ${f.designation}` : ""}`, hint: "Technical Staff" })),
+                ]} onValueChange={setPickedUid} />
               {faculty.length === 0 && staff.length === 0 && (
                 <p className="text-xs text-muted-foreground">No faculty or Technical staff with a login in this department yet.</p>
               )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -353,22 +354,9 @@ export default function EditSectionPage() {
                               </SelectContent>
                             </Select>
                           )}
-                          <Select
-                            value={form.facultyInchargeUid || "none"}
-                            onValueChange={(v) => handleFacultySelect(v === "none" ? "" : v)}
-                          >
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select faculty incharge" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">- Not assigned -</SelectItem>
-                              {facultyList.map((f) => (
-                                <SelectItem key={f.id} value={f.userUid || f.id} disabled={!f.userUid}>
-                                  {f.name}{f.accessLevel === "secondary" ? ` (${f.department})` : ""}{!f.userUid ? " (no login yet)" : ""}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <PersonSearchSelect value={form.facultyInchargeUid || "none"} placeholder="Select faculty incharge" leading={[{ value: "none", label: "- Not assigned -" }]}
+                            options={facultyList.map((f) => ({ value: f.userUid || f.id, label: `${f.name}${f.accessLevel === "secondary" ? ` (${f.department})` : ""}${!f.userUid ? " (no login yet)" : ""}`, disabled: !f.userUid }))}
+                            onValueChange={(v) => handleFacultySelect(v === "none" ? "" : v)} />
                           {facultyList.length === 0 && (
                             <p className="text-xs text-muted-foreground">No active faculty found in {facultyDept || "your department"}.</p>
                           )}
