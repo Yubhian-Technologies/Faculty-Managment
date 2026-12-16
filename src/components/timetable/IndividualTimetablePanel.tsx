@@ -258,8 +258,8 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
   }
 
   /** The person's sheets: this week's timetable (null when no classes) and, when asked, one per upcoming semester. */
-  async function sheetsFor(f: FacultyRow, shared: SharedData, weekStart: Date, includeUpcoming: boolean) {
-    const opts = await buildSheetOptions(f, shared, weekStart);
+  async function sheetsFor(f: FacultyRow, shared: SharedData, weekStart: Date, includeUpcoming: boolean, daily = false) {
+    const opts = await buildSheetOptions(f, shared, weekStart, { includeSubstitutes: daily });
     const current = opts ? buildFacultyTimetablePdfHtml(opts) : null;
     const upcoming = includeUpcoming
       ? await fetchUpcomingSheetHtmls({
@@ -276,10 +276,10 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
     return { current, upcoming };
   }
 
-  async function download(f: FacultyRow, includeUpcoming: boolean) {
+  async function download(f: FacultyRow, includeUpcoming: boolean, daily = false) {
     setBusyId(f.id as string);
     try {
-      const { current, upcoming } = await sheetsFor(f, await loadShared(), currentWeekDates()[0], includeUpcoming);
+      const { current, upcoming } = await sheetsFor(f, await loadShared(), currentWeekDates()[0], includeUpcoming, daily);
       const htmls = [...(current ? [current] : []), ...upcoming];
       if (htmls.length === 0) {
         toast({ title: "No classes this week", description: `${facultyDisplayName(f)} has no classes this week - no periods are placed, or class work has ended for their semesters.${includeUpcoming ? " No upcoming semester is placed either." : ""}` });
@@ -299,7 +299,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
   // Everyone currently listed, one sheet each: a single combined PDF (one page per person) or a ZIP of separate PDFs.
   // A person with no classes this week gets no sheet (named in the summary); one whose data can't be read is named
   // too and never stops the others.
-  async function downloadAll(kind: "pdf" | "zip", includeUpcoming: boolean) {
+  async function downloadAll(kind: "pdf" | "zip", includeUpcoming: boolean, daily = false) {
     const list = rows;
     if (list.length === 0) return;
     setBulk({ kind, step: "Reading timetables", done: 0, total: list.length });
@@ -311,7 +311,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
         let htmls: string[] = [];
         let failed = false;
         try {
-          const { current, upcoming } = await sheetsFor(f, shared, weekStart, includeUpcoming);
+          const { current, upcoming } = await sheetsFor(f, shared, weekStart, includeUpcoming, daily);
           htmls = [...(current ? [current] : []), ...upcoming];
         } catch (err) { console.error(err); failed = true; }
         read += 1;
@@ -465,12 +465,13 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
       <IncludeUpcomingDialog
         open={!!ask}
         onCancel={() => setAsk(null)}
-        onConfirm={(include) => {
+        chooseType
+        onConfirm={(include, daily) => {
           const a = ask;
           setAsk(null);
           if (!a) return;
-          if (a.kind === "single") void download(a.f, include);
-          else void downloadAll(a.kind, include);
+          if (a.kind === "single") void download(a.f, include, daily);
+          else void downloadAll(a.kind, include, daily);
         }}
       />
       <Dialog open={!!viewOf} onOpenChange={(o) => !o && setViewOf(null)}>

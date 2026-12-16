@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { loadCatalogSubjects, subjectsWithSerials, type SubjectDoc } from "@/lib/timetable/catalogSubjects";
 import { stampTimetableAdminUpdate } from "@/lib/timetable/adminStamp";
@@ -330,6 +331,7 @@ export async function POST(request: Request) {
       if (!res.ok) {
         // All or nothing: take back what was placed so no section is left with half the batch.
         await Promise.all(placed.map((slotId) => collegeRef.collection("timetableSlots").doc(slotId).delete()));
+        expireFacultySlots(session.collegeId);
         return NextResponse.json({ error: `${a.department} ${a.sectionName ?? ""}: ${res.error}`.replace("  ", " ") }, { status: 409 });
       }
       placed.push(res.id);

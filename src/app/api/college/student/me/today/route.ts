@@ -13,7 +13,7 @@ import { storeSectionToday } from "@/lib/students/sectionToday";
 import { peekTodaySources, type TodaySources } from "@/lib/students/sectionSources";
 import { loadEffectiveTiming } from "@/lib/college/semester";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
-import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
+import { getActiveSubstitutionsForDates, prewarmSubstitutions } from "@/lib/leave/periodCoverage";
 import { matchesCurrentSemester, resolveCurrentSemester } from "@/lib/college/semester";
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import { istDateKey, istDayOfWeek, istTimeHHMM } from "@/lib/attendance/istTime";
@@ -67,6 +67,8 @@ export async function GET() {
     //   3. otherwise the narrow reads this route has always made - and what they return is stored as `sectionToday`.
     // Both lookups run together (lib/students/sectionSources.ts). Cached data is checked element by element before use; should
     // anything built from it still fail, the answer is built again from Firestore, never an error.
+    // The substitution pool's lookup starts now, beside the two above, so a slow cache costs one wait, not two in a row.
+    if (day) prewarmSubstitutions(db, session.collegeId, [today]);
     const sources = await peekTodaySources(session.collegeId, section, day);
     const none: TodaySources = { today: null, core: null };
     const build = async (src: TodaySources) => {

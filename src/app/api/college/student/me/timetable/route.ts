@@ -6,7 +6,7 @@ import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/st
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
-import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
+import { getActiveSubstitutionsForDates, currentWeekDateKeys, prewarmSubstitutions } from "@/lib/leave/periodCoverage";
 import { loadSectionCore } from "@/lib/students/sectionCore";
 import { getSectionTimetableExtras } from "@/lib/students/sectionTimetableExtras";
 import { studentSlotFilter } from "@/lib/openElectives/slotQueries";
@@ -67,6 +67,9 @@ export async function GET(request: Request) {
       return NextResponse.json(emptyResponse);
     }
     const section = { id: sectionDoc.id, ...sectionDoc.data() } as Section;
+
+    // The substitution pool's lookup starts now, beside the section data's, so a slow cache costs one wait, not two in a row.
+    prewarmSubstitutions(db, session.collegeId, currentWeekDateKeys(weekParam ?? undefined));
 
     // Section-level data (not per student) - shared across the section's students: course, timing, slots and subjects from
     // the fleet-wide copy (sectionCore.ts); assignments, departments and rules from the per-instance copy (sectionTimetableExtras.ts).

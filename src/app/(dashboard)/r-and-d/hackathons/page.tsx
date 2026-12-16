@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, Trash2, Check, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { useResearchFilters, type ExtraFilter } from "@/components/research/ResearchFilterBar";
+import { WRAP_CLASS, ACTIONS_CLASS } from "@/components/research/tableLayout";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { researchRecordHref } from "@/lib/research/modules";
 import { ChangedFieldsButton } from "@/components/research/PendingChangesPanel";
@@ -24,6 +26,11 @@ const EVENT_TYPE_LABELS: Record<HackathonEventType, string> = {
 const LEVEL_LABELS: Record<HackathonLevel, string> = {
   INSTITUTION: "Institution", INTER_COLLEGE: "Inter-college", STATE: "State", NATIONAL: "National",
 };
+
+const EXTRA_FILTERS: ExtraFilter<HackathonRow>[] = [
+  { id: "ay", label: "A.Y.", value: (r) => r.academicYear },
+  { id: "type", label: "Type", value: (r) => EVENT_TYPE_LABELS[r.eventType] },
+];
 
 export default function RAndDHackathonsPage() {
   const router = useRouter();
@@ -52,8 +59,10 @@ export default function RAndDHackathonsPage() {
 
   useEffect(() => { void load(); }, []);
 
-  const pending = useMemo(() => records.filter((r) => r.status === "PENDING"), [records]);
-  const official = useMemo(() => records.filter((r) => r.status !== "PENDING"), [records]);
+  // Department, then Faculty Name, then the module's own filters narrow both tabs.
+  const { filtered: shown, bar: filterBar } = useResearchFilters(records, EXTRA_FILTERS);
+  const pending = useMemo(() => shown.filter((r) => r.status === "PENDING"), [shown]);
+  const official = useMemo(() => shown.filter((r) => r.status !== "PENDING"), [shown]);
 
   async function handleDelete(record: HackathonRow) {
     setDeleting(true);
@@ -125,7 +134,7 @@ export default function RAndDHackathonsPage() {
   };
 
   const sharedColumns: Column<HackathonRow>[] = [
-    { key: "eventTitle", header: "Event Title" },
+    { key: "eventTitle", className: WRAP_CLASS, header: "Event Title" },
     { key: "academicYear", header: "A.Y.", hideOnMobile: true },
     { key: "eventType", header: "Type", hideOnMobile: true, render: (row) => <span className="text-sm text-muted-foreground">{EVENT_TYPE_LABELS[row.eventType]}</span> },
     { key: "levelOfEvent", header: "Level", hideOnMobile: true, render: (row) => <span className="text-sm text-muted-foreground">{LEVEL_LABELS[row.levelOfEvent]}</span> },
@@ -135,7 +144,7 @@ export default function RAndDHackathonsPage() {
     ownerColumn,
     ...sharedColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -157,7 +166,7 @@ export default function RAndDHackathonsPage() {
     { ...ownerColumn, header: "Submitted By" },
     ...sharedColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -210,6 +219,8 @@ export default function RAndDHackathonsPage() {
           {pending.length > 0 && <Badge variant="destructive" className="text-xs">{pending.length}</Badge>}
         </button>
       </div>
+
+      {filterBar}
 
       {tab === "official" ? (
         <DataTable

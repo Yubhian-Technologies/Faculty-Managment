@@ -17,6 +17,14 @@ const cacheMode = vi.hoisted(() => ({ mode: "json" as "real" | "json" | "fail" |
 vi.mock("@/lib/cache/sharedCache", async (importOriginal) => (await import("@/test-support/fleetCacheMock")).fleetCacheModule(await importOriginal<typeof import("@/lib/cache/sharedCache")>(), cacheMode));
 vi.mock("next/server", async (importOriginal) => (await import("@/test-support/fleetCacheMock")).nextServerModule(await importOriginal<typeof import("next/server")>(), cacheMode));
 
+// This file is about the section caches. The substitution pool (lib/leave/substitutionPool.ts, its own tests) is left out of it: its
+// lookups and writes would add keys, gets and background writes to the exact lists asserted here.
+vi.mock("@/lib/leave/substitutionPool", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/leave/substitutionPool")>()),
+  readSharedPool: async () => null,
+  writeSharedPool: () => undefined,
+}));
+
 let removeContext: () => void;
 beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); removeContext = startRequestScope(cacheMode); });
 afterAll(() => { vi.useRealTimers(); removeContext(); });
