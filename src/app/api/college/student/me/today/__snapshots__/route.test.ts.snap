@@ -7,6 +7,7 @@ exports[`student/me/today > Sunday has no timetable 1`] = `
   "day": null,
   "hasSection": true,
   "hasTiming": true,
+  "now": "10:30",
   "periods": [],
   "student": {
     "name": "Student s1",
@@ -22,6 +23,7 @@ exports[`student/me/today > a leave substitute shows on the period 1`] = `
   "day": "WED",
   "hasSection": true,
   "hasTiming": true,
+  "now": "10:30",
   "periods": [
     {
       "code": "S-m1",
@@ -122,6 +124,7 @@ exports[`student/me/today > a normal Wednesday, direct timing, no lab settings (
   "day": "WED",
   "hasSection": true,
   "hasTiming": true,
+  "now": "10:30",
   "periods": [
     {
       "code": "S-m1",
@@ -222,6 +225,7 @@ exports[`student/me/today > a student whose password must be changed is refused;
   "day": "WED",
   "hasSection": false,
   "hasTiming": false,
+  "now": "10:30",
   "periods": [],
   "student": {
     "name": "Student s6",
@@ -244,6 +248,7 @@ exports[`student/me/today > another section's student gets their own periods; bo
   "day": "WED",
   "hasSection": true,
   "hasTiming": true,
+  "now": "10:30",
   "periods": [
     {
       "code": "S-m1",
@@ -344,6 +349,7 @@ exports[`student/me/today > inherited timing (a sub-department section with no t
   "day": "WED",
   "hasSection": true,
   "hasTiming": true,
+  "now": "10:30",
   "periods": [
     {
       "code": "B-m1",
@@ -396,6 +402,7 @@ exports[`student/me/today > lab split: each batch sees its own lab periods, two 
   "day": "WED",
   "hasSection": true,
   "hasTiming": true,
+  "now": "10:30",
   "periods": [
     {
       "code": "S-m1",
@@ -472,6 +479,7 @@ exports[`student/me/today > lab split: each batch sees its own lab periods, two 
   "day": "WED",
   "hasSection": true,
   "hasTiming": true,
+  "now": "10:30",
   "periods": [
     {
       "code": "S-m1",
@@ -560,6 +568,7 @@ exports[`student/me/today > mid-scoped and CRT-dated slots are filtered by the d
   "day": "WED",
   "hasSection": true,
   "hasTiming": true,
+  "now": "10:30",
   "periods": [
     {
       "code": "S-m1",
