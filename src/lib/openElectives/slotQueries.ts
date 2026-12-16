@@ -2,6 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { matchesCurrentSemester } from "@/lib/college/semester";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import type { ElectiveSlotDoc } from "@/lib/openElectives/slotDisplay";
+import { loadFacultySlots } from "@/lib/timetable/facultySlots";
 
 // Elective periods on a student's and a faculty member's own timetable, read from the real timetable slots. A failed
 // read hides electives rather than break the regular timetable.
@@ -41,14 +42,15 @@ export async function studentSlotFilter(
  * students sit in, shown here as ONE entry per (batch, day, period) listing those sections.
  */
 export async function facultyElectiveSlots(
-  db: Firestore, collegeId: string, facultyId: string, semester: number | null,
+  db: Firestore, collegeId: string, facultyId: string, semester: number | null, opts: { fresh?: boolean } = {},
 ): Promise<ElectiveSlotDoc[]> {
   try {
     const academicYear = await resolveCollegeAcademicYear(db, collegeId);
     const college = db.collection("colleges").doc(collegeId);
-    const snap = await college.collection("timetableSlots").where("facultyId", "==", facultyId).get();
-    const slots = snap.docs
-      .map((d) => d.data() as { electiveGroupId?: string; electiveBatch?: string; sectionId: string; day: string; periodNumber: number; semester?: number | null; academicYear?: string; subjectId?: string; subjectName?: string; displayCode?: string; facultyName?: string })
+    // The person's slots are shared with the caller's own read of them (lib/timetable/facultySlots.ts).
+    const own = await loadFacultySlots(db, collegeId, facultyId, opts);
+    const slots = own
+      .map((d) => d as unknown as { electiveGroupId?: string; electiveBatch?: string; sectionId: string; day: string; periodNumber: number; semester?: number | null; academicYear?: string; subjectId?: string; subjectName?: string; displayCode?: string; facultyName?: string })
       .filter((s) => !!s.electiveGroupId && !!s.electiveBatch && (!s.academicYear || s.academicYear === academicYear) && matchesCurrentSemester(s.semester, semester));
     if (slots.length === 0) return [];
     const sectionIds = [...new Set(slots.map((s) => s.sectionId))];

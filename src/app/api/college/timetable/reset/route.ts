@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -122,6 +123,7 @@ export async function DELETE(request: Request) {
     }
     batch.delete(draftRef(db, session.collegeId, sectionId, semester));
     await batch.commit();
+    expireFacultySlots(session.collegeId);
 
     await writeAuditLogSafe(db, session.collegeId, {
       action: "TIMETABLE_RESET",
