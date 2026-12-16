@@ -4,7 +4,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
 import { isManualEditWindowOpen, MANUAL_EDIT_WINDOW_CLOSED_MESSAGE } from "@/lib/attendance/attendanceWindow";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, isHodOrUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
@@ -134,7 +134,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: `${target.name ?? "This faculty member"} is Office-Only - the College Office marks their attendance.` }, { status: 403 });
       }
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, target.department ?? "")) {
+      if (!canHodManageFacultyDepartment(scope, target.department ?? "")) {
         return NextResponse.json(
           { error: "You can only mark attendance for faculty in your department" },
           { status: 403 }

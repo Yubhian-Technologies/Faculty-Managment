@@ -8,7 +8,8 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { loadTimetableContext } from "@/lib/timetable/loadContext";
 import { draftFacultyIds, draftRef } from "@/lib/timetable/draftAccess";
 import { bumpGuards, lockGuards, sectionGuard } from "@/lib/timetable/guards";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { matchesCurrentSemester, resolveRequestedSemester } from "@/lib/college/semester";
 import type { DraftSlot, TimetableDraft, TimetableSlot } from "@/types";
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
     // Same who-may-edit rule as the draft itself.
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!section.department || !canHodEditDepartment(scope, section.department)) {
+      if (!section.department || !(await hodOwnsYear(db, session.collegeId, scope, section))) {
         return NextResponse.json({ error: "This section is not in your department." }, { status: 403 });
       }
     } else if (session.role === "PANEL_MEMBER" || session.role === "COLLEGE_STAFF") {

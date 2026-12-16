@@ -1,7 +1,8 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { RecipientResolver } from "@/types";
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
-import { canHodEditDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import type { StudentRecord } from "@/types";
@@ -55,10 +56,13 @@ export async function resolveRecipientUids(
   // every seat-held HOD, which was silently dropping every certificate
   // request off that department's HOD inbox.
   const hodDocs = await findUsersByRoles(db, collegeId, ["HOD"]);
+  // The student's year decides between the branch's HOD and the department that runs its shared year.
+  const studentSnap = context.studentId ? await db.collection("colleges").doc(collegeId).collection("students").doc(context.studentId).get() : null;
+  const who = studentSnap?.data() as { year?: number; courseId?: string } | undefined;
   const uids: string[] = [];
   for (const doc of hodDocs) {
     const scope = await getHodDepartmentScope(db, collegeId, doc.id, { activeOnly: false });
-    if (canHodEditDepartment(scope, context.studentDepartment)) uids.push(doc.id);
+    if (await hodOwnsYear(db, collegeId, scope, { department: context.studentDepartment, year: who?.year, courseId: who?.courseId })) uids.push(doc.id);
   }
   return uids;
 }
