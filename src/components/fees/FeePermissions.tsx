@@ -99,7 +99,7 @@ export function FeePermissions({ description }: { description?: string }) {
 
   return (
     <div className="max-w-7xl space-y-5">
-      <PageHeader title="Fee Permissions" description={description ?? "Give a student time to pay the fee due: a new date, or two payments on two dates."}
+      <PageHeader title="Fee Permissions" description={description ?? "Extend a fee due date, or split it into two payments on two dates."}
         actions={<Button onClick={() => setGiving(true)}><Plus className="mr-1.5 h-4 w-4" />Give Permission</Button>} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">

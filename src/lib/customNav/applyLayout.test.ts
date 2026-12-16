@@ -11,17 +11,43 @@ describe("applyNavLayout", () => {
     expect(applyNavLayout(base, {})).toBe(base);
   });
 
-  it("sorts by the saved order and keeps unlisted tabs after the listed ones", () => {
+  it("sorts by the saved order and keeps unlisted tabs after the listed ones, each with its own module", () => {
     const out = applyNavLayout(base, { order: ["/e", "/a"] });
-    expect(hrefs(out)).toEqual(["/e", "/a", "/b", "/c", "/d"]);
+    // Reports (/e first) then General (/a) then Staff; unlisted /d joins Reports.
+    expect(hrefs(out)).toEqual(["/e", "/d", "/a", "/b", "/c"]);
   });
 
-  it("recomputes section headers so a moved tab never drags a stale header along", () => {
+  it("recomputes section headers and keeps each module in one block (no module shown twice)", () => {
     const out = applyNavLayout(base, { order: ["/d", "/b", "/a"] });
-    // /d (Reports) first -> header; /b (Staff) next -> header; /a (General) -> none (General has no header)
+    // Modules in the order they first appear (Reports, Staff, General); unlisted /e and /c join their own module.
     expect(out.map((x) => [x.href, x.section])).toEqual([
-      ["/d", "Reports"], ["/b", "Staff"], ["/a", undefined], ["/c", "Staff"], ["/e", "Reports"],
+      ["/d", "Reports"], ["/e", undefined], ["/b", "Staff"], ["/c", undefined], ["/a", undefined],
     ]);
+  });
+
+  it("a tab that moved module since the order was saved joins its new module, not the old position", () => {
+    // Saved when Meetings was under Students (after WhatsApp); it is under Academics now.
+    const nav = [
+      item("/dash"),
+      item("/students", "Students"), item("/whatsapp"), item("/counselling"),
+      item("/faculty", "Faculty & Staff"), item("/leave"),
+      item("/courses", "Academics"), item("/calendar"), item("/meetings"), item("/mid"),
+    ];
+    const order = ["/dash", "/students", "/whatsapp", "/meetings", "/counselling", "/faculty", "/leave", "/courses", "/calendar", "/mid"];
+    const out = applyNavLayout(nav, { order });
+    expect(out.map((x) => [x.href, x.section])).toEqual([
+      ["/dash", undefined],
+      ["/students", "Students"], ["/whatsapp", undefined], ["/counselling", undefined],
+      ["/faculty", "Faculty & Staff"], ["/leave", undefined],
+      ["/courses", "Academics"], ["/calendar", undefined], ["/meetings", undefined], ["/mid", undefined],
+    ]);
+    // Two moved tabs together go back together, in default order.
+    const nav2 = [...nav.slice(0, 8), item("/monthly"), ...nav.slice(8)];
+    const out2 = applyNavLayout(nav2, { order: ["/dash", "/students", "/whatsapp", "/monthly", "/meetings", "/counselling", "/faculty", "/leave", "/courses", "/calendar", "/mid"] });
+    expect(hrefs(out2)).toEqual(["/dash", "/students", "/whatsapp", "/counselling", "/faculty", "/leave", "/courses", "/calendar", "/monthly", "/meetings", "/mid"]);
+    // Every header appears once.
+    const headers = out.map((x) => x.section).filter(Boolean);
+    expect(new Set(headers).size).toBe(headers.length);
   });
 
   it("inserts a custom tab at its saved position, inheriting the section it lands in", () => {
