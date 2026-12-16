@@ -48,6 +48,8 @@ export function getAcademicCalendarHTML(d: {
   calendar: Pick<AcademicCalendar, "programme" | "academicYear" | "year" | "batch" | "refNo" | "issuedOn" | "semesters">;
   /** Printed under the title when the calendar is one department's own. */
   department?: string;
+  /** The revised calendar: titled "REVISED ACADEMIC CALENDAR ...". */
+  revised?: boolean;
 }): string {
   const c = { ...d.calendar, programme: programmeShort(d.calendar.programme) };
   const yr = `${ROMAN[c.year] ?? c.year} ${c.programme}`.trim();
@@ -63,8 +65,8 @@ export function getAcademicCalendarHTML(d: {
       ${d.college.affiliation ? `<p class="sub">${esc(d.college.affiliation)}</p>` : ""}${d.college.address ? `<p class="sub">${esc(d.college.address)}</p>` : ""}
     </div></div>
     <div class="meta"><span>Ref.No. ${esc(c.refNo ?? "")}</span><span>Date: ${dmy(c.issuedOn ?? "")}</span></div>
-    <h2>ACADEMIC CALENDAR FOR ${esc(yr.toUpperCase())}${d.department ? ` &ndash; ${esc(d.department.toUpperCase())}` : ""}</h2>
-    <p class="intro">The Academic Calendar for ${esc(yr)} - ${semLabel} for the Academic Year ${esc(c.academicYear)}.</p>
+    <h2>${d.revised ? "REVISED " : ""}ACADEMIC CALENDAR FOR ${esc(yr.toUpperCase())}${d.department ? ` &ndash; ${esc(d.department.toUpperCase())}` : ""}</h2>
+    <p class="intro">The ${d.revised ? "Revised " : ""}Academic Calendar for ${esc(yr)} - ${semLabel} for the Academic Year ${esc(c.academicYear)}.</p>
     <table>${rows}</table>
     <div class="sign">PRINCIPAL</div>
   </div></body></html>`;
