@@ -25,6 +25,8 @@ import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { useCustomNav } from "@/hooks/useCustomNav";
 import { useDayScholar } from "@/hooks/useDayScholar";
 import { useHostelRepAccess } from "@/hooks/useHostelRepAccess";
+import { useHostelEnabled } from "@/hooks/useHostelEnabled";
+import { isHostelNavHref } from "@/lib/hostel/enabled";
 import { useHosteller } from "@/hooks/useHosteller";
 import { WorkContextSwitcher } from "./WorkContextSwitcher";
 import { readOnlyNavItems } from "./readOnlyNav";
@@ -67,6 +69,7 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
   const { apply: applyCustomNav } = useCustomNav();
   const { eligible: isDayScholar } = useDayScholar();
   const { isRep: hostelRep } = useHostelRepAccess();
+  const { hostelEnabled } = useHostelEnabled();
   const { hosteller: isHosteller } = useHosteller();
 
   useEffect(() => {
@@ -99,7 +102,8 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
         isHosteller ||
         (item.href !== "/student/shows" && item.href !== "/student/hostel-attendance"),
     ) // day scholars never see Movie Shows or Hostel Attendance
-    .filter((item) => hostelRep || item.href !== "/student/hostel-rep");
+    .filter((item) => hostelRep || item.href !== "/student/hostel-rep")
+    .filter((item) => hostelEnabled || !isHostelNavHref(item.href)) // hostel is on only for the colleges that have it;
   let navItems = baseNavItems;
   {
     // "My Interviews" and "Demo Session" belong to the person, not to a seat: they are offered only

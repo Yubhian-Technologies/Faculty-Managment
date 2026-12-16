@@ -1,0 +1,53 @@
+import type { Firestore } from "firebase-admin/firestore";
+
+// Hostel (campus life management) is OFF everywhere by default: menus hidden, every hostel API refuses.
+// HOSTEL_COLLEGES=<collegeId>[,<collegeId>...] switches it on for those colleges; HOSTEL_COLLEGES=ALL
+// switches it on for every college (use in a local .env.local while working on it).
+
+export function hostelCollegeAllowed(collegeId: string, _name?: string, raw: string | undefined = process.env.HOSTEL_COLLEGES): boolean {
+  const ids = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return ids.includes("ALL") || ids.includes(collegeId);
+}
+
+const cache = new Map<string, { at: number; value: boolean }>();
+async function cached(key: string, load: () => Promise<boolean>): Promise<boolean> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit.value;
+  const value = await load();
+  cache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+export function hostelEnabledForCollege(db: Firestore, collegeId: string): Promise<boolean> {
+  if (!collegeId) return Promise.resolve(false);
+  return cached(`c:${collegeId}`, async () => {
+    const snap = await db.collection("colleges").doc(collegeId).get();
+    return snap.exists && hostelCollegeAllowed(collegeId, (snap.data() as { name?: string }).name);
+  });
+}
+
+/** The colleges of a location that have hostel switched on. */
+export async function hostelCollegesOfLocation(db: Firestore, locationId: string): Promise<{ id: string; name: string }[]> {
+  const snap = await db.collection("colleges").where("locationId", "==", locationId).get();
+  return snap.docs
+    .map((d) => ({ id: d.id, name: (d.data() as { name?: string }).name ?? d.id }))
+    .filter((c) => hostelCollegeAllowed(c.id, c.name));
+}
+
+export function hostelEnabledForLocation(db: Firestore, locationId: string): Promise<boolean> {
+  if (!locationId) return Promise.resolve(false);
+  return cached(`l:${locationId}`, async () => (await hostelCollegesOfLocation(db, locationId)).length > 0);
+}
+
+/** Menu items that belong to hostel; hidden wherever hostel is off. */
+export function isHostelNavHref(href: string): boolean {
+  return (
+    href.startsWith("/administration/hostel") ||
+    href.startsWith("/deputy-chief-warden") ||
+    href.startsWith("/warden") ||
+    href === "/hostel/students" ||
+    href === "/hostel/incidents" ||
+    href === "/principal/hostel-students" ||
+    href === "/student/hostel-rep"
+  );
+}
