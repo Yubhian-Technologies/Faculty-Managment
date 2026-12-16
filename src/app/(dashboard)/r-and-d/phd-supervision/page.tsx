@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, Trash2, Check, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { useResearchFilters } from "@/components/research/ResearchFilterBar";
+import { WRAP_CLASS, ACTIONS_CLASS } from "@/components/research/tableLayout";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { researchRecordHref } from "@/lib/research/modules";
 import { ChangedFieldsButton } from "@/components/research/PendingChangesPanel";
@@ -44,8 +46,10 @@ export default function RAndDPhdSupervisionPage() {
 
   useEffect(() => { void load(); }, []);
 
-  const pending = useMemo(() => records.filter((r) => r.status === "PENDING"), [records]);
-  const official = useMemo(() => records.filter((r) => r.status !== "PENDING"), [records]);
+  // Department, then Faculty Name, then the module's own filters narrow both tabs.
+  const { filtered: shown, bar: filterBar } = useResearchFilters(records);
+  const pending = useMemo(() => shown.filter((r) => r.status === "PENDING"), [shown]);
+  const official = useMemo(() => shown.filter((r) => r.status !== "PENDING"), [shown]);
 
   async function handleDelete(record: PhdSupervisionRow) {
     setDeleting(true);
@@ -117,7 +121,7 @@ export default function RAndDPhdSupervisionPage() {
   };
 
   const sharedColumns: Column<PhdSupervisionRow>[] = [
-    { key: "scholarName", header: "Scholar" },
+    { key: "scholarName", className: WRAP_CLASS, header: "Scholar" },
     { key: "scholarDepartment", header: "Department", hideOnMobile: true },
     {
       key: "guideStatus", header: "Guide Status", hideOnMobile: true,
@@ -133,7 +137,7 @@ export default function RAndDPhdSupervisionPage() {
     ownerColumn,
     ...sharedColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -155,7 +159,7 @@ export default function RAndDPhdSupervisionPage() {
     { ...ownerColumn, header: "Submitted By" },
     ...sharedColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -208,6 +212,8 @@ export default function RAndDPhdSupervisionPage() {
           {pending.length > 0 && <Badge variant="destructive" className="text-xs">{pending.length}</Badge>}
         </button>
       </div>
+
+      {filterBar}
 
       {tab === "official" ? (
         <DataTable

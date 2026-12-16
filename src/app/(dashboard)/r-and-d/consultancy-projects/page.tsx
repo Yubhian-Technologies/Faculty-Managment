@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, Trash2, Check, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { useResearchFilters } from "@/components/research/ResearchFilterBar";
+import { WRAP_CLASS, ACTIONS_CLASS } from "@/components/research/tableLayout";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { researchRecordHref } from "@/lib/research/modules";
 import { ChangedFieldsButton } from "@/components/research/PendingChangesPanel";
@@ -47,8 +49,10 @@ export default function RAndDConsultancyProjectsPage() {
 
   useEffect(() => { void load(); }, []);
 
-  const pending = useMemo(() => projects.filter((p) => p.status === "PENDING"), [projects]);
-  const official = useMemo(() => projects.filter((p) => p.status !== "PENDING"), [projects]);
+  // Department, then Faculty Name, then the module's own filters narrow both tabs.
+  const { filtered: shown, bar: filterBar } = useResearchFilters(projects);
+  const pending = useMemo(() => shown.filter((p) => p.status === "PENDING"), [shown]);
+  const official = useMemo(() => shown.filter((p) => p.status !== "PENDING"), [shown]);
 
   async function handleDelete(project: ConsultancyProjectRow) {
     setDeleting(true);
@@ -120,8 +124,8 @@ export default function RAndDConsultancyProjectsPage() {
   };
 
   const sharedColumns: Column<ConsultancyProjectRow>[] = [
-    { key: "title", header: "Title" },
-    { key: "clientName", header: "Client", hideOnMobile: true },
+    { key: "title", className: WRAP_CLASS, header: "Title" },
+    { key: "clientName", className: WRAP_CLASS, header: "Client", hideOnMobile: true },
     {
       key: "clientType", header: "Client Type", hideOnMobile: true,
       render: (row) => <span className="text-sm text-muted-foreground">{CONSULTANCY_CLIENT_TYPE_LABELS[row.clientType]}</span>,
@@ -140,7 +144,7 @@ export default function RAndDConsultancyProjectsPage() {
     ownerColumn,
     ...sharedColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -162,7 +166,7 @@ export default function RAndDConsultancyProjectsPage() {
     { ...ownerColumn, header: "Submitted By" },
     ...sharedColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -215,6 +219,8 @@ export default function RAndDConsultancyProjectsPage() {
           {pending.length > 0 && <Badge variant="destructive" className="text-xs">{pending.length}</Badge>}
         </button>
       </div>
+
+      {filterBar}
 
       {tab === "official" ? (
         <DataTable

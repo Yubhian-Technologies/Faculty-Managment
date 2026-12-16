@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ResearchRecordDetails } from "@/components/research/ResearchRecordDetails";
 import { PendingChangesPanel } from "@/components/research/PendingChangesPanel";
+import { ReviewActions } from "@/components/research/ReviewActions";
+import { ProfileIdLink } from "@/components/research/ProfileIdLink";
 import { RESEARCH_MODULES } from "@/lib/research/modules";
 import { RESEARCH_FIELD_LABELS } from "@/lib/research/fieldLabels";
 import {
@@ -92,6 +94,15 @@ const PUBLICATION_RENDERERS: Record<string, (value: unknown) => React.ReactNode>
   indexing: (value) => <IndexList value={value} />,
 };
 
+// The researcher IDs of a Research Profile open the person's own page.
+const PROFILE_RENDERERS: Record<string, (value: unknown) => React.ReactNode> = {
+  orcidId: (v) => <ProfileIdLink kind="orcid" value={String(v ?? "")} />,
+  scopusAuthorId: (v) => <ProfileIdLink kind="scopus" value={String(v ?? "")} />,
+  researcherId: (v) => <ProfileIdLink kind="researcherId" value={String(v ?? "")} />,
+  googleScholarId: (v) => <ProfileIdLink kind="googleScholar" value={String(v ?? "")} />,
+  irinsProfile: (v) => <ProfileIdLink kind="irins" value={String(v ?? "")} />,
+};
+
 const STATUS_VARIANT: Record<string, "default" | "secondary" | "outline" | "destructive"> = {
   APPROVED: "default",
   PENDING: "outline",
@@ -105,6 +116,7 @@ export default function ResearchRecordPage({
 }) {
   const { module: moduleSlug, id } = use(params);
   const router = useRouter();
+  const queryClient = useQueryClient();
   const config = RESEARCH_MODULES[moduleSlug];
 
   // react-query rather than a fetch-in-an-effect, matching the other pages that
@@ -189,7 +201,9 @@ export default function ResearchRecordPage({
           {/* Status sits in its own strip rather than among the fields - it's
               the thing a reviewer checks first, and a rejection reason needs
               room to be read. */}
-          <Card>
+          {/* Sticky: the decision stays in view however far down the details
+              the reviewer has read. */}
+          <Card className="sticky top-2 z-10 shadow-sm">
             <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 {record.status && (
@@ -203,9 +217,22 @@ export default function ResearchRecordPage({
                   </span>
                 )}
               </div>
-              {submittedOn && (
-                <span className="text-xs text-muted-foreground">Submitted {submittedOn}</span>
-              )}
+              <div className="flex flex-wrap items-center gap-3">
+                {submittedOn && (
+                  <span className="text-xs text-muted-foreground">Submitted {submittedOn}</span>
+                )}
+                {record.status === "PENDING" && (
+                  <ReviewActions
+                    url={`/api/college/${config.apiPath}/${String(record[config.decisionKey] ?? "")}`}
+                    noun={config.label}
+                    ownerName={record.ownerName}
+                    onDecided={() => {
+                      void queryClient.invalidateQueries({ queryKey: ["research-record", moduleSlug, id] });
+                      router.push(`/r-and-d/${config.slug}`);
+                    }}
+                  />
+                )}
+              </div>
             </CardContent>
           </Card>
 
@@ -217,7 +244,7 @@ export default function ResearchRecordPage({
               <ResearchRecordDetails
                 record={record}
                 labels={RESEARCH_FIELD_LABELS[moduleSlug]}
-                renderers={moduleSlug === "publications" ? PUBLICATION_RENDERERS : undefined}
+                renderers={moduleSlug === "publications" ? PUBLICATION_RENDERERS : moduleSlug === "research-profiles" ? PROFILE_RENDERERS : undefined}
                 referenceUrls={moduleSlug === "publications" ? PUBLICATION_REFERENCE_URLS : undefined}
               />
             </CardContent>
