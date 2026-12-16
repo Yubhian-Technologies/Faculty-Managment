@@ -4,6 +4,7 @@ import type { ApprovalRequest, EngineEvent, EventSink, StageId } from "@/lib/app
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { notify } from "@/lib/notify";
+import { loadYearRules, yearOwnerOf } from "./directory";
 import { PERMISSION_STAGE_LABELS, type PermissionPayload, type PermissionStage } from "./types";
 
 // Turns engine events into in-app notifications. Best-effort by contract (the
@@ -28,13 +29,14 @@ async function approversOf(db: Firestore, collegeId: string, stage: StageId, req
   }
   if (stage === "HOD") {
     const uids = new Set<string>();
-    const dept = await db.collection("colleges").doc(collegeId).collection("departments").where("name", "==", req.scope).limit(1).get();
+    const owner = req.payload.students[0] ? yearOwnerOf(await loadYearRules(db, collegeId), req.scope, req.payload.students[0]) : req.scope;
+    const dept = await db.collection("colleges").doc(collegeId).collection("departments").where("name", "==", owner).limit(1).get();
     const hodUid = (dept.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
     if (hodUid) uids.add(hodUid);
     // Department Office heads and seat-holders aren't always recorded as hodUid.
     for (const doc of await findUsersByRoles(db, collegeId, ["HOD", "DEPARTMENT_OFFICE"])) {
       const u = doc.data() as { department?: string; departments?: string[] };
-      if (u.department === req.scope || u.departments?.includes(req.scope)) uids.add(doc.id);
+      if (u.department === owner || u.departments?.includes(owner)) uids.add(doc.id);
     }
     return Array.from(uids);
   }

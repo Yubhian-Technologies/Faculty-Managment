@@ -6,7 +6,7 @@ import { FakeFirestore } from "@/lib/testing/fakeFirestore.testutil";
 const h = vi.hoisted(() => ({ db: null as unknown as FakeFirestore, role: "COLLEGE_OFFICE" }));
 vi.mock("@/lib/auth/verifySession", () => ({ requireCollegeMember: async () => ({ collegeId: "c1", uid: "me", role: h.role }) }));
 vi.mock("@/lib/firebase/admin", () => ({ getAdminDb: () => h.db }));
-vi.mock("@/lib/departments/scope", () => ({ getHodDepartmentScope: async () => ({}), canHodEditDepartment: () => true }));
+vi.mock("@/lib/departments/scope", () => ({ getHodDepartmentScope: async () => ({}), canHodEditDepartment: () => true, canHodManageFacultyDepartment: () => true }));
 vi.mock("@/lib/attendance/attendanceWindow", () => ({ isManualEditWindowOpen: () => true, MANUAL_EDIT_WINDOW_CLOSED_MESSAGE: "closed" }));
 vi.mock("@/lib/leave/leaveStatusToday", () => ({ isOnApprovedLeaveToday: async () => false }));
 vi.mock("@/lib/attendance/checkInPermission", () => ({ resolveCheckInPermission: async () => null }));

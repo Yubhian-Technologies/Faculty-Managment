@@ -6,7 +6,7 @@ import { getClassDays } from "@/lib/studentAttendance/classDay";
 import { findOnDutyClash } from "@/lib/studentAttendance/onDuty";
 import type { StudentRecord } from "@/types";
 import { categoryTypeKeys, findCategory } from "./categories";
-import { headsDepartment, loadStudentByUid, loadStudentsByIds, ownershipOf, type SectionOwner } from "./directory";
+import { headsRequest, loadStudentByUid, loadStudentsByIds, loadYearRules, ownershipOf, yearOwnerOf, type SectionOwner } from "./directory";
 import { loadPermissionConfig } from "./configStore";
 import {
   buildChain, checkLimits, normalizePeriodsByDate, periodsOn, periodsOverlap, resolveStageHours, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired,
@@ -32,7 +32,7 @@ function parse<T>(run: () => T): T {
 }
 
 const refOf = (id: string, s: StudentRecord): PermissionStudentRef => ({
-  id, ...(s.uid ? { uid: s.uid } : {}), rollNumber: s.rollNumber, name: s.name, department: s.department, year: s.year, section: s.section,
+  id, ...(s.uid ? { uid: s.uid } : {}), ...(s.courseId ? { courseId: s.courseId } : {}), rollNumber: s.rollNumber, name: s.name, department: s.department, year: s.year, section: s.section,
 });
 
 /** A student raises a request for themselves. */
@@ -68,14 +68,16 @@ async function createRequests(
   // Proof must be a file this module uploaded for this college - never an arbitrary link.
   if (input.proof.some((f) => !isOwnProofUrl(f.url, user.collegeId))) throw invalid("Proof must be uploaded through this form");
 
-  // Group by the department that owns each student's section: that is who approves.
+  // Group by the department that owns each student's section AND the HOD that owns their year: that is who approves.
   const cache = new Map<string, SectionOwner>();
-  const groups = new Map<string, { students: PermissionStudentRef[]; inchargeUid?: string }>();
+  const rules = await loadYearRules(db, user.collegeId);
+  const groups = new Map<string, { department: string; students: PermissionStudentRef[]; inchargeUid?: string }>();
   for (const s of students) {
     const own = await ownershipOf(db, user.collegeId, s, cache);
-    const g = groups.get(own.department) ?? { students: [], inchargeUid: own.inchargeUid };
+    const key = `${own.department}|${yearOwnerOf(rules, own.department, s)}`;
+    const g = groups.get(key) ?? { department: own.department, students: [], inchargeUid: own.inchargeUid };
     g.students.push(refOf(s.id, s));
-    groups.set(own.department, g);
+    groups.set(key, g);
   }
 
   const calendarDays = await getClassDays(db, user.collegeId, input.fromDate, input.toDate);
@@ -87,7 +89,8 @@ async function createRequests(
   // Validate every group BEFORE submitting any, so a request that spans departments
   // is accepted or refused as a whole rather than half-created.
   const prepared = [];
-  for (const [department, g] of groups) {
+  for (const g of groups.values()) {
+    const { department } = g;
     const layers = [config.departments?.[department]?.override?.limits, config.college?.limits];
     if (!mayRequest(resolveRequesters(layers, typeKeys), user.roles)) throw invalid("Your role can't raise this type of permission");
     const resolved = resolveLimits(config, DEFAULT_LIMITS, department);
@@ -98,7 +101,7 @@ async function createRequests(
     const clash = await findClash(db, user.collegeId, department, g.students, calendarDays, { periods, periodsByDate });
     if (clash) throw invalid(`${clash.name} already has a permission covering ${dmy(clash.date)}`);
 
-    const holds = { isHodOfDepartment: await headsDepartment(db, user, department), isVicePrincipal: user.roles.includes("VICE_PRINCIPAL"), isPrincipal: user.roles.includes("PRINCIPAL") };
+    const holds = { isHodOfDepartment: await headsRequest(db, user.collegeId, user.uid, user.roles, { scope: department, payload: { students: g.students } }), isVicePrincipal: user.roles.includes("VICE_PRINCIPAL"), isPrincipal: user.roles.includes("PRINCIPAL") };
     let chain;
     try {
       // Drop levels that cannot be reached: a class with no incharge, and the retired Designated Faculty level (nobody is ever

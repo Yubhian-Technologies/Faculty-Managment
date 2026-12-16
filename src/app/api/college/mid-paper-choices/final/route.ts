@@ -1,9 +1,10 @@
 export const dynamic = "force-dynamic";
 
+import { hodSeesYear } from "@/lib/departments/hodYear";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { canHodEditDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { guardError, loadSubject, midBankRefs } from "@/lib/midBank/server";
@@ -39,7 +40,9 @@ export async function GET(request: Request) {
       const plan = part ? await loadPlan(db, session.collegeId, (c as { planId?: string }).planId ?? "") : null;
       if (session.role === "HOD") {
         const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-        allowed = canHodEditDepartment(scope, part ? part.departmentName : c.branch);
+        const planId = (c as { planId?: string }).planId;
+        const exam = plan ?? (planId ? await loadPlan(db, session.collegeId, planId) : null);
+        allowed = await hodSeesYear(db, session.collegeId, scope, { department: part ? part.departmentName : c.branch, year: exam?.year, courseId: exam?.courseIds?.[0] });
       }
       if (!allowed) {
         const facultyId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
