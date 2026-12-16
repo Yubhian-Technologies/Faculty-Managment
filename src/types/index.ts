@@ -38,4 +38,3 @@ export * from "./payments";
 export * from "./fees";
 export * from "./cea";
 export * from "./classAdjustment";
-export * from "./sports";

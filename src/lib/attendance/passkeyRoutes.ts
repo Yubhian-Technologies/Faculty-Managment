@@ -4,7 +4,7 @@ import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnit
 import { PasskeyError } from "@/lib/attendance/passkeys";
 
 // Who checks in themselves (same list as face registration / check-in).
-export const SELF_CHECK_IN_ROLES = ["PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES];
+export const SELF_CHECK_IN_ROLES = ["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES];
 
 export function passkeyErrorResponse(err: unknown, tag: string) {
   const bad = badBodyResponse(err);

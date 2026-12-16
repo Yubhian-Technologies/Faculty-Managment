@@ -13,7 +13,7 @@ import type { College } from "@/types";
 // returns and that only Super Admin/Administration/Finance-type roles can reach.
 export async function GET() {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES);
+    const session = await requireCollegeMember("PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES);
     const db = getAdminDb();
     const snap = await db.collection("colleges").doc(session.collegeId).get();
     const college = snap.data() as College | undefined;
