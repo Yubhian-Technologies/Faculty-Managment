@@ -1,4 +1,5 @@
 export const dynamic = "force-dynamic";
+import { expireCatalogSubjects } from "@/lib/timetable/catalogSubjects";
 export const maxDuration = 60;
 
 import { NextResponse } from "next/server";
@@ -31,7 +32,7 @@ export async function POST(_request: Request, { params }: Params) {
     const job = await runRenameJob(getAdminDb(), session.collegeId, jobId, 25_000).catch((e: unknown) => {
       if (e instanceof Error && e.message === "RENAME_JOB_NOT_FOUND") throw new SubjectRequestError("Rename not found.", 404);
       throw e;
-    });
+    }).finally(() => expireCatalogSubjects(session.collegeId)); // each run rewrites part of the copies, even when a later step fails
     return NextResponse.json({ job: view(job) });
   } catch (err) {
     return subjectErrorResponse(err, "[subjects/rename-jobs POST]");

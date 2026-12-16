@@ -13,6 +13,7 @@ import { SubjectMasterService } from "@/lib/subjects/services/SubjectMasterServi
 import type { Subject, SubjectSyllabus, SyllabusHistoryEntry } from "@/types";
 import { HISTORY_MAX } from "@/lib/subjects/syllabus";
 import { ACADEMICS_ROLES, loadSyllabus, syllabusCol } from "@/lib/subjects/syllabusServer";
+import { expireCatalogSubjects } from "@/lib/timetable/catalogSubjects";
 
 // A subject's syllabus document: uploaded (POST multipart `file`) or removed (DELETE) by
 // Academics / Principal / VP, or by the HOD of a Subject Department of the subject (one shared file). Faculty preparing
@@ -78,7 +79,8 @@ export async function POST(request: Request, { params }: Params) {
     });
     const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
     const fileName = ((file as File).name || "syllabus.pdf").slice(0, 200);
-    await new SubjectMasterService().setSyllabus({ collegeId: a.session.collegeId, id, file: { url, fileName }, actor: { uid: a.session.uid, name: a.name } });
+    await new SubjectMasterService().setSyllabus({ collegeId: a.session.collegeId, id, file: { url, fileName }, actor: { uid: a.session.uid, name: a.name } })
+      .finally(() => expireCatalogSubjects(a.session.collegeId));
     if (a.frozen) await recordPdfChange(a, id, fileName);
     return NextResponse.json({ syllabusUrl: url, syllabusFileName: fileName });
   } catch (err) {
@@ -91,7 +93,8 @@ export async function DELETE(_request: Request, { params }: Params) {
     const { id } = await params;
     const a = await authorize(id);
     if ("error" in a) return a.error;
-    await new SubjectMasterService().setSyllabus({ collegeId: a.session.collegeId, id, file: null, actor: { uid: a.session.uid, name: a.name } });
+    await new SubjectMasterService().setSyllabus({ collegeId: a.session.collegeId, id, file: null, actor: { uid: a.session.uid, name: a.name } })
+      .finally(() => expireCatalogSubjects(a.session.collegeId));
     if (a.frozen) await recordPdfChange(a, id, "(removed)");
     return NextResponse.json({ success: true });
   } catch (err) {

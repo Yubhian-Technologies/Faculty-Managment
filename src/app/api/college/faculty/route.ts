@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
@@ -599,6 +600,8 @@ export async function POST(request: Request) {
       await releaseEmployeeId(db, collegeId, employeeId, { collection: "facultyMembers", id: docRef.id });
       throw commitErr;
     }
+    // The record exists now: the cached list of display names is out of date.
+    expireDisplayNames(collegeId);
     return { id: docRef.id, uid };
     });
 

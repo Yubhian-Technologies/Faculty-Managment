@@ -1,7 +1,7 @@
 import { subjectAbbreviation } from "@/lib/timetable/subjectAbbreviation";
 import type { Department, DayOfWeek, PeriodTiming, TeachingAssignment, TimetableSlot } from "@/types";
 import { resolveLogoUrl } from "./logoAsset";
-import { facultySpans } from "./facultySpans";
+import { facultySpans, slotOwnSpan } from "./facultySpans";
 import { resolveSignatureRows } from "./signatureAuthority";
 import { collegeHeading, departmentHeading, buildFacultyClassRows, facultyClassLabel, facultyTimetableTitle } from "./timetableHeader";
 
@@ -185,7 +185,8 @@ export function buildFacultyTimetablePdfHtml(opts: FacultyTimetablePdfOptions): 
         const room = slot.classroom ? `Room: ${slot.classroom}` : null;
         const sub = slot.substituteFacultyName ? `Sub: ${slot.substituteFacultyName}` : extra.substituteForName ? `For: ${extra.substituteForName}` : null;
         const time = periodTimeFor(slot.courseId, slot.year, period);
-        const lastTime = span > 1 ? periodTimeFor(slot.courseId, slot.year, periods[pi + span - 1]) : undefined;
+        const own = slotOwnSpan(periods, (p) => slots.filter((s) => s.day === day && s.periodNumber === p), pi, span, slot);
+        const lastTime = own > 1 ? periodTimeFor(slot.courseId, slot.year, periods[pi + own - 1]) : undefined;
         const timeText = time ? `${formatTime12h(time.startTime)}${EN_DASH}${formatTime12h((lastTime ?? time).endTime)}` : "";
         const timeStyle = timeText ? fitCellTextStyle(timeText, cellWidthMm, { maxPt: 6.5, minPt: 4.8, bold: true }) : "";
         const timeLine = timeText ? `<div class="slot-time" style="${timeStyle}">${escapeHtml(timeText)}</div>` : "";

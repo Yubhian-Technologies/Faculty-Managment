@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import type { StudentAttempt, StudentResultsView } from "@/lib/examResults/studentResults";
 import { examHeldLabel } from "@/lib/examResults/sheet";
 import type { GpaShowRule } from "@/types/examResults";
+import { semLabel } from "@/lib/academic/format";
 
 // The student's own semester results: one card per semester with each
 // subject's latest grade (and earlier attempts), SGPA and CGPA - "–" when the
@@ -79,7 +80,7 @@ export default function StudentResultsPage() {
               <p className="text-xs text-muted-foreground">Backlogs</p>
               <p className={`text-2xl font-semibold ${r.backlogs.length ? "text-destructive" : ""}`}>{r.backlogs.length}</p>
               {r.backlogs.length > 0 && (
-                <p className="text-xs text-muted-foreground">{r.backlogs.map((b) => `${b.subjectCode} (Sem ${b.semester})`).join(", ")}</p>
+                <p className="text-xs text-muted-foreground">{r.backlogs.map((b) => `${b.subjectCode} (Sem ${semLabel(b.semester)})`).join(", ")}</p>
               )}
             </div>
           </div>
@@ -87,7 +88,7 @@ export default function StudentResultsPage() {
           {[...r.semesters].reverse().map((s) => (
             <Card key={s.semester}>
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
-                <CardTitle className="text-base">Year {s.year} · Semester {s.semester}</CardTitle>
+                <CardTitle className="text-base">Year {s.year} · Semester {semLabel(s.semester, s.year)}</CardTitle>
                 <div className="flex flex-wrap gap-2 text-sm">
                   <Badge variant="secondary">SGPA {s.sgpa != null ? s.sgpa.toFixed(d) : "–"}</Badge>
                   <Badge variant="secondary">CGPA {s.cgpa != null ? s.cgpa.toFixed(d) : "–"}</Badge>

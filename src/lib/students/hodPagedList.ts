@@ -1,5 +1,7 @@
 import type { Course, StudentRecord } from "@/types";
 import { matchesMentor, mentorOptionsOf, parseMentorParam } from "@/lib/students/mentorFilter";
+import { studentEntryType } from "@/lib/students/principalView";
+import { withSemesters } from "@/lib/students/semesterOfStudents";
 import { getHodDepartmentScope, type HodDepartmentScope } from "@/lib/departments/scope";
 import { resolveBranchYearOwner, departmentOwnsYearDirectly, type DepartmentYearRow } from "@/lib/departments/managedBranches";
 import {
@@ -224,15 +226,20 @@ export interface HodPage {
   totalPages: number;
 }
 
+/** Student Type filter: "regular" / "lateral" (however it was recorded); anything else = no filter. */
+function matchesEntry(s: HodStudent, entry: string | undefined): boolean {
+  return entry !== "regular" && entry !== "lateral" ? true : studentEntryType(s).toLowerCase() === entry;
+}
+
 export async function fetchHodStudentsPage(
   studentsColl: FirebaseFirestore.CollectionReference,
   ctx: HodStudentsContext,
   f: HodListFilters,
-  opts: { page: number; pageSize: number; search: string; binding: string; rollFrom?: string; rollTo?: string; mentor?: string; fresh?: boolean }
+  opts: { page: number; pageSize: number; search: string; binding: string; rollFrom?: string; rollTo?: string; mentor?: string; entry?: string; fresh?: boolean }
 ): Promise<HodPage> {
   // A Regd. No range narrows the list itself (inclusive, either end may be
   // left open), so the total, the pages and "unassigned" all describe it.
-  const candidates = (await loadCandidatesCached(studentsColl, ctx, f, opts.binding, !!opts.fresh)).filter((s) => rollInRange(s.rollNumber, opts));
+  const candidates = (await loadCandidatesCached(studentsColl, ctx, f, opts.binding, !!opts.fresh)).filter((s) => rollInRange(s.rollNumber, opts) && matchesEntry(s, opts.entry));
   const unassignedTotal = candidates.filter((s) => !s.section && s.status !== "DISCONTINUED" && s.status !== "DETAINED").length;
   const searched = candidates.filter((s) => matchesSearch(s, opts.search));
   const matching = opts.mentor ? searched.filter((s) => matchesMentor(s as { mentorUid?: unknown }, opts.mentor)) : searched;
@@ -262,9 +269,9 @@ export async function fetchHodStudentsMatching(
   studentsColl: FirebaseFirestore.CollectionReference,
   ctx: HodStudentsContext,
   f: HodListFilters,
-  range: { rollFrom: string; rollTo: string; mentor?: string; who?: string; fresh?: boolean }
+  range: { rollFrom: string; rollTo: string; mentor?: string; entry?: string; who?: string; fresh?: boolean }
 ): Promise<{ students: HodStudent[]; truncated: boolean }> {
-  const rows = (await (range.who ? loadCandidatesCached(studentsColl, ctx, f, range.who, !!range.fresh) : loadCandidates(studentsColl, ctx, f))).filter((s) => rollInRange(s.rollNumber, range) && matchesMentor(s as { mentorUid?: unknown }, range.mentor));
+  const rows = (await (range.who ? loadCandidatesCached(studentsColl, ctx, f, range.who, !!range.fresh) : loadCandidates(studentsColl, ctx, f))).filter((s) => rollInRange(s.rollNumber, range) && matchesMentor(s as { mentorUid?: unknown }, range.mentor) && matchesEntry(s, range.entry));
   const truncated = rows.length > SELECT_ALL_CAP;
   return { students: truncated ? rows.slice(0, SELECT_ALL_CAP) : rows, truncated };
 }
@@ -372,10 +379,13 @@ export async function handleHodStudentsRequest(
       rollFrom: (params.get("rollFrom") ?? "").trim(),
       rollTo: (params.get("rollTo") ?? "").trim(),
       mentor: parseMentorParam(params.get("mentor")),
+      entry: params.get("entry") ?? undefined,
       who: binding,
       fresh: params.get("fresh") === "1",
     });
-    return { status: 200, body: { ...result, students: projectStudentsForRole("HOD", result.students) } };
+    const students = projectStudentsForRole("HOD", result.students);
+    // sem=1 (the Export dialog): each student's running semester, for its "Course and Year of Study" value.
+    return { status: 200, body: { ...result, students: params.get("sem") === "1" ? await withSemesters(db, session.collegeId, students) : students } };
   }
 
   const pageSizeRaw = Number(params.get("pageSize"));
@@ -387,6 +397,7 @@ export async function handleHodStudentsRequest(
     rollFrom: (params.get("rollFrom") ?? "").trim(),
     rollTo: (params.get("rollTo") ?? "").trim(),
     mentor: parseMentorParam(params.get("mentor")),
+    entry: params.get("entry") ?? undefined,
     fresh: params.get("fresh") === "1",
   });
   return { status: 200, body: { ...result, students: projectStudentsForRole("HOD", result.students) } };

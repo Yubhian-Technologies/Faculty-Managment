@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { semLabel } from "@/lib/academic/format";
 
 interface Row { subjectId: string; code: string; name: string; category: string; assignedCount: number; assignedTo: { department: string; year: number; semester: number }[] }
 
@@ -60,7 +61,7 @@ export default function SubjectAssignmentsPage() {
                   <td className="p-3 whitespace-nowrap">{r.code}</td>
                   <td className="p-3">{r.category}</td>
                   <td className="p-3 text-right">{r.assignedCount}</td>
-                  <td className="p-3"><ul className="space-y-0.5">{r.assignedTo.map((a, i) => <li key={i}>{a.department} - Year {a.year}, Semester {a.semester}</li>)}</ul></td>
+                  <td className="p-3"><ul className="space-y-0.5">{r.assignedTo.map((a, i) => <li key={i}>{a.department} - Year {a.year}, Semester {semLabel(a.semester, a.year)}</li>)}</ul></td>
                 </tr>
               ))}
               {!shown.length && <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No subjects found.</td></tr>}

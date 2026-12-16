@@ -1,3 +1,4 @@
+import { counsellingPeriodsEnabled } from "@/lib/counselling/enabled";
 import type { Firestore } from "firebase-admin/firestore";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { matchesCurrentSemester, resolveSectionCurrentSemester } from "@/lib/college/semester";
@@ -13,7 +14,7 @@ import { draftFacultyIds } from "@/lib/timetable/draftAccess";
 import type { DraftSlot } from "@/types";
 import { notify } from "@/lib/notify";
 import {
-  counsellingPeriodsOn, groupByCounsellor, planSync, precheckAdd,
+  groupByCounsellor, planSync, precheckAdd,
   type CounsellingCell, type CounsellingStudent, type Precheck, type SectionCounsellors, type StoredCounsellingSlot,
 } from "./rules";
 
@@ -54,7 +55,12 @@ export async function loadContext(db: Firestore, collegeId: string, sectionId: s
   const courseIds = catalogId ? (await col.collection("courses").where("catalogId", "==", catalogId).get()).docs.map((d) => d.id) : [section.courseId];
   const assigned: { subjectId: string; subjectName: string; subjectCode: string; semester: number; year?: number }[] = [];
   for (let i = 0; i < courseIds.length; i += IN_LIMIT) {
-    const rows = await col.collection("subjectSemesterAssignments").where("courseId", "in", courseIds.slice(i, i + IN_LIMIT)).get();
+    let query: FirebaseFirestore.Query = col.collection("subjectSemesterAssignments").where("courseId", "in", courseIds.slice(i, i + IN_LIMIT));
+    // The semester is known: ask the database for that semester's rows only (the filter below keeps nothing else, and a plain
+    // equality filter needs no index). The whole catalog's curriculum across every semester and department was about 1,200
+    // documents on each call. No semester known (the course-year has no timing): every row is considered, as before.
+    if (semester != null) query = query.where("semester", "==", semester);
+    const rows = await query.get();
     for (const d of rows.docs) assigned.push(d.data() as (typeof assigned)[number]);
   }
   // Counselling went by other names in the curriculum ("Mentoring", "Counseling"): the semester's one subject of that
@@ -116,7 +122,7 @@ export async function describePeriods(db: Firestore, collegeId: string, sectionI
   const [section, cells, slots] = await Promise.all([loadSectionCounsellors(db, collegeId, ctx), loadCells(db, collegeId, ctx), liveSectionSlots(db, collegeId, ctx)]);
   const old = slots.filter(isOldCounsellingSlot) as (SlotDoc & { facultyName?: string })[];
   return {
-    enabled: counsellingPeriodsOn(collegeId),
+    enabled: await counsellingPeriodsEnabled(db, collegeId),
     oldPeriods: old.map((s) => ({ day: s.day, periodNumber: Number(s.periodNumber), teacher: s.facultyName ?? "" })).sort((a, b) => a.day.localeCompare(b.day) || a.periodNumber - b.periodNumber),
     subject: ctx.subject ? { id: ctx.subject.id, name: ctx.subject.name } : null,
     cells,
@@ -136,7 +142,7 @@ export async function checkAdd(db: Firestore, collegeId: string, sectionId: stri
   const [section, cells, slots] = await Promise.all([loadSectionCounsellors(db, collegeId, ctx), loadCells(db, collegeId, ctx), liveSectionSlots(db, collegeId, ctx)]);
   const here = slots.filter((s) => s.day === cell.day && Number(s.periodNumber) === cell.periodNumber);
   const check = precheckAdd({
-    enabled: counsellingPeriodsOn(collegeId),
+    enabled: await counsellingPeriodsEnabled(db, collegeId),
     subjectFound: !!ctx.subject,
     sectionName: ctx.section.name,
     alreadyCounselling: cells.some((c) => c.day === cell.day && c.periodNumber === cell.periodNumber),
@@ -202,7 +208,7 @@ export interface SyncResult { added: number; removed: number; withoutFacultyReco
  */
 export async function syncCounsellingSlots(db: Firestore, collegeId: string, sectionId: string, actor: { uid: string; name?: string }): Promise<SyncResult> {
   const none: SyncResult = { added: 0, removed: 0, withoutFacultyRecord: [] };
-  if (!counsellingPeriodsOn(collegeId)) return none;
+  if (!(await counsellingPeriodsEnabled(db, collegeId))) return none;
   const ctx = await loadContext(db, collegeId, sectionId);
   if (!ctx?.subject) return none;
   const col = collegeRef(db, collegeId);
@@ -296,7 +302,7 @@ export async function sectionsWithCounselling(db: Firestore, collegeId: string):
 
 /** Resyncs every section of the given ids; one failing section never stops the rest. */
 export async function syncSections(db: Firestore, collegeId: string, sectionIds: string[], actor: { uid: string; name?: string }): Promise<void> {
-  if (!counsellingPeriodsOn(collegeId)) return;
+  if (!(await counsellingPeriodsEnabled(db, collegeId))) return;
   const have = new Set(await sectionsWithCounselling(db, collegeId));
   for (const id of [...new Set(sectionIds)].filter((s) => have.has(s))) {
     try { await syncCounsellingSlots(db, collegeId, id, actor); }
@@ -316,7 +322,7 @@ export async function syncForStudents(
   actor: { uid: string; name?: string }
 ): Promise<void> {
   try {
-    if (!counsellingPeriodsOn(collegeId) || students.length === 0) return;
+    if (students.length === 0 || !(await counsellingPeriodsEnabled(db, collegeId))) return;
     const have = new Set(await sectionsWithCounselling(db, collegeId));
     if (have.size === 0) return;
     const places = new Map(students.map((s) => [`${s.department}|${s.section}|${s.year}`, s]));
@@ -351,7 +357,7 @@ export async function convertOldCounselling(
   const [section, existingCells, slots] = await Promise.all([loadSectionCounsellors(db, collegeId, ctx), loadCells(db, collegeId, ctx), liveSectionSlots(db, collegeId, ctx)]);
   const old = slots.filter(isOldCounsellingSlot);
   if (old.length === 0) return { ok: false, code: "NOTHING_TO_CONVERT", message: "This section has no Counselling periods set up the old way." };
-  const check = precheckAdd({ enabled: counsellingPeriodsOn(collegeId), subjectFound: !!ctx.subject, sectionName: ctx.section.name, cellOccupied: false, alreadyCounselling: false, section });
+  const check = precheckAdd({ enabled: await counsellingPeriodsEnabled(db, collegeId), subjectFound: !!ctx.subject, sectionName: ctx.section.name, cellOccupied: false, alreadyCounselling: false, section });
   if (!check.ok) return { ok: false, code: check.code, message: check.message };
   if (check.unassigned > 0 && !opts.confirmPartial) {
     return {

@@ -121,10 +121,6 @@ export function StudentFinder({ byDepartment, byMentor }: { byDepartment: Mentor
   return (
     <Card>
       <CardContent className="pt-5 space-y-3">
-        <div>
-          <h2 className="text-base font-semibold">Look up a student</h2>
-          <p className="text-xs text-muted-foreground">Select a department or a counsellor to see their students (refine by year, section, counsellor or name), or type a Regd. No. Read only; referrals, the health record and the counsellor&apos;s private notes are not shown.</p>
-        </div>
         <div className="flex flex-wrap items-end gap-3">
           <FilterSelect label="Department" value={department} onChange={(v) => { setDepartment(v); setYear(ANY); setSection(ANY); setMentor(ANY); }}
             options={[{ value: ANY, label: "Choose a department" }, ...(options?.departments ?? []).map((d) => ({ value: d, label: d }))]} />

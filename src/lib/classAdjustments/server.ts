@@ -504,7 +504,7 @@ export async function departmentFaculty(db: Firestore, c: string, departments: s
     const snap = await col(db, c).collection("facultyMembers").where("department", "in", departments.slice(i, i + 30)).get();
     for (const d of snap.docs) {
       const f = d.data() as FacultyMember;
-      if (f.status === "RESIGNED" || f.status === "RETIRED") continue;
+      if (f.status === "RESIGNED" || f.status === "RETIRED" || f.status === "INACTIVE") continue;
       out.push({ id: d.id, name: facultyDisplayName(f), department: f.department ?? "" });
     }
   }

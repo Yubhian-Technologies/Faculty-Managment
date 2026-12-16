@@ -21,7 +21,7 @@ import { sectionDisplayLabel } from "@/lib/sections/sectionLabel";
 import { matchesCurrentSemester, defaultPrepareSemester } from "@/lib/college/semester";
 import { semesterState } from "@/lib/college/semesterPhase";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { yearSemesterLabelIn, semesterInYearLabel } from "@/lib/academic/format";
+import { yearSemesterLabelIn, semesterInYearLabel, semLabel } from "@/lib/academic/format";
 import type {
   Course, CourseYearTiming, Department, FacultyAssignmentRequest, FacultyMember, Section, Subject, TeachingAssignment, SubjectSemesterAssignment,
 } from "@/types";
@@ -621,7 +621,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
             {(() => {
               const running = timings.map((t) => semesterState(t).current?.semester).find((s) => s != null);
               return running != null && effectiveSemester != null && effectiveSemester !== running
-                ? <p className="mt-2 text-xs text-muted-foreground">Semester {running} class work has ended. You are preparing Semester {effectiveSemester}.</p>
+                ? <p className="mt-2 text-xs text-muted-foreground">Semester {semLabel(running, Number(year))} class work has ended. You are preparing Semester {semLabel(effectiveSemester, Number(year))}.</p>
                 : null;
             })()}
           </CardContent>
@@ -883,7 +883,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
                             <td className="px-3 py-2.5 text-muted-foreground">{a.shortCode || a.subjectCode}</td>
                             <td className="px-3 py-2.5">
                               {a.timetableSemester != null
-                                ? <Badge variant="outline" className="text-xs">Sem {a.timetableSemester}</Badge>
+                                ? <Badge variant="outline" className="text-xs">Sem {semLabel(a.timetableSemester, Number(year))}</Badge>
                                 : <span className="text-muted-foreground">-</span>}
                             </td>
                             <td className="px-3 py-2.5">

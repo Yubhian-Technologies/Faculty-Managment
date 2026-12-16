@@ -191,7 +191,7 @@ export async function POST(request: Request) {
     const history = meta.examType === "REVALUATION"
       ? applyRevaluationTargets(fresh, prior, targetByStudent ?? meta.targetBatchId ?? "", examLabel)
       : applyPriorResults(fresh, prior, meta.examType, meta.semester, meta.academicYear, {
-          batch: meta.batch, ...(targetByStudent ? { targetByStudent } : { targetBatchId: meta.targetBatchId }),
+          year: meta.year, batch: meta.batch, ...(targetByStudent ? { targetByStudent } : { targetBatchId: meta.targetBatchId }),
         });
     failed.push(...history.failed);
 

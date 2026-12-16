@@ -372,6 +372,9 @@ export async function GET(request: Request) {
     if (requestedSemester != null) {
       assignments = assignments.filter((a) => matchesCurrentSemester(a.timetableSemester, requestedSemester));
     }
+    // A CRT period that was taken off is retired (isPast) so its attendance keeps a record to point at; it is not a
+    // teaching assignment any more, so it is never listed - not under Current Assignments, not under Previous.
+    assignments = assignments.filter((a) => !((a as { crt?: boolean }).crt === true && a.isPast === true));
     assignments.sort((a, b) => {
       const ta =
         a.createdAt && typeof (a.createdAt as { toMillis?: () => number }).toMillis === "function"
@@ -404,11 +407,25 @@ export async function GET(request: Request) {
       // already treat it. A course-year with no semester dates keeps every period (classRunsOn = true). A semester
       // picked on the Teaching Load filter shows its whole timetable.
       if (weekParam && requestedSemester == null) {
+        // The week a semester's class work BEGINS is shown whole: a timetable that starts on a Wednesday is still the
+        // semester's timetable on its Monday and Tuesday. Without this the sheet lost those days (they are before
+        // Class-Work Start) while the "upcoming" sheet had them, so the two never matched. Any earlier week still shows
+        // nothing for that semester (its upcoming sheet does), and a week after Class-Work End is cut as before.
+        const weekFirst = weekDates[0];
+        const weekLast = weekDates[weekDates.length - 1];
+        const startsThisWeek = (sl: TimetableSlot): string | null => {
+          const ay = (sl as { academicYear?: string | null }).academicYear;
+          const e = fromStored(timingByCourseYear.get(`${sl.courseId} ${sl.year}`)?.semesters)
+            .find((x) => x.semester === sl.semester && (!ay || !x.academicYear || x.academicYear === ay));
+          return e && e.classWorkStart >= weekFirst && e.classWorkStart <= weekLast ? e.classWorkStart : null;
+        };
         timetableSlots = timetableSlots.filter((sl) => {
           const date = weekDates[dayIndex[sl.day] ?? -1];
           const key = `${sl.courseId} ${sl.year}`;
           if (!date || !timingByCourseYear.has(key) || sl.id.startsWith("substitute_")) return true;
-          return classRunsOn(timingByCourseYear.get(key), date, sl.semester ?? null, (sl as { academicYear?: string | null }).academicYear ?? null);
+          if (classRunsOn(timingByCourseYear.get(key), date, sl.semester ?? null, (sl as { academicYear?: string | null }).academicYear ?? null)) return true;
+          const start = startsThisWeek(sl);
+          return start != null && date < start;
         });
       }
       assignments = assignments.filter((a) => facultyActiveOnAny(labWindows, a.sectionId, a.subjectId, a.facultyId, weekDates));

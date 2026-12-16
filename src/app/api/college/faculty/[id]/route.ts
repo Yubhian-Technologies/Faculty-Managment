@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
@@ -424,6 +425,8 @@ export async function PATCH(
     // above (qualification, experienceYears, passportNumber, ...) - drop it so
     // the doc never carries both.
     await ref.update(withLegacyFacultyKeysDeleted(updates, FieldValue.delete()));
+    // The record is saved: a display name may have changed, so the cached list of display names is out of date.
+    expireDisplayNames(session.collegeId);
 
     // The record's display name is legalName, honorific-prefixed
     // (facultyDisplayName()) - Name (as per PAN) never feeds it. Recomputed
@@ -629,6 +632,8 @@ export async function DELETE(
     }
 
     await ref.delete();
+    // The record is gone, so its display name must leave the cached list of display names.
+    expireDisplayNames(session.collegeId);
 
     // Also remove the linked login account - otherwise it lingers in
     // colleges/{id}/users forever and keeps showing up in panel-member

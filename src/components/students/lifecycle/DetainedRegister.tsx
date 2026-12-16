@@ -16,6 +16,7 @@ import { dmy } from "@/lib/utils";
 import type { RegisterRow, RegisterTab } from "@/lib/students/lifecycleRegister";
 import { DetainStudentsDialog } from "./DetainStudentsDialog";
 import { PlaceStudentsDialog } from "./PlaceStudentsDialog";
+import { semLabel } from "@/lib/academic/format";
 
 // Detained & Discontinued register (HOD: own departments; College Office; Principal / VP): who is detained and
 // waiting to be placed, who is repeating, who left the college and who was taken back - with bulk Detain, Place,
@@ -44,7 +45,10 @@ function standing(r: RegisterRow): string {
   return r.inSectionUntil ? `In section until ${dmy(r.inSectionUntil)}` : "In section (Class-Work End not set)";
 }
 
-export function DetainedRegister() {
+export function DetainedRegister({ showTotal = false }: {
+  /** A one-line total above the cards, like the Graduated tab's, for when the register is a Students tab. */
+  showTotal?: boolean;
+} = {}) {
   const qc = useQueryClient();
   const { collegeInfo } = useCollegeInfo();
   const q = useQuery({ queryKey: ["lifecycle-register"], queryFn: getRegister });
@@ -184,6 +188,13 @@ export function DetainedRegister() {
 
   return (
     <div className="space-y-4">
+      {showTotal && (
+        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <UserMinus className="h-4 w-4" />
+          <span><strong className="text-foreground">{q.isLoading ? "-" : counts.TO_PLACE + counts.REPEATING + counts.DISCONTINUED}</strong> detained &amp; discontinued total</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {TABS.map((t) => (
           <button key={t.key} type="button" onClick={() => switchTab(t.key)}
@@ -267,7 +278,7 @@ export function DetainedRegister() {
                           <td className="px-3 py-2">{r.batch || "-"}</td>
                           <td className="max-w-[16rem] px-3 py-2 text-muted-foreground">{r.reason || "-"}</td>
                           <td className="px-3 py-2">{r.date ? dmy(r.date) : "-"}</td>
-                          <td className="px-3 py-2">{r.detainedSemester ? `Semester ${r.detainedSemester}` : "-"}</td>
+                          <td className="px-3 py-2">{r.detainedSemester ? `Semester ${semLabel(r.detainedSemester, r.year)}` : "-"}</td>
                           <td className="px-3 py-2">{r.stillInSection ? <Badge variant="outline">{standing(r)}</Badge> : <Badge variant="secondary">Out of Section</Badge>}</td>
                           <td className="px-3 py-2 text-right"><Button size="sm" variant="ghost" onClick={() => { setRemoveRow(r); setDialog("REMOVE"); }}>Remove</Button></td>
                         </>}

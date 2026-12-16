@@ -5,6 +5,7 @@
 // (src/lib/pdf/resumeTemplate.ts) and the Edit Faculty Details page
 // (TeachingLoadTable) so the two always agree, and both keep current/past
 // visually separated rather than intermixed.
+import { semLabel } from "@/lib/academic/format";
 import { loadAfterCrt } from "@/lib/crt/rules";
 import { toRoman, formatShortCourseName } from "@/lib/academic/format";
 
@@ -93,7 +94,7 @@ function toRow(a: CurrentAssignmentLike, department?: string): TeachingLoadRow {
     department,
     year: a.year,
     section: a.sectionName,
-    semester: a.assignmentSemester ?? (a.semesterEnded && a.timetableSemester != null ? `Semester ${a.timetableSemester}` : undefined),
+    semester: a.assignmentSemester ?? (a.semesterEnded && a.timetableSemester != null ? `Semester ${semLabel(a.timetableSemester, a.year)}` : undefined),
     subjectName: a.subjectName,
     shortCode: a.shortCode || a.subjectCode,
     subject: a.subjectCode ? `${a.subjectName ?? ""} (${a.subjectCode})`.trim() : a.subjectName,

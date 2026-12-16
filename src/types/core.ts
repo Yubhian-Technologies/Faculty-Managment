@@ -1195,7 +1195,11 @@ export type FacultyStatus =
   | "ON_LEAVE"
   | "RESIGNED"
   | "RETIRED"
-  | "RETAINERSHIP";
+  | "RETAINERSHIP"
+  // INACTIVE - still on the college's rolls but not working for now: kept out of every picker
+  // (teaching assignments, subjects, timetable, seats ...) exactly like RESIGNED/RETIRED, and the
+  // login is read-only (lib/auth/readOnlyAccess.ts). Unlike those two it carries no date field.
+  | "INACTIVE";
 
 export const FACULTY_STATUS_LABELS: Record<FacultyStatus, string> = {
   INTERVIEW_DONE: "Interview Done",
@@ -1204,6 +1208,7 @@ export const FACULTY_STATUS_LABELS: Record<FacultyStatus, string> = {
   RESIGNED: "Resigned",
   RETIRED: "Retired",
   RETAINERSHIP: "Retainership",
+  INACTIVE: "Inactive",
 };
 
 // Statuses that count as "currently available to work" - the only ones that
@@ -3727,6 +3732,7 @@ export type AuditAction =
   | "SUBJECT_PARTS_CHANGED"
   | "SUBJECT_PART_PLAN_CHANGED"
   | "ATTENDANCE_TIMINGS_CHANGED"
+  | "COUNSELLING_PERIODS_SWITCHED"
   | "SUBJECT_RENAMED"
   | "SUBJECT_SYLLABUS_CHANGED"
   | "SUBJECTS_ASSIGNED"

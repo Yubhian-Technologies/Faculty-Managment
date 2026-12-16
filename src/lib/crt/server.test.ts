@@ -13,7 +13,7 @@ vi.mock("@/lib/college/semester", async (orig) => ({
   resolveSectionCurrentSemester: async () => 1,
 }));
 
-import { addCrtItem, crtAttendanceView, describeCrt, removeCrtItem, resolveMarker, syncCrtSlots, crtSlotId } from "./server";
+import { addCrtItem, crtAttendanceView, describeCrt, removeCrtItem, resolveMarker, syncCrtSlots, crtSlotId, crtAssignmentId } from "./server";
 
 const C = "colleges/c1";
 const actor = { uid: "inc1", name: "Incharge" };
@@ -29,9 +29,28 @@ const docs = (prefix: string) => [...fs.db.docs.entries()].filter(([p]) => p.sta
 beforeEach(() => { fs = seed(); });
 
 describe("CRT overlay", () => {
-  it("refuses an empty cell", async () => {
+  it("runs in an empty period on its own: a slot and an assignment with no subject underneath", async () => {
     const r = await addCrtItem(fs.firestore, "c1", "sec1", { day: "TUE", periodNumber: 2, ...marker }, actor);
-    expect(r).toMatchObject({ ok: false, code: "NO_SUBJECT_IN_CELL" });
+    expect(r.ok).toBe(true);
+    const crt = docs("timetableSlots").find((s) => s.kind === "CRT")!;
+    expect(crt).toMatchObject({ day: "TUE", periodNumber: 2, markerUid: "u9" });
+    expect(crt.hostAssignmentId).toBeUndefined();
+    expect(docs("teachingAssignments")[0].hostAssignmentId).toBeUndefined();
+    const view = await describeCrt(fs.firestore, "c1", "sec1");
+    expect(view?.items[0]).toMatchObject({ hostIssue: "NONE" });
+    expect(view?.items[0].host).toBeUndefined();
+  });
+
+  it("keeps the CRT period off the marker's teaching assignments by default, and puts it on them when asked (faculty only)", async () => {
+    const faculty = { markerType: "FACULTY" as const, markerId: "f7", markerUid: "u7", markerName: "Dr Seven" };
+    await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumber: 3, ...marker }, actor);
+    expect(docs("teachingAssignments")[0]).toMatchObject({ isNonTeachingLoad: true, excludeFromResume: true, inTeachingLoad: false });
+    await addCrtItem(fs.firestore, "c1", "sec1", { day: "TUE", periodNumber: 2, ...faculty, inTeachingLoad: true }, actor);
+    const shown = docs("teachingAssignments").find((a) => a.markerUid === "u7")!;
+    expect(shown).toMatchObject({ crt: true, isNonTeachingLoad: false, excludeFromResume: false, inTeachingLoad: true, hoursPerWeek: 1 });
+    // Supporting staff cannot be put on a teaching load, whatever the request says.
+    await addCrtItem(fs.firestore, "c1", "sec1", { day: "WED", periodNumber: 1, ...marker, inTeachingLoad: true }, actor);
+    expect(docs("teachingAssignments").filter((a) => a.markerUid === "u9").every((a) => a.isNonTeachingLoad === true)).toBe(true);
   });
 
   it("adds one non-teaching slot + assignment beside the subject, keeping the subject's slot", async () => {
@@ -46,13 +65,23 @@ describe("CRT overlay", () => {
     expect(slots.find((s) => String(s.id).endsWith("/host"))).toBeTruthy();
   });
 
-  it("adds several periods of a day at once, or none when one is refused", async () => {
+  it("adds several periods of a day at once (with or without a subject), or none when one is refused", async () => {
     fs.db.docs.set(`${C}/timetableSlots/host4`, { ...(fs.db.docs.get(`${C}/timetableSlots/host`) as object), periodNumber: 4 });
-    const bad = await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumbers: [3, 5], ...marker }, actor);
-    expect(bad).toMatchObject({ ok: false, code: "NO_SUBJECT_IN_CELL", error: expect.stringContaining("Period 5") });
-    expect(docs("timetableSlots").filter((s) => s.kind === "CRT")).toHaveLength(0);
-    expect((await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumbers: [4, 3, 3], ...marker }, actor)).ok).toBe(true);
-    expect(docs("timetableSlots").filter((s) => s.kind === "CRT").map((s) => s.periodNumber).sort()).toEqual([3, 4]);
+    // Period 5 is empty - that is fine now; a repeated period number is counted once.
+    expect((await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumbers: [4, 3, 3, 5], ...marker }, actor)).ok).toBe(true);
+    expect(docs("timetableSlots").filter((s) => s.kind === "CRT").map((s) => s.periodNumber).sort()).toEqual([3, 4, 5]);
+    // A period that already has CRT refuses the whole request and saves none of it.
+    const again = await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumbers: [6, 5], ...marker }, actor);
+    expect(again).toMatchObject({ ok: false, code: "CELL_HAS_CRT", error: expect.stringContaining("Period 5") });
+    expect(docs("timetableSlots").filter((s) => s.kind === "CRT")).toHaveLength(3);
+  });
+
+  it("lets several faculty handle one period, each with their own slot, refusing only the same person twice", async () => {
+    const second = { markerType: "STAFF" as const, markerId: "st2", markerUid: "u8", markerName: "Second Asst" };
+    const r = await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumbers: [5], markers: [marker, second] }, actor);
+    expect(r.ok).toBe(true);
+    expect(docs("timetableSlots").filter((s) => s.kind === "CRT" && s.periodNumber === 5).map((s) => s.facultyId).sort()).toEqual(["st1", "st2"]);
+    expect(await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumbers: [5], markers: [second] }, actor)).toMatchObject({ ok: false, code: "CELL_HAS_CRT" });
   });
 
   it("refuses a second CRT in the same cell, then removes the first cleanly", async () => {
@@ -61,7 +90,16 @@ describe("CRT overlay", () => {
     if (!first.ok) throw new Error("setup");
     expect((await removeCrtItem(fs.firestore, "c1", "sec1", first.id, actor)).ok).toBe(true);
     expect(docs("timetableSlots").filter((s) => s.kind === "CRT")).toHaveLength(0);
-    expect(docs("teachingAssignments")[0]).toMatchObject({ isPast: true });
+    // Nothing was marked, so no assignment is left behind to be listed as current.
+    expect(docs("teachingAssignments").filter((x) => x.crt)).toHaveLength(0);
+  });
+
+  it("keeps a removed CRT period's assignment, retired, when attendance was recorded under it", async () => {
+    const r = await addCrtItem(fs.firestore, "c1", "sec1", { day: "MON", periodNumber: 3, ...marker }, actor);
+    if (!r.ok) throw new Error("setup");
+    fs.db.docs.set(`${C}/crtAttendance/${crtAssignmentId("sec1", r.id)}_2026-12-14_3`, { assignmentId: crtAssignmentId("sec1", r.id), status: "SUBMITTED" });
+    expect((await removeCrtItem(fs.firestore, "c1", "sec1", r.id, actor)).ok).toBe(true);
+    expect(docs("teachingAssignments").filter((x) => x.crt)).toMatchObject([{ isPast: true }]);
   });
 
   it("sync is idempotent and follows a republished host subject", async () => {

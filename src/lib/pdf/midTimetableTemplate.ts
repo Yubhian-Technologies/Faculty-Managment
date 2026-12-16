@@ -1,6 +1,7 @@
 import { EXAM_HEADER_STYLE, examHeaderHTML, examLine, type ExamOf } from "@/lib/pdf/examHeader";
 import { timeLabel } from "@/lib/midTimetable/rules";
 import type { MidExamSession, MidExamSlot } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // Print-ready HTML (A4 landscape) for one Mid's exam timetable, laid out like
 // the college's own sheet: letterhead, exam line, "TIME TABLE", then branches
@@ -88,7 +89,7 @@ export function getMidTimetableHTML(d: { college: { name: string; affiliation?: 
   return `<!DOCTYPE html><html><head><meta charset="utf-8" /><style>${STYLE}</style></head><body><div class="page">
     ${examHeaderHTML({
       college: d.college,
-      lines: [t.exam ? examLine(t.exam) : `${t.courseName} - Year ${t.year} - Semester ${t.semester} - Mid-${t.midNumber} Examination`.toUpperCase()],
+      lines: [t.exam ? examLine(t.exam) : `${t.courseName} - Year ${t.year} - Semester ${semLabel(t.semester, t.year)} - Mid-${t.midNumber} Examination`.toUpperCase()],
       academicYear: t.academicYear,
       title: `Time Table${t.sessionTitle ? ` - ${t.sessionTitle} Session` : ""}${months ? ` - ${months}` : ""}`,
     })}
@@ -117,7 +118,7 @@ export function getBranchTimetableHTML(d: { college: { name: string; affiliation
   </style></head><body><div class="page">
     ${examHeaderHTML({
       college: d.college,
-      lines: [t.exam ? examLine(t.exam) : `${t.courseName} - Year ${t.year} - Semester ${t.semester} - Mid-${t.midNumber} Examination`.toUpperCase()],
+      lines: [t.exam ? examLine(t.exam) : `${t.courseName} - Year ${t.year} - Semester ${semLabel(t.semester, t.year)} - Mid-${t.midNumber} Examination`.toUpperCase()],
       academicYear: t.academicYear,
       title: `${r.branch} - Time Table${months ? ` - ${months}` : ""}`,
     })}

@@ -14,6 +14,7 @@ import { ASSIGN_MAX_CODES } from "../limits";
 import { buildSubjectInstancePayload } from "./SubjectInstanceService";
 import { SubjectRequestError, type SubjectActor } from "./SubjectMasterService";
 import type { Course, CourseYearTiming, Department, Subject, SubjectSemesterAssignment } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // Assign by code: the ONLY way a master subject becomes a department's semester
 // subject. The Office picks Course + Regulation + Department + Year + Semester,
@@ -130,7 +131,7 @@ export class SubjectAssignService {
       throw new SubjectRequestError(
         configured.length === 0
           ? `Year ${year} of ${course.name} has no semesters configured in Course-Year Timings.`
-          : `Semester ${semester} doesn't belong to Year ${year} of ${course.name} (its semesters: ${configured.join(", ")}).`,
+          : `Semester ${semLabel(semester, year)} doesn't belong to Year ${year} of ${course.name} (its semesters: ${configured.map((c) => semLabel(c, year)).join(", ")}).`,
       );
     }
 

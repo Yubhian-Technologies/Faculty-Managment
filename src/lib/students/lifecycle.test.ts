@@ -112,7 +112,7 @@ describe("a detention misses one semester", () => {
   it("refuses a placement into a batch still in an earlier semester", () => {
     const p = planPlacement(student as never, target as never, { now, targetSemester: 3 });
     expect(p).toMatchObject({ ok: false });
-    expect(!p.ok && p.reason).toMatch(/Semester 3.*Semester 4/);
+    expect(!p.ok && p.reason).toMatch(/Semester 2-1.*Semester 2-2/);
   });
   it("allows it once the batch is at, or past, that semester, or when unknown", () => {
     expect(planPlacement(student as never, target as never, { now, targetSemester: 4 }).ok).toBe(true);

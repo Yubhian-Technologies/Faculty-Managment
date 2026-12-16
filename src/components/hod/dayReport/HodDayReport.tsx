@@ -118,8 +118,8 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
   return (
     <div className="max-w-7xl space-y-5">
       <PageHeader title="Day Report" description={collegeWide
-        ? "Everything that happened in the college on a day, or over a range of days - the whole college, or narrowed by course, year and branch."
-        : "Everything that happened in your department on a day, or over a range of days."} />
+        ? "Daily/periodic college activity log, filterable by course, year, and branch."
+        : "Daily/periodic department activity log."} />
       {collegeWide && (
         <section aria-label="Filter" className="sticky top-16 z-10 rounded-2xl border bg-card/95 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/85">
           <div className="flex flex-wrap items-end gap-3">
@@ -142,15 +142,15 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
               </select>
             </label>
             <div className="flex min-h-10 flex-1 flex-wrap items-center justify-between gap-2">
-              <span className="text-sm text-muted-foreground">Showing: <b className="font-semibold text-foreground">{department}</b>{!filterQs && " · the whole college takes longer the first time a day is opened"}</span>
+              <span className="text-sm text-muted-foreground">Showing: <b className="font-semibold text-foreground">{department}</b></span>
               {filterQs && <Button variant="outline" size="sm" onClick={() => go({ course: "", year: "", branch: "" })}>Clear</Button>}
             </div>
           </div>
         </section>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-sm" role="tablist" aria-label="Day or history">
-          {([["day", "Day"], ["history", "History"]] as const).map(([k, l]) => (
+        <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-sm" role="tablist" aria-label="Day or period">
+          {([["day", "Day"], ["history", "Period"]] as const).map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => go({ tab: k })}
               className={cn("rounded-md px-4 py-1.5 font-medium", tab === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{l}</button>
           ))}

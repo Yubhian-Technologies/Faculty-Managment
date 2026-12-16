@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -183,6 +184,8 @@ export async function POST(request: Request) {
       createdAt: now,
       updatedAt: now,
     });
+    // The record exists now: the cached list of display names is out of date.
+    expireDisplayNames(collegeId);
 
     // Someone adopted onto the roster teaches, so their primary role becomes
     // faculty (any seats they hold stay as they are) and they are filed under

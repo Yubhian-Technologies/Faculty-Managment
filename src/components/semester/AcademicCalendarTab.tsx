@@ -12,6 +12,7 @@ import { academicSessionLabel, currentAcademicStartYear, recentAcademicSessions 
 import { semesterLabel, type SemesterDates } from "@/lib/college/semesterDates";
 import { CalendarEditor, selectClass, type DeptRow } from "./CalendarEditor";
 import { useCalendarData } from "./useCalendarData";
+import { semLabel } from "@/lib/academic/format";
 
 // Semester Changeover > Academic Calendar: THE place for a semester's dates. The calendar's rows are entered once per
 // programme + year of study + academic year, the four semester dates (Semester Start / Class-Work Start / Class-Work
@@ -39,7 +40,7 @@ export function AcademicCalendarTab({ canEdit }: { canEdit: boolean }) {
   const status = (d: DeptRow) => {
     const cal = followedBy(d.courseId);
     return (cal?.semesters ?? []).map((s) => {
-      const r = resolveSemester(s);
+      const r = resolveSemester(s, cal?.year);
       const saved = d.semesters.find((x) => x.semester === s.semester);
       return { semester: s.semester, saved, says: r.ok ? r.dates : null, error: r.ok ? "" : r.error, state: r.ok ? compareWithStored(r.dates, saved) : null };
     });
@@ -111,7 +112,7 @@ export function AcademicCalendarTab({ canEdit }: { canEdit: boolean }) {
               {mine.length === 0 && <p className="text-sm text-muted-foreground">No calendar yet. Add the first one, then tick the departments that follow it.</p>}
               {mine.map((c) => {
                 const followers = c.courseIds.map((id) => departments!.find((d) => d.courseId === id)).filter((d): d is DeptRow => !!d);
-                const complete = c.semesters.every((s) => resolveSemester(s).ok);
+                const complete = c.semesters.every((s) => resolveSemester(s, c.year).ok);
                 const behind = followers.filter(outOfStep);
                 return (
                   <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
@@ -153,7 +154,7 @@ export function AcademicCalendarTab({ canEdit }: { canEdit: boolean }) {
                             <td className="px-3 py-2 font-medium">{d.department}</td>
                             <td className="px-3 py-2 text-xs">{cal ? (cal.courseIds.length === 1 ? "Own calendar" : `Shared with ${cal.courseIds.length - 1} other${cal.courseIds.length === 2 ? "" : "s"}`) : <span className="text-muted-foreground">None</span>}</td>
                             <td className="space-y-0.5 px-3 py-2 text-xs tabular-nums">
-                              {sems.map((x) => <p key={x.semester}><span className="font-medium">Sem {x.semester} ({semesterLabel(x.semester)}):</span> {x.saved ? fmt(x.saved) : <span className="text-muted-foreground">Not set</span>}</p>)}
+                              {sems.map((x) => <p key={x.semester}><span className="font-medium">Sem {semLabel(x.semester, cal?.year)}:</span> {x.saved ? fmt(x.saved) : <span className="text-muted-foreground">Not set</span>}</p>)}
                             </td>
                             <td className={cn("px-3 py-2 text-xs font-medium", cal && rows.length > 0 && rows.every((x) => x.state === "SAME") ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300")}>
                               {!cal ? "No calendar" : rows.some((x) => x.error) ? "Dates not chosen" : behind ? "Differs from calendar" : "Same as calendar"}

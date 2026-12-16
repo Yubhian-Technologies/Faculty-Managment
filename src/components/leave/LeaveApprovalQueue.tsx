@@ -863,7 +863,7 @@ export function LeaveApprovalQueue() {
             <BellRing className="h-4 w-4 text-muted-foreground" />
             <h3 className="text-sm font-semibold">On Duty Proof Not Uploaded ({odMissingProofs.length})</h3>
           </div>
-          <p className="text-xs text-muted-foreground">These On Duty leaves have ended with no proof of duty on file. An automatic reminder has been or will be sent; send one yourself if it is still overdue.</p>
+          <p className="text-xs text-muted-foreground">These On Duty leaves have ended with no proof of duty. An automatic reminder has been or will be sent; send one yourself if it is still overdue.</p>
           <div className="divide-y rounded-lg border">
             {odMissingProofs.map((r) => (
               <div key={r.id} className="flex items-center justify-between gap-3 p-3 flex-wrap">
