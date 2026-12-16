@@ -16,7 +16,7 @@ import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { getActiveSubstitutionsForDates, prewarmSubstitutions } from "@/lib/leave/periodCoverage";
 import { matchesCurrentSemester, resolveCurrentSemester } from "@/lib/college/semester";
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
-import { istDateKey, istDayOfWeek, istTimeHHMM } from "@/lib/attendance/istTime";
+import { istDateKey, istDayOfWeek } from "@/lib/attendance/istTime";
 import { formatStudentClass } from "@/lib/academic/format";
 import { buildTimetableColumns } from "@/lib/timetable/gridModel";
 import type { Course, CourseYearTiming, DayOfWeek, Section, TimetableSlot } from "@/types";
@@ -49,12 +49,10 @@ export async function GET() {
 
     const now = new Date();
     const today = istDateKey(now);
-    const nowHM = istTimeHHMM(now);
     const day = DAY_BY_INDEX[istDayOfWeek(now)] ?? null; // Sunday has no timetable
     const base = {
       student: { name: student.name, rollNumber: student.rollNumber, ...(student.status === "DETAINED" ? { detained: { until: student.detainedUntil ?? null, inSection: !!student.section } } : {}) },
       date: today,
-      now: nowHM,
       day,
       hasSection: Boolean(section),
     };

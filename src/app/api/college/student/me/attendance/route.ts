@@ -7,7 +7,6 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { loadEffectiveTiming } from "@/lib/college/semester";
 import { formatShortCourseName, semLabel } from "@/lib/academic/format";
 import { istDateKey } from "@/lib/attendance/istTime";
-import { dailyStudentTrend } from "@/lib/dashboard/studentDashboard";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { computeStudentAttendanceHistory, studentDepartmentsForHistory, STUDENT_SELF_VIEW_CACHE_MS } from "@/lib/studentAttendance/history";
 import { loadAcademicYearConfig, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
@@ -107,9 +106,8 @@ export async function GET(request: Request) {
     // default); with no semester configured it falls back to the current academic
     // year. Never unbounded - an open range would scan every year ever stored.
     let { from, to, label } = range;
-    const today = istDateKey(new Date());
     if (view === "tillnow") {
-      const current = currentSemesterOf(semesters, today);
+      const current = currentSemesterOf(semesters, istDateKey(new Date()));
       if (current) {
         from = current.startDate;
         to = current.endDate;
@@ -117,18 +115,17 @@ export async function GET(request: Request) {
       } else {
         const cfg = await loadAcademicYearConfig(db, session.collegeId);
         const win = windowForAcademicYear(cfg.currentLabel, cfg);
-        if (win) { from = win.from; to = win.to > today ? today : win.to; label = `${win.label} (till now)`; }
+        if (win) { from = win.from; to = win.to; label = `${win.label} (till now)`; }
       }
     }
 
-    const includeTrend = searchParams.get("includeTrend") === "1";
     const departments = await studentDepartmentsForHistory(db, session.collegeId, student);
     // Cached for a few minutes and shared by the department's other students (see
     // computeStudentAttendanceHistory): a student's own view need not be to-the-second live.
-    const { subjects, daily } = await computeStudentAttendanceHistory(db, session.collegeId, student.id, departments, {
+    const { subjects } = await computeStudentAttendanceHistory(db, session.collegeId, student.id, departments, {
       from,
       to,
-    }, { cacheMs: STUDENT_SELF_VIEW_CACHE_MS, joinedOn: effectiveJoiningDate(student), includeDaily: includeTrend });
+    }, { cacheMs: STUDENT_SELF_VIEW_CACHE_MS, joinedOn: effectiveJoiningDate(student) });
 
     // Short codes only on the report: the subject's short code, the course's
     // short name ("B.Tech"), the branch's department code ("CSE"). A shared-
@@ -178,10 +175,6 @@ export async function GET(request: Request) {
       },
       subjects: rows,
       total: { held, attended, percent: calcPercent(attended, held) },
-      ...(includeTrend ? {
-        trend: dailyStudentTrend(daily ?? [], 14, istDateKey(new Date())),
-        currentSemester: shownSemester ? { number: shownSemester.semester, from: shownSemester.startDate, to: shownSemester.endDate } : null,
-      } : {}),
     });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
