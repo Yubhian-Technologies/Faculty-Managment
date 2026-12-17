@@ -6,6 +6,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { canAccessLeaveProfile } from "@/lib/leave/access";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
+import { categoriesByUid } from "@/lib/leave/requesterCategory";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { resolveApproverStage, approverStageToStatus } from "@/lib/leave/approvalRouting";
 import { notifyPermissionRequested } from "@/lib/leave/permissionNotify";
@@ -65,6 +66,9 @@ export async function GET(request: Request) {
       } else {
         rows = [];
       }
+      // Which Leave Approvals tab each requester belongs to (the queue shows a request only under its own tab).
+      const cats = await categoriesByUid(db, session.collegeId, rows.map((r) => r.uid));
+      rows = rows.map((r) => ({ ...r, category: cats.get(r.uid) ?? "vacation" }));
     } else {
       // `?uid=` lets an approver browsing someone else's leave profile (see
       // LeaveCalendar's own uid prop) see that person's permission count too

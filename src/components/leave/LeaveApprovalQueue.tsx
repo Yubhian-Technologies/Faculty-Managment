@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { PermissionApprovalQueue } from "@/components/leave/PermissionApprovalQueue";
+import { AwaitingCoverCard } from "@/components/leave/AwaitingCoverCard";
 import { PeriodCoverageGrid, type PeriodCoverageEntry } from "@/components/leave/PeriodCoverageGrid";
 import { cn, dmy, formatDate, formatTime12h } from "@/lib/utils";
 import { CalendarClock, Check, X, ChevronDown, ChevronUp, FileCheck, BellRing } from "lucide-react";
@@ -50,7 +51,7 @@ function intersectCandidates(periods: PeriodCoverageEntry[]): { facultyId: strin
 // the HOD tags paid/unpaid and forwards (status still PENDING_HOD here), the
 // Principal then sees that tag read-only and gives the real final decision
 // (status PENDING_PRINCIPAL).
-export function LeaveApprovalQueue() {
+export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaitingCover?: boolean } = {}) {
   // Settings > Website Display Name > "Attendance and leave": names shown (and exported) as Display Names - display only.
   const { nameFor } = useFacultyDisplayNames();
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
@@ -456,6 +457,12 @@ export function LeaveApprovalQueue() {
   }
 
   const visibleRequests = requests.filter((r) => r.category === category);
+  // The after-approval lists below follow the tab too (a Vacation Staff on-duty proof is not shown under Supporting Staff).
+  const inTab = (r: LeaveRequest) => r.category === category;
+  const odProofsShown = odProofs.filter(inTab);
+  const odMissingShown = odMissingProofs.filter(inTab);
+  const certificatesShown = certificates.filter(inTab);
+  const missingCertificatesShown = missingCertificates.filter(inTab);
 
   return (
     <div className="space-y-4">
@@ -737,14 +744,14 @@ export function LeaveApprovalQueue() {
           not another tab, because the tab strip above is spent on the
           new-joining/vacation/non-vacation split and these rows aren't part of
           that dimension. Renders nothing at all when there's none outstanding. */}
-      {odProofs.length > 0 && (
+      {odProofsShown.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <FileCheck className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">On Duty Proof Verification ({odProofs.length})</h3>
+            <h3 className="text-sm font-semibold">On Duty Proof Verification ({odProofsShown.length})</h3>
           </div>
           <p className="text-xs text-muted-foreground">On Duty leave is paid only once the duty is evidenced. Verify the document, or reject it with a reason so it can be uploaded again.</p>
-          {odProofs.map((r) => (
+          {odProofsShown.map((r) => (
             <Card key={r.id}>
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -822,15 +829,15 @@ export function LeaveApprovalQueue() {
           been uploaded". The system already reminds them automatically 24h
           after their period ends (see api/cron/od-proof-reminders); this is
           for chasing it further, not the only way it happens. */}
-      {odMissingProofs.length > 0 && (
+      {odMissingShown.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <BellRing className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">On Duty Proof Not Uploaded ({odMissingProofs.length})</h3>
+            <h3 className="text-sm font-semibold">On Duty Proof Not Uploaded ({odMissingShown.length})</h3>
           </div>
           <p className="text-xs text-muted-foreground">These On Duty leaves have ended with no proof of duty. An automatic reminder has been or will be sent; send one yourself if it is still overdue.</p>
           <div className="divide-y rounded-lg border">
-            {odMissingProofs.map((r) => (
+            {odMissingShown.map((r) => (
               <div key={r.id} className="flex items-center justify-between gap-3 p-3 flex-wrap">
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar name={r.employeeName} size="sm" />
@@ -859,14 +866,14 @@ export function LeaveApprovalQueue() {
 
       {/* Post-leave certificates (SL or SCL) awaiting review - never affects
           whether the leave is paid, for either type. */}
-      {certificates.length > 0 && (
+      {certificatesShown.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <FileCheck className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">Certificate Verification ({certificates.length})</h3>
+            <h3 className="text-sm font-semibold">Certificate Verification ({certificatesShown.length})</h3>
           </div>
           <p className="text-xs text-muted-foreground">These do not affect whether the leave is paid. Verify the document, or reject it with a reason so it can be uploaded again.</p>
-          {certificates.map((r) => (
+          {certificatesShown.map((r) => (
             <Card key={r.id}>
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -944,15 +951,15 @@ export function LeaveApprovalQueue() {
           (never uploaded, or rejected and not fixed) - SL never appears here,
           its certificate is purely optional. Same shape as the On Duty
           missing-proof list above, minus any pay consequence. */}
-      {missingCertificates.length > 0 && (
+      {missingCertificatesShown.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <BellRing className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">Certificate Not Uploaded ({missingCertificates.length})</h3>
+            <h3 className="text-sm font-semibold">Certificate Not Uploaded ({missingCertificatesShown.length})</h3>
           </div>
           <p className="text-xs text-muted-foreground">These Special Casual Leaves have ended with no certificate on file. This does not affect whether the leave is paid; send a reminder if you want one on record.</p>
           <div className="divide-y rounded-lg border">
-            {missingCertificates.map((r) => (
+            {missingCertificatesShown.map((r) => (
               <div key={r.id} className="flex items-center justify-between gap-3 p-3 flex-wrap">
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar name={r.employeeName} size="sm" />
@@ -982,7 +989,8 @@ export function LeaveApprovalQueue() {
       {/* Late-attendance permissions routed to this approver. Renders nothing
           when there are none, so the page is unchanged for anyone with an
           empty queue. */}
-      <PermissionApprovalQueue />
+      <PermissionApprovalQueue category={category} />
+      {withAwaitingCover && <AwaitingCoverCard category={category} />}
     </div>
   );
 }
