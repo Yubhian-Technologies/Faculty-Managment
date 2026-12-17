@@ -12,6 +12,7 @@ import { useAuthStore } from "@/store/authStore";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
+import { useMidPapers } from "@/hooks/useMidPapers";
 import { useIncidentUnread } from "@/hooks/useIncidentUnread";
 import { usePrincipalPendingHiring } from "@/hooks/usePrincipalPendingHiring";
 import { isPathHidden } from "@/components/layout/navConfig";
@@ -94,6 +95,8 @@ const istHHMM = () => new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/K
 type Group = ProgressGroup & { branch?: string };
 
 export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string }) {
+  const midPapers = useMidPapers();
+  const midWord = midPapers ? "Question Papers" : "Question Banks";
   const user = useAuthStore((s) => s.user);
   const { nameFor } = useFacultyDisplayNames();
   const { collegeInfo } = useCollegeInfo();
@@ -717,10 +720,10 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
               );
             })())}
           </Panel>
-          <Panel title={banks.data ? `Mid-${banks.data.deadline.midNumber ?? ""} Question Papers` : "Mid Question Papers"}
+          <Panel title={banks.data ? `Mid-${banks.data.deadline.midNumber ?? ""} ${midWord}` : `Mid ${midWord}`}
             sub={banks.data ? `Deadline ${shortDay(banks.data.deadline.deadline)} · ${banks.data.progress.subjects} subjects` : undefined}
             loading={banks.isLoading} error={banks.isError} onRetry={() => void banks.refetch()}>
-            {!banks.data ? <p className="py-1 text-sm text-muted-foreground">No Pending Question Paper Submissions</p> : (() => {
+            {!banks.data ? <p className="py-1 text-sm text-muted-foreground">No Pending {midPapers ? "Question Paper" : "Question Bank"} Submissions</p> : (() => {
               const p = banks.data.progress;
               const approved = p.subjectsApproved;
               const submitted = Math.max(0, p.banksSubmitted);

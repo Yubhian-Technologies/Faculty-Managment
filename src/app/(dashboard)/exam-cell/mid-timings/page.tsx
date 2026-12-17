@@ -77,8 +77,8 @@ export default function ExamCellMidTimingsPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader
-        title="Mid Timings & Dates"
-        description="Publish the date and time window of each Mid for each course and semester. Published entries can still be edited or removed."
+        title="Mid Dates & Timings"
+        description="Publish the date and time of each Mid for each course and semester. Published entries can still be edited or removed."
         actions={
           <Button onClick={() => setFormOpen(true)} disabled={midCount === 0}>
             <Plus className="h-4 w-4 mr-2" />Publish Timings

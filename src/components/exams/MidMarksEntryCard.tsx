@@ -88,7 +88,7 @@ export function MidMarksEntryCard() {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Marks Entry</CardTitle>
-        <CardDescription>Who enters each Mid&apos;s marks, per course. It can&apos;t be changed once marks of that Mid are entered.</CardDescription>
+        <CardDescription>Responsibility of marks entry. It can&apos;t be changed once marks of that Mid are entered.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <label className="flex items-start gap-3 rounded-lg border p-3">

@@ -10,6 +10,7 @@ import {
 import { useAuthStore } from "@/store/authStore";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
+import { useMidPapers } from "@/hooks/useMidPapers";
 import { isPathHidden } from "@/components/layout/navConfig";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
@@ -84,6 +85,8 @@ interface MyPeriod { periodNumber: number; startTime: string; endTime: string; s
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export function HodDashboardHome() {
+  const midPapers = useMidPapers();
+  const midWord = midPapers ? "Question Papers" : "Question Banks";
   const user = useAuthStore((s) => s.user);
   const { nameFor } = useFacultyDisplayNames();
   const { hiddenModules, hiddenItems } = useNavVisibility();
@@ -171,7 +174,7 @@ export function HodDashboardHome() {
   const uncovered = (day.data?.onLeave ?? []).reduce((n, l) => n + l.uncovered, 0);
   const waiting = [
     { key: "leave", show: shown("/hod/leave-approvals"), label: "Pending Leave Approvals", sub: "Awaiting Your Approval", href: "/hod/leave-approvals", count: leaveQ.data, hot: true, icon: CalendarCheck2 },
-    { key: "banks", show: shown("/hod/question-banks"), label: "Question Papers to Approve", sub: banks.data?.[0] ? `Mid-${banks.data[0].deadline.midNumber ?? ""} · deadline ${shortDay(banks.data[0].deadline.deadline)}` : "Submitted by your faculty", href: "/hod/question-banks", count: banks.data ? banksWaiting : undefined, hot: true, icon: BookOpenCheck },
+    { key: "banks", show: shown("/hod/question-banks"), label: `${midWord} to Approve`, sub: banks.data?.[0] ? `Mid-${banks.data[0].deadline.midNumber ?? ""} · deadline ${shortDay(banks.data[0].deadline.deadline)}` : "Submitted by your faculty", href: "/hod/question-banks", count: banks.data ? banksWaiting : undefined, hot: true, icon: BookOpenCheck },
     { key: "uncovered", show: true, label: "Periods Without Cover", sub: "Faculty on leave today", href: "/hod/leave-approvals", count: day.data ? uncovered : undefined, hot: true, icon: AlertTriangle },
     { key: "perms", show: shown("/hod/student-permissions"), label: "Student Permissions", sub: "On duty requests", href: "/hod/student-permissions", count: permQ.data, hot: false, icon: ShieldCheck },
     { key: "cover", show: true, label: "Class Substitution Requests", sub: "Requests Requiring Your Action", href: "/leave/adjustments", count: coverQ.data, hot: false, icon: Repeat2 },
@@ -434,10 +437,10 @@ export function HodDashboardHome() {
 
         <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr]">
           {shown("/hod/question-banks") && (
-            <Panel title={firstBank ? `Mid-${firstBank.deadline.midNumber ?? ""} Question Papers` : "Mid Question Papers"}
+            <Panel title={firstBank ? `Mid-${firstBank.deadline.midNumber ?? ""} ${midWord}` : `Mid ${midWord}`}
               sub={firstBank ? `Deadline ${shortDay(firstBank.deadline.deadline)} · ${firstBank.progress.subjects} subjects` : undefined}
-              href="/hod/question-banks" linkLabel="View Question Banks" loading={banks.isLoading} error={banks.isError} onRetry={() => void banks.refetch()}>
-              {!firstBank ? <p className="py-1 text-sm text-muted-foreground">No Pending Question Paper Submissions</p> : (() => {
+              href="/hod/question-banks" linkLabel={`View ${midWord}`} loading={banks.isLoading} error={banks.isError} onRetry={() => void banks.refetch()}>
+              {!firstBank ? <p className="py-1 text-sm text-muted-foreground">No Pending {midPapers ? "Question Paper" : "Question Bank"} Submissions</p> : (() => {
                 const p = firstBank.progress;
                 const approved = p.subjectsApproved;
                 const submitted = Math.max(0, p.banksSubmitted);
