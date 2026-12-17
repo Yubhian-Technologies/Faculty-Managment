@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getFacultyFeedbackHTML } from "./facultyFeedbackTemplate";
+import { VISHNU_LOGO_URL } from "./logo";
 import type { FeedbackTargetSummary } from "@/types/subjectFeedback";
 
 const summary = {
@@ -17,5 +18,11 @@ describe("faculty feedback report", () => {
       expect(html, text).toContain(text);
     }
     expect(html).not.toContain("<Silpa>");
+  });
+  it("always carries a logo: the college's own, else the Vishnu logo", () => {
+    const own = "https://firebasestorage.googleapis.com/v0/b/x/o/logo.png?alt=media";
+    const render = (logoUrl?: string) => getFacultyFeedbackHTML({ summary, date: "2026-04-21", college: { name: "VIT", logoUrl } });
+    expect(render(own)).toContain(`<img src="${own}"`);
+    expect(render(undefined)).toContain(`<img src="${VISHNU_LOGO_URL}"`);
   });
 });
