@@ -11,6 +11,11 @@ export async function payStudentFeeOnline(accountId: string, amount: number): Pr
   return startOnlinePayment({ kind: "FEE", accountId, amount });
 }
 
+/** Exam fees: the ticked subjects of one notification (lib/examFees). */
+export async function payExamFeeOnline(notificationId: string, subjectIds: string[]): Promise<void> {
+  return startOnlinePayment({ kind: "EXAM", notificationId, subjectIds });
+}
+
 async function startOnlinePayment(purpose: Record<string, unknown>): Promise<void> {
   const res = await fetch("/api/college/payments/ccavenue/start", {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -50,9 +55,12 @@ export async function printFeeReceipt(url: string): Promise<void> {
     const res = await fetch(url);
     const d = (await res.json()) as { payment?: import("@/types").Payment; college?: { name: string; place?: string; logoUrl?: string }; error?: string; classLine?: string };
     if (!res.ok || !d.payment || !d.college) throw new Error(d.error ?? "Unable to load the receipt");
-    const { getFeeReceiptHTML } = await import("@/lib/pdf/feeReceiptTemplate");
+    const data = { payment: d.payment, college: d.college, classLine: d.classLine };
+    const html = d.payment.purpose.kind === "EXAM"
+      ? (await import("@/lib/pdf/examFeeReceiptTemplate")).getExamFeeReceiptHTML(data)
+      : (await import("@/lib/pdf/feeReceiptTemplate")).getFeeReceiptHTML(data);
     win.document.open();
-    win.document.write(getFeeReceiptHTML({ payment: d.payment, college: d.college, classLine: d.classLine }));
+    win.document.write(html);
     win.document.close();
     const img = win.document.querySelector("img");
     if (img && !img.complete) await new Promise((r) => { img.onload = r; img.onerror = r; setTimeout(r, 3000); });

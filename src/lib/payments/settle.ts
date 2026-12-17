@@ -3,7 +3,9 @@ import { CERTIFICATE_REQUESTS_COL } from "@/lib/certifications/transitions";
 import { sameAmount, type CcavResponse } from "./ccavenue";
 import { paymentOf, paymentRefs } from "./server";
 import { applyOnlinePayment, onlineReceiptId } from "@/lib/fees/online";
-import type { CertificateRequest, Payment, PaymentStatus, StudentFeeAccount } from "@/types";
+import { applyExamPayment } from "@/lib/examFees/rules";
+import { emptyRegistration, notificationsCol, registrationRef } from "@/lib/examFees/refs";
+import type { CertificateRequest, ExamFeeNotification, ExamRegistration, Payment, PaymentStatus, StudentFeeAccount } from "@/types";
 
 // Records CCAvenue's answer on a payment - once. The same answer arriving twice (the redirect and a
 // later status check, a browser refresh) changes nothing. A SUCCESS marks what was paid for as paid in the same
@@ -38,9 +40,9 @@ export function decideSettlement(p: Pick<Payment, "id" | "status" | "amount" | "
 const istMonth = (at: Date) => { const ist = new Date(at.getTime() + 5.5 * 3600_000); return { yy: String(ist.getUTCFullYear()).slice(2), mm: String(ist.getUTCMonth() + 1).padStart(2, "0"), key: `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}` }; };
 
 /** <college code>/FR/<yy>/<mm>/<0001> - e.g. VWU/FR/26/12/0001 (IST month; the number starts again each month). */
-export function receiptNumber(code: string, at: Date, seq: number): string {
+export function receiptNumber(code: string, at: Date, seq: number, series = "FR"): string {
   const { yy, mm } = istMonth(at);
-  return `${code}/FR/${yy}/${mm}/${String(seq).padStart(4, "0")}`;
+  return `${code}/${series}/${yy}/${mm}/${String(seq).padStart(4, "0")}`;
 }
 
 const SMALL_WORDS = new Set(["OF", "AND", "FOR", "THE", "&", "AT", "IN"]);
@@ -55,11 +57,11 @@ export function collegeReceiptCode(college: { code?: string; name?: string } | u
 
 /** The next receipt number from the college's counter (paymentSettings/receiptCounter {month, next}) - a new month
  *  starts at 1 - and what to write back. Pure. */
-export function nextReceipt(counter: { month?: string; next?: number } | undefined, college: { code?: string; name?: string } | undefined, at: Date) {
+export function nextReceipt(counter: { month?: string; next?: number } | undefined, college: { code?: string; name?: string } | undefined, at: Date, series = "FR") {
   const { key } = istMonth(at);
   // A counter of another month - or of the old FR- series, which kept no month - starts again at 1.
   const seq = counter?.month === key ? Number(counter.next ?? 1) || 1 : 1;
-  return { receiptNo: receiptNumber(collegeReceiptCode(college), at, seq), counter: { month: key, next: seq + 1 } };
+  return { receiptNo: receiptNumber(collegeReceiptCode(college), at, seq, series), counter: { month: key, next: seq + 1 } };
 }
 
 export interface SettleResult { payment: Payment; changed: boolean; newlyPaid: boolean; alreadyPaidByOther: boolean }
@@ -78,8 +80,13 @@ export async function settlePayment(db: Firestore, collegeId: string, r: CcavRes
     const reqSnap = reqRef && decision.status === "SUCCESS" ? await tx.get(reqRef) : null;
     const feeRef = p.purpose.kind === "FEE" ? paymentRefs(db, collegeId).college.collection("studentFees").doc(p.purpose.accountId) : null;
     const feeSnap = feeRef && decision.status === "SUCCESS" ? await tx.get(feeRef) : null;
-    // A successful payment gets the college's next fee receipt number (one series per college, restarting each month).
-    const counterRef = paymentRefs(db, collegeId).college.collection("paymentSettings").doc("receiptCounter");
+    // Exam fees: what this student has paid for on the notification, and the notification itself.
+    const exam = p.purpose.kind === "EXAM" && decision.status === "SUCCESS" ? p.purpose : null;
+    const examRef = exam ? registrationRef(db, collegeId, exam.notificationId, p.studentId) : null;
+    const noticeRef = exam ? notificationsCol(db, collegeId).doc(exam.notificationId) : null;
+    const [examSnap, noticeSnap] = examRef && noticeRef ? await Promise.all([tx.get(examRef), tx.get(noticeRef)]) : [null, null];
+    // A successful payment gets the college's next receipt number (one series per college, restarting each month; exam fees have their own).
+    const counterRef = paymentRefs(db, collegeId).college.collection("paymentSettings").doc(p.purpose.kind === "EXAM" ? "examReceiptCounter" : "receiptCounter");
     const needsNo = decision.status === "SUCCESS" && !p.receiptNo;
     const [counterSnap, collegeSnap] = needsNo ? await Promise.all([tx.get(counterRef), tx.get(paymentRefs(db, collegeId).college)]) : [null, null];
 
@@ -94,7 +101,7 @@ export async function settlePayment(db: Firestore, collegeId: string, r: CcavRes
       gatewayResponse: r.fields, settledAt: now, updatedAt: now,
     };
     if (needsNo) {
-      const n = nextReceipt(counterSnap?.data(), collegeSnap?.data(), new Date());
+      const n = nextReceipt(counterSnap?.data(), collegeSnap?.data(), new Date(), p.purpose.kind === "EXAM" ? "EX" : "FR");
       next.receiptNo = n.receiptNo;
       tx.set(counterRef, { ...n.counter, updatedAt: now }, { merge: true });
     }
@@ -126,9 +133,26 @@ export async function settlePayment(db: Firestore, collegeId: string, r: CcavRes
         tx.set(feeRef, applied.account);
       }
     }
+    let examRecorded = false;
+    if (exam && examRef && noticeRef && next.receiptNo) {
+      const current = (examSnap?.data() as ExamRegistration | undefined) ?? emptyRegistration(collegeId, exam.notificationId, p);
+      const applied = applyExamPayment(current, { id: p.id, amount: p.amount, fine: exam.fine, items: exam.items }, next.receiptNo, now);
+      if (applied.duplicate > 0) {
+        alreadyPaidByOther = true;
+        next.needsRefund = true;
+        next.failureMessage = `Rs. ${applied.duplicate} of this was already paid by another order. Refund that amount.`;
+      }
+      if (applied.registration !== current) {
+        examRecorded = true;
+        tx.set(examRef, applied.registration);
+        const paidIds = (noticeSnap?.data() as ExamFeeNotification | undefined)?.paidSubjectIds;
+        const added = exam.items.map((i) => i.subjectId).filter((id) => !paidIds?.includes(id));
+        if (noticeSnap?.exists && added.length) tx.update(noticeRef, { paidSubjectIds: [...(paidIds ?? []), ...added] });
+      }
+    }
     const { id: _id, ...data } = next;
     void _id;
     tx.set(ref, data);
-    return { payment: next, changed: true, newlyPaid: decision.status === "SUCCESS" && !alreadyPaidByOther, alreadyPaidByOther };
+    return { payment: next, changed: true, newlyPaid: decision.status === "SUCCESS" && (!alreadyPaidByOther || examRecorded), alreadyPaidByOther };
   });
 }
