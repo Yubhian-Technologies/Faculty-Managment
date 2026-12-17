@@ -1,5 +1,6 @@
 // The college's "Feedback on Faculty by Students" sheet: one subject + section on one A4 page. Scores are out of
 // 100 (stars averaged over the students who answered). Pure HTML; the PDF is made in the browser.
+import { logoSrc } from "@/lib/pdf/logo";
 import { dmy } from "@/lib/utils";
 import type { FeedbackTargetSummary } from "@/types/subjectFeedback";
 
@@ -37,8 +38,8 @@ export function getFacultyFeedbackHTML({ summary, date, college }: FacultyFeedba
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: "Times New Roman", serif; color: #000; font-size: 13px; }
     .page { width: 794px; padding: 40px 70px; }
-    .head { position: relative; text-align: center; margin-bottom: 18px; min-height: 90px; }
-    .head img { position: absolute; left: 0; top: 14px; max-width: 100px; max-height: 80px; }
+    .head { position: relative; text-align: center; margin-bottom: 18px; min-height: 90px; padding: 0 100px; }
+    .head img { position: absolute; left: 0; top: 0; max-width: 90px; max-height: 90px; }
     .head h1 { font-size: 19px; } .head h2 { font-size: 15px; margin-top: 4px; } .head p { font-size: 12px; margin-top: 3px; }
     .title { text-align: center; font-weight: bold; font-size: 15px; margin-bottom: 20px; }
     .meta { display: flex; justify-content: space-between; font-weight: bold; margin-bottom: 14px; gap: 16px; }
@@ -48,7 +49,7 @@ export function getFacultyFeedbackHTML({ summary, date, college }: FacultyFeedba
     .b td { font-weight: bold; } .c { text-align: center; font-weight: bold; }
   </style></head><body><div class="page">
     <div class="head">
-      ${college.logoUrl ? `<img src="${esc(college.logoUrl)}" alt="">` : ""}
+      <img src="${logoSrc(college.logoUrl)}" alt="College logo">
       <h1>${esc(college.name.toUpperCase())}</h1>
       ${college.address ? `<h2>${esc(college.address)}</h2>` : ""}
       ${college.affiliation ? `<p>${esc(college.affiliation)}</p>` : ""}
