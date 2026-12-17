@@ -25,6 +25,7 @@ import { resolveLeaveType } from "@/lib/leave/resolveLeaveTypes";
 import { evaluateODProof } from "@/lib/leave/odProof";
 import { evaluateLeaveCertificate } from "@/lib/leave/leaveCertificate";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
+import { categoriesByUid } from "@/lib/leave/requesterCategory";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { validatePeriodSubstitutions, type PeriodSubstitutionInput } from "@/lib/leave/periodCoverage";
 import { buildAdjustmentRequests, notifyAdjustmentAssignees, notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
@@ -140,11 +141,13 @@ export async function GET(request: Request) {
       const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
       const snap = await REQUESTS_COL(session.collegeId, db).where("status", "==", "PENDING_ACCEPTANCE").get();
       const iso = (v: unknown) => (v && typeof (v as { toDate?: () => Date }).toDate === "function" ? (v as { toDate: () => Date }).toDate().toISOString() : typeof v === "string" ? v : null);
+      const cats = await categoriesByUid(db, session.collegeId, snap.docs.map((d) => String(d.get("uid") ?? "")));
       const requests = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest & { adjustmentRequests?: { kind?: string; assigneeName?: string; status?: string; periods?: { date?: string }[] }[] })
         .filter((r) => !!r.department && depts.includes(r.department))
         .map((r) => ({
           id: r.id, employeeName: r.employeeName, department: r.department, leaveTypeCode: r.leaveTypeCode,
+          category: cats.get(r.uid) ?? "vacation",
           fromDate: iso(r.fromDate), toDate: iso(r.toDate), totalDays: r.totalDays, createdAt: iso(r.createdAt),
           cover: (r.adjustmentRequests ?? []).map((a) => ({
             kind: a.kind === "HANDOVER" ? "Handover" : "Substitute", assigneeName: a.assigneeName ?? "", status: a.status ?? "PENDING",
@@ -175,14 +178,14 @@ export async function GET(request: Request) {
         const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
         return NextResponse.json({
           requests: sortByCreatedAtDesc(
-            all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department))
+            await attachRequesterContext(db, session.collegeId, all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department)))
           ),
         });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
         // Only the ones they approved themselves, so the two queues stay
         // disjoint and a Principal isn't handed every department's backlog.
-        return NextResponse.json({ requests: sortByCreatedAtDesc(all.filter((r) => !r.hodAction)) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
       }
       return NextResponse.json({ requests: [] });
     }
@@ -210,12 +213,12 @@ export async function GET(request: Request) {
         const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
         return NextResponse.json({
           requests: sortByCreatedAtDesc(
-            all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department))
+            await attachRequesterContext(db, session.collegeId, all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department)))
           ),
         });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
-        return NextResponse.json({ requests: sortByCreatedAtDesc(all.filter((r) => !r.hodAction)) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
       }
       return NextResponse.json({ requests: [] });
     }
@@ -234,12 +237,12 @@ export async function GET(request: Request) {
         const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
         return NextResponse.json({
           requests: sortByCreatedAtDesc(
-            all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department))
+            await attachRequesterContext(db, session.collegeId, all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department)))
           ),
         });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
-        return NextResponse.json({ requests: sortByCreatedAtDesc(all.filter((r) => !r.hodAction)) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
       }
       return NextResponse.json({ requests: [] });
     }
@@ -264,12 +267,12 @@ export async function GET(request: Request) {
         const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
         return NextResponse.json({
           requests: sortByCreatedAtDesc(
-            all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department))
+            await attachRequesterContext(db, session.collegeId, all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department)))
           ),
         });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
-        return NextResponse.json({ requests: sortByCreatedAtDesc(all.filter((r) => !r.hodAction)) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
       }
       return NextResponse.json({ requests: [] });
     }
