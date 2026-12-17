@@ -22,7 +22,11 @@ export async function GET(request: Request) {
       .orderBy("createdAt", "desc")
       .get();
 
-    let requests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // Requests saved before the password moved to facultyAccountCredentials may still carry it: never send it out.
+    let requests = snap.docs.map((d) => {
+      const data = d.data() as { credentialResult?: { revealed?: boolean } };
+      return { id: d.id, ...data, ...(data.credentialResult ? { credentialResult: { revealed: !!data.credentialResult.revealed } } : {}) };
+    });
     if (status) requests = requests.filter((r) => (r as { status?: string }).status === status);
 
     // An HOD's Hiring Pipeline only needs to know how far each of their own departments' new hires has got: just

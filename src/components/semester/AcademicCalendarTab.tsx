@@ -68,6 +68,15 @@ export function AcademicCalendarTab({ canEdit }: { canEdit: boolean }) {
     reload();
   }
 
+  async function removeRevision(c: AcademicCalendar) {
+    if (!window.confirm("Remove the revised calendar? Students will see the original calendar again. The original is not changed.")) return;
+    const res = await fetch(`/api/college/semester-changeover/calendar?id=${encodeURIComponent(c.id)}&revision=1`, { method: "DELETE" });
+    const d = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) { toast({ variant: "destructive", title: d.error ?? "Unable to remove the revised calendar." }); return; }
+    toast({ variant: "success", title: "Revised calendar removed. The original calendar is in use again." });
+    reload();
+  }
+
   const ready = !!programme && year > 0 && !!calendars && !!departments;
   const openCalendar = open?.kind === "calendar" ? (open.id === "new" ? null : mine.find((c) => c.id === open.id) ?? null) : open?.kind === "department" ? followedBy(open.courseId) : null;
 
@@ -118,6 +127,12 @@ export function AcademicCalendarTab({ canEdit }: { canEdit: boolean }) {
                   <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
                     <div className="text-sm">
                       <p className="font-medium">{ROMAN[c.year]} {c.programme}, {c.academicYear}{c.batch ? ` (${c.batch} batch)` : ""}{c.refNo ? ` · ${c.refNo}` : ""}</p>
+                      {c.revision && (
+                        <p className="text-xs text-amber-800 dark:text-amber-300">
+                          <span className="mr-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase dark:bg-amber-900/40">Revised</span>
+                          {c.revision.reason}{c.revision.revisedAt ? ` (${dmy(c.revision.revisedAt.slice(0, 10))})` : ""} - students see the revised calendar; the original is kept.
+                        </p>
+                      )}
                       <p className="text-xs text-muted-foreground">{followers.length ? followers.map((d) => d.department).join(", ") : "No department follows it yet"}</p>
                       <p className={cn("text-xs", complete && behind.length === 0 ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300")}>
                         {!complete ? "Choose the semester dates in the calendar." : behind.length ? `Semester dates not saved yet for ${behind.length} department${behind.length === 1 ? "" : "s"}.` : "Semester dates saved for every department."}
@@ -126,6 +141,7 @@ export function AcademicCalendarTab({ canEdit }: { canEdit: boolean }) {
                     <div className="flex flex-wrap gap-2">
                       {canEdit && complete && behind.length > 0 && <Button size="sm" loading={busy === `cal-${c.id}`} onClick={() => void apply(c.id, behind.map((d) => d.courseId), `cal-${c.id}`)}>Save Semester Dates</Button>}
                       <Button size="sm" variant="outline" onClick={() => setOpen({ kind: "calendar", id: c.id })}><Pencil className="mr-1 h-3.5 w-3.5" />{canEdit ? "Edit" : "View"}</Button>
+                      {canEdit && c.revision && <Button size="sm" variant="outline" onClick={() => void removeRevision(c)}>Remove Revision</Button>}
                       {canEdit && <Button size="sm" variant="ghost" aria-label="Delete calendar" onClick={() => void remove(c)}><Trash2 className="h-4 w-4" /></Button>}
                     </div>
                   </div>

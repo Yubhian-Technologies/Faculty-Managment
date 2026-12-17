@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -8,7 +9,6 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -430,16 +430,8 @@ export default function HODTimetableSectionsPage() {
           </DialogHeader>
           <div className="space-y-2">
             <Label>Faculty / Supporting Staff</Label>
-            <Select value={selectedCandidateKey} onValueChange={setSelectedCandidateKey}>
-              <SelectTrigger><SelectValue placeholder={candidates.length ? "Select a person" : "No one eligible here yet"} /></SelectTrigger>
-              <SelectContent>
-                {candidates.map((c) => (
-                  <SelectItem key={`${c.personType}_${c.id}`} value={`${c.personType}_${c.id}`} disabled={!c.userUid}>
-                    {c.name}{c.personType === "SUPPORTING_STAFF" ? " (Supporting Staff)" : ""}{!c.userUid ? " (no login yet)" : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <PersonSearchSelect value={selectedCandidateKey} onValueChange={setSelectedCandidateKey} placeholder={candidates.length ? "Select a person" : "No one eligible here yet"}
+              options={candidates.map((c) => ({ value: `${c.personType}_${c.id}`, label: `${c.name}${c.personType === "SUPPORTING_STAFF" ? " (Supporting Staff)" : ""}${!c.userUid ? " (no login yet)" : ""}`, disabled: !c.userUid }))} />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowInchargeDialog(false)}>Cancel</Button>

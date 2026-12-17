@@ -127,15 +127,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen bg-muted/30">
       <Sidebar hiddenModules={hiddenModules} hiddenItems={navHiddenItems} />
       <MobileDrawer hiddenModules={hiddenModules} hiddenItems={navHiddenItems} />
-      <div className={`${sidebarCollapsed ? "md:ml-[4.5rem]" : "md:ml-64"} flex flex-col min-h-screen transition-[margin] duration-300 ease-in-out`}>
+      <div className={`${sidebarCollapsed ? "md:ml-[4.5rem]" : "md:ml-64"} flex min-w-0 flex-col min-h-screen overflow-x-hidden transition-[margin] duration-300 ease-in-out`}>
         <TopBar hiddenItems={navHiddenItems} />
         <SummerHolidayBanner />
         <HolidayReminder />
-        <main className={`flex-1 p-4 md:p-6 md:pb-6 max-w-7xl mx-auto w-full ${hasBottomNav(user.role, pathname) ? "pb-24" : "pb-6"}`}>
+        <main className="flex-1 min-w-0 p-4 md:p-6 max-w-7xl mx-auto w-full">
           {(/timetable/i.test(pathname) || /\/teaching$/.test(pathname) || DASHBOARD_HOMES.has(pathname)) && <TodayHolidayBanner />}
           <ReadOnlyAccessGate>{children}</ReadOnlyAccessGate>
         </main>
-        <footer className="hidden md:flex items-center justify-between px-6 py-3 border-t bg-background text-xs text-muted-foreground">
+        <footer className={`flex flex-col sm:flex-row items-center justify-between gap-1 px-4 md:px-6 py-3 border-t bg-background text-center sm:text-left text-xs text-muted-foreground ${hasBottomNav(user.role, pathname) ? "pb-20 md:pb-3" : ""}`}>
           <span>© 2026 Sri Vishnu Educational Society. All rights reserved.</span>
           <span>Developed by <a href="https://vishnutechhub.in" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline">Vishnu Tech Hub</a> &amp; Yubhian Technologies LLP</span>
         </footer>

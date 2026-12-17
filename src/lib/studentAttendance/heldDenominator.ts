@@ -1,4 +1,4 @@
-import { isOverlaySlot } from "@/lib/timetable/overlay";
+import { crtWindowsFor, isOverlaySlot, type CellSlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import type { DayOfWeek } from "@/types";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -108,6 +108,7 @@ export async function loadNotPostedIndex(args: {
   const slots: ExpectedSlot[] = [];
   const subjects = new Map<string, { subjectName: string; subjectCode: string }>();
   let midScopedSemester: number | null | undefined;
+  const replacers = slotsSnap.docs.map((d) => d.data() as CellSlot).filter((s) => s.replacesInTimetable);
   for (const d of slotsSnap.docs) {
     const s = d.data() as {
       subjectName?: string;
@@ -122,7 +123,9 @@ export async function loadNotPostedIndex(args: {
     if (!subjects.has(s.subjectId)) subjects.set(s.subjectId, { subjectName: s.subjectName ?? "", subjectCode: "" });
     const interval = periodInterval(lookup(s.courseId, s.year), s.periodNumber);
     if (s.midScope != null && midScopedSemester === undefined) midScopedSemester = s.semester ?? null;
+    const offBetween = crtWindowsFor(s, replacers);
     slots.push({
+      ...(offBetween.length > 0 ? { offBetween } : {}),
       assignmentId: s.assignmentId, subjectId: s.subjectId, day: s.day, periodNumber: s.periodNumber, labBatch: s.labBatch, counsellorUid: s.counsellorUid,
       activeFromISO: toISTDate(s.createdAt),
       endTime: interval ? formatInterval(interval).split("-")[1] : null,

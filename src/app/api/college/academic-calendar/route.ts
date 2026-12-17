@@ -8,7 +8,7 @@ import { facultyDepartmentOf } from "@/lib/leave/holidaysCount";
 import { findOwnStudent } from "@/lib/students/ownContext";
 import { cachedValue } from "@/lib/firestore/sharedReads";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
-import type { AcademicCalendar } from "@/lib/college/academicCalendar";
+import { effectiveCalendar, type AcademicCalendar } from "@/lib/college/academicCalendar";
 import type { Course, Department, Section } from "@/types";
 
 // The Academic Calendar, read-only, for everyone who looks at it (Semester Changeover > Academic Calendar is where it is
@@ -16,7 +16,9 @@ import type { Course, Department, Section } from "@/types";
 //   Principal / Vice Principal / College Admin / College Office / Academics / Exam Cell / Super Admin: every calendar.
 //   HOD: the calendars their departments follow (every department they head, not just the one "Working as").
 //   Faculty: the calendars their own department follows.
-//   Student: the calendar of their own class (current section's course) for their own year.
+//   Student: the calendar of their own class (current section's course) for their own year - the REVISED one when the
+//            Principal has revised it (they are not sent the original).
+// Everyone else is sent the original plus the revised calendar (`revision`) when there is one.
 // A narrower viewer is only ever told about the departments inside their own scope.
 
 const CALENDAR_CACHE_MS = 120_000;
@@ -67,10 +69,19 @@ export async function GET() {
         return { c, ids };
       })
       .filter(({ ids }) => !allowed || ids.length > 0)
-      .map(({ c, ids }) => ({
-        id: c.id, catalogId: c.catalogId, programme: c.programme, academicYear: c.academicYear, year: c.year, batch: c.batch ?? "", refNo: c.refNo ?? "", issuedOn: c.issuedOn ?? "",
-        semesters: c.semesters, departments: [...new Set(ids.map(nameOfCourse).filter(Boolean))].sort(),
-      }))
+      .map(({ c, ids }) => {
+        const base = {
+          id: c.id, catalogId: c.catalogId, programme: c.programme, academicYear: c.academicYear, year: c.year, batch: c.batch ?? "",
+          departments: [...new Set(ids.map(nameOfCourse).filter(Boolean))].sort(),
+        };
+        // A student sees only the current calendar: the revised one when there is one. Staff get the original AND the
+        // revised calendar and choose which to read.
+        if (session.role === "STUDENT") {
+          const e = effectiveCalendar(c);
+          return { ...base, refNo: e.refNo ?? "", issuedOn: e.issuedOn ?? "", semesters: e.semesters, ...(e.revised ? { revised: true, revisionReason: c.revision?.reason ?? "" } : {}) };
+        }
+        return { ...base, refNo: c.refNo ?? "", issuedOn: c.issuedOn ?? "", semesters: c.semesters, ...(c.revision ? { revision: c.revision } : {}) };
+      })
       .sort((a, b) => b.academicYear.localeCompare(a.academicYear) || a.year - b.year);
     return NextResponse.json({ calendars, scope });
   } catch (err) {

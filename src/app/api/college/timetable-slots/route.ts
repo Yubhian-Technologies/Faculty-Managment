@@ -12,7 +12,8 @@ import { openLendDepartment } from "@/lib/teaching/requestAllocations";
 import { loadTimingLookup } from "@/lib/timetable/facultyOverlap";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
 import { resolveSectionCurrentSemester, resolveRequestedSemester, matchesCurrentSemester } from "@/lib/college/semester";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
@@ -236,7 +237,7 @@ export async function POST(request: Request) {
     // assignmentId could pin a slot into that department's section.
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, assignment.department)) {
+      if (!(await hodOwnsYear(db, session.collegeId, scope, assignment))) {
         return NextResponse.json({ error: "That teaching assignment is not in your department" }, { status: 403 });
       }
     } else if (session.role === "PANEL_MEMBER" || session.role === "COLLEGE_STAFF") {

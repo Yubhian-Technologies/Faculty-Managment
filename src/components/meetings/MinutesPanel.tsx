@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useState } from "react";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,6 @@ import type { AttendanceMark, Meeting, MeetingRecord, RecordItem, RecordSectionD
 // Editable only while `editable` (the server's writeRecord capability); a stale save reloads instead of overwriting.
 
 const MARKS: { v: AttendanceMark; label: string }[] = [{ v: "PRESENT", label: "Present" }, { v: "ABSENT", label: "Absent" }, { v: "EXCUSED", label: "Excused" }];
-const selectCls = "h-9 rounded-md border bg-background px-2 text-sm";
 const MARK_ON: Record<AttendanceMark, string> = { PRESENT: "bg-green-100 text-green-800", ABSENT: "bg-red-100 text-red-800", EXCUSED: "bg-amber-100 text-amber-800" };
 
 interface Props {
@@ -114,10 +114,7 @@ export function MinutesPanel({ meeting, record, sections, editable, onChanged }:
                     <div key={it.id || i} className="flex gap-2">
                       <div className="grid flex-1 gap-2 sm:grid-cols-[1fr_180px_150px]">
                         <Input placeholder="Point" value={it.text} onChange={(e) => patch({ text: e.target.value })} />
-                        <select className={selectCls} value={it.ownerUid ?? ""} onChange={(e) => patch({ ownerUid: e.target.value || undefined })}>
-                          <option value="">No owner</option>
-                          {people.map((p) => <option key={p.uid} value={p.uid}>{p.name}</option>)}
-                        </select>
+                        <PersonSearchSelect value={it.ownerUid ?? ""} placeholder="No owner" leading={[{ value: "", label: "No owner" }]} options={people.map((p) => ({ value: p.uid, label: p.name }))} onValueChange={(u) => patch({ ownerUid: u || undefined })} />
                         <Input type="date" value={it.date ?? ""} onChange={(e) => patch({ date: e.target.value || undefined })} />
                       </div>
                       <Button variant="ghost" size="icon" aria-label="Remove point" onClick={() => put(s.key, (lines(s.key) as RecordItem[]).filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button>

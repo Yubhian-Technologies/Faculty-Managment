@@ -1,3 +1,5 @@
+import { isOverlaySlot, withoutCrtReplaced } from "@/lib/timetable/overlay";
+import { loadCrtReplacers } from "@/lib/timetable/crtReplace";
 import type { Firestore } from "firebase-admin/firestore";
 import type { ExamMidSchedule, TimetableSlot } from "@/types";
 import { loadEffectiveTiming } from "@/lib/college/semester";
@@ -108,6 +110,10 @@ export async function activeSlotsOn<T extends CourseYearSemester & Pick<Timetabl
   // A CRT overlay may run only between two dates (lib/crt): outside them it is not on the timetable. No reads.
   const inDates = (s: { activeFrom?: string; activeTo?: string }) => (!s.activeFrom || date >= s.activeFrom) && (!s.activeTo || date <= s.activeTo);
   slots = slots.filter(inDates);
+  // A subject whose cell CRT has replaced is not running (lib/timetable/overlay.ts).
+  if (slots.some((s) => !isOverlaySlot(s as { kind?: string }) && (s as { sectionId?: string }).sectionId)) {
+    slots = withoutCrtReplaced(slots, date, await loadCrtReplacers(db, collegeId));
+  }
   if (!slots.some((s) => s.midScope != null)) return slots;
   const windowsByClass = new Map<string, Promise<MidWindows>>();
   const windowsFor = (s: CourseYearSemester) => {

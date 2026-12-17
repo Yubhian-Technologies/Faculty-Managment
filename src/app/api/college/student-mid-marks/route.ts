@@ -1,9 +1,10 @@
 export const dynamic = "force-dynamic";
 
+import { hodSeesYear } from "@/lib/departments/hodYear";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { midMarksSheetsCol } from "@/lib/midMarks/server";
 import type { MidMarksSheet } from "@/types/midMarks";
 import type { StudentRecord } from "@/types";
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
     const st = { ...(snap.data() as StudentRecord), id: snap.id };
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, st.department) && !(st.secondaryDepartment && canHodEditDepartment(scope, st.secondaryDepartment))) {
+      if (!(await hodSeesYear(db, session.collegeId, scope, st)) && !(st.secondaryDepartment && await hodSeesYear(db, session.collegeId, scope, { ...st, department: st.secondaryDepartment }))) {
         return NextResponse.json({ error: "This student isn't in your department" }, { status: 403 });
       }
     }

@@ -11,6 +11,7 @@ import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { syncDepartmentHod, getHodDepartmentScope, canHodEditDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isSeatRole } from "@/lib/roles/seatRoles";
 import { normalizeAcademicProfile } from "@/lib/faculty/academicProfileCompat";
 import { degreeTypeError } from "@/lib/faculty/degreeType";
@@ -249,7 +250,7 @@ export async function POST(request: Request) {
       if (!sectionSnap.exists) {
         return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 404 });
       }
-      sectionData = sectionSnap.data() as { department?: string; name?: string; classLeaderUid?: string };
+      sectionData = sectionSnap.data() as { department?: string; year?: number; courseId?: string; name?: string; classLeaderUid?: string };
       if (sectionData.classLeaderUid) {
         return NextResponse.json(
           { error: "This section already has a Class Leader login. Remove it first to create a new one." },
@@ -262,7 +263,7 @@ export async function POST(request: Request) {
       // otherwise create a login for any section college-wide.
       if (session.role === "HOD") {
         const scope = await getHodDepartmentScope(db, collegeId, session.uid);
-        if (!canHodEditDepartment(scope, sectionData.department ?? "")) {
+        if (!(await hodOwnsYear(db, collegeId, scope, sectionData))) {
           return NextResponse.json(
             { error: "That section is not in your department or one of your sub-departments" },
             { status: 403 }

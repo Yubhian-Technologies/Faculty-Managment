@@ -1,9 +1,10 @@
 export const dynamic = "force-dynamic";
 
+import { hodYearViewer } from "@/lib/departments/hodYear";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { ceaErrorResponse, ceaRefs, ceaSubjects } from "@/lib/cea/server";
 import { ceaMarksCol } from "@/lib/cea/marksServer";
 import { ceaSheetId } from "@/lib/cea/marks";
@@ -16,7 +17,7 @@ export async function GET() {
   try {
     const session = await requireCollegeMember("HOD", "EXAM_CELL", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
     const db = getAdminDb();
-    const scope = session.role === "HOD" ? new Set(editableDepartmentNames(await getHodDepartmentScope(db, session.collegeId, session.uid))) : null;
+    const sees = session.role === "HOD" ? await hodYearViewer(db, session.collegeId, await getHodDepartmentScope(db, session.collegeId, session.uid)) : null;
     const list = await ceaSubjects(db, session.collegeId);
     const planSnaps = list.length ? await db.getAll(...list.map((x) => ceaRefs(db, session.collegeId).plans.doc(x.subject.id))) : [];
     const plans = new Map(planSnaps.filter((p) => p.exists).map((p) => [p.id, p.data() as CeaPlan]));
@@ -27,7 +28,7 @@ export async function GET() {
       const snap = await ceaRefs(db, session.collegeId).college.collection("teachingAssignments").where("subjectId", "in", ids.slice(i, i + 30)).get();
       for (const d of snap.docs) {
         const a = { ...(d.data() as TeachingAssignment), id: d.id };
-        if (!a.isPast && (!scope || scope.has(a.department))) tas.push(a);
+        if (!a.isPast && (!sees || sees(a))) tas.push(a);
       }
     }
     const sheetIds = tas.flatMap((a) => plans.get(a.subjectId)!.units.map((u) => ceaSheetId(a.id, u.unit)));

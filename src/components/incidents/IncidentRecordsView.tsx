@@ -83,7 +83,7 @@ export function IncidentRecordsView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Incident Record" description="Incidents recorded by the College Office." />
+      <PageHeader title="Incident Report" description="Incidents recorded by the College Office." />
 
       <Card>
         <CardContent className="p-0">
@@ -142,7 +142,7 @@ export function IncidentRecordsView() {
             <>
               <DialogHeader>
                 <DialogTitle>{openReport.title}</DialogTitle>
-                <DialogDescription>Incident Record</DialogDescription>
+                <DialogDescription>Incident Report</DialogDescription>
               </DialogHeader>
               <dl className="grid gap-3 text-sm sm:grid-cols-3">
                 <div><dt className="text-xs text-muted-foreground">Incident Date</dt><dd className="font-medium">{formatIncidentDate(openReport.incidentDate)}</dd></div>

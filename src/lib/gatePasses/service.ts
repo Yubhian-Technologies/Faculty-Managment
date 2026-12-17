@@ -36,7 +36,7 @@ export async function createPass(deps: GatePassDeps, user: ActingUser, raw: unkn
 
   const inchargeUid = owner.inchargeUid && owner.inchargeUid !== user.uid ? owner.inchargeUid : undefined;
   const mentorUid = student.mentorUid && student.mentorUid !== user.uid ? student.mentorUid : undefined;
-  const hodUids = (await deps.directory.hodUidsOf(user.collegeId, owner.department)).filter((u) => u !== user.uid);
+  const hodUids = (await deps.directory.hodUidsOf(user.collegeId, owner.department, student.year, owner.courseId)).filter((u) => u !== user.uid);
   // A request is never left with nobody who can decide it.
   if (!inchargeUid && !mentorUid && hodUids.length === 0) {
     throw new GatePassError("NO_APPROVER", "Unable to raise a gate pass: no approver is available. Contact the College Office.");
@@ -77,7 +77,7 @@ export async function decide(deps: GatePassDeps, user: ActingUser, id: string, r
   if (!stored) throw new GatePassError("NOT_FOUND", "Gate pass not found. It may have been deleted.");
 
   const seen = await withLiveApprovers(deps.directory, user.collegeId, stored);
-  const facts: ActorFacts = { uid: user.uid, headsDepartment: user.roles.includes("HOD") && (await deps.directory.heads(user.collegeId, user.uid, seen.department)) };
+  const facts: ActorFacts = { uid: user.uid, headsDepartment: user.roles.includes("HOD") && (await deps.directory.heads(user.collegeId, user.uid, seen.department, seen.year)) };
   const capacity = capacityOf(seen, facts);
   const isOwner = seen.studentUid === user.uid;
   if (!isOwner && !capacity) throw new GatePassError("NOT_FOUND", "Gate pass not found. It may have been deleted.");

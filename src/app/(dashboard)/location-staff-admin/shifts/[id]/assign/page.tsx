@@ -1,5 +1,6 @@
 "use client";
 
+import { Input } from "@/components/ui/input";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -17,6 +18,7 @@ export default function LocationStaffAdminAssignShiftPage() {
   const [shift, setShift] = useState<LocationShift | null>(null);
   const [staffList, setStaffList] = useState<LocationStaffMember[]>([]);
   const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
+  const [staffSearch, setStaffSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -127,6 +129,7 @@ export default function LocationStaffAdminAssignShiftPage() {
           <CardDescription className="text-xs">Select a staff member to add or remove them from this shift.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <Input className="mb-2" placeholder="Search staff by name…" value={staffSearch} onChange={(e) => setStaffSearch(e.target.value)} />
           {isLoading ? (
             <div className="space-y-2 py-4">
               {[1, 2, 3].map((i) => (
@@ -139,7 +142,7 @@ export default function LocationStaffAdminAssignShiftPage() {
             </div>
           ) : (
             <div className="divide-y border rounded-xl overflow-hidden max-h-[60vh] overflow-y-auto">
-              {staffList.map((staff) => {
+              {staffList.filter((x) => x.name.toLowerCase().includes(staffSearch.trim().toLowerCase())).map((staff) => {
                 const isSelected = selectedStaffIds.includes(staff.id);
                 return (
                   <button

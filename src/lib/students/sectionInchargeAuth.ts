@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import type { Section } from "@/types";
 
@@ -19,7 +20,7 @@ export async function authorizedSection(
   const section = { id: snap.id, ...snap.data() } as Section;
   if (session.role === "HOD") {
     const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-    if (!canHodEditDepartment(scope, section.department)) {
+    if (!(await hodOwnsYear(db, session.collegeId, scope, section))) {
       return { error: NextResponse.json({ error: "This section is not in your department." }, { status: 403 }) };
     }
   } else if (!(await isInchargeOfSection(session, section, options.allowTimetableIncharge === true))) {
