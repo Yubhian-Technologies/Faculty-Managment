@@ -20,7 +20,6 @@ import { toast } from "@/hooks/useToast";
 import { verifyClosure } from "./api";
 import { ClosureDialog } from "./ClosureDialog";
 import { Route, StatusBadge, stageLabel } from "./statusBadge";
-import { WorkPlanDialog } from "./WorkPlanDialog";
 
 const todayIST = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -55,7 +54,6 @@ export function RequestCard({ request, viewerUid, canDecide, collegeId, onDecide
   const role = roleOf(request);
   const mine = request.requesterUid === viewerUid;
   const today = todayIST();
-  const [planOpen, setPlanOpen] = useState(false);
   const [closureOpen, setClosureOpen] = useState(false);
   const { active, contexts } = useWorkContext();
   const stage = request.chain[request.stageIndex];
@@ -124,29 +122,14 @@ export function RequestCard({ request, viewerUid, canDecide, collegeId, onDecide
           {p.targetAudience && <Fact label="Target Audience">{p.targetAudience}</Fact>}
           {!!p.budgetItems?.length && <Fact label="Total Budget">Rs. {budgetTotal(p.budgetItems).toLocaleString("en-IN")} ({p.budgetItems.map((b) => `${b.particulars}: Rs. ${b.amount.toLocaleString("en-IN")}`).join("; ")})</Fact>}
           {p.budget !== undefined && <Fact label="Budget">Rs. {p.budget.toLocaleString("en-IN")}</Fact>}
+          {p.addToProfile === false && <Fact label="Faculty Profile">Not added (requester&apos;s choice)</Fact>}
           {p.purpose && <Fact label="Purpose">{p.purpose}</Fact>}
           {p.expectedOutcomes && <Fact label="Expected Outcomes">{p.expectedOutcomes}</Fact>}
         </dl>
 
-        {p.plan && (
-          <div className="rounded-lg border bg-muted/30 p-3 text-xs sm:text-sm">
-            <p className="font-medium">Work Adjustment Plan <span className="font-normal text-muted-foreground">· sent {when(p.plan.submittedAt)}</span></p>
-            {p.plan.entries.length === 0 ? <p className="mt-1 text-muted-foreground">No classes needed cover.</p> : (
-              <ul className="mt-1 space-y-0.5">
-                {p.plan.entries.map((e) => (
-                  <li key={`${e.date}|${e.timetableSlotId}`}>
-                    {dmy(e.date)} · Period {e.periodNumber} · {e.subjectName}{e.sectionName ? ` (${e.sectionName})` : ""} → <span className="font-medium">{e.substituteFacultyName}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {p.plan.note && <p className="mt-1 text-muted-foreground">{p.plan.note}</p>}
-          </div>
-        )}
-
         {p.closure && (
           <div className="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs sm:text-sm">
-            <p className="font-medium">Event Closure <span className="font-normal text-muted-foreground">· sent {when(p.closure.submittedAt)} · {p.closure.status === "PENDING" ? "waiting for Accounts to verify" : p.closure.status === "RETURNED" ? `returned by ${p.closure.returnedByName ?? "Accounts"}` : `verified by ${p.closure.verifiedByName ?? "Accounts"} · added to the faculty profile`}</span></p>
+            <p className="font-medium">Event Closure <span className="font-normal text-muted-foreground">· sent {when(p.closure.submittedAt)} · {p.closure.status === "PENDING" ? "waiting for Accounts to verify" : p.closure.status === "RETURNED" ? `returned by ${p.closure.returnedByName ?? "Accounts"}` : `verified by ${p.closure.verifiedByName ?? "Accounts"} ${p.addToProfile === false ? "· kept off the faculty profile" : "· added to the faculty profile"}`}</span></p>
             {p.closure.status === "RETURNED" && <p className="text-destructive">{p.closure.returnReason}</p>}
             <dl className="space-y-1">
               {p.closure.travelAllowance !== undefined && <Fact label="Travel Allowance">Rs. {p.closure.travelAllowance.toLocaleString("en-IN")}</Fact>}
@@ -214,12 +197,10 @@ export function RequestCard({ request, viewerUid, canDecide, collegeId, onDecide
           {mine && (isEditable(request) || isReRequestable(request)) && <Button size="sm" variant="outline" onClick={() => onEdit(request)}>{isReRequestable(request) ? "Edit (Re-Request)" : "Edit"}</Button>}
           {mine && isDeletable(request) && <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => onDelete(request)}>Delete</Button>}
           {mine && request.status === "PENDING" && !isEditable(request) && <Button size="sm" variant="outline" onClick={() => onWithdraw(request)}>Withdraw</Button>}
-          {mine && approved && !eventOver && !p.closure && <Button size="sm" onClick={() => setPlanOpen(true)}>{p.plan ? "Edit Work Adjustment Plan" : "Add Work Adjustment Plan"}</Button>}
           {mine && approved && eventOver && (!p.closure || p.closure.status === "RETURNED") && <Button size="sm" onClick={() => setClosureOpen(true)}>{p.closure ? "Correct Closure" : "Close Event"}</Button>}
         </div>
       </CardContent>
 
-      {mine && approved && <WorkPlanDialog request={request} open={planOpen} onOpenChange={setPlanOpen} onSaved={onChanged} />}
       {mine && approved && <ClosureDialog request={request} open={closureOpen} onOpenChange={setClosureOpen} onSaved={onChanged} />}
     </Card>
   );

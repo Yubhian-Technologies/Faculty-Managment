@@ -4,17 +4,14 @@ import { APPROVAL_COLLECTION, ApprovalError, pendingKeyFor } from "@/lib/approva
 import type { ListOptions } from "@/lib/approvals";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { istDateKey } from "@/lib/attendance/istTime";
-import { resolveFacultyMemberId, resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
-import { getHolidayDateKeys } from "@/lib/leave/holidaysCount";
 import { resolveApproverStageForHeldRoles } from "@/lib/leave/approvalRouting";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
-import { validatePeriodSubstitutions } from "@/lib/leave/periodCoverage";
 import { notify } from "@/lib/notify";
 import { allDepartmentNames, editableDepartmentsOf, headsDepartment } from "@/lib/studentPermissions/directory";
 import { approversOf, eventSummary, FACULTY_LINK, STAGE_LINK } from "./notifications";
 import {
-  closureBlockedReason, closureInputSchema, eventChainFor, eventInputSchema, isDeletable, isEditable, isOwnUploadUrl, isReRequestable, type EventInput, planBlockedReason, planInputSchema, reportBlockedReason, reportInputSchema, startDateBlockedReason,
+  closureBlockedReason, closureInputSchema, eventChainFor, eventInputSchema, isDeletable, isEditable, isOwnUploadUrl, isReRequestable, type EventInput, reportBlockedReason, reportInputSchema, startDateBlockedReason,
 } from "./rules";
 import {
   CLOSURE_PENDING_KEY, EVENT_REQUEST_KIND, MAX_PHOTOS,
@@ -50,7 +47,7 @@ const seesAll = (roles: readonly string[]) => OFFICE_ROLES.some((r) => roles.inc
 function kindFields(input: EventInput): Omit<EventRequestPayload, "facultyName" | "department" | "plan" | "report"> {
   return {
     eventType: input.eventType, title: input.title, startDate: input.startDate, endDate: input.endDate, venue: input.venue,
-    eventScope: input.eventScope, training: input.training,
+    eventScope: input.eventScope, training: input.training, addToProfile: input.addToProfile !== false,
     ...(input.brochureUrl ? { brochureUrl: input.brochureUrl } : {}),
     ...(input.eventType === "INTERNAL" ? { budgetItems: input.budgetItems } : {}),
   };
@@ -111,9 +108,9 @@ export async function editRequest(db: Firestore, user: ActingUser, id: string, r
       history: [...cur.history, { action: "SUBMIT", at, actorUid: user.uid, actorName: user.name, remark: "Re-request: changed after approval" }],
       payload: {
         ...fields, reRequests: (cur.payload.reRequests ?? 0) + 1,
-        // The participation report stays; the work adjustment plan only if the dates it covers didn't change.
+        // The participation report stays; an older work adjustment plan is kept as stored (no longer added or shown).
         ...(cur.payload.report ? { report: cur.payload.report } : {}),
-        ...(cur.payload.plan && cur.payload.startDate === fields.startDate && cur.payload.endDate === fields.endDate ? { plan: cur.payload.plan } : {}),
+        ...(cur.payload.plan ? { plan: cur.payload.plan } : {}),
       },
     };
     tx.set(ref, JSON.parse(JSON.stringify(next)));
@@ -202,52 +199,12 @@ export async function getRequest(db: Firestore, user: ActingUser, id: string): P
   return req;
 }
 
-// ── after approval: work adjustment plan and participation report ────────────
+// ── after approval: participation report ────────────
 
 async function ownRequest(db: Firestore, user: ActingUser, id: string): Promise<EventRequest> {
   const req = await store(db).get<EventRequestPayload>(user.collegeId, id);
   if (!req || req.kind !== EVENT_REQUEST_KIND || req.requesterUid !== user.uid) throw new ApprovalError("NOT_FOUND", "Request not found", 404);
   return req;
-}
-
-/** The faculty member lists who covers each class they will miss. Can be sent again until the event ends. */
-export async function submitPlan(db: Firestore, user: ActingUser, id: string, raw: unknown): Promise<EventRequest> {
-  const input = parse(() => planInputSchema.parse(raw));
-  const req = await ownRequest(db, user, id);
-  const blocked = planBlockedReason(req, istDateKey());
-  if (blocked) throw new ApprovalError("INVALID", blocked, 409);
-
-  const facultyMemberId = await resolveFacultyMemberId(db, user.collegeId, user.uid);
-  const from = new Date(req.payload.startDate);
-  const to = new Date(req.payload.endDate);
-  const holidayDates = await getHolidayDateKeys(db, user.collegeId, from, to, req.payload.department);
-  const checked = await validatePeriodSubstitutions({
-    db, collegeId: user.collegeId, facultyMemberId, department: req.payload.department, fromDate: from, toDate: to,
-    holidayDates, submitted: input.entries, mode: "PARTIAL", assignedByOverride: "APPLICANT",
-  });
-  if (!checked.ok) throw invalid(checked.error);
-
-  const now = new Date().toISOString();
-  const updated = await store(db).update<EventRequestPayload, EventRequest>(user.collegeId, id, async (cur) => {
-    const next = {
-      ...cur, version: cur.version + 1, updatedAt: now,
-      payload: { ...cur.payload, plan: { submittedAt: now, entries: checked.resolved, ...(input.note ? { note: input.note } : {}) } },
-    };
-    return { next, result: next };
-  });
-
-  // Tell each colleague who now covers a class.
-  const covers = new Map<string, number>();
-  for (const e of checked.resolved) covers.set(e.substituteFacultyId, (covers.get(e.substituteFacultyId) ?? 0) + 1);
-  for (const [facultyId, count] of covers) {
-    const uid = await resolveLoginUidForFacultyMember(db, user.collegeId, facultyId);
-    if (uid && uid !== user.uid) {
-      await notify(db, user.collegeId, uid, "EXTERNAL_EVENT_COVER", "You are covering classes",
-        `${updated.requesterName} will attend ${eventSummary(updated.payload)} and asked you to cover ${count} period${count === 1 ? "" : "s"}.`, FACULTY_LINK);
-    }
-  }
-  await writeAuditLogSafe(db, user.collegeId, { action: "EXTERNAL_EVENT_PLAN_SUBMITTED", performedBy: user.uid, performedByName: user.name, targetId: id, details: { periods: checked.resolved.length } });
-  return updated;
 }
 
 /** After the event: summary, learnings, connections, outcomes and photographs. Can be sent again to correct it. */

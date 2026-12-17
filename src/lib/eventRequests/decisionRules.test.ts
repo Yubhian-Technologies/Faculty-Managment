@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canDecideStage, hasApproved, isEditable, minEventStartDate, planBlockedReason, reportBlockedReason, startDateBlockedReason, eventInputSchema, isOwnUploadUrl } from "./rules";
+import { canDecideStage, hasApproved, isEditable, minEventStartDate, reportBlockedReason, startDateBlockedReason, eventInputSchema, isOwnUploadUrl } from "./rules";
 
 const base = { actorUid: "u1", requesterUid: "f1" };
 
@@ -86,14 +86,8 @@ describe("eventInputSchema", () => {
   it("rejects a missing venue", () => expect(eventInputSchema.safeParse({ ...external, venue: "" }).success).toBe(false));
 });
 
-describe("plan and report gating", () => {
-  const req = (status: "PENDING" | "APPROVED" | "REJECTED") => ({ status, payload: { endDate: "2026-12-12" } } as Parameters<typeof planBlockedReason>[0]);
-  it("allows the plan only on an approved request before the event ends", () => {
-    expect(planBlockedReason(req("PENDING"), "2026-12-05")).toBeTruthy();
-    expect(planBlockedReason(req("REJECTED"), "2026-12-05")).toBeTruthy();
-    expect(planBlockedReason(req("APPROVED"), "2026-12-05")).toBeNull();
-    expect(planBlockedReason(req("APPROVED"), "2026-12-13")).toBeTruthy();
-  });
+describe("report gating", () => {
+  const req = (status: "PENDING" | "APPROVED" | "REJECTED") => ({ status, payload: { endDate: "2026-12-12" } } as Parameters<typeof reportBlockedReason>[0]);
   it("allows the report only on an approved request after the event ends", () => {
     expect(reportBlockedReason(req("APPROVED"), "2026-12-12")).toBeTruthy();
     expect(reportBlockedReason(req("APPROVED"), "2026-12-13")).toBeNull();

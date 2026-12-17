@@ -14,6 +14,9 @@ describe("re-request after final approval", () => {
     expect(isReRequestable(req("PENDING", 1, firstRound))).toBe(false);
     expect(isDeletable(req("APPROVED", 3, firstRound))).toBe(true);
     expect(isDeletable(req("PENDING", 0, [ev("SUBMIT", "f")]))).toBe(true);
+    const verified = { payload: { closure: { status: "VERIFIED" } } } as Pick<EventRequest, "payload">;
+    expect(isDeletable(verified)).toBe(false);
+    expect(isDeletable({ payload: { closure: { status: "PENDING" } } } as Pick<EventRequest, "payload">)).toBe(true);
   });
 
   it("closure is the final step: a closed event can't be re-requested", () => {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MAX_PHOTOS, type EventRequest, type EventRequestStage } from "./types";
 
-// Pure rules for an event request: the input shape, who may decide at each stage, and when the plan and the
+// Pure rules for an event request: the input shape, who may decide at each stage, and when the
 // report may be submitted. No I/O - the service feeds these with what it loaded, so each rule is unit-tested alone.
 
 const isRealDate = (s: string) => {
@@ -57,6 +57,8 @@ const requestShape = {
   brochureUrl: z.string().trim().max(2000).optional().transform((v) => v || undefined),
   eventScope: z.enum(["NATIONAL", "INTERNATIONAL"], { message: "Choose National or International" }),
   training: trainingSchema,
+  /** Whether the event is added to the faculty profile once its closure is verified. Missing = yes. */
+  addToProfile: z.boolean().optional(),
 };
 
 export const eventInputSchema = z.discriminatedUnion("eventType", [
@@ -83,15 +85,6 @@ export const closureInputSchema = z.object({
   travelAllowance: z.number().min(0).max(10_000_000).optional(),
   dailyAllowance: z.number().min(0).max(10_000_000).optional(),
   bills: z.array(z.object({ particulars: text(300), amount: z.number().min(0).max(100_000_000), proofUrl: text(2000) })).max(50).optional(),
-});
-
-export const planInputSchema = z.object({
-  entries: z.array(z.object({
-    date: dateKey,
-    timetableSlotId: text(120),
-    substituteFacultyId: text(120),
-  })).max(200),
-  note: z.string().trim().max(500).optional().transform((v) => v || undefined),
 });
 
 /** Where an uploaded brochure or photo lives (see api/upload/event-doc and event-photo): only links to our own uploads are accepted. */
@@ -156,8 +149,8 @@ export function isEditable(req: Pick<EventRequest, "status" | "stageIndex" | "hi
 /** Fully approved and not yet closed: the requester may still change it. Saving it is a Re-Request. Closure is the final step. */
 export const isReRequestable = (req: Pick<EventRequest, "status" | "payload">): boolean => req.status === "APPROVED" && !req.payload.closure;
 
-/** The requester may delete their own request at any stage; it disappears from every dashboard. */
-export const isDeletable = (_req?: Pick<EventRequest, "status" | "stageIndex" | "history">): boolean => true;
+/** The requester may delete their own request at any stage, except once Accounts has verified its closure; it disappears from every dashboard. */
+export const isDeletable = (req?: Pick<EventRequest, "payload">): boolean => req?.payload?.closure?.status !== "VERIFIED";
 
 /** Earliest allowed startDate when raising a new event request: at least one day after `today` (IST YYYY-MM-DD). */
 export function minEventStartDate(today: string): string {
@@ -168,13 +161,6 @@ export function minEventStartDate(today: string): string {
 /** Why a new event request can't be raised for `startDate` on `today` (IST YYYY-MM-DD), or null. */
 export function startDateBlockedReason(startDate: string, today: string): string | null {
   if (startDate <= today) return "Event requests must be raised at least one day before the event date.";
-  return null;
-}
-
-/** Why a work adjustment plan can't be submitted now, or null. `today` is the IST date (YYYY-MM-DD). */
-export function planBlockedReason(req: Pick<EventRequest, "status" | "payload">, today: string): string | null {
-  if (req.status !== "APPROVED") return "The plan can be added once the request has been fully approved.";
-  if (req.payload.endDate < today) return "The event has ended, so a work adjustment plan can no longer be added.";
   return null;
 }
 

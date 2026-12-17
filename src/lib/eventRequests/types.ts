@@ -4,7 +4,7 @@ import type { TrainingEntry } from "@/types";
 
 // Event Requests: a faculty member asks for permission to attend an event outside the college (External) or to run one
 // inside it, such as a hackathon (Internal). One request on the shared approvals engine (src/lib/approvals), approved
-// in order by the department's HOD, the Principal and Accounts. Once approved, the faculty adds a work adjustment plan before the event and a participation
+// in order by the department's HOD, the Principal and Accounts. Once approved, the faculty adds a participation
 // report after it; both live on the same request so its history stays in one place.
 
 /** Inbox key of an approved request whose closure waits for Accounts to verify it. */
@@ -34,7 +34,7 @@ export const EVENT_REQUEST_STAGE_LABELS: Record<EventRequestStage, string> = {
 
 export const MAX_PHOTOS = 12;
 
-/** The work adjustment plan: who covers each class the faculty member will miss. */
+/** Legacy: the work adjustment plan older requests carry. No longer added or shown; kept so stored data and edits keep it. */
 export interface EventRequestPlan {
   submittedAt: string; // ISO
   entries: PeriodSubstitution[];
@@ -121,6 +121,8 @@ export interface EventRequestPayload {
   budgetItems?: BudgetItem[];
   /** The profile entry this event adds to the faculty profile once fully approved. Older requests have none. */
   training?: EventTraining;
+  /** False = the faculty member chose to keep this event off their profile. Missing (older requests) = added. */
+  addToProfile?: boolean;
   /** Internal only, optional: industry experts / guests invited. */
   guests?: EventGuest[];
   /** Internal only: the faculty member confirmed no industry experts are invited (smaller events). */

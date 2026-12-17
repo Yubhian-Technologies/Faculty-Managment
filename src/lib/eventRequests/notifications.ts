@@ -66,7 +66,7 @@ export function createEventRequestSink(db: Firestore): EventSink<EventRequestPay
     }
 
     const outcome: Record<string, { type: string; title: string; verb: string }> = {
-      APPROVED: { type: "EXTERNAL_EVENT_APPROVED", title: "Event request approved", verb: "approved by all three levels. Add your work adjustment plan for the classes you will miss" },
+      APPROVED: { type: "EXTERNAL_EVENT_APPROVED", title: "Event request approved", verb: "approved" },
       REJECTED: { type: "EXTERNAL_EVENT_REJECTED", title: "Event request rejected", verb: `rejected by ${last?.actorName ?? "an approver"}${last?.remark ? `: ${last.remark}` : ""}` },
       CANCELLED: { type: "EXTERNAL_EVENT_CANCELLED", title: "Event request withdrawn", verb: "withdrawn" },
     };

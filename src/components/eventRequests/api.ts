@@ -35,9 +35,6 @@ export const editRequest = async (id: string, body: unknown) =>
 
 export const deleteRequest = async (id: string) => { await call<{ ok: true }>(`${BASE}/${id}`, { method: "DELETE" }); };
 
-export const submitPlan = async (id: string, body: unknown) =>
-  (await call<{ request: EventRequest }>(`${BASE}/${id}/plan`, { method: "POST", body: JSON.stringify(body) })).request;
-
 export const submitClosure = async (id: string, body: unknown) =>
   (await call<{ request: EventRequest }>(`${BASE}/${id}/closure`, { method: "POST", body: JSON.stringify(body) })).request;
 

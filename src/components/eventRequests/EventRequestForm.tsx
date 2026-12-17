@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { TrainingEntryFields } from "@/components/faculty/TrainingEntryFields";
 import { RequiredMark } from "@/components/shared/ProfileFieldPrimitives";
 import { toast } from "@/hooks/useToast";
@@ -71,6 +72,7 @@ export function EventRequestForm({ open, onOpenChange, onCreated, request }: { o
   const [eventType, setEventType] = useState<EventType | "">(request ? (request.payload.eventType ?? "EXTERNAL") : "");
   const [item, setItem] = useState<Draft>(request ? draftFrom(request) : BLANK);
   const [saving, setSaving] = useState(false);
+  const [addToProfile, setAddToProfile] = useState(request?.payload.addToProfile !== false);
   // Internal events: the budget, item by item. Its total is the event's budget (kept on the request, not on the profile).
   const [budget, setBudget] = useState<{ particulars: string; amount: string }[]>(
     request?.payload.budgetItems?.length ? request.payload.budgetItems.map((b) => ({ particulars: b.particulars, amount: String(b.amount) })) : [{ particulars: "", amount: "" }]);
@@ -111,6 +113,7 @@ export function EventRequestForm({ open, onOpenChange, onCreated, request }: { o
         eventType, title: item.titleOfTheProgram!.trim(), startDate, endDate, venue: item.place!.trim(), eventScope: item.nationalInternational,
         ...(item.brochureUrl ? { brochureUrl: item.brochureUrl } : {}),
         training: trainingBody(item, role),
+        addToProfile,
         ...(eventType === "INTERNAL" ? { budgetItems } : {}),
       };
       if (request) await editRequest(request.id, body); else await createRequest(body);
@@ -188,6 +191,13 @@ export function EventRequestForm({ open, onOpenChange, onCreated, request }: { o
               </>
             )}
           </div>
+        )}
+
+        {eventType && (
+          <label className="flex items-start gap-3 text-sm">
+            <Switch className="mt-0.5" checked={addToProfile} onCheckedChange={setAddToProfile} />
+            <span>Add this event to my faculty profile once Accounts verifies the closure<span className="block text-xs text-muted-foreground">Switch off for small events you do not want on your profile.</span></span>
+          </label>
         )}
 
         <DialogFooter>

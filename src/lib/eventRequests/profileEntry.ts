@@ -60,7 +60,7 @@ export function buildTrainingEntry(req: EventRequest, ownerFacultyId?: string): 
  * record (e.g. an HOD never provisioned through the Faculty Register) has no profile to write to and is skipped.
  */
 export async function addEventToProfile(db: Firestore, collegeId: string, req: EventRequest): Promise<"ADDED" | "SKIPPED"> {
-  if (!req.payload.training || req.payload.closure?.status !== "VERIFIED") return "SKIPPED";
+  if (req.payload.addToProfile === false || !req.payload.training || req.payload.closure?.status !== "VERIFIED") return "SKIPPED";
   const faculty = db.collection("colleges").doc(collegeId).collection("facultyMembers");
   const found = await faculty.where("userUid", "==", req.requesterUid).limit(1).get();
   if (found.empty) return "SKIPPED";
