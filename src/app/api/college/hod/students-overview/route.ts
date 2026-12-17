@@ -46,9 +46,10 @@ const CRITICAL = 65;
 // Kept 60 s per HOD + filter + Working-as pick (the page asks again on every Load / Refresh).
 const cache = new Map<string, { at: number; body: unknown }>();
 
-// A student with no Admission Type saved whose Student Type is Lateral counts as Lateral Entry (nothing stored changes).
+// A Lateral student (Student Type, or Admission Type, says Lateral) counts as Lateral Entry whatever quota they came in by
+// (nothing stored changes); anyone else by the Admission Type saved, "Not set" when none.
 const admissionOf = (s: { admissionType?: unknown; studentType?: unknown }) =>
-  String(s.admissionType ?? "").trim() || (studentEntryType(s) === "Lateral" ? "Lateral" : "Not set");
+  studentEntryType(s) === "Lateral" ? "Lateral" : String(s.admissionType ?? "").trim() || "Not set";
 
 const genderOf = (g: unknown) => {
   const v = String(g ?? "").trim().toLowerCase();

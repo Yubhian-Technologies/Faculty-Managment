@@ -28,13 +28,14 @@ export function admissionCategoryLabel(value: unknown): string {
 const LATERAL = /^\s*(lateral( entry)?|le)\s*$/i;
 
 /**
- * The Admission Type as shown on screen and in exports: the stored one in the page's wording; with none stored, a student whose
- * Student Type is Lateral shows "Lateral Entry" (display only - nothing stored changes). "" when neither applies.
+ * The Admission Type as shown on screen and in exports. A student whose Student Type is Lateral (or whose Admission
+ * Type itself says Lateral) shows "Lateral Entry", whatever quota they came in by; everyone else shows the stored
+ * Admission Type in the page's wording. Display only - nothing stored changes. "" when there is none.
  */
 export function admissionDisplay(s: { studentType?: unknown; admissionType?: unknown }): string {
+  if (studentEntryType(s) === "Lateral") return "Lateral Entry";
   const raw = String(s.admissionType ?? "").trim();
-  if (raw) return admissionCategoryLabel(raw) || raw;
-  return studentEntryType(s) === "Lateral" ? "Lateral Entry" : "";
+  return raw ? admissionCategoryLabel(raw) || raw : "";
 }
 
 /** Lateral entry, however it was recorded; everyone else (blank included) is Regular. */

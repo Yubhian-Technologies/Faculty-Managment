@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { actingUser, authenticate, failure, ANY_CERTIFICATE_ACTOR_ROLE } from "@/lib/certifications/http";
 import { CERTIFICATE_REQUESTS_COL } from "@/lib/certifications/transitions";
-import { canDecide } from "@/lib/certifications/decisionRules";
+import { canAct } from "@/lib/certifications/decisionRules";
 import { CertificationError } from "@/lib/certifications/types";
 import { storeUpload } from "@/lib/certifications/uploadFile";
 import type { CertificateRequest } from "@/types";
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     const snap = await CERTIFICATE_REQUESTS_COL(db, user.collegeId).doc(requestId).get();
     const req = snap.exists ? ({ id: snap.id, ...snap.data() } as CertificateRequest) : null;
     if (!req) throw new CertificationError("NOT_FOUND", "Request not found", 404);
-    if (req.status !== "PENDING_ISSUANCE" || !canDecide(user.uid, req.requesterUid, req.pendingRecipientUids)) {
+    if (req.status !== "PENDING_ISSUANCE" || !canAct(user, req.requesterUid, req.pendingRecipientUids)) {
       throw new CertificationError("FORBIDDEN", "You can't upload this certificate", 403);
     }
     const { url } = await storeUpload(request, `certificate-uploads/${user.collegeId}/${req.id}`, ["pdf"], 10 * 1024 * 1024);

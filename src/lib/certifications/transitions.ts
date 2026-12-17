@@ -1,3 +1,4 @@
+import { randomBytes } from "crypto";
 import type { Firestore } from "firebase-admin/firestore";
 import type {
   CertificateClearance, CertificateHistoryEntry, CertificateRequest, CertificateRequestStatus, ExamCellTask, FlowStepDef, StepRuntimeState,
@@ -92,6 +93,8 @@ export async function decideSequentialStep(
     const snap = await tx.get(ref);
     if (!snap.exists) throw new CertificationError("NOT_FOUND", "Request not found", 404);
     const req = { id: snap.id, ...snap.data() } as CertificateRequest;
+    const returns = req.history.filter((h) => h.action === "RETURNED").length;
+    if (returns >= 5) throw new CertificationError("TOO_MANY_RETURNS", "This request has already been returned 5 times - approve or reject it instead.", 400);
     const step = req.flow[req.currentStepIndex];
     const current = req.steps[req.currentStepIndex];
     if (req.status !== "IN_PROGRESS" || !step || step.type !== "SEQUENTIAL" || !current || current.type !== "SEQUENTIAL" || current.status !== "PENDING") {
@@ -151,6 +154,8 @@ export async function decideParallelBranch(
     const snap = await tx.get(ref);
     if (!snap.exists) throw new CertificationError("NOT_FOUND", "Request not found", 404);
     const req = { id: snap.id, ...snap.data() } as CertificateRequest;
+    const returns = req.history.filter((h) => h.action === "RETURNED").length;
+    if (returns >= 5) throw new CertificationError("TOO_MANY_RETURNS", "This request has already been returned 5 times - approve or reject it instead.", 400);
     const step = req.flow[req.currentStepIndex];
     const current = req.steps[req.currentStepIndex];
     if (req.status !== "IN_PROGRESS" || !step || step.type !== "PARALLEL" || !current || current.type !== "PARALLEL") {
@@ -232,12 +237,26 @@ export async function issueCertificate(
     if (req.status !== "PENDING_ISSUANCE") throw new CertificateStateConflictError("This request isn't ready for issuance.");
     if (!canAct(actor, req.requesterUid, req.pendingRecipientUids)) throw new CertificationError("FORBIDDEN", "You can't issue this certificate", 403);
 
+    const verificationCode = randomBytes(8).toString("base64url").replace(/[-_]/g, "").toUpperCase().slice(0, 10).padEnd(10, "X");
+    const collegeSnap = await tx.get(db.collection("colleges").doc(collegeId));
+    const collegeName = (collegeSnap.data() as { name?: string } | undefined)?.name ?? "";
+
     const historyEntry: CertificateHistoryEntry = { action: "ISSUED", byUid: actor.uid, byName: actor.name, byRole: actor.role, at: now };
     const history = [...req.history, historyEntry];
 
     tx.update(ref, {
       status: "ISSUED", issuedByUid: actor.uid, issuedByName: actor.name, issuedAt: now,
-      certificateUrl, certificateNumber, pendingRecipientUids: [], history, updatedAt: now, decidedAt: now,
+      certificateUrl, certificateNumber, issuedCertificateId: id, verificationCode, pendingRecipientUids: [], history, updatedAt: now, decidedAt: now,
+    });
+    tx.set(db.collection("colleges").doc(collegeId).collection("issuedCertificates").doc(id), {
+      requestId: id, certificateNumber, verificationCode, typeId: "NO_DUE", typeName: req.certificateTypeLabel,
+      typeCode: req.certificateTypeKey, studentId: req.studentId, studentName: req.studentName, studentRollNumber: req.studentRollNumber,
+      studentDepartment: req.studentDepartment, issuedAt: now.toISOString(), issuedByUid: actor.uid, issuedByName: actor.name,
+      documentUrl: certificateUrl, uploadedPdf: true, revoked: null,
+    });
+    tx.set(db.collection("certificateVerifications").doc(verificationCode), {
+      collegeId, issuedId: id, certificateNumber, typeName: req.certificateTypeLabel, studentName: req.studentName,
+      studentRollNumber: req.studentRollNumber, collegeName, issuedAt: now.toISOString(), revoked: null,
     });
     tx.set(auditRef(db, collegeId), {
       collegeId, action: "CERTIFICATE_ISSUED", performedBy: actor.uid, performedByName: actor.name, targetId: id, details: { certificateNumber }, timestamp: now,
@@ -357,6 +376,8 @@ export async function returnToStudent(
     const snap = await tx.get(ref);
     if (!snap.exists) throw new CertificationError("NOT_FOUND", "Request not found", 404);
     const req = { id: snap.id, ...snap.data() } as CertificateRequest;
+    const returns = req.history.filter((h) => h.action === "RETURNED").length;
+    if (returns >= 5) throw new CertificationError("TOO_MANY_RETURNS", "This request has already been returned 5 times - approve or reject it instead.", 400);
     const step = req.flow[req.currentStepIndex];
     const current = req.steps[req.currentStepIndex];
     if (req.status !== "IN_PROGRESS" || !step || !current) throw new CertificateStateConflictError();
@@ -448,6 +469,8 @@ export async function markDuesPending(
     const snap = await tx.get(ref);
     if (!snap.exists) throw new CertificationError("NOT_FOUND", "Request not found", 404);
     const req = { id: snap.id, ...snap.data() } as CertificateRequest;
+    const returns = req.history.filter((h) => h.action === "RETURNED").length;
+    if (returns >= 5) throw new CertificationError("TOO_MANY_RETURNS", "This request has already been returned 5 times - approve or reject it instead.", 400);
     const step = req.flow[req.currentStepIndex];
     const current = req.steps[req.currentStepIndex];
     if (req.status !== "IN_PROGRESS" || step?.type !== "PARALLEL" || current?.type !== "PARALLEL") throw new CertificateStateConflictError();
