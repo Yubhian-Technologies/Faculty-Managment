@@ -25,6 +25,7 @@ import {
   acronym, Bar, Card, CRIT, fmtPct, getJson, GOOD, hhmm12, initials, Kpi, Legend, Panel, SectionTitle, SHORT, shortDay, Tag, TrendChart, WARN,
 } from "@/components/dashboard/DashboardParts";
 import { ClassGrid } from "@/components/dashboard/ClassGrid";
+import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import {
   ClassesTodayDetail, FacultyTodayDetail, KpiDetailDialog, ShortageDetail, StudentsTodayDetail,
   type AbsenteeRow, type BelowRow, type KpiDetailKey,
@@ -86,7 +87,7 @@ interface MyPeriod { periodNumber: number; startTime: string; endTime: string; s
 export function HodDashboardHome() {
   const user = useAuthStore((s) => s.user);
   const { nameFor } = useFacultyDisplayNames();
-  const { hiddenModules, hiddenItems } = useNavVisibility();
+  const { hiddenModules, hiddenItems, loading: navLoading } = useNavVisibility();
   const shown = (href: string) => !user?.role || !isPathHidden(href, user.role, hiddenModules, hiddenItems);
   const today = istDateKey();
   const todayLabel = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
@@ -97,8 +98,10 @@ export function HodDashboardHome() {
   const sem = useQuery({ queryKey: ["hdash", "semester"], queryFn: () => getJson<SemesterData>("/api/college/hod/dashboard?part=semester"), staleTime: 10 * 60_000 });
   const strength = useQuery({ queryKey: ["hdash", "strength"], queryFn: () => getJson<StrengthPayload>("/api/college/student-strength"), staleTime: 10 * 60_000, enabled: shown("/hod/students") });
   const roster = useQuery({ queryKey: ["hdash", "roster", today], queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${today}`).then((d) => d.roster ?? []), staleTime: 2 * 60_000 });
-  const leaveQ = useQuery({ queryKey: ["hdash", "leave"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/leave/applications?scope=approvals").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/leave-approvals") });
-  const permQ = useQuery({ queryKey: ["hdash", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/student-permissions") });
+  const leaveQ = useQuery({ queryKey: ["hdash", "leave"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/leave/applications?scope=approvals").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/leave-approvals") });
+  // Subject allocation requests addressed to this HOD's department(s) and still pending (Assignment Requests).
+  const assignQ = useQuery({ queryKey: ["hdash", "assign"], queryFn: () => getJson<{ requests?: { status?: string; incomingForMe?: boolean }[] }>("/api/college/faculty-assignment-requests").then((d) => (d.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length), staleTime: 60_000, enabled: !navLoading && shown("/hod/teaching-assignments") });
+  const permQ = useQuery({ queryKey: ["hdash", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/student-permissions") });
   const certQ = useQuery({ queryKey: ["hdash", "certs"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/certificate-requests?view=inbox").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/certificate-requests") });
   const coverQ = useQuery({ queryKey: ["hdash", "cover"], queryFn: () => getJson<{ items?: unknown[] }>("/api/leave/adjustment-requests").then((d) => d.items?.length ?? 0), staleTime: 60_000 });
   const banks = useQuery({
@@ -172,15 +175,31 @@ export function HodDashboardHome() {
   const waiting = [
     { key: "leave", show: shown("/hod/leave-approvals"), label: "Pending Leave Approvals", sub: "Awaiting Your Approval", href: "/hod/leave-approvals", count: leaveQ.data, hot: true, icon: CalendarCheck2 },
     { key: "banks", show: shown("/hod/question-banks"), label: "Question Papers to Approve", sub: banks.data?.[0] ? `Mid-${banks.data[0].deadline.midNumber ?? ""} · deadline ${shortDay(banks.data[0].deadline.deadline)}` : "Submitted by your faculty", href: "/hod/question-banks", count: banks.data ? banksWaiting : undefined, hot: true, icon: BookOpenCheck },
-    { key: "uncovered", show: true, label: "Periods Without Cover", sub: "Faculty on leave today", href: "/hod/leave-approvals", count: day.data ? uncovered : undefined, hot: true, icon: AlertTriangle },
+    { key: "uncovered", show: shown("/hod/leave-approvals"), label: "Periods Without Cover", sub: "Faculty on leave today", href: "/hod/leave-approvals", count: day.data ? uncovered : undefined, hot: true, icon: AlertTriangle },
     { key: "perms", show: shown("/hod/student-permissions"), label: "Student Permissions", sub: "On duty requests", href: "/hod/student-permissions", count: permQ.data, hot: false, icon: ShieldCheck },
     { key: "cover", show: true, label: "Class Substitution Requests", sub: "Requests Requiring Your Action", href: "/leave/adjustments", count: coverQ.data, hot: false, icon: Repeat2 },
     { key: "certs", show: shown("/hod/certificate-requests"), label: "Certificates", sub: "Waiting for your approval", href: "/hod/certificate-requests", count: certQ.data, hot: false, icon: FileCheck },
   ].filter((w) => w.show);
+  // The full-width "Needs Your Attention" card: leave requests and subject allocation requests waiting on this HOD.
+  const leaveWaiting = leaveQ.data ?? 0;
+  const allocWaiting = assignQ.data ?? 0;
+  const attentionItems: AttentionItem[] = [];
+  if (shown("/hod/leave-approvals") && leaveWaiting > 0) attentionItems.push({ key: "leave", tone: "red", href: "/hod/leave-approvals", action: "Review",
+    title: "Leave Approvals", count: leaveWaiting, sub: `Leave request${leaveWaiting === 1 ? "" : "s"} waiting for your approval` });
+  if (shown("/hod/teaching-assignments") && allocWaiting > 0) attentionItems.push({ key: "alloc", tone: "blue", href: "/hod/assignment-requests", action: "Review",
+    title: "Assignment Requests", count: allocWaiting, sub: "Subject allocation requests waiting on you" });
+  const permsWaiting = permQ.data ?? 0;
+  if (shown("/hod/student-permissions") && permsWaiting > 0) attentionItems.push({ key: "perms", tone: "amber", href: "/hod/student-permissions", action: "Review",
+    title: "Student Permissions", count: permsWaiting, sub: `On-duty request${permsWaiting === 1 ? "" : "s"} waiting for your approval` });
+  const attentionLoading = navLoading || (shown("/hod/leave-approvals") && leaveQ.isLoading) || (shown("/hod/teaching-assignments") && assignQ.isLoading) || (shown("/hod/student-permissions") && permQ.isLoading);
   const waitingTotal = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingHot = waiting.filter((w) => w.hot).reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingLoading = waiting.some((w) => w.count === undefined);
-  const activeWaiting = waiting.filter((w) => (w.count ?? 0) > 0);
+  // Leave Approvals has its own card under the key numbers, so it is not repeated as a small tile in Pending Actions
+  // (its count still adds to the Pending Actions total above).
+  // Student Permissions is in that card too, so it is not a tile here either (both still add to the total).
+  const waitingTiles = waiting.filter((w) => w.key !== "leave" && w.key !== "perms");
+  const activeWaiting = waitingTiles.filter((w) => (w.count ?? 0) > 0);
 
   const cls = day.data?.classes;
   const dueOverdue = cls ? cls.overdue.length : 0;
@@ -205,7 +224,7 @@ export function HodDashboardHome() {
               {semLine && <span className="rounded-full border border-white/25 bg-white/15 px-2.5 py-1">{semLine}</span>}
             </div>
           </div>
-          <div className="min-w-[230px] rounded-xl border border-white/20 bg-white/10 px-4 py-3">
+          <div className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 sm:w-auto sm:min-w-[230px]">
             <p className="text-[11px] font-medium uppercase tracking-wider text-white/75">{day.data?.current?.next ? "Next class" : "Current Academic Status"}</p>
             {day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : day.data?.current ? (
               <>
@@ -262,6 +281,9 @@ export function HodDashboardHome() {
           value={waitingTotal} sub={waitingHot ? `${waitingHot} need you today` : "Nothing urgent"} />
       </section>
 
+      {/* Needs your attention: full width; only what is waiting (Work Adjustments is on the "My Work" dashboard) */}
+      {!attentionLoading && <NeedsAttentionCard items={attentionItems} />}
+
       {/* The number cards' full lists */}
       <KpiDetailDialog open={detail === "students"} onClose={closeDetail} title="Today's Student Attendance"
         sub={day.data ? `${fmtPct(day.data.students.pct)} so far · ${day.data.students.absentAllDay} absent all day` : undefined}
@@ -292,8 +314,8 @@ export function HodDashboardHome() {
         {activeWaiting.length === 0 && !waitingLoading ? (
           <Card className="flex items-center gap-3 p-4 text-sm text-muted-foreground"><ShieldCheck className="h-5 w-5 text-emerald-600" />Nothing is waiting for you right now.</Card>
         ) : (
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {(activeWaiting.length ? activeWaiting : waiting).map((w) => (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {(activeWaiting.length ? activeWaiting : waitingTiles).map((w) => (
               <Link key={w.key} href={w.href} className="flex items-center gap-3 rounded-2xl border bg-card p-3.5 shadow-sm transition hover:border-primary">
                 <span className={cn("grid h-10 min-w-10 place-items-center rounded-xl px-2 text-base font-bold tabular-nums",
                   w.hot && (w.count ?? 0) > 0 ? "bg-red-50 text-red-600" : "bg-primary/10 text-primary")}>
@@ -314,7 +336,7 @@ export function HodDashboardHome() {
       {/* Today */}
       <section className="space-y-3">
         <SectionTitle title="Today's Academic Overview" sub={day.data ? `Updated: ${hhmm12(day.data.now)}` : undefined} />
-        <div className="grid gap-3.5 lg:grid-cols-[2fr_1fr]">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
           <Panel id="classes" title="Today's Class Schedule" sub="Section-wise and Period-wise Schedule" href="/hod/attendance-reports" linkLabel="View Attendance Reports"
             loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {cls && <ClassGrid data={cls} hodDetail onMore={() => setDetail("classes")} />}
@@ -338,7 +360,7 @@ export function HodDashboardHome() {
           </Panel>
         </div>
 
-        <div className="grid gap-3.5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           <Panel id="faculty" title="Faculty Attendance Status" sub={faculty ? `Total Faculty: ${faculty.total}${faculty.staff ? ` · ${faculty.staff} supporting staff` : ""}` : undefined}
             href="/hod/faculty-attendance" linkLabel="View Faculty Attendance" loading={roster.isLoading} error={roster.isError} onRetry={() => void roster.refetch()}>
             {faculty && (facultyHoliday ? (
@@ -403,7 +425,7 @@ export function HodDashboardHome() {
       {/* This semester */}
       <section className="space-y-3">
         <SectionTitle title="Current Semester Overview" sub={semLine ?? undefined} />
-        <div className="grid gap-3.5 lg:grid-cols-[2fr_1fr]">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
           <Panel title="Semester-wise Student Attendance Trends" sub="Department-wise Average Attendance for Last 14 Working Days" href="/hod/attendance-reports" linkLabel="View Detailed Reports"
             loading={sem.isLoading} error={sem.isError} onRetry={() => void sem.refetch()}>
             {sem.data && <TrendChart points={sem.data.trend} />}
@@ -432,7 +454,7 @@ export function HodDashboardHome() {
           </Panel>
         </div>
 
-        <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr]">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr]">
           {shown("/hod/question-banks") && (
             <Panel title={firstBank ? `Mid-${firstBank.deadline.midNumber ?? ""} Question Papers` : "Mid Question Papers"}
               sub={firstBank ? `Deadline ${shortDay(firstBank.deadline.deadline)} · ${firstBank.progress.subjects} subjects` : undefined}
@@ -493,7 +515,7 @@ export function HodDashboardHome() {
       {/* My day */}
       <section className="space-y-3">
         <SectionTitle title="My Academic Overview" sub="Personal Class Schedule, Attendance and Leave Details" />
-        <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr]">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr]">
           <Panel title="My Teaching Schedule" sub="Today's classes" href="/panel/mark-attendance" linkLabel="Mark Attendance" loading={myDay.isLoading}>
           <div className="space-y-1.5">
             {(myDay.data ?? []).length === 0 ? (
@@ -539,3 +561,8 @@ export function HodDashboardHome() {
     </div>
   );
 }
+
+
+
+
+

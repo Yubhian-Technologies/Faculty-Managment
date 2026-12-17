@@ -50,6 +50,23 @@ describe("applyNavLayout", () => {
     expect(new Set(headers).size).toBe(headers.length);
   });
 
+  it("keeps the Dashboard first when the saved order does not list it (a College Admin's pages sit under /college-admin)", () => {
+    const nav = [
+      item("/dash"),
+      item("/students", "Students"), item("/whatsapp"),
+      item("/admin", "Administration"), item("/audit"),
+      item("/faculty", "Faculty & Staff"), item("/leave"),
+    ];
+    // The order was saved for the Principal's own URLs: it lists some tabs but not the Dashboard.
+    const out = applyNavLayout(nav, { order: ["/students", "/whatsapp", "/admin", "/audit"] });
+    expect(hrefs(out)[0]).toBe("/dash");
+    expect(out.map((x) => [x.href, x.section])).toEqual([
+      ["/dash", undefined],
+      ["/students", "Students"], ["/whatsapp", undefined],
+      ["/admin", "Administration"], ["/audit", undefined],
+      ["/faculty", "Faculty & Staff"], ["/leave", undefined],
+    ]);
+  });
   it("inserts a custom tab at its saved position, inheriting the section it lands in", () => {
     const custom = [item("/pages/p1")];
     const out = applyNavLayout(base, { order: ["/a", "/b", "/pages/p1", "/c"], customItems: custom });
@@ -84,3 +101,4 @@ describe("customPagesToNavItems", () => {
     expect(out).toEqual([{ label: "Notices", href: "/pages/1", iconName: "Bell", roles: ["HOD"], section: undefined }]);
   });
 });
+
