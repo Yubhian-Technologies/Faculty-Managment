@@ -106,6 +106,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Budget History", href: "/management/indents", iconName: "ClipboardList", roles: ["MANAGEMENT"] },
   { label: "Attendance", href: "/management/attendance", iconName: "ClipboardCheck", roles: ["MANAGEMENT"] },
   { label: "Leave Approvals", href: "/management/leave-approvals", iconName: "CalendarClock", roles: ["MANAGEMENT"], section: "HR" },
+  { label: "Event Requests", href: "/management/event-requests", iconName: "CalendarCheck", roles: ["MANAGEMENT"], section: "HR" },
   { label: "Fee Concessions", href: "/management/fee-concessions", iconName: "HandCoins", roles: ["MANAGEMENT"], section: "Student Fees" },
   { label: "Meetings", href: "/management/meetings", iconName: "Users", roles: ["MANAGEMENT"] },
   { label: "My Profile", href: "/management/profile", iconName: "UserCircle", roles: ["MANAGEMENT"], section: "Personal" },

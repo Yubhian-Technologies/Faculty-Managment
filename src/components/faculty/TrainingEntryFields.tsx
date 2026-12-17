@@ -360,9 +360,13 @@ interface TrainingEntryFieldsProps {
   // edited via the module edit page (see syncTrainingEntryCoConductors).
   ownerFacultyId?: string;
   ownerFacultyName?: string;
+  // Event Request form only: the certificate is added when the event is closed, not when it is requested.
+  hideCertificate?: boolean;
+  // New Event Request form only: earliest allowed From/To date (YYYY-MM-DD).
+  minFromDate?: string;
 }
 
-export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, ownerFacultyName }: TrainingEntryFieldsProps) {
+export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, ownerFacultyName, hideCertificate, minFromDate }: TrainingEntryFieldsProps) {
   // An entry loaded from an un-migrated Firestore doc still has the legacy key
   // names - lift it so the form shows that data (callers hand in already-lifted
   // lists, so that the merged patch never mixes old and new keys).
@@ -499,12 +503,13 @@ export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, own
               label="From Date"
               value={item.fromDate}
               onChange={(v) => update({ fromDate: v, duration: calcDurationDays(v, item.toDate) })}
+              min={minFromDate}
             />
             <DateInput
               label="To Date"
               value={item.toDate}
               onChange={(v) => update({ toDate: v, duration: calcDurationDays(item.fromDate, v) })}
-              min={item.fromDate}
+              min={item.fromDate && (!minFromDate || item.fromDate >= minFromDate) ? item.fromDate : minFromDate}
             />
             <div className="space-y-2">
               <Label className="text-xs text-muted-foreground">Duration</Label>
@@ -651,13 +656,15 @@ export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, own
         </div>
         <div className="sm:col-span-2 space-y-1.5">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <CertificateUploadField
-              value={item.certificateUrl}
-              onUploaded={(url) => update({ certificateUrl: url })}
-              onRemoved={() => update({ certificateUrl: "" })}
-              label="Certificate"
-              buttonText="Upload Certificate"
-            />
+            {!hideCertificate && (
+              <CertificateUploadField
+                value={item.certificateUrl}
+                onUploaded={(url) => update({ certificateUrl: url })}
+                onRemoved={() => update({ certificateUrl: "" })}
+                label="Certificate"
+                buttonText="Upload Certificate"
+              />
+            )}
             <CertificateUploadField
               value={item.brochureUrl}
               onUploaded={(url) => update({ brochureUrl: url })}

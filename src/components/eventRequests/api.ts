@@ -20,7 +20,10 @@ const withCollege = (collegeId?: string) => (collegeId ? `&collegeId=${encodeURI
 export const listRequests = async (view: ListView, collegeId?: string) =>
   (await call<{ requests: EventRequest[] }>(`${BASE}?view=${view}&limit=100${withCollege(collegeId)}`)).requests;
 
-export const createRequest = async (body: unknown) =>
+export const fetchReportRequests = async (from: string, to: string) =>
+  (await call<{ requests: EventRequest[] }>(`${BASE}/export?from=${from}&to=${to}`)).requests;
+
+export const createRequest =async (body: unknown) =>
   (await call<{ request: EventRequest }>(BASE, { method: "POST", body: JSON.stringify(body) })).request;
 
 export type RequestAction = "APPROVE" | "REJECT" | "CANCEL";
@@ -32,8 +35,11 @@ export const editRequest = async (id: string, body: unknown) =>
 
 export const deleteRequest = async (id: string) => { await call<{ ok: true }>(`${BASE}/${id}`, { method: "DELETE" }); };
 
-export const submitPlan = async (id: string, body: unknown) =>
-  (await call<{ request: EventRequest }>(`${BASE}/${id}/plan`, { method: "POST", body: JSON.stringify(body) })).request;
+export const submitClosure = async (id: string, body: unknown) =>
+  (await call<{ request: EventRequest }>(`${BASE}/${id}/closure`, { method: "POST", body: JSON.stringify(body) })).request;
+
+export const verifyClosure = async (id: string, collegeId: string, action: "VERIFY" | "RETURN", reason?: string) =>
+  (await call<{ request: EventRequest }>(`${BASE}/${id}/closure?collegeId=${encodeURIComponent(collegeId)}`, { method: "PATCH", body: JSON.stringify({ action, reason }) })).request;
 
 export const submitReport = async (id: string, body: unknown) =>
   (await call<{ request: EventRequest }>(`${BASE}/${id}/report`, { method: "POST", body: JSON.stringify(body) })).request;
