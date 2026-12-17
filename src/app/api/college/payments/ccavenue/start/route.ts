@@ -16,12 +16,16 @@ import { minimumOnlineWith } from "@/lib/fees/permission";
 import { currentPermissionOf } from "@/lib/fees/permissionServer";
 import { todayIst } from "@/lib/fees/server";
 import { findOwnStudent } from "@/lib/students/ownContext";
+import { requireExamFeeOn } from "@/lib/examFees/http";
+import { prepareExamPayment } from "@/lib/examFees/server";
+import { branchOf } from "@/lib/examFees/subjects";
 import type { CertificateRequest, Payment, StudentFeeAccount } from "@/types";
 
 // A student starts paying online:
 //   { purpose: { kind: "CERTIFICATE", requestId } }        the request's own fee
 //   { purpose: { kind: "FEE", accountId, amount } }        towards their own fee account (lib/fees/online.ts): at least
 //                                                           the instalment due now, at most the balance
+//   { purpose: { kind: "EXAM", notificationId, subjectIds } }   exam fees, into the college's exam fee account
 // The amount is always checked on the server (never the browser's alone). A new order is written INITIATED, and
 // the encrypted request is returned for the browser to post to CCAvenue's checkout page.
 
@@ -31,8 +35,9 @@ export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("STUDENT");
     const db = getAdminDb();
-    const body = (await readJsonBody(request)) as { purpose?: { kind?: unknown; requestId?: unknown; accountId?: unknown; amount?: unknown } };
+    const body = (await readJsonBody(request)) as { purpose?: { kind?: unknown; requestId?: unknown; accountId?: unknown; amount?: unknown; notificationId?: unknown; subjectIds?: unknown } };
     if (body.purpose?.kind === "FEE") return await startFee(request, session, body.purpose);
+    if (body.purpose?.kind === "EXAM") return await startExam(request, session, body.purpose);
     if (body.purpose?.kind !== "CERTIFICATE" || typeof body.purpose.requestId !== "string" || !body.purpose.requestId) throw new PaymentError("Unknown payment");
     const requestId = body.purpose.requestId;
 
@@ -129,6 +134,51 @@ async function startFee(request: Request, session: { uid: string; collegeId: str
   await writeAuditLogSafe(db, session.collegeId, {
     action: "PAYMENT_STARTED", performedBy: session.uid, performedByName: fee.name, targetId: orderId,
     details: { amount, purpose: label, accountId: fee.id },
+  });
+  return NextResponse.json({
+    orderId,
+    action: CCAVENUE_CHECKOUT_URL[account.env],
+    fields: { encRequest: ccavEncrypt(plain, account.workingKey), access_code: account.accessCode },
+  });
+}
+
+/** Exam fees (lib/examFees): the ticked subjects of one notification, priced here, into the exam fee account. */
+async function startExam(request: Request, session: { uid: string; collegeId: string; email: string }, purpose: { notificationId?: unknown; subjectIds?: unknown }) {
+  const db = getAdminDb();
+  await requireExamFeeOn(db, session.collegeId);
+  const account = await activeCcavenue(db, session.collegeId, "EXAM");
+  if (!account) throw new PaymentError("Online exam fee payment isn't available - contact the Exam Cell", 409);
+  const own = await findOwnStudent(db, session.collegeId, session.uid);
+  if (!own.ok) throw new PaymentError("Your login is not linked to a student record yet. Contact your College Office.", 404);
+  const s = own.student;
+  const due = await prepareExamPayment(db, session.collegeId, s, String(purpose.notificationId ?? ""), purpose.subjectIds);
+  const back = `${appBaseUrl(request)}/api/public/ccavenue_response/${encodeURIComponent(session.collegeId)}/exam`;
+  if (!ccavUrlOk(back)) {
+    console.error("[college/payments/ccavenue/start] return URL not accepted by CCAvenue:", back);
+    throw new PaymentError("Online payment isn't set up correctly (return address) - contact the Exam Cell", 409);
+  }
+  const orderId = `FMS${Date.now().toString(36).toUpperCase()}${randomBytes(3).toString("hex").toUpperCase()}`;
+  const now = new Date().toISOString();
+  let academicYear = "";
+  try { academicYear = await resolveCollegeAcademicYear(db, session.collegeId); } catch { /* left out */ }
+  const u = ((await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get()).data() ?? {}) as { email?: string; mobileNo?: string; phone?: string };
+  const payment: Omit<Payment, "id"> = {
+    collegeId: session.collegeId,
+    purpose: { kind: "EXAM", notificationId: due.notification.id, items: due.items, fine: due.fine, label: due.label },
+    amount: due.amount, currency: "INR", status: "INITIATED", gateway: "CCAVENUE",
+    studentId: s.id, studentUid: session.uid, studentName: s.name, studentRollNumber: s.rollNumber ?? "",
+    ...(s.year ? { studentYear: s.year } : {}), studentDepartment: branchOf(s), ...(academicYear ? { academicYear } : {}),
+    createdAt: now, updatedAt: now,
+  };
+  await paymentRefs(db, session.collegeId).payments.doc(orderId).create(payment);
+  const plain = ccavRequestString({
+    merchantId: account.merchantId, orderId, amount: due.amount, redirectUrl: back, cancelUrl: back,
+    billingName: s.name, billingEmail: u.email ?? session.email, billingTel: u.mobileNo ?? u.phone,
+    merchantParam1: session.collegeId, merchantParam2: due.notification.id,
+  });
+  await writeAuditLogSafe(db, session.collegeId, {
+    action: "PAYMENT_STARTED", performedBy: session.uid, performedByName: s.name, targetId: orderId,
+    details: { amount: due.amount, purpose: due.label, notificationId: due.notification.id },
   });
   return NextResponse.json({
     orderId,

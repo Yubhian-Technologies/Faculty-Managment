@@ -23,6 +23,7 @@ import Link from "next/link";
 import { WhatsappTemplatesCard } from "@/components/whatsapp/WhatsappTemplatesCard";
 import { MidReportSettingsCard } from "@/components/whatsapp/MidReportSettingsCard";
 import { VisitorPassWhatsappCard } from "@/components/visitorPasses/SettingsCards";
+import { ExamFeeSettingsCard } from "@/components/examFees/ExamFeeSettingsCard";
 
 const REGULATORY_BODIES: { value: RegulatoryBody; label: string }[] = [
   { value: "UGC", label: "UGC - University Grants Commission" },
@@ -362,6 +363,7 @@ export default function SuperAdminSettingsPage() {
       <WhatsappTemplatesCard />
       <MidReportSettingsCard />
       <VisitorPassWhatsappCard />
+      <ExamFeeSettingsCard />
 
       <Card>
         <CardHeader>
