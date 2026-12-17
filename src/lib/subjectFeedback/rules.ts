@@ -16,16 +16,14 @@ export const MAX_COMMENT = 500;
 /** A form runs for at most this many days. */
 export const MAX_OPEN_DAYS = 60;
 
+// The college's "Feedback on Faculty by Students" sheet.
 export const DEFAULT_QUESTIONS: FeedbackQuestion[] = [
-  { id: "q1", text: "Explains the concepts clearly" },
-  { id: "q2", text: "Comes to class prepared and on time" },
-  { id: "q3", text: "Completes the syllabus as planned" },
-  { id: "q4", text: "Encourages questions and answers doubts" },
-  { id: "q5", text: "Uses examples, applications and teaching aids well" },
-  { id: "q6", text: "Is fair in evaluation and gives feedback on work" },
-  { id: "q7", text: "Is available and approachable outside class" },
-  { id: "q8", text: "Overall, how would you rate this faculty member for this subject?" },
-];
+  ["Planning & Organization", ["Planning and Arranging the Subjects", "Coverage of all topics till today", "Effective use of time"]],
+  ["Presentation / Communication", ["Communication Ability and clarity of expression", "Presentation of concepts and Principles", "Effective use of Diagrams / Sketches", "Providing useful tutorials / assignments"]],
+  ["Class Management", ["Engaging classes regularly and punctually", "Encouragement to raise doubts / questions", "Ensuring student attention / interest"]],
+  ["Media / Methods", ["Using a variety of teaching techniques", "Clean and systematic chalk board work", "Encouraging use of library"]],
+].flatMap(([category, texts]) => (texts as string[]).map((text) => ({ category: category as string, text })))
+  .map((q, i) => ({ id: `q${i + 1}`, ...q }));
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
@@ -34,8 +32,9 @@ export const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00
 /** The college's question set: 1-20 questions of 5-200 characters; ids kept for existing ones, new ones numbered. */
 export function cleanQuestions(raw: unknown): FeedbackQuestion[] {
   if (!Array.isArray(raw)) throw new FeedbackError("Add the feedback questions.");
-  const rows = (raw as { id?: unknown; text?: unknown }[])
-    .map((q) => ({ id: typeof q?.id === "string" && /^q\d{1,3}$/.test(q.id) ? q.id : "", text: String(q?.text ?? "").trim().replace(/\s+/g, " ") }))
+  const tidy = (v: unknown) => String(v ?? "").trim().replace(/\s+/g, " ");
+  const rows = (raw as { id?: unknown; text?: unknown; category?: unknown }[])
+    .map((q) => ({ id: typeof q?.id === "string" && /^q\d{1,3}$/.test(q.id) ? q.id : "", text: tidy(q?.text), category: tidy(q?.category) }))
     .filter((q) => q.text);
   // Existing ids are kept (a question's results stay linked); a new or repeated id gets the next free number.
   const used = new Set<string>();
@@ -44,7 +43,8 @@ export function cleanQuestions(raw: unknown): FeedbackQuestion[] {
   const out: FeedbackQuestion[] = rows.map((q) => {
     if (q.text.length < 5 || q.text.length > 200) throw new FeedbackError("Each question must be 5 to 200 characters.");
     if (!q.id) { while (used.has(`q${n}`)) n++; q.id = `q${n}`; used.add(q.id); }
-    return { id: q.id, text: q.text };
+    if (q.category.length > 60) throw new FeedbackError("Keep each heading to 60 characters.");
+    return { id: q.id, text: q.text, ...(q.category ? { category: q.category } : {}) };
   });
   if (out.length === 0) throw new FeedbackError("Add at least one question.");
   if (out.length > MAX_QUESTIONS) throw new FeedbackError(`At most ${MAX_QUESTIONS} questions.`);
@@ -111,6 +111,7 @@ export function buildResponse(
 export const receiptId = (formId: string, assignmentId: string, studentId: string) => `${formId}__${assignmentId}__${studentId}`;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const mean = (ns: number[]) => ns.reduce((a, b) => a + b, 0) / ns.length;
 
 /** The figures for one form + target. Anonymous with fewer than MIN_ANONYMOUS_RESPONSES: counts only. */
 export function summarize(form: FeedbackForm, target: FeedbackTarget, responses: FeedbackResponse[], today: string): FeedbackTargetSummary {
@@ -120,17 +121,24 @@ export function summarize(form: FeedbackForm, target: FeedbackTarget, responses:
   const head = {
     formId: form.id, formTitle: form.title, kind: form.kind, anonymous: form.anonymous,
     status: state === "CLOSED" ? "CLOSED" as const : "OPEN" as const, opensOn: form.opensOn, closesOn: form.closesOn,
-    target, responses: mine.length, visible,
+    target, responses: mine.length, visible, academicYear: form.academicYear ?? "",
   };
   if (!visible || mine.length === 0) {
-    return { ...head, overall: null, questions: form.questions.map((q) => ({ id: q.id, text: q.text, average: null, spread: [0, 0, 0, 0, 0] })), comments: [] };
+    return { ...head, overall: null, score: null, categories: [], questions: form.questions.map((q) => ({ id: q.id, text: q.text, ...(q.category ? { category: q.category } : {}), average: null, score: null, spread: [0, 0, 0, 0, 0] })), comments: [] };
   }
+  // Headings and the total are worked from the unrounded question scores, so rounding is applied once.
+  const exact: { category: string; score: number }[] = [];
   const questions = form.questions.map((q) => {
     const vals = mine.map((r) => r.ratings[q.id]).filter((v): v is number => typeof v === "number");
     const spread = [0, 0, 0, 0, 0];
     for (const v of vals) if (v >= 1 && v <= 5) spread[v - 1]++;
-    return { id: q.id, text: q.text, average: vals.length ? round2(vals.reduce((a, b) => a + b, 0) / vals.length) : null, spread };
+    const score = vals.length ? (mean(vals) / 5) * 100 : null;
+    if (score != null) exact.push({ category: q.category ?? "", score });
+    return { id: q.id, text: q.text, ...(q.category ? { category: q.category } : {}), average: vals.length ? round2(mean(vals)) : null, score: score == null ? null : Math.round(score), spread };
   });
+  const categories = [...new Set(exact.map((e) => e.category).filter(Boolean))]
+    .map((name) => ({ name, score: Math.round(mean(exact.filter((e) => e.category === name).map((e) => e.score))) }));
+  const score = exact.length ? Math.round(mean(exact.map((e) => e.score))) : null;
   const avgs = questions.map((q) => q.average).filter((v): v is number => v != null);
   const overall = avgs.length ? round2(avgs.reduce((a, b) => a + b, 0) / avgs.length) : null;
   const comments = mine.filter((r) => r.comment).map((r) => ({ text: r.comment as string, ...(form.anonymous ? {} : { student: r.student ? { rollNumber: r.student.rollNumber, name: r.student.name } : null }) }));
@@ -138,5 +146,5 @@ export function summarize(form: FeedbackForm, target: FeedbackTarget, responses:
     const vs = Object.values(r.ratings);
     return { rollNumber: r.student!.rollNumber, name: r.student!.name, ratings: r.ratings, average: vs.length ? round2(vs.reduce((a, b) => a + b, 0) / vs.length) : 0 };
   }).sort((a, b) => a.rollNumber.localeCompare(b.rollNumber));
-  return { ...head, overall, questions, comments, ...(rows ? { rows } : {}) };
+  return { ...head, overall, score, categories, questions, comments, ...(rows ? { rows } : {}) };
 }

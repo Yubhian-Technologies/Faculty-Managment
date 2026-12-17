@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Download, EyeOff, MessageSquare, UserRound } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, EyeOff, FileText, MessageSquare, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tag } from "@/components/dashboard/DashboardParts";
@@ -10,6 +10,7 @@ import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { downloadTableXlsx } from "@/lib/attendance/tableExport";
+import { downloadFacultyFeedbackPdf } from "@/lib/pdf/downloadFacultyFeedback";
 import { dmy } from "@/lib/utils";
 import type { FeedbackForm, FeedbackTargetSummary } from "@/types/subjectFeedback";
 import { fbApi, romanYear, todayIST } from "./client";
@@ -46,11 +47,20 @@ export function FeedbackResults({ view }: { view: View }) {
     const qs = list[0]?.questions ?? [];
     await downloadTableXlsx({
       title, subtitle: list[0]?.anonymous ? "Anonymous feedback" : "Named feedback",
-      headers: ["Faculty", "Subject", "Department", "Year", "Section", "Responses", "Students", "Overall (out of 5)", ...qs.map((q, i) => `Q${i + 1}. ${q.text}`)],
-      rows: list.map((r) => [r.target.facultyName, r.target.subjectName, r.target.department, romanYear(r.target.year), r.target.sectionName, r.responses, r.target.strength, r.visible ? (r.overall ?? "-") : "Too few answers",
-        ...r.questions.map((q) => (r.visible ? (q.average ?? "-") : "-"))]),
+      headers: ["Faculty", "Subject", "Department", "Year", "Section", "Responses", "Students", "Total (out of 100)", ...qs.map((q, i) => `Q${i + 1}. ${q.text}`)],
+      rows: list.map((r) => [r.target.facultyName, r.target.subjectName, r.target.department, romanYear(r.target.year), r.target.sectionName, r.responses, r.target.strength, r.visible ? (r.score ?? "-") : "Too few answers",
+        ...r.questions.map((q) => (r.visible ? (q.score ?? "-") : "-"))]),
       college: collegeInfo?.name ? { name: collegeInfo.name, logoUrl: collegeInfo.logoUrl ?? undefined } : undefined,
     }, title.replace(/[^A-Za-z0-9]+/g, "-"));
+  };
+
+  // The college's feedback sheet, one page per subject + section, dated the last day students could answer.
+  const exportPdf = async (title: string, list: FeedbackTargetSummary[]) => {
+    const ready = list.filter((r) => r.visible && r.responses > 0);
+    if (ready.length === 0) { toast({ variant: "destructive", title: "No results to report yet." }); return; }
+    try {
+      await downloadFacultyFeedbackPdf(ready, today < ready[0].closesOn ? today : ready[0].closesOn, title);
+    } catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
   };
 
   if (results.isLoading) return <div className="h-40 animate-pulse rounded-lg bg-muted" />;
@@ -85,6 +95,7 @@ export function FeedbackResults({ view }: { view: View }) {
               <div className="flex flex-wrap gap-2">
                 {canChange && <ExtendButton current={head.closesOn} onExtend={(d) => void change(formId, "EXTEND", d)} />}
                 {canChange && <Button size="sm" variant="outline" onClick={() => { if (window.confirm("Close this feedback now? Students can no longer answer.")) void change(formId, "CLOSE"); }}>Close Now</Button>}
+                <Button size="sm" variant="outline" onClick={() => void exportPdf(head.formTitle, list)}><FileText className="mr-1.5 h-4 w-4" />PDF</Button>
                 <Button size="sm" variant="outline" onClick={() => void exportExcel(head.formTitle, list)}><Download className="mr-1.5 h-4 w-4" />Excel</Button>
               </div>
             </div>
@@ -104,9 +115,10 @@ export function FeedbackResults({ view }: { view: View }) {
                       </span>
                       <span className="flex items-center gap-3 text-xs text-muted-foreground">
                         <span>{r.responses} of {r.target.strength} answered</span>
-                        <span className="text-sm font-semibold text-foreground">{r.visible && r.overall != null ? `${r.overall.toFixed(2)} / 5` : "-"}</span>
+                        <span className="text-sm font-semibold text-foreground">{r.visible && r.score != null ? `${r.score} / 100` : "-"}</span>
                       </span>
                     </button>
+                    {isOpen && r.visible && r.responses > 0 && <Button size="sm" variant="outline" className="mb-3 ml-6" onClick={() => void exportPdf(`${r.target.facultyName} ${r.target.subjectName} ${r.target.sectionName}`, [r])}><FileText className="mr-1.5 h-4 w-4" />Report PDF</Button>}
                     {isOpen && <TargetDetail r={r} />}
                   </li>
                 );
@@ -138,10 +150,16 @@ function TargetDetail({ r }: { r: FeedbackTargetSummary }) {
   if (r.responses === 0) return <p className="mb-3 ml-6 text-sm text-muted-foreground">No answers yet.</p>;
   return (
     <div className="mb-4 ml-6 space-y-4">
+      {r.categories.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {r.categories.map((c) => <span key={c.name} className="rounded-md border px-2 py-1 text-xs">{c.name}: <span className="font-semibold">{c.score}</span></span>)}
+        </div>
+      )}
       <ul className="space-y-2">
         {r.questions.map((q, i) => (
           <li key={q.id} className="space-y-1">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm"><span className="min-w-0 break-words">{i + 1}. {q.text}</span><span className="font-semibold tabular-nums">{q.average?.toFixed(2) ?? "-"}</span></div>
+            {q.category && q.category !== r.questions[i - 1]?.category && <p className="pt-1 text-sm font-semibold">{q.category}</p>}
+            <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm"><span className="min-w-0 break-words">{i + 1}. {q.text}</span><span className="font-semibold tabular-nums">{q.score ?? "-"}</span></div>
             <div className="h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${((q.average ?? 0) / 5) * 100}%` }} /></div>
             <p className="text-[11px] text-muted-foreground">{q.spread.map((n, k) => `${k + 1}★ ${n}`).join(" · ")}</p>
           </li>

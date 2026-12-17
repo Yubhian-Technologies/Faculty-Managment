@@ -2,7 +2,7 @@
 // off, every rule below unchanged):
 //   1. A faculty member marks student attendance only on a day they are PRESENT - checked in (face / phone), or
 //      marked Present / Half Day by the HOD / Office (a broken phone, a forgotten check-in). Live marking today also
-//      stops for classes starting after they checked out.
+//      stops for classes starting after they checked out. Late Marking of an earlier day does not need presence.
 //   2. Check-out (api/college/attendance/check-out) is refused while a class of today that has started is not
 //      submitted and can still be marked (live, or through Late Marking once its window closed).
 // Classes that are NOT asked for at check-out: a class not started yet (the early check-out rule handles those), one
@@ -64,6 +64,9 @@ export function markRefusal(ctx: {
   if (!p.present) {
     if (ctx.checkInNotNeeded) return null;
     if (ctx.fullLeave) return { code: "ON_LEAVE", message: ON_LEAVE_TODAY_MESSAGE };
+    // Late Marking of an EARLIER day: the college's Late Marking days decide, not that day's check-in (the session
+    // records `lateMark.notCheckedIn` and the HOD is told). Today's classes still need the check-in.
+    if (ctx.mode === "LATE" && !ctx.isToday) return null;
     return { code: "CHECK_IN_REQUIRED", message: ctx.isToday ? CHECK_IN_REQUIRED_MESSAGE : NOT_PRESENT_THAT_DAY_MESSAGE };
   }
   // Left for the day: a class that started after the check-out wasn't theirs to take. (Offline marks were made on
