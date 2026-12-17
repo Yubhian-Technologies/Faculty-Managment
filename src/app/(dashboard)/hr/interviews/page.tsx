@@ -73,7 +73,7 @@ export default function HrInterviewsPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Interviews" description="Schedule interviews for approved hiring requests, keep their schedule up to date and send the candidates their invitations."
+      <PageHeader title="Interviews" description="Schedule interviews for approved hiring requests, keep their schedule up to date and send invitations to candidates."
         actions={<Button asChild><Link href="/hr/interviews/new"><CalendarPlus className="mr-1.5 h-4 w-4" />Schedule Interview</Link></Button>} />
       <div className="flex gap-1.5">
         {([["upcoming", "Upcoming and In Progress"], ["past", "Completed"]] as [Tab, string][]).map(([k, l]) => (

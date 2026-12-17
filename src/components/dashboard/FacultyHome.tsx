@@ -14,6 +14,7 @@ import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDialog";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
+import { useMidPapers } from "@/hooks/useMidPapers";
 import { isPathHidden } from "@/components/layout/navConfig";
 import { ROLE_DASHBOARD_PATHS, ROLE_LABELS } from "@/types/core";
 import { SEAT_BLURB } from "@/components/dashboard/MyDashboardOverview";
@@ -67,6 +68,7 @@ function useHomeQuery<T>(uid: string, key: string, url: string, enabled: boolean
 }
 
 export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) {
+  const midPapers = useMidPapers();
   const user = useAuthStore((s) => s.user);
   // RESIGNED / RETIRED: read only - no check-out here either.
   const readOnly = useReadOnlyAccess();
@@ -163,7 +165,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
     { href: "/panel/mark-attendance", label: "Mark Attendance", icon: ClipboardCheck },
     { href: "/panel/leave", label: "Apply Leave", icon: CalendarDays },
     { href: "/panel/teaching", label: "My Timetable", icon: BookOpen },
-    { href: "/panel/mid-bank", label: "Mid Question Papers", icon: FileText },
+    { href: "/panel/mid-bank", label: midPapers ? "Mid Question Papers" : "Mid Question Bank", icon: FileText },
     { href: "/panel/cea", label: "CIE Marks", icon: GraduationCap },
     { href: "/payslips", label: "My Payslips", icon: Receipt },
   ].filter((a) => !hidden(a.href));

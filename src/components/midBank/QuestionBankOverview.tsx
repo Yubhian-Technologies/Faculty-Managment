@@ -57,13 +57,13 @@ export function QuestionBankOverview({ base, examCell }: { base: string; examCel
   return (
     <div className="space-y-6">
       <PageHeader
-        title={papers ? "Mid Question Papers" : examCell ? "Mid Question Bank" : "Mid-Examination Question Banks"}
+        title={papers ? (examCell ? "Mid Paper Tracker" : "Mid Question Papers") : examCell ? "Mid Question Bank" : "Mid-Examination Question Banks"}
         description={examCell
-          ? `${papers ? "Question paper" : "Question bank"} deadlines and how far the faculty have got - open one to see every branch, subject and section.`
+          ? `Track ${papers ? "question paper" : "question bank"} deadlines and faculty progress. Open any item to see its status across every branch, subject and section.`
           : papers ? "Your branches' question papers - progress, who is preparing each, and the papers waiting for your approval." : "Track question bank preparation progress across your branches, view assigned faculty members, and review question banks that require your approval."}
         actions={!examCell ? undefined :
           <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline" size="sm"><Link href="/exam-cell/mid-configuration"><Settings2 className="mr-1.5 h-4 w-4" />Question rules</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link href="/exam-cell/mid-configuration"><Settings2 className="mr-1.5 h-4 w-4" />{papers ? "Paper pattern" : "Question rules"}</Link></Button>
             <Button asChild size="sm"><Link href="/exam-cell/mid-timings"><CalendarPlus className="mr-1.5 h-4 w-4" />Set / edit deadlines</Link></Button>
           </div>
         }
@@ -78,7 +78,7 @@ export function QuestionBankOverview({ base, examCell }: { base: string; examCel
           <CardContent className="flex flex-col items-center gap-3 p-10 text-center">
             <span className="grid h-12 w-12 place-items-center rounded-full bg-primary/10 text-primary"><BookOpenCheck className="h-6 w-6" /></span>
             <p className="font-semibold">No {papers ? "question paper" : "question bank"} deadlines yet</p>
-            <p className="max-w-md text-sm text-muted-foreground">{examCell ? <>Set the question rules for each course in Mid Configuration, then publish a deadline in Mid Timings and Dates. Faculty teaching that semester are notified.</> : `The Exam Cell hasn't published a ${papers ? "question paper" : "question bank"} deadline yet.`}</p>
+            <p className="max-w-md text-sm text-muted-foreground">{examCell ? <>Set the {papers ? "paper pattern" : "question rules"} for each course in Mid Configuration, then publish a deadline in Mid Dates & Timings. Faculty teaching that semester are notified.</> : `The Exam Cell hasn't published a ${papers ? "question paper" : "question bank"} deadline yet.`}</p>
             {examCell && <Button asChild size="sm"><Link href="/exam-cell/mid-timings">Publish a deadline</Link></Button>}
           </CardContent>
         </Card>
