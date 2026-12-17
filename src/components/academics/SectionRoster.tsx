@@ -1,7 +1,7 @@
 "use client";
 
 import { studentStatusLabel } from "@/lib/students/statusLabel";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Download, Search, Users } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { SectionTimetable } from "@/components/academics/SectionTimetable";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
+import { Pagination } from "@/components/shared/Pagination";
+import { usePagination } from "@/hooks/usePagination";
 import { toast } from "@/hooks/useToast";
 import { toCSV, downloadCSV } from "@/lib/utils/csv";
 import type { Section, StudentRecord } from "@/types";
@@ -39,28 +41,18 @@ export function SectionRoster({ sectionId: id, onBack, backLabel = "Back to Sect
   useEffect(() => {
     void (async () => {
       try {
-        const secData = await fetch("/api/college/sections")
-          .then((r) => r.json() as Promise<{ sections?: Section[] }>);
-        const sec = (secData.sections ?? []).find((s) => s.id === id) ?? null;
+        // One request: the section and ONLY its own students (department or, for a shared first year,
+        // secondaryDepartment + name + year + course - the canonical section roster), never the whole
+        // college's Sections list or every same-named section of that year.
+        const res = await fetch(`/api/college/students?sectionId=${encodeURIComponent(id)}`);
+        const data = (await res.json()) as { section?: Section; students?: StudentRecord[]; error?: string };
+        const sec = res.ok ? data.section ?? null : null;
         setSection(sec);
         if (!sec) {
           toast({ variant: "destructive", title: "Section not found" });
           return;
         }
-        // The students API scopes by section NAME + year, not id - section
-        // names repeat across departments - so the result is narrowed here.
-        // A shared-first-year student stays filed under their common
-        // department until promotion, with secondaryDepartment naming the
-        // real branch, so the section they actually sit in can match either
-        // field. Same rule the HOD's own section page applies.
-        const stuData = await fetch(
-          `/api/college/students?section=${encodeURIComponent(sec.name)}&year=${sec.year}`
-        ).then((r) => r.json() as Promise<{ students?: StudentRecord[] }>);
-        setStudents(
-          (stuData.students ?? []).filter(
-            (s) => s.department === sec.department || s.secondaryDepartment === sec.department
-          )
-        );
+        setStudents(data.students ?? []);
       } catch {
         toast({ variant: "destructive", title: "Unable to load section" });
       } finally {
@@ -68,6 +60,19 @@ export function SectionRoster({ sectionId: id, onBack, backLabel = "Back to Sect
       }
     })();
   }, [id]);
+
+  // Search and paging work on the section's already-loaded students (20 rows a page, like the HOD's
+  // section page); Export CSV still takes the whole section.
+  const q = query.trim().toLowerCase();
+  const filtered = useMemo(
+    () => (q
+      ? students.filter((s) => [s.rollNumber, s.name, s.email].some((v) => (v ?? "").toLowerCase().includes(q)))
+      : students),
+    [students, q]
+  );
+  const pager = usePagination(filtered, 20);
+  const { setPage } = pager;
+  useEffect(() => { setPage(1); }, [q, setPage]);
 
   const backButton = (
     <Button variant="outline" onClick={onBack}>
@@ -92,11 +97,6 @@ export function SectionRoster({ sectionId: id, onBack, backLabel = "Back to Sect
     );
   }
 
-  const q = query.trim().toLowerCase();
-  const filtered = q
-    ? students.filter((s) =>
-        [s.rollNumber, s.name, s.email].some((v) => (v ?? "").toLowerCase().includes(q)))
-    : students;
 
   function handleExportCsv() {
     if (!section) return;
@@ -188,7 +188,7 @@ export function SectionRoster({ sectionId: id, onBack, backLabel = "Back to Sect
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filtered.map((s) => (
+                  {pager.pageItems.map((s) => (
                     <tr
                       key={s.id}
                       onClick={() => router.push(`/principal/students/${s.id}`)}
@@ -211,6 +211,15 @@ export function SectionRoster({ sectionId: id, onBack, backLabel = "Back to Sect
           )}
         </CardContent>
       </Card>
+      {filtered.length > 0 && (
+        <Pagination
+          page={pager.page}
+          pageSize={pager.pageSize}
+          total={pager.total}
+          onPageChange={pager.setPage}
+          onPageSizeChange={pager.setPageSize}
+        />
+      )}
       </>
       )}
     </div>

@@ -70,8 +70,8 @@ export function TeachingNowFilter({ scopeLabel = "in the college" }: { scopeLabe
             <h3 className="text-sm font-semibold">Teaching at this time</h3>
             <p className="text-xs text-muted-foreground">
               {asOf
-                ? `Classes in session now ${scopeLabel} - ${formatDate(asOf.date)}, ${formatTime12h(asOf.from)} IST`
-                : `Classes in session right now ${scopeLabel}.`}
+                ? `Live classes happening right now${scopeLabel && scopeLabel !== "in the college" ? ` ${scopeLabel}` : ""} - ${formatDate(asOf.date)}, ${formatTime12h(asOf.from)} IST`
+                : `Live classes happening right now${scopeLabel && scopeLabel !== "in the college" ? ` ${scopeLabel}` : ""}.`}
             </p>
           </div>
           <button

@@ -2,7 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { ApprovalError, applyConfigEdit } from "@/lib/approvals";
 import type { ConfigEditor } from "@/lib/approvals";
 import { loadPermissionConfig, savePermissionConfig } from "./configStore";
-import { editableDepartmentsOf } from "./directory";
+import { ownDepartmentsOf } from "./directory";
 import { clampLimits } from "./rules";
 import { allowedStages, type ActingUser, type PermissionConfig } from "./types";
 
@@ -13,14 +13,14 @@ const isCollegeHead = (user: ActingUser) => user.roles.includes("PRINCIPAL") || 
 /** Who the acting login is, for editing configuration: the Principal, or an HOD for their own departments. */
 async function configEditor(db: Firestore, user: ActingUser): Promise<ConfigEditor> {
   if (isCollegeHead(user)) return { role: "PRINCIPAL" };
-  if (user.roles.includes("HOD")) return { role: "HOD", departments: await editableDepartmentsOf(db, user) };
+  if (user.roles.includes("HOD")) return { role: "HOD", departments: await ownDepartmentsOf(db, user) };
   throw new ApprovalError("FORBIDDEN", "Only the Principal, Vice Principal or an HOD can change this", 403);
 }
 
 /** What the acting login may edit, for the screen: everything (Principal), their own departments (HOD), or nothing. */
 export async function describeEditor(db: Firestore, user: ActingUser): Promise<{ college: boolean; departments: string[] | "ALL" }> {
   if (isCollegeHead(user)) return { college: true, departments: "ALL" };
-  if (user.roles.includes("HOD")) return { college: false, departments: await editableDepartmentsOf(db, user) };
+  if (user.roles.includes("HOD")) return { college: false, departments: await ownDepartmentsOf(db, user) };
   return { college: false, departments: [] };
 }
 

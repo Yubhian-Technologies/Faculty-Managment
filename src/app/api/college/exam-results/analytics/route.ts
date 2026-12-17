@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { hodYearViewer } from "@/lib/departments/hodYear";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -27,10 +28,13 @@ export async function GET(request: Request) {
     const q = new URL(request.url).searchParams;
 
     let allowed: Set<string> | null = null;
+    let sees: Awaited<ReturnType<typeof hodYearViewer>> | null = null;
     if (session.role === "HOD") {
-      allowed = new Set(editableDepartmentNames(await getHodDepartmentScope(db, session.collegeId, session.uid)));
+      const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
+      allowed = new Set(editableDepartmentNames(scope));
+      sees = await hodYearViewer(db, session.collegeId, scope);
     }
-    const inScope = (b: ExamResultBatch) => b.status === "PUBLISHED" && (!allowed || allowed.has(b.department));
+    const inScope = (b: ExamResultBatch) => b.status === "PUBLISHED" && (!sees || sees({ department: b.department, year: b.year, courseId: b.courseIds?.[0] }));
 
     const courseKey = q.get("courseKey");
     const batch = q.get("batch");

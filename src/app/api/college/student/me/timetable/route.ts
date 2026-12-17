@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { withoutCrtReplaced } from "@/lib/timetable/overlay";
 import { withCurriculumSerial } from "@/lib/subjects/curriculumOrder";
 import { NextResponse } from "next/server";
 import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/students/passwordGate";
@@ -94,7 +95,7 @@ export async function GET(request: Request) {
     const colorByAssignment = new Map(sectionAssignments.map((a) => [a.id, a.cellColor]));
     // An elective period shows only the student's own batch (its slot is per batch, per section).
     const seesSlot = await studentSlotFilter(db, session.collegeId, student.id, currentSemester, core.academicYear);
-    const rawSlots = sectionSlots
+    const rawSlots = withoutCrtReplaced(sectionSlots)
       .filter((s) => matchesCurrentSemester(s.semester, currentSemester))
       .filter((s) => seesSlot(s as typeof s & { electiveGroupId?: string; electiveBatch?: string }))
       .map((s) => {

@@ -383,7 +383,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
       <CardContent className="space-y-4 p-6">
         <div>
           <h2 className="text-base font-semibold">Individual timetable</h2>
-          <p className="text-sm text-muted-foreground">Faculty {scopeLabel}. Click View to inspect a faculty member&apos;s timetable on screen, click a name to download it as a PDF, or open Past Semesters for earlier timetables.</p>
+          <p className="text-sm text-muted-foreground">All faculty {scopeLabel}. Click View to inspect a faculty member&apos;s timetable on screen, click a name to download it as a PDF, or open Past Semesters for earlier timetables.</p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <div className="relative w-full max-w-sm">

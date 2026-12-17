@@ -1,7 +1,8 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { classScopeOf } from "@/lib/college/holidayScope";
 import { loadEffectiveTiming } from "@/lib/college/semester";
-import { canHodEditDepartment, editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
+import { editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear, ownerDepartmentFor } from "@/lib/departments/hodYear";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { getClassDays } from "@/lib/studentAttendance/classDay";
@@ -51,7 +52,8 @@ export function createDirectory(db: Firestore): ApproverDirectory {
       return { department: data?.department || student.department, ...(inchargeUid ? { inchargeUid } : {}), ...(courseId ? { courseId } : {}) };
     },
 
-    async hodUidsOf(collegeId, department) {
+    async hodUidsOf(collegeId, branch, year, courseId) {
+      const department = year == null ? branch : await ownerDepartmentFor(db, collegeId, branch, year, courseId);
       const uids = new Set<string>();
       const dept = await college(collegeId).collection("departments").where("name", "==", department).limit(1).get();
       const hodUid = (dept.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
@@ -64,9 +66,9 @@ export function createDirectory(db: Firestore): ApproverDirectory {
       return Array.from(uids);
     },
 
-    async heads(collegeId, uid, department) {
+    async heads(collegeId, uid, department, year) {
       // activeOnly:false - an authorisation question about a SPECIFIC department, not "where am I working now".
-      return canHodEditDepartment(await getHodDepartmentScope(db, collegeId, uid, { activeOnly: false }), department);
+      return hodOwnsYear(db, collegeId, await getHodDepartmentScope(db, collegeId, uid, { activeOnly: false }), { department, year });
     },
 
     async editableDepartments(collegeId, uid) {

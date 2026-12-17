@@ -5,6 +5,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { clientIp, rateLimit } from "@/lib/security/rateLimit";
 import { publicApplicationSchema } from "@/lib/validations";
+import { ownStorageObjectPath } from "@/lib/storage/ownStorageUrl";
 
 // Public careers page: lists a college's open positions and takes self-applications.
 // Runs server-side (Admin SDK) so Firestore rules can stay closed to browsers - the page used to
@@ -48,8 +49,9 @@ export async function POST(request: Request, { params }: Params) {
     const vacancyRequestId = String(body.vacancyRequestId ?? "");
     const resumeUrl = String(body.resumeUrl ?? "");
     if (!vacancyRequestId) return NextResponse.json({ error: "Select a position" }, { status: 400 });
-    // The resume is uploaded straight to Storage by the page; only accept a link into this college's resumes folder.
-    if (!resumeUrl.startsWith("https://") || !decodeURIComponent(resumeUrl).includes(`colleges/${collegeId}/resumes/`)) {
+    // The resume is uploaded straight to Storage by the page; only accept a link into this college's resumes folder
+    // of OUR bucket - staff open it from inside the app.
+    if (!ownStorageObjectPath(resumeUrl)?.startsWith(`colleges/${collegeId}/resumes/`)) {
       return NextResponse.json({ error: "Resume is required" }, { status: 400 });
     }
 

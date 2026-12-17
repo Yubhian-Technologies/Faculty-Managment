@@ -25,6 +25,7 @@ import { fetchPanelStudentsPage } from "@/lib/students/panelPagedList";
 import { handleHodStudentsRequest, isHodOnDemandRequest } from "@/lib/students/hodPagedList";
 import { isLikelySameUnassignedStudent } from "@/lib/students/duplicateDetection";
 import { sortStudentsForList } from "@/lib/students/listOrder";
+import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { findRollNumberConflict, rollNumberTakenMessage } from "@/lib/students/rollNumberUniqueness";
 import { rollNumberUpperOf } from "@/lib/students/loginDefaults";
 import { projectStudentsForRole } from "@/lib/students/listProjection";
@@ -114,6 +115,27 @@ export async function GET(request: Request) {
     if (pageIds !== null && UNSCOPED_ROLES.includes(session.role)) {
       const rows = projectStudentsForRole(session.role, await fetchStudentsByIds(studentsColl, parseIdList(pageIds)));
       return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows });
+    }
+
+    // ── One section's roster by its id (Principal / VP / College Admin / College Office Sections pages,
+    // components/academics/SectionRoster.tsx) ──
+    // Reads the section document and ONLY that section's students - the canonical section match
+    // (fetchSectionStudents: department or secondaryDepartment + name + year + courseId, alumni left out) -
+    // instead of every same-named section of that year across the college. Returns the section too, so
+    // the page needs no whole-college Sections list (with its student counts) to find it. Opt-in via
+    // `sectionId`; every other caller is unchanged.
+    const sectionIdParam = (searchParams.get("sectionId") ?? "").trim();
+    if (sectionIdParam && UNSCOPED_ROLES.includes(session.role)) {
+      const sectionSnap = await collegeRef.collection("sections").doc(sectionIdParam).get();
+      if (!sectionSnap.exists) {
+        return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 404 });
+      }
+      const section = { id: sectionSnap.id, ...(sectionSnap.data() as Omit<Section, "id">) } as Section;
+      const students = await fetchSectionStudents(collegeRef, {
+        department: section.department, sectionName: section.name, year: section.year, courseId: section.courseId || undefined,
+      });
+      sortStudentsForList(students);
+      return NextResponse.json({ section, students: projectStudentsForRole(session.role, students) });
     }
 
     // ── Server-side paginated listing (College Office / Principal-tier

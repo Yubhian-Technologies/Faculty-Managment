@@ -320,6 +320,41 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
       }
     }
   });
+
+  it("Principal / VP: Monthly Report and Meetings sit in Academics before Mid Timetable, and stay hidden for a college that hid Students", async () => {
+    const { groupNavItems } = await import("./navGroups");
+    const { hiddenItemsFromMovedModules } = await import("./navConfig");
+    for (const role of ["PRINCIPAL", "VICE_PRINCIPAL"] as const) {
+      const groups = groupNavItems(getNavItemsForRole(role));
+      const students = groups.find((g) => g.title === "Students")!.items.map((i) => i.href);
+      const academics = groups.find((g) => g.title === "Academics")!.items.map((i) => i.href);
+      expect(students).not.toContain("/principal/monthly-report");
+      expect(students).not.toContain("/principal/meetings");
+      const mid = academics.indexOf("/principal/mid-timetable");
+      expect(academics.slice(mid - 2, mid)).toEqual(["/principal/monthly-report", "/principal/meetings"]);
+      expect(hiddenItemsFromMovedModules(role, ["Students"])).toEqual(
+        expect.arrayContaining(["/principal/monthly-report", "/principal/meetings"]),
+      );
+    }
+    // The Principal's calendar is the item right before them.
+    const principal = groupNavItems(getNavItemsForRole("PRINCIPAL")).find((g) => g.title === "Academics")!.items.map((i) => i.href);
+    expect(principal[principal.indexOf("/principal/monthly-report") - 1]).toBe("/principal/semester-changeover");
+  });
+
+  it("HOD: Monthly Report and Meetings sit in Academics right after Academic Calendar", async () => {
+    const { groupNavItems } = await import("./navGroups");
+    const { hiddenItemsFromMovedModules } = await import("./navConfig");
+    const groups = groupNavItems(getNavItemsForRole("HOD"));
+    const students = groups.find((g) => g.title === "Students")!.items.map((i) => i.href);
+    const academics = groups.find((g) => g.title === "Academics")!.items.map((i) => i.href);
+    expect(students).not.toContain("/hod/monthly-report");
+    expect(students).not.toContain("/hod/meetings");
+    const cal = academics.indexOf("/hod/academic-calendar");
+    expect(academics.slice(cal + 1, cal + 3)).toEqual(["/hod/monthly-report", "/hod/meetings"]);
+    expect(hiddenItemsFromMovedModules("HOD", ["Students"])).toEqual(
+      expect.arrayContaining(["/hod/monthly-report", "/hod/meetings"]),
+    );
+  });
 });
 
 describe("groupNavItems", () => {

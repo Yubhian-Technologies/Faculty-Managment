@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { hodYearViewer } from "@/lib/departments/hodYear";
 import { hodClassSectionIds, hodOwnsClass } from "@/lib/studentAttendance/hodClasses";
 import { scopedSections } from "@/lib/dashboard/hodDashboardServer";
 import { NextResponse } from "next/server";
@@ -31,7 +32,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 async function facultyIdsTeachingCourse(
   collegeRef: FirebaseFirestore.DocumentReference,
   department: string,
-  courseId: string
+  courseId: string,
+  keep: (ta: TeachingAssignment) => boolean = () => true
 ): Promise<string[]> {
   let courseIdsToQuery = [courseId];
   const courseSnap = await collegeRef.collection("courses").doc(courseId).get();
@@ -47,7 +49,7 @@ async function facultyIdsTeachingCourse(
     .where("courseId", "in", courseIdsToQuery)
     .get();
   return Array.from(
-    new Set(assignmentsSnap.docs.map((d) => (d.data() as TeachingAssignment).facultyId).filter(Boolean))
+    new Set(assignmentsSnap.docs.map((d) => d.data() as TeachingAssignment).filter(keep).map((ta) => ta.facultyId).filter(Boolean))
   );
 }
 
@@ -308,6 +310,7 @@ export async function GET(request: Request) {
 
       const hodScope = session.role === "HOD" ? await getHodDepartmentScope(db, session.collegeId, session.uid) : null;
       const hodDepartments = hodScope ? new Set(facultyManageableDepartmentNames(hodScope)) : null;
+      const hodSees = hodScope ? await hodYearViewer(db, session.collegeId, hodScope) : undefined;
       // Department / Course / Year / Section narrow the report to those CLASSES: the faculty teaching them, and only
       // their periods there. Nothing chosen ("All" everywhere) reports every period, as before.
       const filter = {
@@ -341,7 +344,7 @@ export async function GET(request: Request) {
           const taSnap = await whereIn(collegeRef.collection("teachingAssignments"), "department", names).get();
           for (const d of taSnap.docs) {
             const ta = d.data() as TeachingAssignment;
-            if (ta.isPast || !ta.facultyId) continue;
+            if (ta.isPast || !ta.facultyId || (hodSees && !hodSees(ta))) continue;
             if (classes && !classes.facultyIds.has(ta.facultyId)) continue;
             outsideOnly.set(ta.facultyId, (outsideOnly.get(ta.facultyId) ?? new Set()).add(d.id));
           }
@@ -446,14 +449,16 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "department and courseId are required" }, { status: 400 });
     }
 
+    let hodSees: ((ta: TeachingAssignment) => boolean) | undefined;
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
       if (!canHodEditDepartment(scope, department)) {
         return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 403 });
       }
+      hodSees = await hodYearViewer(db, session.collegeId, scope);
     }
 
-    const facultyIds = await facultyIdsTeachingCourse(collegeRef, department, courseId);
+    const facultyIds = await facultyIdsTeachingCourse(collegeRef, department, courseId, hodSees);
 
     if (facultyIds.length === 0) {
       return NextResponse.json({ faculty: [] });

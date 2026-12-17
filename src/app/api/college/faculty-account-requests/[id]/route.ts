@@ -65,20 +65,25 @@ export async function PATCH(
 
     if (action === "REVEAL_CREDENTIALS") {
       // Office-side roles only — Webmaster already saw the password once
-      // client-side when they created it. Reads and immediately scrubs the
+      // client-side when they created it. Reads and immediately deletes the
       // password in one transaction so a refresh or a second viewer never
       // sees it again.
       const session = await requireCollegeMember("COLLEGE_OFFICE", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
       const reqRef = db.collection("colleges").doc(session.collegeId).collection("facultyAccountRequests").doc(id);
+      const credentialRef = db.collection("colleges").doc(session.collegeId).collection("facultyAccountCredentials").doc(id);
       const revealed = await db.runTransaction(async (tx) => {
         const snap = await tx.get(reqRef);
+        const credentialSnap = await tx.get(credentialRef);
         if (!snap.exists) return { error: "Record not found. It may have been deleted." as const, code: 404 };
         const data = snap.data() as { assignedEmail?: string; credentialResult?: { password?: string; revealed?: boolean } };
-        if (!data.credentialResult || data.credentialResult.revealed || !data.credentialResult.password) {
+        // credentialResult.password: only on requests saved before the password moved out of the request.
+        const password = (credentialSnap.data() as { password?: string } | undefined)?.password ?? data.credentialResult?.password;
+        if (!data.credentialResult || data.credentialResult.revealed || !password) {
           return { error: "These credentials have already been revealed" as const, code: 410 };
         }
         tx.update(reqRef, { credentialResult: { revealed: true } });
-        return { email: data.assignedEmail ?? "", password: data.credentialResult.password };
+        tx.delete(credentialRef);
+        return { email: data.assignedEmail ?? "", password };
       });
       if ("error" in revealed) return NextResponse.json({ error: revealed.error }, { status: revealed.code });
       return NextResponse.json(revealed);
@@ -199,14 +204,21 @@ export async function PATCH(
       }
     }
 
-    await reqRef.update({
+    const batch = db.batch();
+    // The password is kept apart from the request: staff can read requests straight from the browser, while
+    // facultyAccountCredentials has no rule in firestore.rules, so only the server can read it.
+    if (generatedPassword) {
+      batch.set(collegeRef.collection("facultyAccountCredentials").doc(id), { password: generatedPassword, createdAt: now });
+    }
+    batch.update(reqRef, {
       status: transition.to,
       history: [...(reqData.history ?? []), ...newHistoryEntries],
       ...(facultyId ? { facultyId } : {}),
       ...(assignedEmail ? { assignedEmail } : {}),
-      ...(generatedPassword ? { credentialResult: { password: generatedPassword, revealed: false } } : {}),
+      ...(generatedPassword ? { credentialResult: { revealed: false } } : {}),
       updatedAt: now,
     });
+    await batch.commit();
 
     // Notify Office as soon as the login actually exists (CREATE_CREDENTIALS or
     // LINK_EXISTING_ACCOUNT) - the request is already COMPLETED by this point,
