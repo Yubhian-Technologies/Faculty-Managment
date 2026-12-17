@@ -69,7 +69,8 @@ export async function GET(request: Request) {
     const subjectCourseIds = ownCatalogId
       ? (await collegeRef.collection("courses").where("catalogId", "==", ownCatalogId).get()).docs.map((d) => d.id)
       : [section.courseId];
-    const currentSemester = semesterResult.semester;
+    // Filter by `matchSemester`: once every semester of the course-year has ended it matches only untagged slots, not all of them.
+    const currentSemester = semesterResult.matchSemester ?? semesterResult.semester;
     const currentAcademicYear = await resolveCollegeAcademicYear(db, session.collegeId);
     const requestedAcademicYear = academicYearParam || currentAcademicYear;
     // Explicitly browsing an OLDER session (Timetable History) needs strict
