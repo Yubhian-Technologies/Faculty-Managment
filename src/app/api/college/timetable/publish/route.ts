@@ -5,7 +5,8 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { draftDocId, prepareSemester, resolveRequestedSemester, writableSemester } from "@/lib/college/semester";
 import type { CourseYearTiming } from "@/types";
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
     // and this is the server-side backstop for that, not just a UI hint.
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, section.department)) {
+      if (!(await hodOwnsYear(db, session.collegeId, scope, section))) {
         return NextResponse.json(
           { error: "This section isn't in your department - notify its own HOD instead of publishing it directly." },
           { status: 403 },

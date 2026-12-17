@@ -29,6 +29,16 @@ describe("memberSectionsLabel / electiveFacultyView", () => {
   });
 });
 
+describe("electiveFacultyView on the upcoming sheet", () => {
+  it("carries the semester's Class-Work Start so the elective lands on that semester's sheet", () => {
+    const upcoming = { ...slot, upcomingFrom: "2027-01-12" } as ElectiveSlotDoc;
+    expect(electiveFacultyView(narrowToFaculty([upcoming], "f1")).slots[0]).toMatchObject({ upcomingFrom: "2027-01-12", semester: 5 });
+  });
+  it("adds nothing to a running semester's slot", () => {
+    expect(electiveFacultyView(narrowToFaculty([slot], "f1")).slots[0]).not.toHaveProperty("upcomingFrom");
+  });
+});
+
 describe("narrowToFaculty", () => {
   it("keeps only the faculty's own batches", () => {
     const out = narrowToFaculty([slot], "f3");

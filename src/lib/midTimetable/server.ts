@@ -1,4 +1,5 @@
-import { canHodEditDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodYearViewer } from "@/lib/departments/hodYear";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { findOwnStudent } from "@/lib/students/ownContext";
@@ -97,8 +98,9 @@ export async function visibleTimetables(db: Db, session: Session): Promise<MidTi
     }
   }
   const scope = session.role === "HOD" ? await getHodDepartmentScope(db, session.collegeId, session.uid) : null;
+  const sees = scope ? await hodYearViewer(db, session.collegeId, scope) : null;
   return published.filter((t) =>
-    (scope && canHodEditDepartment(scope, t.branch))
+    (sees && sees({ department: t.branch, year: t.year, courseId: t.courseIds[0] }))
     || t.courseIds.some((c) => keys.has(`${c}|${t.year}|${t.branch}`)));
 }
 

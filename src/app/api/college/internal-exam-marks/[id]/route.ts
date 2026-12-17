@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { hodSeesYear } from "@/lib/departments/hodYear";
 import { isCollegeAdminSession, onBehalfState } from "@/lib/exams/onBehalf";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { notify } from "@/lib/notify";
@@ -12,7 +13,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { countEntered, resolveExamConfigForBatch } from "@/lib/exams/internalExamMarks";
 import { resolveUserName } from "@/lib/budget/departmentScope";
-import { getHodDepartmentScope, editableDepartmentNames } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import type { InternalExamMarkEntry, InternalExamMarksBatch } from "@/types";
 
 const PRINCIPAL_TIER_ROLES = ["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"];
@@ -34,7 +35,7 @@ export async function GET(
     const batch = { id: snap.id, ...snap.data() } as InternalExamMarksBatch & { id: string };
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (batch.status !== "SUBMITTED" || !editableDepartmentNames(scope).includes(batch.department)) {
+      if (batch.status !== "SUBMITTED" || !(await hodSeesYear(db, session.collegeId, scope, batch))) {
         return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
       }
     }

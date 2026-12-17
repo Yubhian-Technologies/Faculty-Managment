@@ -58,6 +58,8 @@ export interface PermissionStudentRef {
   department: string;
   year: number;
   section: string;
+  /** Decides which HOD owns this year (a course may not share its first year). Absent on older requests. */
+  courseId?: string;
 }
 
 export interface PermissionProof { url: string; name: string }

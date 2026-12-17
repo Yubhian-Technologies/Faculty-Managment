@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { Firestore } from "firebase-admin/firestore";
-import { canHodEditDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 
 export const COUNSELLING_EDITOR_ROLES = ["HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "PANEL_MEMBER", "COLLEGE_STAFF"] as const;
@@ -12,7 +13,7 @@ export async function denyUnlessTimetableEditor(
 ): Promise<NextResponse | null> {
   if (session.role === "HOD") {
     const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-    return canHodEditDepartment(scope, section.department) ? null : NextResponse.json({ error: "This section is not in your department." }, { status: 403 });
+    return (await hodOwnsYear(db, session.collegeId, scope, section)) ? null : NextResponse.json({ error: "This section is not in your department." }, { status: 403 });
   }
   if (session.role === "PANEL_MEMBER" || session.role === "COLLEGE_STAFF") {
     const ok = await isTimetableIncharge(db, session.collegeId, session.uid, section.courseId, section.year);

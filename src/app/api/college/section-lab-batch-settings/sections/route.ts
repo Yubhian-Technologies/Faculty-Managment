@@ -1,10 +1,11 @@
 export const dynamic = "force-dynamic";
 
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import type { Section, TimetableIncharge } from "@/types";
 
 // The sections whose Lab Batches the caller may manage - the same people authorizedSection (allowTimetableIncharge)
@@ -20,7 +21,7 @@ export async function GET() {
 
     if (session.role === "HOD") {
       const [scope, all] = await Promise.all([getHodDepartmentScope(db, session.collegeId, session.uid), college.collection("sections").get()]);
-      for (const d of all.docs) if (canHodEditDepartment(scope, (d.data() as Section).department)) add(d.id, d.data());
+      for (const d of all.docs) if (await hodOwnsYear(db, session.collegeId, scope, d.data() as Section)) add(d.id, d.data());
     } else {
       const candidateIds = await getFacultyIdCandidates(db, session.collegeId, session.uid);
       const [inchargeSnap, delegations] = await Promise.all([

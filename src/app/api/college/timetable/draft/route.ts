@@ -12,7 +12,8 @@ import {
 import {
   buildSeededDraft, draftFacultyIds, draftRef, inchargeOwnDepartmentNames, isCrossDepartmentLender, loadDraft,
 } from "@/lib/timetable/draftAccess";
-import { getHodDepartmentScope, canHodEditDepartment, ownDepartmentNames } from "@/lib/departments/scope";
+import { getHodDepartmentScope, ownDepartmentNames } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
 import { resolveRequestedSemester, draftDocId } from "@/lib/college/semester";
@@ -81,7 +82,7 @@ export async function GET(request: Request) {
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
       if (
-        !canHodEditDepartment(scope, section.department) &&
+        !(await hodOwnsYear(db, session.collegeId, scope, section)) &&
         !(await isCrossDepartmentLender(db, session.collegeId, ownDepartmentNames(scope), sectionId))
       ) {
         return NextResponse.json({ error: "This section is not in your department." }, { status: 403 });
@@ -164,7 +165,7 @@ export async function POST(request: Request) {
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
       if (
-        !canHodEditDepartment(scope, ctx.section.department) &&
+        !(await hodOwnsYear(db, session.collegeId, scope, ctx.section)) &&
         !(await isCrossDepartmentLender(db, session.collegeId, ownDepartmentNames(scope), sectionId))
       ) {
         return NextResponse.json({ error: "This section is not in your department." }, { status: 403 });
@@ -296,7 +297,7 @@ export async function PATCH(request: Request) {
     let callerIsLender = false;
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, ctx.section.department)) {
+      if (!(await hodOwnsYear(db, session.collegeId, scope, ctx.section))) {
         callerIsLender = await isCrossDepartmentLender(db, session.collegeId, ownDepartmentNames(scope), sectionId, assignmentId);
         if (!callerIsLender) {
           return NextResponse.json({ error: "This section is not in your department." }, { status: 403 });
@@ -602,7 +603,7 @@ export async function DELETE(request: Request) {
       if (snap.exists) {
         const department = (snap.data() as { department?: string }).department;
         const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-        if (!department || !canHodEditDepartment(scope, department)) {
+        if (!department || !(await hodOwnsYear(db, session.collegeId, scope, { department, year: section.year, courseId: section.courseId }))) {
           return NextResponse.json({ error: "This section is not in your department." }, { status: 403 });
         }
       }

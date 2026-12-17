@@ -1,5 +1,8 @@
 export const dynamic = "force-dynamic";
 
+import { withoutCrtReplaced } from "@/lib/timetable/overlay";
+import { loadCrtReplacers } from "@/lib/timetable/crtReplace";
+import { istDateKey } from "@/lib/attendance/istTime";
 import { NextResponse } from "next/server";
 import { FieldPath } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -92,7 +95,7 @@ export async function GET(request: Request) {
           collegeRef.collection("facultyAssignmentRequests").where("allocatedFacultyId", "==", facultyId).get(),
         ]).then(([a, b]) => ({ docs: Array.from(new Map([...a.docs, ...b.docs].map((d) => [d.id, d])).values()) })),
       ]);
-      const rawSlots = slotsSnap.docs.map((d) => d.data() as TimetableSlot);
+      const rawSlots = withoutCrtReplaced(slotsSnap.docs.map((d) => d.data() as TimetableSlot), istDateKey(), await loadCrtReplacers(db, session.collegeId));
 
       // Draft periods for this faculty, reshaped to look like published ones.
       // A draft that has already been published is skipped - its slots are in

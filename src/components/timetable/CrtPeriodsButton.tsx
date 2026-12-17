@@ -45,6 +45,7 @@ export function CrtPeriodsButton({ sectionId, days, periods, onChanged }: {
   const [chosen, setChosen] = useState<Person[]>([]);
   const [counts, setCounts] = useState(true);
   const [replacesLoad, setReplacesLoad] = useState(false);
+  const [replacesCell, setReplacesCell] = useState(false);
   const [inLoad, setInLoad] = useState(false);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -94,11 +95,11 @@ export function CrtPeriodsButton({ sectionId, days, periods, onChanged }: {
     try {
       await call(send("POST", {
         sectionId, day, periodNumbers: picked, markers: chosen.map((c) => ({ markerType: c.markerType, markerId: c.markerId })),
-        countsForSubject: hasSubject ? counts : false, replacesSubjectLoad: hasSubject ? replacesLoad : false, inTeachingLoad: inLoad && anyFaculty,
+        countsForSubject: hasSubject ? counts : false, replacesSubjectLoad: hasSubject ? replacesLoad : false, replacesInTimetable: hasSubject ? replacesCell : false, inTeachingLoad: inLoad && anyFaculty,
         fromDate: fromDate || undefined, toDate: toDate || undefined,
       }));
       toast({ variant: "success", title: picked.length > 1 || chosen.length > 1 ? "CRT periods assigned." : "CRT period assigned." });
-      setDay(""); setPicked([]); setChosen([]); setQuery(""); setCounts(true); setReplacesLoad(false); setInLoad(false); setFromDate(""); setToDate("");
+      setDay(""); setPicked([]); setChosen([]); setQuery(""); setCounts(true); setReplacesLoad(false); setReplacesCell(false); setInLoad(false); setFromDate(""); setToDate("");
       await load(); onChanged();
     } catch (err) { fail(err); } finally { setBusy(false); }
   }
@@ -134,6 +135,7 @@ export function CrtPeriodsButton({ sectionId, days, periods, onChanged }: {
                       <p className="text-muted-foreground">
                         {i.host ? `Over ${i.host.subjectName}${i.host.facultyName ? ` (${i.host.facultyName})` : ""}` : i.hostIssue === "SEVERAL" ? "Over several subjects (CRT is recorded on its own)" : "No subject in this period (CRT is a subject of its own)"}
                         {" · "}{i.host ? (i.countsForSubject ? "Counts for the subject" : "Recorded separately") : "Recorded on its own"}
+                        {i.replacesInTimetable && i.host ? " · Subject replaced in the timetable" : ""}
                         {i.replacesSubjectLoad && i.host ? " · Subject load reduced" : ""}
                         {i.inTeachingLoad ? " · In teaching assignments" : ""}
                         {i.fromDate || i.toDate ? ` · ${i.fromDate ? dmy(i.fromDate) : "Start"} to ${i.toDate ? dmy(i.toDate) : "end of semester"}` : ""}
@@ -239,7 +241,11 @@ export function CrtPeriodsButton({ sectionId, days, periods, onChanged }: {
             </label>
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" className="mt-0.5" checked={replacesLoad} onChange={(e) => setReplacesLoad(e.target.checked)} />
-              <span>CRT replaces the subject in this period, so the subject faculty&apos;s weekly load goes down by one for each period. </span>
+              <span>Reduce the subject faculty&apos;s weekly load by one for each period.</span>
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5" checked={replacesCell} onChange={(e) => setReplacesCell(e.target.checked)} />
+              <span>Replace the subject in the timetable. The period shows only CRT, and the subject faculty does not get it in Mark Attendance.</span>
             </label>
             </>)}
             <label className={`flex items-start gap-2 text-sm ${onlyStaff ? "opacity-60" : ""}`}>
