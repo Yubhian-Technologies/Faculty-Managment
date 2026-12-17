@@ -4,7 +4,8 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { isSubjectColor } from "@/lib/timetable/subjectColors";
 
@@ -27,7 +28,7 @@ export async function PATCH(request: Request) {
 
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, a.department ?? "")) {
+      if (!(await hodOwnsYear(db, session.collegeId, scope, a))) {
         return NextResponse.json({ error: "This subject isn't in your department" }, { status: 403 });
       }
     } else if (session.role === "PANEL_MEMBER" || session.role === "COLLEGE_STAFF") {

@@ -1,6 +1,6 @@
 import type { Transaction } from "firebase-admin/firestore";
 import type { ApprovalKind } from "@/lib/approvals";
-import { canHodEditDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
+import { canHodManageFacultyDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
 import { canDecideStage } from "./rules";
 import { EVENT_REQUEST_KIND, type EventRequestContext, type EventRequestPayload } from "./types";
 
@@ -18,7 +18,7 @@ export const eventRequestKind: ApprovalKind<EventRequestPayload, EventRequestCon
     if (stage === "HOD" && ctx.actorRoles.includes("HOD")) {
       // activeOnly:false - an authorisation question about a SPECIFIC department, not "which one am I working in now".
       const scope = await getHodDepartmentScope(ctx.db, ctx.collegeId, actor.uid, { activeOnly: false });
-      headsRequestDepartment = canHodEditDepartment(scope, req.scope);
+      headsRequestDepartment = canHodManageFacultyDepartment(scope, req.scope);
     }
     return canDecideStage({ stage, actorUid: actor.uid, requesterUid: req.requesterUid, actorRoles: ctx.actorRoles, headsRequestDepartment });
   },

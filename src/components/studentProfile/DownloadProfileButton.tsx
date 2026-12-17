@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FileDown, Loader2 } from "lucide-react";
+import { Eye, FileDown, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
 import type { StudentProfilePdfData } from "@/lib/pdf/studentProfileTemplate";
@@ -29,6 +29,38 @@ export function DownloadProfileButton({ studentId, size = "sm", variant = "outli
   return (
     <Button type="button" size={size} variant={variant} onClick={go} disabled={busy}>
       {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <FileDown className="mr-1.5 h-4 w-4" />}{busy ? "Preparing..." : label}
+    </Button>
+  );
+}
+
+/** Opens the same Student Profile PDF in a new tab to read, instead of downloading it. */
+export function ViewProfileButton({ studentId, size = "sm", variant = "outline", label = "View Profile" }: {
+  studentId: string; size?: "sm" | "default"; variant?: "outline" | "default" | "secondary"; label?: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    // Opened first, inside the click, so the browser does not block the tab; it is pointed at the PDF once built.
+    const win = window.open("", "_blank");
+    if (!win) { toast({ variant: "destructive", title: "Unable to open the profile. Allow pop-ups for this site and try again." }); return; }
+    win.document.title = "Student Profile";
+    win.document.body.innerHTML = "<p style='font-family:sans-serif;padding:24px'>Preparing the profile...</p>";
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/college/students/${encodeURIComponent(studentId)}/profile`);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error((d as { error?: string }).error || "Unable to open the profile.");
+      const { viewStudentProfile } = await import("@/lib/pdf/studentProfileTemplate");
+      await viewStudentProfile(d as StudentProfilePdfData, win);
+    } catch (e) {
+      win.close();
+      toast({ variant: "destructive", title: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button type="button" size={size} variant={variant} onClick={go} disabled={busy}>
+      {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Eye className="mr-1.5 h-4 w-4" />}{busy ? "Preparing..." : label}
     </Button>
   );
 }

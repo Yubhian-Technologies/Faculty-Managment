@@ -87,6 +87,8 @@ export interface SupportingStaffIdentityForm {
   highestQualification: string;
   status: string;
   joiningDate: string;
+  /** "REGULAR" | "VOUCHER" | "" (an older record with none yet - then it is not sent, so nothing is written). */
+  employeeCategory?: string;
 }
 
 /**
@@ -104,9 +106,10 @@ export function supportingStaffIdentityPatchBody(args: {
   photoUrl: string | undefined;
   departmentMode: "locked" | "library" | "select";
 }): Record<string, unknown> {
-  const { department, ...rest } = args.form;
+  const { department, employeeCategory, ...rest } = args.form;
   return {
     ...rest,
+    ...(employeeCategory ? { employeeCategory } : {}),
     ...(args.departmentMode === "locked" ? {} : { department }),
     legalName: args.legalName,
     email: args.email,

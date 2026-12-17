@@ -92,7 +92,8 @@ export function AutomaticMessagesPanel() {
                       </span>
                     </span>
                     <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      {r.counts ? <>College: {c.sent ?? 0} of {c.total_recipients ?? c.total ?? r.collegeRecipients ?? "-"} sent · {(c.delivered ?? 0) + (c.read ?? 0)} delivered · {c.read ?? 0} read · {c.failed ?? 0} failed</> : r.collegeRecipients != null ? `College: ${r.collegeRecipients} messages` : null}
+                      {/* Same groups as the chips below: Delivered (not read yet), Read, Failed, Not Delivered Yet. */}
+                      {r.counts ? <>College: {c.total_recipients ?? c.total ?? r.collegeRecipients ?? "-"} messages · {c.delivered ?? 0} delivered · {c.read ?? 0} read · {c.failed ?? 0} failed{(c.pending ?? 0) > 0 ? ` · ${c.pending} not delivered yet` : ""}</> : r.collegeRecipients != null ? `College: ${r.collegeRecipients} messages` : null}
                       <Tag tone={r.status === "FAILED" ? "crit" : r.batchStatus === "completed" ? "good" : "warn"}>{r.status === "FAILED" ? "Failed" : r.batchStatus === "completed" ? "Completed" : r.batchStatus === "awaiting delivery" ? "Awaiting Delivery" : "Sending"}</Tag>
                     </span>
                   </button>

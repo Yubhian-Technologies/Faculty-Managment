@@ -847,7 +847,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                   );
                 })()}
               </div>
-              <p className="text-xs text-muted-foreground">Choose a faculty member for each of your classes. Only faculty free at that time are listed - those who teach the section first (they teach their own subject), then your department. Others mark attendance only.</p>
+              <p className="text-xs text-muted-foreground">Choose a faculty member for each of your classes. Only faculty free at that time are listed - those who teach the section first, then your department. In a theory period, someone who teaches the section teaches their own subject; others mark attendance only. In a lab or counselling period, the substitute takes your batch or your students and marks attendance only.</p>
               {substituteDepartments.length > 1 && (
                 <div className="flex items-center gap-2">
                   <Label className="text-xs text-muted-foreground shrink-0">Show Faculty From</Label>
@@ -870,7 +870,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                       ? p.candidates.filter((c) => c.facultyDepartment === substituteDeptFilter || c.facultyId === substituteByPeriod[key])
                       : p.candidates;
                     const picked = p.candidates.find((c) => c.facultyId === substituteByPeriod[key]) as
-                      | { facultyName: string; facultyDepartment?: string; ownSubject?: string } | undefined;
+                      | { facultyName: string; facultyDepartment?: string; ownSubject?: string; coTeaching?: boolean } | undefined;
                     return (
                       <div key={key} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center">
                         {/* Period + time, then course - year - semester and subject - section. Each part is
@@ -901,7 +901,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                             onValueChange={(v) => { if (v) setSubstituteByPeriod((prev) => ({ ...prev, [key]: v })); }} />
                           {picked && (
                             <p className="px-1 text-xs text-muted-foreground">
-                              {picked.ownSubject ? `Teaches ${picked.ownSubject} in this period` : "Marks attendance only"}
+                              {picked.coTeaching ? "Already in this lab with you - takes the whole class" : p.isCounselling ? "Takes your counselling students - attendance only" : p.isLab ? "Takes this lab and its batch - attendance only" : picked.ownSubject ? `Teaches ${picked.ownSubject} in this period` : "Marks attendance only"}
                               {picked.facultyDepartment ? ` · ${picked.facultyDepartment}` : ""}
                             </p>
                           )}

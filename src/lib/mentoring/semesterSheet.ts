@@ -91,7 +91,7 @@ async function loadMidStarts(
       if (key && (!out[key] || s.fromDate < (out[key] as string))) out[key] = s.fromDate;
     }
   } catch (err) {
-    console.error("[mentoring/semesterSheet midSchedules]", err);
+    console.error("[counselling/semesterSheet midSchedules]", err);
   }
   return out;
 }
@@ -110,7 +110,7 @@ export async function buildSemesterSheet(
   const midsP = loadMidStarts(db, collegeId, student, semester);
   const departmentsP = studentDepartmentsForHistory(db, collegeId, student);
   const internalP = loadMenteeInternalMarks(db, collegeId, student)
-    .catch((err) => { console.error("[mentoring/semesterSheet internal]", err); return { subjects: [] as MenteeInternalSubject[], mids: [] as MenteeInternalMarks["mids"] }; });
+    .catch((err) => { console.error("[counselling/semesterSheet internal]", err); return { subjects: [] as MenteeInternalSubject[], mids: [] as MenteeInternalMarks["mids"] }; });
   const remarksP = semesterDocRef(db, collegeId, student.id, semester).get();
   const meetingsP = db.collection("colleges").doc(collegeId).collection("students").doc(student.id).collection("mentoringEntries")
     .where("section", "==", "meetings").where("semester", "==", semester).count().get()
@@ -147,7 +147,7 @@ export async function buildSemesterSheet(
   // The three windows are cumulative from the semester start: one scan of the department's sessions serves all.
   const attendanceAll: Promise<(StudentAttendanceHistory | null)[]> = computeStudentAttendanceWindows(
     db, collegeId, student.id, departments, [windows.mid1, windows.mid2, windows.end], { joinedOn }
-  ).catch((err) => { console.error("[mentoring/semesterSheet attendance]", err); return [null, null, null]; });
+  ).catch((err) => { console.error("[counselling/semesterSheet attendance]", err); return [null, null, null]; });
   const attendance = {
     mid1: attendanceAll.then((a) => a[0]),
     mid2: attendanceAll.then((a) => a[1]),
@@ -192,7 +192,7 @@ export async function buildSemesterSheet(
       const snaps = await db.getAll(...masterIds.map((id) => col.doc(id)));
       for (const sn of snaps) if (sn.exists && (sn.data() as { isNonTeachingLoad?: boolean }).isNonTeachingLoad === true) nonTeaching.add(sn.id);
     } catch (err) {
-      console.error("[mentoring/semesterSheet nonTeaching]", err);
+      console.error("[counselling/semesterSheet nonTeaching]", err);
     }
   }
   const midFor = (s: SnapshotSubject, midNumber: number): SheetMidMark | null => {

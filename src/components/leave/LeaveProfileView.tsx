@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { dmy, formatDate, toDate } from "@/lib/utils";
-import { Plus, ChevronRight, History, CalendarPlus } from "lucide-react";
+import { Plus, ChevronRight, History, CalendarPlus, Download } from "lucide-react";
 import { evaluateODProof } from "@/lib/leave/odProof";
 import { evaluateLeaveCertificate } from "@/lib/leave/leaveCertificate";
 import { PermissionRequestDialog } from "@/components/leave/PermissionRequestDialog";
@@ -508,8 +508,13 @@ export function LeaveHistoryRow({
   cancelling,
   onAdjustCoverage,
   isOwnHistory,
+  onDownloadApplication,
+  downloadingApplication,
 }: {
   request: LeaveRequest;
+  // The leave register only (HOD / Principal / VP / College Admin): downloads the filled Leave Application form.
+  onDownloadApplication?: (request: LeaveRequest) => void;
+  downloadingApplication?: boolean;
   categoryLabel?: string;
   // Omitted entirely when viewing someone else's history (e.g. an HOD
   // browsing a faculty member's) - the server only lets the original
@@ -689,6 +694,19 @@ export function LeaveHistoryRow({
         {!readOnly && !!onCancel && request.status === "PENDING_ACCEPTANCE" && request.adjustmentRequests?.some((a) => a.status === "DECLINED") && (
           <Button size="sm" variant="outline" className="h-7 px-2 text-xs" asChild>
             <Link href={`/leave/revise/${request.id}`}>Pick someone else</Link>
+          </Button>
+        )}
+        {!!onDownloadApplication && request.status === "APPROVED" && !request.pendingPeriodSubstitutions?.length && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 text-xs"
+            disabled={downloadingApplication}
+            loading={downloadingApplication}
+            onClick={() => onDownloadApplication(request)}
+          >
+            {!downloadingApplication && <Download className="h-3.5 w-3.5 mr-1" />}
+            Leave Application
           </Button>
         )}
         {canAdjustCoverage && (

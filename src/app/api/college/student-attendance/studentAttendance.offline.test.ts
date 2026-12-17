@@ -11,7 +11,7 @@ vi.mock("@/lib/auth/verifySession", () => ({
   requireCollegeMember: async () => ({ collegeId: "c1", uid: "u1", role: "PANEL_MEMBER" }),
 }));
 vi.mock("@/lib/firebase/admin", () => ({ getAdminDb: () => h.db }));
-vi.mock("@/lib/faculty/resolveFacultyMemberId", () => ({ resolveFacultyMemberId: async () => "f1" }));
+vi.mock("@/lib/faculty/resolveFacultyMemberId", () => ({ resolveFacultyMemberId: async () => "f1", resolveSlotOwnerId: async () => "f1" }));
 // The college has closed for the day: only the end-of-day window (offline) is still open.
 vi.mock("@/lib/timetable/currentPeriod", () => ({
   checkFacultyPeriodWindow: async (...args: unknown[]) => {

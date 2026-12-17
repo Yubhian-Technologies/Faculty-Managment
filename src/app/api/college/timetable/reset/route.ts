@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -38,13 +39,15 @@ export async function DELETE(request: Request) {
     const semesterResult = await resolveRequestedSemester(db, session.collegeId, section.courseId, section.year, requestedSemester);
     if (!semesterResult.ok) return NextResponse.json({ error: semesterResult.error }, { status: 400 });
     const semester = semesterResult.semester;
+    // What counts as "this semester" for the rows below: with every semester ended it is only untagged rows, never all of them.
+    const matchSemester = semesterResult.matchSemester;
 
     // The assignments this would remove (current ones of the chosen semester;
     // past records are kept).
     const assignmentsSnap = await collegeRef.collection("teachingAssignments").where("sectionId", "==", sectionId).get();
     const targetDocs = assignmentsSnap.docs.filter((d) => {
       const a = d.data() as { isPast?: boolean; timetableSemester?: number | null };
-      return !a.isPast && matchesCurrentSemester(a.timetableSemester, semester);
+      return !a.isPast && matchesCurrentSemester(a.timetableSemester, matchSemester);
     });
 
     if (session.role === "HOD") {
@@ -115,13 +118,14 @@ export async function DELETE(request: Request) {
     const leftover = await collegeRef.collection("timetableSlots").where("sectionId", "==", sectionId).get();
     const batch = new ChunkedBatch(db);
     for (const d of leftover.docs) {
-      if (matchesCurrentSemester((d.data() as { semester?: number | null }).semester, semester)) {
+      if (matchesCurrentSemester((d.data() as { semester?: number | null }).semester, matchSemester)) {
         batch.delete(d.ref);
         removedSlots++;
       }
     }
     batch.delete(draftRef(db, session.collegeId, sectionId, semester));
     await batch.commit();
+    expireFacultySlots(session.collegeId);
 
     await writeAuditLogSafe(db, session.collegeId, {
       action: "TIMETABLE_RESET",

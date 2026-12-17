@@ -29,5 +29,12 @@ export const ALL_CATEGORIES: PermissionCategory[] = PERMISSION_GROUPS.flatMap((g
 const byId = new Map(ALL_CATEGORIES.map((c) => [c.id, c]));
 export const findCategory = (id: string): PermissionCategory | undefined => byId.get(id);
 
+/** Internships are not held to the "longest request" limit: a student may be away for the whole internship, up to a
+ *  full year. The year is a safety ceiling only (approval writes one coverage document per class day in one transaction). */
+export const INTERNSHIP_MAX_DAYS = 366;
+export const isInternshipCategory = (id: string): boolean => id === "internship-training.internships" || id === "internship-training.summer-internships";
+/** The longest request, in days, for a category: the college limit, or the year ceiling for internships. */
+export const maxDaysFor = (categoryId: string, collegeMaxDays: number): number => (isInternshipCategory(categoryId) ? INTERNSHIP_MAX_DAYS : collegeMaxDays);
+
 /** Routing keys for a category, most specific first: the item, then its group. */
 export const categoryTypeKeys = (c: Pick<PermissionCategory, "id" | "groupId">): string[] => [c.id, c.groupId];

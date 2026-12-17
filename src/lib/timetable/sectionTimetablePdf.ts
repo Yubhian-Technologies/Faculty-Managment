@@ -1,3 +1,4 @@
+import { withoutCrtReplaced } from "./overlay";
 import type {
   CourseYearTiming,
   DayOfWeek,
@@ -21,6 +22,8 @@ import { resolveSignatureRows } from "./signatureAuthority";
 import { buildTimetableHeaderLines, collegeHeading, groupAllocationByType, departmentHeading, facultyInitials, timetableTitle } from "./timetableHeader";
 
 export interface SectionTimetablePdfOptions {
+  /** Keep subjects a CRT period replaces (default false: they are left out). */
+  showCrtReplaced?: boolean;
   collegeName?: string;
   collegeCode?: string;
   affiliation?: string;
@@ -30,6 +33,10 @@ export interface SectionTimetablePdfOptions {
   email?: string;
   logoUrl?: string;
   departmentName?: string;
+  /** Names the MAIN department in the "DEPARTMENT OF ..." heading when the section belongs to a sub-department; the BRANCH line keeps `departmentName`. */
+  headingDepartmentName?: string;
+  /** The main department's short code, for the "HOD-<code>" signature of a sub-department's section. */
+  headingDepartmentCode?: string;
   academicYear?: string;
   semesterLabel?: string;
   regulation?: string;
@@ -82,12 +89,14 @@ export function buildSectionTimetablePdfHtml(opts: SectionTimetablePdfOptions): 
     city = "",
     logoUrl,
     departmentName,
+    headingDepartmentName,
+    headingDepartmentCode,
     semesterLabel,
     section,
     courseName,
     classInchargeName,
     periodTimings,
-    slots,
+    slots: allSlots,
     subjects = [],
     assignments = [],
     lunchBreak,
@@ -97,6 +106,7 @@ export function buildSectionTimetablePdfHtml(opts: SectionTimetablePdfOptions): 
     signatureRows,
     title,
   } = opts;
+  const slots = opts.showCrtReplaced ? allSlots : withoutCrtReplaced(allSlots);
 
   const resolvedCourse = courseName || section?.courseName || "";
   // `Section.department` holds the department NAME string (see the join-key
@@ -133,7 +143,7 @@ export function buildSectionTimetablePdfHtml(opts: SectionTimetablePdfOptions): 
   // ── Letterhead: college, affiliation, department, "Time Table <year>" ────
   const nameLine = collegeName ? `<div class="inst-name">${escapeHtml(collegeHeading(collegeName, city))}</div>` : "";
   const affiliationLine = affiliation ? `<div class="identity-line">${escapeHtml(affiliation)}</div>` : "";
-  const deptHeading = departmentHeading(resolvedDepartment);
+  const deptHeading = departmentHeading(headingDepartmentName || resolvedDepartment);
   const deptLine = deptHeading ? `<div class="dept-line">${escapeHtml(deptHeading)}</div>` : "";
 
   const resolvedRoom = opts.classroom || section?.classroomNumber || (section as { classroom?: string })?.classroom;
@@ -296,9 +306,9 @@ export function buildSectionTimetablePdfHtml(opts: SectionTimetablePdfOptions): 
   // HOD-<short code of the section's own (managed) department>, never the
   // managing sub-department's - a CSE section signs as HOD-CSE even when
   // Basic Science - Chemistry runs it.
-  const hodLabel = getHodSignatureLabel(section?.department || resolvedDepartment);
+  const hodLabel = headingDepartmentCode?.trim() ? `HOD-${headingDepartmentCode.trim().toUpperCase()}` : getHodSignatureLabel(section?.department || resolvedDepartment);
   const rows = signatureRows?.length
-    ? resolveSignatureRows(signatureRows, section?.department || resolvedDepartment)
+    ? resolveSignatureRows(signatureRows, section?.department || resolvedDepartment, headingDepartmentCode)
     : [[signatureLabels?.incharge || "TimeTable In-Charge", hodLabel, signatureLabels?.principal || "PRINCIPAL"]];
   const signatureHtml = rows
     .map(

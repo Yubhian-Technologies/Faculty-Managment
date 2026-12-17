@@ -56,7 +56,7 @@ export function OfficeOnlyFacultyPage() {
     <div className="space-y-6">
       <PageHeader
         title="Office-Only Faculty"
-        description="Faculty who work only in the office. They keep their department and salary, but are left out of timetables, adjustments, substitutes, mentoring, invigilation and Mid papers. Their leave goes to the Principal."
+        description="Faculty who work only in the office. They keep their department and salary, but are left out of timetables, adjustments, substitutes, counselling, invigilation and Mid papers. Their leave goes to the Principal."
         actions={<Button onClick={() => setMarking(true)}><Plus className="h-4 w-4 mr-1" />Mark Office-Only</Button>}
       />
 

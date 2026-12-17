@@ -20,6 +20,7 @@ export default function EditPublicationPage() {
   const [saving, setSaving] = useState(false);
   const [ownerName, setOwnerName] = useState("");
   const [details, setDetails] = useState<PublicationDetails>(emptyPublicationDetails());
+  const [duplicate, setDuplicate] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`/api/college/publications/${publicationId}`)
@@ -43,7 +44,7 @@ export default function EditPublicationPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!isValid) return;
+    if (!isValid || duplicate) return;
     setSaving(true);
     try {
       const res = await fetch(`/api/college/publications/${publicationId}`, {
@@ -51,8 +52,19 @@ export default function EditPublicationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ details }),
       });
-      if (!res.ok) throw new Error();
+      const json = await res.json().catch(() => ({})) as { error?: string; warnings?: string[] };
+      if (!res.ok) {
+        // The server's reason - a duplicate of a publication already recorded in the
+        // college is refused with the title and who recorded it.
+        toast({ variant: "destructive", title: "Unable to update publication", description: json.error });
+        return;
+      }
       toast({ variant: "success", title: "Publication updated" });
+      // A save of a pair the record already held is not refused; if that pair is
+      // repeated elsewhere it is reported here (lib/publications/duplicateWarning.ts).
+      for (const warning of json.warnings ?? []) {
+        toast({ title: "Possible duplicate", description: warning });
+      }
       router.push("/r-and-d/publications");
     } catch {
       toast({ variant: "destructive", title: "Unable to update publication" });
@@ -76,7 +88,7 @@ export default function EditPublicationPage() {
         <CardHeader><CardTitle className="text-base">Publication Details</CardTitle></CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-5">
-            <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} />
+            <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} publicationId={publicationId} onDuplicateChange={setDuplicate} />
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end pt-4 border-t">
               {!isValid && (
                 <p className="text-xs text-destructive sm:mr-auto" role="status">
@@ -84,7 +96,7 @@ export default function EditPublicationPage() {
                 </p>
               )}
               <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
-              <Button type="submit" loading={saving} disabled={!isValid}>Save Changes</Button>
+              <Button type="submit" loading={saving} disabled={!isValid || !!duplicate}>Save Changes</Button>
             </div>
           </form>
         </CardContent>

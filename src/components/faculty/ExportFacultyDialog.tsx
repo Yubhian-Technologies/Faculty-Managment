@@ -10,7 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/useToast";
 import { EXPORT_FIELDS, EXPORT_MODULE_ORDER, EXPORT_MODULE_LABELS, type ExportModuleKey } from "@/lib/faculty/csvColumns";
-import { exportFacultyCsv } from "@/lib/faculty/exportFacultyCsv";
+import { exportFacultyXlsx } from "@/lib/faculty/exportFacultyXlsx";
 import type { FacultyMember, TeachingAssignment } from "@/types";
 
 interface Props {
@@ -30,10 +30,10 @@ const FIELDS_BY_MODULE = new Map(
 // Lets the HOD pick exactly which fields (grouped the same way a faculty
 // profile itself is organized into tabs - Identity & Employment, Personal
 // Details, Academic Qualification, Professional Experience, ...) go into the
-// exported CSV, instead of always downloading the same fixed set. A
-// repeating field (e.g. Ph.D. Details, Previous Experience) is a single
-// checkbox whose exported column combines every one of that faculty
-// member's entries into one cell - see exportFacultyCsv.ts's combineGroup.
+// exported Excel file, instead of always downloading the same fixed set. A
+// repeating field (e.g. Ph.D. Details, Academic Experience) is a single
+// checkbox that gets its own sheet - one row per entry, one column per
+// sub-field - see exportFacultyXlsx.ts.
 export function ExportFacultyDialog({ faculty, isSelection }: Props) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set(DEFAULT_SELECTED));
@@ -100,7 +100,7 @@ export function ExportFacultyDialog({ faculty, isSelection }: Props) {
         }
       } catch { /* export still proceeds without the teaching summary column */ }
 
-      exportFacultyCsv(faculty, teachingSummaries, Array.from(selected));
+      await exportFacultyXlsx(faculty, teachingSummaries, Array.from(selected));
       setOpen(false);
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to export faculty details" });
@@ -123,7 +123,7 @@ export function ExportFacultyDialog({ faculty, isSelection }: Props) {
 
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <p className="text-xs text-muted-foreground">
-            {selected.size} of {EXPORT_FIELDS.length} fields selected. A field that repeats (e.g. Ph.D. Details) exports every entry in one column.
+            {selected.size} of {EXPORT_FIELDS.length} fields selected. Downloads an Excel file. A field that repeats (e.g. Ph.D. Details) gets its own sheet, one row per entry.
           </p>
           <div className="flex gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={selectAll}>Select All</Button>
@@ -171,7 +171,7 @@ export function ExportFacultyDialog({ faculty, isSelection }: Props) {
               <label key={f.key} className="flex items-center gap-1.5 text-sm min-w-[45%]">
                 <Checkbox checked={selected.has(f.key)} onCheckedChange={(checked) => toggle(f.key, !!checked)} />
                 {f.label}
-                {f.kind === "group" && <span className="text-xs text-muted-foreground">(combined)</span>}
+                {f.kind === "group" && f.key !== "additionalPhones" && <span className="text-xs text-muted-foreground">(own sheet)</span>}
               </label>
             ))}
           </div>
@@ -180,7 +180,7 @@ export function ExportFacultyDialog({ faculty, isSelection }: Props) {
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
           <Button onClick={() => void handleExport()} loading={exporting} disabled={selected.size === 0}>
-            Export CSV
+            Export Excel
           </Button>
         </DialogFooter>
       </DialogContent>

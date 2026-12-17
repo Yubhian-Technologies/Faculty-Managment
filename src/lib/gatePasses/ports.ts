@@ -35,9 +35,10 @@ export interface ApproverDirectory {
   studentByUid(collegeId: string, uid: string): Promise<StudentView | null>;
   /** The department that owns the student's section, that section's class in-charge as a LOGIN uid (when one exists), and its course id. */
   ownerOfSection(collegeId: string, student: StudentView): Promise<{ department: string; inchargeUid?: string; courseId?: string }>;
-  hodUidsOf(collegeId: string, department: string): Promise<string[]>;
-  /** Does this login head `department` right now? */
-  heads(collegeId: string, uid: string, department: string): Promise<boolean>;
+  /** The HODs to tell: with a year, those of the department that owns that year (a shared first year has its own). */
+  hodUidsOf(collegeId: string, department: string, year?: number, courseId?: string): Promise<string[]>;
+  /** Does this login head `department` right now - and, with a year, that year of it? */
+  heads(collegeId: string, uid: string, department: string, year?: number): Promise<boolean>;
   /** The departments this HOD login may decide for. */
   editableDepartments(collegeId: string, uid: string): Promise<string[]>;
   /** Are classes held on `date` for this student's class (holidays set for some years / branches count)? */

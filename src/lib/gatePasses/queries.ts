@@ -33,10 +33,11 @@ export const listMine = async (reader: GatePassReader, user: ActingUser): Promis
 /** PENDING passes this login can decide: as HOD (their departments) and as class in-charge / mentor. */
 export async function listInbox(deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, now: Date): Promise<GatePass[]> {
   const departments = user.roles.includes("HOD") ? await deps.directory.editableDepartments(user.collegeId, user.uid) : [];
-  const [asHod, asApprover] = await Promise.all([
+  const [inDepartments, asApprover] = await Promise.all([
     departments.length ? deps.store.pendingByDepartments(user.collegeId, departments) : Promise.resolve([]),
     deps.store.pendingByApprover(user.collegeId, user.uid),
   ]);
+  const asHod = await ownYears(deps.directory, user, inDepartments);
   // The stored approvers may be out of date (a mentor or in-charge changed since): keep only those this login still is.
   const hodIds = new Set(asHod.map((p) => p.id));
   const stillMine = await Promise.all(asApprover.map(async (p) =>
@@ -52,14 +53,20 @@ export async function listForDepartment(deps: { store: GatePassReader; directory
   const departments = await deps.directory.editableDepartments(user.collegeId, user.uid);
   if (departments.length === 0) return [];
   const dates = Array.from({ length: RECENT_DAYS + 1 }, (_, i) => istDateKey(new Date(now.getTime() - i * 86_400_000)));
-  return newestFirst(await deps.store.listByDepartments(user.collegeId, departments, dates));
+  return newestFirst(await ownYears(deps.directory, user, await deps.store.listByDepartments(user.collegeId, departments, dates)));
+}
+
+/** A department's passes, less the years another HOD owns (a shared first year). */
+async function ownYears(directory: ApproverDirectory, user: ActingUser, passes: GatePass[]): Promise<GatePass[]> {
+  const keep = await Promise.all(passes.map((p) => directory.heads(user.collegeId, user.uid, p.department, p.year)));
+  return passes.filter((_, i) => keep[i]);
 }
 
 /** One pass, for its student, its approvers, or the HOD of its department - anyone else gets the same 404 as a missing id. */
 export async function getPass(deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, id: string): Promise<GatePass> {
   const pass = await deps.store.get(user.collegeId, id);
   if (!pass) throw notFound();
-  const heads = user.roles.includes("HOD") && (await deps.directory.heads(user.collegeId, user.uid, pass.department));
+  const heads = user.roles.includes("HOD") && (await deps.directory.heads(user.collegeId, user.uid, pass.department, pass.year));
   const live = await withLiveApprovers(deps.directory, user.collegeId, pass);
   if (pass.studentUid !== user.uid && !capacityOf(live, { uid: user.uid, headsDepartment: heads })) throw notFound();
   return pass;
@@ -96,9 +103,9 @@ export async function requestState(deps: { store: GatePassReader; directory: App
     return blocked({ code: "AFTER_HOURS", title: "No Periods Left Today", message: "Every period of today has already started, so there is nothing left to take a gate pass for." });
   }
   const others = (uid?: string) => !!uid && uid !== user.uid;
-  const hods = (await deps.directory.hodUidsOf(user.collegeId, owner.department)).filter((u) => u !== user.uid);
+  const hods = (await deps.directory.hodUidsOf(user.collegeId, owner.department, student.year, owner.courseId)).filter((u) => u !== user.uid);
   if (!others(owner.inchargeUid) && !others(student.mentorUid) && hods.length === 0) {
-    return blocked({ code: "NO_APPROVER", title: "No Approver Available", message: "No HOD, class in-charge or mentor is available to approve a pass for your class. Contact your College Office." });
+    return blocked({ code: "NO_APPROVER", title: "No Approver Available", message: "No HOD, class in-charge or counsellor is available to approve a pass for your class. Contact your College Office." });
   }
   return { blocker: null, periods };
 }

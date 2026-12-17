@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_THEATRE, allSeatIds, noSuchSeatMessage, parseSeatList, unknownSeats, alternatingRowSeats, audienceForGender, bookingClosedReason, canCancelTicket, canStudentSeeShow, cleanFoodItemInput,
+  DEFAULT_THEATRE, allSeatIds, noSuchSeatMessage, parseSeatList, unknownSeats, alternatingRowSeats, audienceForGender, bookingClosedReason, canCancelTicket, canStudentSeeShow, cleanFoodItemInput, foodIcon,
   cleanShowInput, effectiveShowStatus, foodWindowOpen, parseDelayMinutes, isValidSeat, parseIstLocal, rowSeatCounts, scanVerdict, studentEligibility, totalSeats,
 } from "./rules";
 
@@ -155,6 +155,14 @@ describe("food item form", () => {
   it("validates", () => {
     expect(cleanFoodItemInput({ name: "Popcorn", price: 80 })).toEqual({ ok: true, value: { name: "Popcorn", price: 80, available: true } });
     expect(cleanFoodItemInput({ name: "", price: 1 }).ok).toBe(false);
+    // the photo is only touched when the request carries it
+    expect(cleanFoodItemInput({ name: "Popcorn", price: 80, imageUrl: "https://x/y.png" })).toEqual({ ok: true, value: { name: "Popcorn", price: 80, available: true, imageUrl: "https://x/y.png" } });
+    expect((cleanFoodItemInput({ name: "Popcorn", price: 80, imageUrl: "" }) as { value: { imageUrl?: string } }).value.imageUrl).toBe("");
+    expect(cleanFoodItemInput({ name: "Popcorn", price: 80, imageUrl: "javascript:1" }).ok).toBe(false);
+    expect(foodIcon("Cheese Pizza")).toBe("🍕");
+    expect(foodIcon("Salted POPCORN")).toBe("🍿");
+    expect(foodIcon("Pop corn")).toBe("🍿");
+    expect(foodIcon("Something new")).toBe("🍽️");
     expect(cleanFoodItemInput({ name: "x", price: -1 }).ok).toBe(false);
   });
 });

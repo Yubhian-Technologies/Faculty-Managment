@@ -14,7 +14,7 @@ import type { MidOutcomeSwitches, MidPaperPattern, MidPaperQuestion } from "@/ty
 // `answerKey`, a one-page key of the objective answers instead (Exam Cell only).
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-const dmy = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
+const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 const LETTERS = "abcdef";
 
 

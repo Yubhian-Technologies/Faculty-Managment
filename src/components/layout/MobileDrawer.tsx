@@ -24,17 +24,24 @@ import { NAV_MUTED, NAV_SURFACE } from "./navTheme";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { useCustomNav } from "@/hooks/useCustomNav";
 import { useDayScholar } from "@/hooks/useDayScholar";
+import { useHostelRepAccess } from "@/hooks/useHostelRepAccess";
+import { useHostelEnabled } from "@/hooks/useHostelEnabled";
+import { isHostelNavHref } from "@/lib/hostel/enabled";
+import { useHosteller } from "@/hooks/useHosteller";
 import { WorkContextSwitcher } from "./WorkContextSwitcher";
 import { readOnlyNavItems } from "./readOnlyNav";
 import { LocationDeptSwitcher } from "./LocationDeptSwitcher";
 import { useWorkContext } from "@/hooks/useWorkContext";
 import { ROLE_LABELS } from "@/types";
+import { withHiringGroup } from "./navGroups";
 
 const INTERVIEW_NAV_ITEM: NavItem = {
   label: "My Interviews",
   href: "/panel/interviews",
   iconName: "CalendarDays",
   roles: ["PANEL_MEMBER"],
+  // Its own "Hiring" group (with Demo Session), placed before the person's leave / personal items.
+  section: "Hiring",
 };
 
 // See Sidebar.tsx - same badge, mirrored here for the mobile drawer.
@@ -61,6 +68,9 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
   const { collegeInfo } = useCollegeInfo();
   const { apply: applyCustomNav } = useCustomNav();
   const { eligible: isDayScholar } = useDayScholar();
+  const { isRep: hostelRep } = useHostelRepAccess();
+  const { hostelEnabled } = useHostelEnabled();
+  const { hosteller: isHosteller } = useHosteller();
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -86,7 +96,14 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
 
   const baseNavItems = filterVisibleNavItems(contextItems, hiddenModules, hiddenItems, user.realRole, true)
     .filter((item) => !hideSubDepartmentsLink || item.href !== "/hod/settings/sub-departments")
-    .filter((item) => isDayScholar || item.href !== "/student/gate-pass"); // hostellers never see Gate Pass
+    .filter((item) => isDayScholar || item.href !== "/student/gate-pass") // hostellers never see Gate Pass
+    .filter(
+      (item) =>
+        isHosteller ||
+        (item.href !== "/student/shows" && item.href !== "/student/hostel-attendance"),
+    ) // day scholars never see Movie Shows or Hostel Attendance
+    .filter((item) => hostelRep || item.href !== "/student/hostel-rep")
+    .filter((item) => hostelEnabled || !isHostelNavHref(item.href)) // hostel is on only for the colleges that have it;
   let navItems = baseNavItems;
   {
     // "My Interviews" and "Demo Session" belong to the person, not to a seat: they are offered only
@@ -113,10 +130,11 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
         href: `/coordinator/${coordinatorBatchId}`,
         iconName: "QrCode",
         roles: [user.role],
+        ...(injected.length === 0 ? { section: "Hiring" } : {}),
       });
     }
     if (injected.length > 0) {
-      navItems = [baseNavItems[0], ...injected, ...baseNavItems.slice(1)];
+      navItems = withHiringGroup(baseNavItems, injected);
     }
   }
 

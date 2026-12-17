@@ -23,6 +23,7 @@ export default function NewPublicationPage() {
   const [uid, setUid] = useState("");
   const [details, setDetails] = useState<PublicationDetails>(emptyPublicationDetails());
   const [saving, setSaving] = useState(false);
+  const [duplicate, setDuplicate] = useState<string | null>(null);
 
   useEffect(() => {
     // includeAll=true is needed to include PRINCIPAL (normally excluded from
@@ -50,7 +51,7 @@ export default function NewPublicationPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!isValid) return;
+    if (!isValid || duplicate) return;
     setSaving(true);
     try {
       const res = await fetch("/api/college/publications", {
@@ -58,8 +59,8 @@ export default function NewPublicationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ uid, details }),
       });
+      const json = await res.json().catch(() => ({})) as { error?: string };
       if (!res.ok) {
-        const json = await res.json().catch(() => ({})) as { error?: string };
         toast({ variant: "destructive", title: "Unable to add publication", description: json.error });
         return;
       }
@@ -85,7 +86,7 @@ export default function NewPublicationPage() {
                 options={staffByRole.flatMap((g) => g.members.map((s) => ({ value: s.uid, label: s.name, hint: ROLE_LABELS[g.role] ?? g.role })))} onValueChange={setUid} />
             </div>
 
-            <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} />
+            <PublicationDetailsForm value={details} onChange={setDetails} ownCollegeId={ownCollegeId} onDuplicateChange={setDuplicate} />
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end pt-4 border-t">
               {!isValid && (
@@ -94,7 +95,7 @@ export default function NewPublicationPage() {
                 </p>
               )}
               <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
-              <Button type="submit" loading={saving} disabled={!isValid}>Add Publication</Button>
+              <Button type="submit" loading={saving} disabled={!isValid || !!duplicate}>Add Publication</Button>
             </div>
           </form>
         </CardContent>

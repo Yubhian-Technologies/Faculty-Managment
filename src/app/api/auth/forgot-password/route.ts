@@ -7,12 +7,16 @@ import { checkRateLimit, clientIp } from "@/lib/security/rateLimit";
 import { findFacultyLoginUid, MAX_EMPLOYEE_ID_LENGTH } from "@/lib/faculty/loginLookup";
 import { studentRollDocId, studentRollKey } from "@/lib/students/loginDefaults";
 import { sendMail } from "@/lib/email/mailer";
+import { findStaffLoginByEmployeeId, findStaffLoginByMobile, type StaffLoginMatch } from "@/lib/supportingStaff/staffMobile";
+import { mobileFromIdentifier } from "@/lib/supportingStaff/staffLoginIdentity";
 
 // Login > Forgot Password (public). POST { identifier } - what the person signs in with:
 //   an email        the reset link goes to that address (a students.internal placeholder never receives mail);
 //   an Employee ID  the faculty login's email;
 //   a Regd. No      the student's login, sent to the EMAIL ON THEIR STUDENT RECORD (their sign-in address is an
 //                   internal placeholder that cannot receive mail).
+//   a Mobile No     a Supporting Staff login (or a staff Employee ID): its College Email when it has one, else the
+//                   personal email on their staff record (a staff login may have only a staff.internal placeholder).
 // The answer is always the same, whether or not an account matched, so this can't be used to learn who has an
 // account; rate limited per address and per identifier like the other sign-in endpoints. The link is Firebase's
 // own password reset link (generatePasswordResetLink), sent by the app's mail (SMTP).
@@ -21,9 +25,19 @@ const IP_LIMIT = 10;
 const KEY_LIMIT = 3;
 const WINDOW_MS = 15 * 60_000;
 const SENT = { ok: true, message: "If your account is found, a link to change your password has been sent to your email." };
-const isPlaceholder = (email: string) => /@students\.internal$/i.test(email);
+const isPlaceholder = (email: string) => /@(students|staff)\.internal$/i.test(email);
 const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/** A Supporting Staff login: its real sign-in email, else the personal email on the staff record. */
+async function staffTarget(auth: Awaited<ReturnType<typeof getAdminAuth>>, match: StaffLoginMatch | null) {
+  if (!match) return null;
+  const u = await auth.getUser(match.uid).catch(() => null);
+  if (!u?.email) return null;
+  const personal = String(match.personalEmail ?? "").trim().toLowerCase();
+  const sendTo = !isPlaceholder(u.email) ? u.email : isEmail(personal) ? personal : "";
+  return sendTo ? { loginEmail: u.email, sendTo, name: match.name ?? u.displayName ?? "" } : null;
+}
 
 /** The Auth login to reset and where to send the link, or null when nothing matches / nowhere to send. */
 async function resolve(identifier: string): Promise<{ loginEmail: string; sendTo: string; name: string } | null> {
@@ -34,6 +48,11 @@ async function resolve(identifier: string): Promise<{ loginEmail: string; sendTo
     const u = await auth.getUserByEmail(identifier.toLowerCase()).catch(() => null);
     return u?.email ? { loginEmail: u.email, sendTo: u.email, name: u.displayName ?? "" } : null;
   }
+  const mobile = mobileFromIdentifier(identifier);
+  if (mobile) {
+    const staff = await staffTarget(auth, await findStaffLoginByMobile(db, mobile).catch(() => null));
+    if (staff) return staff;
+  }
   if (identifier.length <= MAX_EMPLOYEE_ID_LENGTH) {
     const uid = await findFacultyLoginUid(db, identifier).catch(() => null);
     if (uid) {
@@ -41,6 +60,8 @@ async function resolve(identifier: string): Promise<{ loginEmail: string; sendTo
       if (u?.email && !isPlaceholder(u.email)) return { loginEmail: u.email, sendTo: u.email, name: u.displayName ?? "" };
       return null;
     }
+    const staff = await staffTarget(auth, await findStaffLoginByEmployeeId(db, identifier).catch(() => null));
+    if (staff) return staff;
   }
   // Student Regd. No: the global registry gives the login + the student record, whose own email gets the link.
   if (!studentRollKey(identifier)) return null;
@@ -61,7 +82,7 @@ export async function POST(request: Request) {
     if (!perIp.allowed) return NextResponse.json({ error: "Too many requests. Try again in a few minutes." }, { status: 429, headers: { "Retry-After": String(perIp.retryAfterSeconds) } });
     const body = (await readJsonBody(request)) as { identifier?: unknown };
     const identifier = typeof body?.identifier === "string" ? body.identifier.trim() : "";
-    if (!identifier) return NextResponse.json({ error: "Enter your email, Employee ID or Regd. No." }, { status: 400 });
+    if (!identifier) return NextResponse.json({ error: "Enter your email, Employee ID, Mobile No or Regd. No." }, { status: 400 });
     if (identifier.length > 254) return NextResponse.json({ error: "That is too long." }, { status: 400 });
     const perKey = checkRateLimit(`forgot-password:key:${identifier.toLowerCase()}`, KEY_LIMIT, WINDOW_MS);
     if (!perKey.allowed) return NextResponse.json(SENT); // same answer - never reveals anything

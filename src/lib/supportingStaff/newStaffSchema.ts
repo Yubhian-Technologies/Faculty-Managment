@@ -3,6 +3,7 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { normalizeStudentMobile } from "@/lib/students/studentMobile";
 import { toDateInputValue } from "@/lib/utils";
 import { FACULTY_STATUS_LABELS } from "@/types";
+import { STAFF_EMPLOYEE_CATEGORY_ERROR_MESSAGE, STAFF_EMPLOYEE_CATEGORY_VALUES } from "@/types/supportingStaff";
 import { AADHAR_REGEX, APAAR_REGEX, EMAIL_REGEX, HEIGHT_REGEX, PAN_REGEX, PHONE_REGEX } from "@/lib/validations";
 
 // Server-side check + clean-up of Add and Edit Supporting Staff: types, formats, sense and
@@ -12,7 +13,7 @@ const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 
 /** Free-text fields an edit stores as sent - only their type is checked. */
 const PLAIN_TEXT_KEYS = [
-  "nameAsPerPan", "nameAsPerAadhar", "employmentType", "fatherName", "motherName", "religion", "caste", "subCaste",
+  "nameAsPerPan", "nameAsPerAadhar", "employmentType", "employeeCategory", "fatherName", "motherName", "religion", "caste", "subCaste",
   "passportNo", "bankAccountNumber", "bankName", "bankBranch", "bankOtherDetails", "emergencyContactName",
   "emergencyContactRelation", "userUid", "maritalStatus", "spouseName", "temporaryAddress", "permanentAddress",
   "bloodGroup", "motherTongue", "pfNumber", "uanNumber", "esiNumber", "joiningLetterUrl", "appointmentLetterUrl",
@@ -45,9 +46,11 @@ const addYears = (iso: string, years: number) => `${Number(iso.slice(0, 4)) + ye
 // looseObject: every other personal / profile field passes through untouched.
 const fields = z
   .looseObject({
-    employeeId: required("Employee ID", 50),
+    // Optional: many supporting staff have no Employee ID / College Email - they sign in with their Mobile No
+    // (staffLoginIdentity.ts). A value given must still be valid (and an Employee ID unique - see the routes).
+    employeeId: text("Employee ID", 50).optional(),
     legalName: required("Full Name (as per SSC)"),
-    collegeEmail: required("College Email").transform(lower).refine((v) => EMAIL_REGEX.test(v), "Enter a valid College Email."),
+    collegeEmail: optionalMatch("College Email", EMAIL_REGEX, "Enter a valid College Email.", lower),
     email: optionalMatch("Personal Email", EMAIL_REGEX, "Enter a valid Personal Email.", lower),
     password: z.string({ error: "Login Password is required." }).min(8, "Login Password must be at least 8 characters.").max(128, "Login Password is too long."),
     mobileNo: required("Mobile No").transform(mobile).refine((v) => PHONE_REGEX.test(v), "Mobile No must be 10 digits, starting with 6, 7, 8 or 9."),
@@ -63,6 +66,8 @@ const fields = z
       .optional(),
     staffCategory: z.enum(["TECHNICAL", "NON_TECHNICAL"], { error: "Select a staff category." }),
     designation: required("Designation"),
+    // Required on Add. On Edit only a CHANGED value is checked (see parseStaffEdit), so an older record with none stays saveable.
+    employeeCategory: z.enum(STAFF_EMPLOYEE_CATEGORY_VALUES, { error: STAFF_EMPLOYEE_CATEGORY_ERROR_MESSAGE }),
     otherDesignationTitle: text("Designation title").optional(),
     highestQualification: required("Highest Qualification"),
     joiningDate: date("Date of Joining"),

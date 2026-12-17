@@ -26,6 +26,14 @@ function roleTag(role: string): string | null {
   return ROLE_LABELS[role as UserRole] ?? role;
 }
 
+// A refused / failed request must reach the screen as its own reason - reading `rows` off an error body made it look
+// exactly like a department with no faculty.
+async function readReport<T>(res: Response): Promise<T> {
+  const body = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!res.ok || !body) throw new Error(body?.error ?? "Unable to load the leave register. Try again; if it continues, contact the administrator.");
+  return body;
+}
+
 const CATEGORY_TABS = EFFECTIVE_CATEGORY_ORDER.map((key) => ({ key, label: EFFECTIVE_CATEGORY_LABELS[key] }));
 
 const MONTH_NAMES = [
@@ -275,7 +283,7 @@ export function LeaveHistoryReport({ apiUrl, queryKey, employeeHrefBase, emptyTi
     queryKey: [...queryKey, "month", shownYear, shownMonth],
     queryFn: () =>
       fetch(`${apiUrl}${apiUrl.includes("?") ? "&" : "?"}year=${shownYear}&month=${shownMonth}`)
-        .then((r) => r.json() as Promise<{ department: Department; rows: LeaveHistoryReportRow[]; location?: string; holidaysCount?: number; holidaysByMonth?: number[]; importedYearly?: undefined }>),
+        .then((r) => readReport<{ department: Department; rows: LeaveHistoryReportRow[]; location?: string; holidaysCount?: number; holidaysByMonth?: number[]; importedYearly?: undefined }>(r)),
     enabled: applied?.mode === "month",
   });
 
@@ -284,11 +292,11 @@ export function LeaveHistoryReport({ apiUrl, queryKey, employeeHrefBase, emptyTi
     queryKey: [...queryKey, "year", shownYear],
     queryFn: () =>
       fetch(`${yearlyApiUrl}${yearlyApiUrl.includes("?") ? "&" : "?"}year=${shownYear}`)
-        .then((r) => r.json() as Promise<{ department: Department; rows: LeaveYearlyReportRow[]; location?: string; holidaysCount?: number; holidaysByMonth?: number[]; importedYearly?: Record<string, { weeklyOffs?: number; holidays?: number }> }>),
+        .then((r) => readReport<{ department: Department; rows: LeaveYearlyReportRow[]; location?: string; holidaysCount?: number; holidaysByMonth?: number[]; importedYearly?: Record<string, { weeklyOffs?: number; holidays?: number }> }>(r)),
     enabled: applied?.mode === "year",
   });
 
-  const { data, isLoading } = shownMode === "month" ? monthlyQuery : yearlyQuery;
+  const { data, isLoading, error: loadError } = shownMode === "month" ? monthlyQuery : yearlyQuery;
   const categoryRows = showCategoryFilter
     ? (data?.rows ?? []).filter((row) => row.category === category)
     : (data?.rows ?? []);
@@ -467,7 +475,9 @@ export function LeaveHistoryReport({ apiUrl, queryKey, employeeHrefBase, emptyTi
               <EmptyState
                 icon={<History className="h-6 w-6" />}
                 title={
-                  !data?.rows?.length
+                  loadError
+                    ? (loadError instanceof Error ? loadError.message : "Unable to load the leave register.")
+                    : !data?.rows?.length
                     ? (emptyTitle ?? "No faculty with a login here yet")
                     : categoryRows.length === 0
                     ? `No ${EFFECTIVE_CATEGORY_LABELS[category]} found`

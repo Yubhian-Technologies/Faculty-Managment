@@ -558,7 +558,7 @@ export interface FacultyAccountRequest {
   alternateEmail1?: string;
   alternateEmail2?: string;
   assignedEmail?: string; // whichever of officialEmail/alternateEmail1/alternateEmail2 was actually provisioned
-  credentialResult?: { password?: string; revealed: boolean }; // one-time reveal payload for Office, see REVEAL_CREDENTIALS; password absent once revealed
+  credentialResult?: { revealed: boolean }; // a password waits for Office, see REVEAL_CREDENTIALS; the password itself is in facultyAccountCredentials/{id}
   designation: string;
   department: string;
   // Employment type/specialization/qualification are no longer collected here -

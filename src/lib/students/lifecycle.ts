@@ -1,6 +1,7 @@
 import type { Section, StudentRecord } from "@/types";
 import { semesterState } from "@/lib/college/semesterPhase";
 import type { StoredSemester } from "@/lib/college/semesterDates";
+import { semLabel } from "@/lib/academic/format";
 
 // Holding a student back is two steps, because the junior batch's sections may not exist yet
 // when someone is detained (e.g. mid-semester):
@@ -111,7 +112,7 @@ export function planPlacement(
   // junior batch is still in an earlier semester would make them sit that earlier semester (and its exams) again.
   const missed = (student as { detainedSemester?: number }).detainedSemester;
   if (missed && opts.targetSemester && opts.targetSemester > 0 && opts.targetSemester < missed) {
-    return { ok: false, reason: `This batch is in Semester ${opts.targetSemester} now. The student was detained in Semester ${missed} and joins the batch only when it reaches Semester ${missed}` };
+    return { ok: false, reason: `This batch is in Semester ${semLabel(opts.targetSemester, target.year)} now. The student was detained in Semester ${semLabel(missed, target.year)} and joins the batch only when it reaches Semester ${semLabel(missed, target.year)}` };
   }
   const secondary = target.secondaryDepartments ?? [];
   return {

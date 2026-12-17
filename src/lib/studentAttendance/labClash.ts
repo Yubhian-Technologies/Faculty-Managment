@@ -1,3 +1,4 @@
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import type { SubjectType, TimetableSlot } from "@/types";
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
@@ -61,15 +62,25 @@ export async function findLabClash(
   /** A period handed over (class adjustment / leave substitute teaching their own subject): the giver's slot is not
    *  a second class. */
   handedOverBy?: string,
+  /** The handed-over class's subject name (the same class even when two faculty teach it). */
+  handedOverSubject?: string,
 ): Promise<ConcurrentSlot[]> {
   const col = db.collection("colleges").doc(collegeId);
   const snap = await col.collection("timetableSlots")
     .where("sectionId", "==", slot.sectionId)
     .where("day", "==", slot.day)
     .get();
-  const samePeriod = snap.docs
+  const inPeriod = snap.docs
     .map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string })
-    .filter((s) => s.periodNumber === slot.periodNumber && s.assignmentId !== slot.assignmentId && !(handedOverBy && s.facultyId === handedOverBy));
+    .filter((s) => s.periodNumber === slot.periodNumber && s.assignmentId !== slot.assignmentId && !isOverlaySlot(s));
+  // The class handed over is the giver's subject in this period - and the same subject given by the giver's co-teacher
+  // (a lab two faculty teach together) is that same class, not a second one.
+  // Matched by the giver's id AND by the subject's name: a substitution carries the giver's LOGIN uid while slots carry
+  // the faculty record id, so the id alone can miss it.
+  const givenName = handedOverSubject?.trim().toLowerCase();
+  const isGiven = (s: TimetableSlot) => !!handedOverBy && s.facultyId === handedOverBy || !!givenName && (s.subjectName ?? "").trim().toLowerCase() === givenName;
+  const handedOverSubjects = new Set(inPeriod.filter(isGiven).map((s) => s.subjectId));
+  const samePeriod = inPeriod.filter((s) => !(isGiven(s) || (handedOverSubjects.size > 0 && handedOverSubjects.has(s.subjectId))));
   if (samePeriod.length === 0) return [];
   const live = await activeSlotsOn(db, collegeId, samePeriod, date);
   if (live.length === 0) return [];
@@ -81,4 +92,72 @@ export async function findLabClash(
     live.map((s) => ({ assignmentId: s.assignmentId, subjectId: s.subjectId, subjectName: s.subjectName, semester: s.semester })),
     (id) => types.get(id),
   );
+}
+
+export interface SharedSessionInfo {
+  assignmentId: string;
+  subjectId: string;
+  sectionId?: string;
+  periodNumber: number;
+  labBatch?: string | null;
+  status?: string;
+  facultyName?: string;
+}
+
+type CounsellingCoverPeriod = { slot: { sectionId?: string; periodNumber: number; counsellorUid?: string }; attendanceOnly?: boolean };
+
+export const classKey = (s: { sectionId?: string; periodNumber: number }) => `${s.sectionId}_${s.periodNumber}`;
+
+/**
+ * The section + periods (classKey) where this person covers a colleague's counselling that day. There each
+ * counsellor's students are their own class, so neither the covered sheet nor the person's own counselling one may
+ * be taken for another counsellor's (no "already submitted by a colleague").
+ */
+export function coveredCounsellingKeys(periods: CounsellingCoverPeriod[]): Set<string> {
+  return new Set(periods.filter((p) => p.attendanceOnly && p.slot.counsellorUid).map((p) => classKey(p.slot)));
+}
+
+/**
+ * Finds whether another faculty's assignment already submitted attendance for
+ * the same class (sectionId + periodNumber + subjectId + labBatch) on the same
+ * date. Matches the exact rule in POST /api/college/student-attendance.
+ */
+export function findSharedSubmittedSession(
+  slot: { assignmentId: string; subjectId: string; sectionId?: string; periodNumber: number; labBatch?: string | null; electiveBatch?: string | null },
+  submittedForSectionDate: SharedSessionInfo[],
+): SharedSessionInfo | undefined {
+  if (!slot.sectionId || slot.electiveBatch) return undefined;
+  const wantBatch = String(slot.labBatch ?? "");
+  return submittedForSectionDate.find(
+    (s) =>
+      s.status === "SUBMITTED" &&
+      s.sectionId === slot.sectionId &&
+      s.periodNumber === slot.periodNumber &&
+      s.assignmentId !== slot.assignmentId &&
+      s.subjectId === slot.subjectId &&
+      String(s.labBatch ?? "") === wantBatch,
+  );
+}
+
+/** Loads SUBMITTED session summaries for the given sections on one date (uses the status+sectionId+date index). */
+export async function loadSubmittedForSectionsOnDate(
+  db: Firestore,
+  collegeId: string,
+  sectionIds: string[],
+  date: string,
+): Promise<SharedSessionInfo[]> {
+  const unique = [...new Set(sectionIds.filter(Boolean))];
+  if (unique.length === 0) return [];
+  const col = db.collection("colleges").doc(collegeId).collection("studentAttendance");
+  const snaps = await Promise.all(
+    unique.map((sectionId) =>
+      col
+        .where("sectionId", "==", sectionId)
+        .where("date", "==", date)
+        .where("status", "==", "SUBMITTED")
+        .select("assignmentId", "sectionId", "periodNumber", "subjectId", "labBatch", "status", "facultyName")
+        .get(),
+    ),
+  );
+  return snaps.flatMap((snap) => snap.docs.map((d) => d.data() as SharedSessionInfo));
 }

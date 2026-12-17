@@ -86,7 +86,7 @@ export default function CollegeOfficeTimingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Class Timings"
-        description="Set the college start and end times, period timings, and break timings for each course and year."
+        description="Set college hours, period timings, and break timings by course and year."
       />
 
       <Card>

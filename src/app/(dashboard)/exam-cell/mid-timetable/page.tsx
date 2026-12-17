@@ -14,6 +14,7 @@ import { ordinalYearLabel } from "@/lib/college/courseYears";
 import { dayLabel } from "@/lib/midTimetable/rules";
 import { Input } from "@/components/ui/input";
 import type { Course, CourseYearTiming, ExamMidSchedule, MidExamPlan, MidTimetableStatus } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // Exam Cell > Mid Exams > Mid Timetable: start a Mid's timetable (course, year,
 // semester, Mid - its days come from Mid Timings & Dates) and open the ones made.
@@ -105,7 +106,7 @@ export default function MidTimetableListPage() {
       <Card className="rounded-2xl">
         <CardHeader>
           <CardTitle className="text-base">Make a Mid timetable</CardTitle>
-          <CardDescription>Select the course, year, semester and Mid, and the examination dates (filled in from Mid Timings and Dates once that Mid&apos;s dates are published). Each branch of that year then gets its own timetable; Sundays are excluded.</CardDescription>
+          <CardDescription>Select the course, year, semester and Mid, and the examination dates (filled in from Mid Dates & Timings once that Mid&apos;s dates are published). Each branch of that year then gets its own timetable; Sundays are excluded.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -156,7 +157,7 @@ export default function MidTimetableListPage() {
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            {published ? `From Mid Timings & Dates: ${published.from} to ${published.to}.` : "This Mid has no dates on Mid Timings & Dates - the dates entered here are used."} A second session a day can be added on the next page.
+            {published ? `From Mid Dates & Timings: ${published.from} to ${published.to}.` : "This Mid has no dates on Mid Dates & Timings - the dates entered here are used."} A second session a day can be added on the next page.
           </p>
           <div className="flex justify-end">
             <Button onClick={() => void create()} loading={creating} disabled={!courseKey || !year || !semester || !from || !to}><Plus className="mr-1.5 h-4 w-4" />Create timetable</Button>
@@ -178,7 +179,7 @@ export default function MidTimetableListPage() {
             return (
               <Link key={p.id} href={`/exam-cell/mid-timetable/${encodeURIComponent(p.id)}`}
                 className="group rounded-2xl border bg-card p-5 shadow-sm transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{ordinalYearLabel(p.year)} · Semester {p.semester}</p>
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{ordinalYearLabel(p.year)} · Semester {semLabel(p.semester, p.year)}</p>
                 <p className="mt-0.5 text-lg font-semibold">{p.courseName} <span className="text-primary">· Mid {p.midNumber}</span></p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {p.days.length ? `${dayLabel(p.days[0])} - ${dayLabel(p.days[p.days.length - 1])}` : "No exam days"} · {p.days.length} day{p.days.length === 1 ? "" : "s"} · {p.sessions.length} session{p.sessions.length === 1 ? "" : "s"} a day

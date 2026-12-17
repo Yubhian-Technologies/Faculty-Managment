@@ -18,10 +18,18 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  // Vercel's build machine (2 cores, 8 GB) ran out of memory in `next build`'s type-check step on 16/12/2026 (SIGKILL after 5.7 minutes;
+  // the same check takes under a minute on a laptop). Inside Vercel's build only, that check is skipped. Types are still checked on every
+  // push and pull request by the CI job "typecheck" (`npx tsc --noEmit`, tests included), and by `npm run build` anywhere else
+  // (the CI "build" job, a laptop). Remove this once the project builds on a larger machine (Vercel Enhanced Builds).
+  typescript: {
+    ignoreBuildErrors: process.env.VERCEL === "1",
+  },
   experimental: {
     serverActions: {
       bodySizeLimit: "10mb",
     },
+    turbopackGc: true,
   },
   // Baseline response headers. A full Content-Security-Policy is trialled report-only below: the app
   // loads map tiles, fonts, Firebase and face-model assets from several hosts. The rest are safe to enforce today.

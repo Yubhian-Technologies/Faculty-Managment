@@ -10,6 +10,9 @@ import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/depa
 import { SUPPORTING_STAFF_ROLE_CATEGORY } from "@/lib/supportingStaff/roleCategory";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
+import { isStaffMobileTaken, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
+import { isValidStaffMobile, normalizeStaffMobile, staffLoginEmailFor } from "@/lib/supportingStaff/staffLoginIdentity";
+import { EMAIL_REGEX } from "@/lib/validations";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS } from "@/types";
 import type { SupportingStaffCategory, SupportingStaffDesignation } from "@/types";
 
@@ -37,13 +40,16 @@ export async function POST(
     const { id } = await params;
 
     const body = (await readJsonBody(request)) as { email?: string; password?: string };
-    const { email, password } = body;
+    const password = typeof body.password === "string" ? body.password : "";
+    // College Email is optional: without one the staff member signs in with their Mobile No (or Employee ID) and the
+    // login gets a synthetic sign-in address (staffLoginIdentity.ts).
+    const typedEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
 
-    if (!email || !password || password.length < 8) {
-      return NextResponse.json(
-        { error: "Email and password (min 8 characters) are required" },
-        { status: 400 }
-      );
+    if (password.length < 8 || password.length > 128) {
+      return NextResponse.json({ error: "Password (min 8 characters) is required" }, { status: 400 });
+    }
+    if (typedEmail && !EMAIL_REGEX.test(typedEmail)) {
+      return NextResponse.json({ error: "Enter a valid College Email, or leave it blank." }, { status: 400 });
     }
 
     const db = getAdminDb();
@@ -59,7 +65,7 @@ export async function POST(
     }
 
     const data = migrateSupportingStaffDoc(snap.data() ?? {}) as {
-      userUid?: string; nameAsPerPan?: string; legalName?: string; department?: string; profilePhotoUrl?: string;
+      userUid?: string; nameAsPerPan?: string; mobileNo?: string; collegeEmail?: string; legalName?: string; department?: string; profilePhotoUrl?: string;
       staffCategory?: SupportingStaffCategory; designation?: SupportingStaffDesignation;
       otherDesignationTitle?: string;
     };
@@ -84,6 +90,22 @@ export async function POST(
         { status: 409 }
       );
     }
+
+    // Mobile No is the sign-in username: the record must hold a valid one, and it must be this record's alone
+    // (claimed now - a clash refuses before any login is made). Unique across all staff of all colleges.
+    const mobileNo = normalizeStaffMobile(data.mobileNo);
+    if (!isValidStaffMobile(mobileNo)) {
+      return NextResponse.json(
+        { error: "This staff member has no valid Mobile No (10 digits, starting with 6, 7, 8 or 9). Edit the record and add it first - it is their sign-in username." },
+        { status: 400 }
+      );
+    }
+    await reserveStaffMobile(db, session.collegeId, mobileNo, id);
+
+    // The College Email typed here, else the one already on the record, else a synthetic sign-in address.
+    const recordEmail = String(data.collegeEmail ?? "").trim().toLowerCase();
+    const email = typedEmail || recordEmail || staffLoginEmailFor(id);
+    const setsCollegeEmail = !!typedEmail && typedEmail !== recordEmail;
 
     // Full Name (as per SSC) takes precedence over Name (as per PAN) for the
     // login's display name - same precedence as record creation (finalName
@@ -122,7 +144,13 @@ export async function POST(
         name,
         ...(profilePhotoUrl ? { profilePhotoUrl } : {}),
       });
-      batch.update(ref, { userUid: newUid, updatedAt: now });
+      batch.update(ref, {
+        userUid: newUid,
+        // The record keeps its College Email in step with the login it now has (blank stays blank).
+        ...(setsCollegeEmail ? { collegeEmail: email } : {}),
+        ...(data.mobileNo !== mobileNo ? { mobileNo } : {}),
+        updatedAt: now,
+      });
       await batch.commit();
       return newUid;
     });
@@ -133,6 +161,9 @@ export async function POST(
     if (badBody) return badBody;
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+    }
+    if (isStaffMobileTaken(err)) {
+      return NextResponse.json({ error: err.userMessage, code: "STAFF_MOBILE_TAKEN" }, { status: 409 });
     }
     if (err && typeof err === "object" && "code" in err && err.code === "auth/email-already-exists") {
       return NextResponse.json({ error: "An account with this email address already exists." }, { status: 409 });

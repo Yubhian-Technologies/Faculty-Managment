@@ -1,3 +1,4 @@
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import type { Firestore } from "firebase-admin/firestore";
 import { matchesCurrentSemester } from "@/lib/college/semester";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -121,7 +122,7 @@ export async function replaceBlockedReason(db: Firestore, collegeId: string, ass
   return null;
 }
 
-export async function replaceAssignmentFaculty(input: ReplaceFacultyInput): Promise<ReplaceFacultyOutcome> {
+async function replaceAssignmentFacultyUnwrapped(input: ReplaceFacultyInput): Promise<ReplaceFacultyOutcome> {
   const { db, collegeId, assignmentId, newFacultyId, writer } = input;
   const now = input.now ?? new Date();
   const college = db.collection("colleges").doc(collegeId);
@@ -304,4 +305,11 @@ export async function moveAssignmentHistory(db: Firestore, collegeId: string, as
   }
   await batch.commit();
   return moved;
+}
+
+/** Moves / removes timetable slots of faculty: their cached slot lists (lib/timetable/facultySlots.ts) are expired once it has saved. */
+export async function replaceAssignmentFaculty(...args: Parameters<typeof replaceAssignmentFacultyUnwrapped>): Promise<Awaited<ReturnType<typeof replaceAssignmentFacultyUnwrapped>>> {
+  const out = await replaceAssignmentFacultyUnwrapped(...args);
+  if ((out as { ok?: boolean }).ok) expireFacultySlots(args[0].collegeId);
+  return out;
 }

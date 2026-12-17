@@ -8,7 +8,7 @@ import { resolveApproverStageForHeldRoles } from "@/lib/leave/approvalRouting";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { notify } from "@/lib/notify";
-import { allDepartmentNames, editableDepartmentsOf, headsDepartment } from "@/lib/studentPermissions/directory";
+import { allDepartmentNames, ownDepartmentsOf } from "@/lib/studentPermissions/directory";
 import { approversOf, eventSummary, FACULTY_LINK, STAGE_LINK } from "./notifications";
 import {
   closureBlockedReason, closureInputSchema, eventChainFor, eventInputSchema, isDeletable, isEditable, isOwnUploadUrl, isReRequestable, type EventInput, reportBlockedReason, reportInputSchema, startDateBlockedReason,
@@ -161,7 +161,7 @@ export async function cancelRequest(db: Firestore, user: ActingUser, id: string,
 /** "<stage>|<scope>" inbox keys for everything this login can currently decide. */
 export async function inboxKeys(db: Firestore, user: ActingUser): Promise<string[]> {
   const keys: string[] = [];
-  if (user.roles.includes("HOD")) for (const d of await editableDepartmentsOf(db, user)) keys.push(`HOD|${d}`);
+  if (user.roles.includes("HOD")) for (const d of await ownDepartmentsOf(db, user)) keys.push(`HOD|${d}`);
   if (user.roles.includes("PRINCIPAL") || user.roles.includes("VICE_PRINCIPAL")) keys.push("PRINCIPAL|*");
   // Requests raised before Accounts took over still wait at "COLLEGE_OFFICE" in their saved route: Accounts decides those too.
   if (user.roles.includes("MANAGEMENT")) keys.push("MANAGEMENT|*");
@@ -182,14 +182,14 @@ export const listMine = (db: Firestore, user: ActingUser, opts?: ListOptions) =>
 export async function listAll(db: Firestore, user: ActingUser, opts?: ListOptions): Promise<EventRequest[]> {
   let scopes: string[] = [];
   if (seesAll(user.roles)) scopes = await allDepartmentNames(db, user.collegeId);
-  else if (user.roles.includes("HOD")) scopes = await editableDepartmentsOf(db, user);
+  else if (user.roles.includes("HOD")) scopes = await ownDepartmentsOf(db, user);
   return store(db).listByScope<EventRequestPayload>(user.collegeId, EVENT_REQUEST_KIND, scopes, opts);
 }
 
 /** May this login see this request? The requester, the department's HOD, the Principal / Vice Principal or Accounts. */
 export async function canView(db: Firestore, user: ActingUser, req: EventRequest): Promise<boolean> {
   if (req.requesterUid === user.uid || seesAll(user.roles)) return true;
-  return headsDepartment(db, user, req.scope);
+  return user.roles.includes("HOD") && (await ownDepartmentsOf(db, user)).includes(req.scope);
 }
 
 export async function getRequest(db: Firestore, user: ActingUser, id: string): Promise<EventRequest> {

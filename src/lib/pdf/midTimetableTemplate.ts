@@ -1,6 +1,7 @@
 import { EXAM_HEADER_STYLE, examHeaderHTML, examLine, type ExamOf } from "@/lib/pdf/examHeader";
 import { timeLabel } from "@/lib/midTimetable/rules";
 import type { MidExamSession, MidExamSlot } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // Print-ready HTML (A4 landscape) for one Mid's exam timetable, laid out like
 // the college's own sheet: letterhead, exam line, "TIME TABLE", then branches
@@ -10,7 +11,7 @@ import type { MidExamSession, MidExamSlot } from "@/types";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const dmy = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
+const dmy = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 
 const STYLE = `${EXAM_HEADER_STYLE}
   body { font-family: Arial, Helvetica, sans-serif; margin: 0; color: #111; font-size: 12.5px; }
@@ -88,7 +89,7 @@ export function getMidTimetableHTML(d: { college: { name: string; affiliation?: 
   return `<!DOCTYPE html><html><head><meta charset="utf-8" /><style>${STYLE}</style></head><body><div class="page">
     ${examHeaderHTML({
       college: d.college,
-      lines: [t.exam ? examLine(t.exam) : `${t.courseName} - Year ${t.year} - Semester ${t.semester} - Mid-${t.midNumber} Examination`.toUpperCase()],
+      lines: [t.exam ? examLine(t.exam) : `${t.courseName} - Year ${t.year} - Semester ${semLabel(t.semester, t.year)} - Mid-${t.midNumber} Examination`.toUpperCase()],
       academicYear: t.academicYear,
       title: `Time Table${t.sessionTitle ? ` - ${t.sessionTitle} Session` : ""}${months ? ` - ${months}` : ""}`,
     })}
@@ -117,7 +118,7 @@ export function getBranchTimetableHTML(d: { college: { name: string; affiliation
   </style></head><body><div class="page">
     ${examHeaderHTML({
       college: d.college,
-      lines: [t.exam ? examLine(t.exam) : `${t.courseName} - Year ${t.year} - Semester ${t.semester} - Mid-${t.midNumber} Examination`.toUpperCase()],
+      lines: [t.exam ? examLine(t.exam) : `${t.courseName} - Year ${t.year} - Semester ${semLabel(t.semester, t.year)} - Mid-${t.midNumber} Examination`.toUpperCase()],
       academicYear: t.academicYear,
       title: `${r.branch} - Time Table${months ? ` - ${months}` : ""}`,
     })}

@@ -1,6 +1,8 @@
 "use client";
 
 import { MissedClassesCard } from "@/components/attendance/MissedClassesCard";
+import { ElectiveAttendanceMarker } from "@/components/openElectives/ElectiveAttendanceMarker";
+import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -27,6 +29,9 @@ const BOUNDARY_WINDOW_MS = 5 * 60_000;
 const WAKE_EARLY_MS = 2 * 60_000;
 
 interface TodayPeriod {
+  /** A Campus Recruitment Training period (lib/crt). */
+  crt?: boolean;
+  /** CRT in an empty period: the topic taught is entered when submitting. */
   assignmentId: string;
   periodNumber: number;
   startTime: string;
@@ -45,13 +50,14 @@ interface TodayPeriod {
   sessionId: string;
   session: StudentAttendanceSession | null;
   sessionStatus: string | null;
+  sharedSubmittedBy?: string | null;
   isOpen: boolean;
   phase?: "UPCOMING" | "OPEN" | "ENDED";
   labBatch: string | null;
   allocated?: boolean;
   /** Taken over from a colleague through "Adjust / Swap a Class". */
   adjustedFrom?: { facultyName: string; subjectName: string; onLeave?: boolean } | null;
-  /** Leave substitute in a section they don't teach: attendance only (class work not needed). */
+  /** Leave substitute covering the absent faculty's own class (a lab, or a section they don't teach): attendance only. */
   attendanceOnly?: boolean;
   // The period's student list, kept on the phone for marking with no internet (today-periods?withRosters=1).
   roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; locked?: "GATE_PASS"; detained?: true }[] | null;
@@ -79,6 +85,7 @@ interface TodayPeriodsResponse {
 function selfAttendancePath(role: string | undefined): string {
   if (role === "HOD") return "/hod/attendance";
   if (role === "PRINCIPAL" || role === "VICE_PRINCIPAL") return "/principal/attendance";
+  if (role === "COLLEGE_STAFF") return "/college-staff/attendance";
   return "/panel/attendance";
 }
 
@@ -181,7 +188,8 @@ function nextPollDelayMs(todayPeriods: TodayPeriod[]): number | null {
   return Math.max(PERIOD_POLL_MS, nextBoundary - nowMs - WAKE_EARLY_MS);
 }
 
-// Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch)
+// Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch). CRT periods have one
+// assignment each, so back-to-back CRT periods of a section group by being CRT; each still saves under its own.
 export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
   if (!periods || periods.length === 0) return [];
 
@@ -199,7 +207,7 @@ export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
     // section, another year's timings) sits between a lab's periods in time order and used to split the lab apart.
     const lastGroup = groups.find((g) => {
       const last = g.periods[g.periods.length - 1];
-      return last.assignmentId === p.assignmentId
+      return (last.assignmentId === p.assignmentId || (!!last.crt && !!p.crt))
         && (last.labBatch ?? null) === (p.labBatch ?? null)
         && last.sectionId === p.sectionId
         && p.periodNumber === last.periodNumber + 1;
@@ -286,6 +294,8 @@ export default function MarkAttendancePage() {
   const periodsRef = useRef<TodayPeriod[]>([]);
   useEffect(() => { periodsRef.current = periods; }, [periods]);
   const [noClassReason, setNoClassReason] = useState<string | null>(null);
+  // Today's elective batches (one list across sections), each with its own period window.
+  const [electivePeriods, setElectivePeriods] = useState<ElectivePeriod[]>([]);
   const [checkInGate, setCheckInGate] = useState<TodayPeriodsResponse["checkIn"] | null>(null);
   const [dateStr, setDateStr] = useState<string>(todayStr());
   const [viewDate, setViewDate] = useState<string | null>(null);
@@ -316,6 +326,7 @@ export default function MarkAttendancePage() {
   const [mode, setMode] = useState<AttendanceMode | null>(null);
   const [classNotes, setClassNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showSubmitted, setShowSubmitted] = useState(false);
 
   // Saved on this device and waiting to sync (read only); items the server refused (`lastError`) are listed apart
   // and stay editable, so the faculty can complete them online.
@@ -359,7 +370,8 @@ export default function MarkAttendancePage() {
   }, [refreshQueue]);
 
   // With internet: keep a copy of this page on the phone so it opens with no internet later (public/sw.js).
-  useEffect(() => { void keepPageForOffline("/panel/mark-attendance"); }, []);
+  // (Only at its own address: the service worker serves just that page offline; supporting staff open it from /college-staff.)
+  useEffect(() => { if (window.location.pathname === "/panel/mark-attendance") void keepPageForOffline("/panel/mark-attendance"); }, []);
 
   useEffect(() => {
     const handler = () => void syncPendingSubmissions();
@@ -373,8 +385,9 @@ export default function MarkAttendancePage() {
       const query = viewDateRef.current ? `?date=${encodeURIComponent(viewDateRef.current)}` : "?withRosters=1";
       const res = await fetch(`/api/college/student-attendance/today-periods${query}`);
       if (!res.ok) throw new Error("Unable to load periods");
-      const json = (await res.json()) as TodayPeriodsResponse & { noClassReason?: string };
+      const json = (await res.json()) as TodayPeriodsResponse & { noClassReason?: string; electivePeriods?: ElectivePeriod[] };
       setNoClassReason(json.noClassReason ?? null);
+      setElectivePeriods(viewDateRef.current ? [] : json.electivePeriods ?? []);
       setCheckInGate(viewDateRef.current ? null : json.checkIn ?? null);
       const fetched = json.periods ?? [];
       setPeriods(fetched);
@@ -445,6 +458,10 @@ export default function MarkAttendancePage() {
   }, [syncPendingSubmissions]);
 
   const groups = useMemo(() => groupTodayPeriods(periods), [periods]);
+  const isGroupSubmitted = (g: TodayPeriodGroup) =>
+    g.periods.every((p: TodayPeriod) => p.session?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy);
+  const visibleGroups = useMemo(() => groups.filter((g) => !isGroupSubmitted(g)), [groups]);
+  const submittedGroups = useMemo(() => groups.filter((g) => isGroupSubmitted(g)), [groups]);
 
   function overlayQueuedForSession(session: StudentAttendanceSession): Record<string, StudentAttendanceMark | null> {
     const queued = getQueue().find((q: QueuedSubmission) => q.sessionId === session.id);
@@ -473,10 +490,16 @@ export default function MarkAttendancePage() {
   }
 
   async function handleOpenGroup(g: TodayPeriodGroup) {
-    if (!g.isOpen) return;
+    const canViewSubmitted = g.periods.every((p: TodayPeriod) => p.session?.status === "SUBMITTED" && !!p.session.entries?.length);
+    if (!g.isOpen && !canViewSubmitted) return;
     setExpandedGroupId(g.groupId);
     setIsLoadingStudents(true);
     setLoadError(null);
+    // Forget the class opened before this one. If this class is refused (e.g. "divide into lab batches"), the page
+    // would otherwise keep showing the PREVIOUS class's students under this class's periods.
+    setStudentRoster([]);
+    setGroupSessions({});
+    setDraft({});
 
     try {
       const fetchedSessions: Record<number, StudentAttendanceSession> = {};
@@ -680,9 +703,11 @@ export default function MarkAttendancePage() {
   }, [expandedGroup, studentRoster, draft]);
 
   const allMarked = totalPossibleMarks > 0 && markedCount === totalPossibleMarks;
-  // A leave substitute in a section they don't teach marks attendance only - class work is optional there.
+  // A leave substitute covering the absent faculty's own class (a lab, or a section they don't teach) marks attendance only.
   const attendanceOnly = !!expandedGroup?.attendanceOnly;
-  const hasClassWorkRecord = classNotes.trim().length > 0 || attendanceOnly;
+  // A CRT period has no topic to record (the server saves it as "CRT"), same as a Counselling period.
+  const isCrtGroup = !!expandedGroup?.periods.some((p) => p.crt);
+  const hasClassWorkRecord = classNotes.trim().length > 0 || attendanceOnly || isCrtGroup;
   const canSubmit = allMarked && hasClassWorkRecord && isExpandedOpen && !isReadOnly;
 
   async function handleSubmit() {
@@ -778,6 +803,7 @@ export default function MarkAttendancePage() {
       }
     } else if (failedPeriods.length === 0) {
       toast({ variant: "success", title: `Attendance submitted for ${expandedGroup.periodNumbers.length} period${expandedGroup.periodNumbers.length > 1 ? "s" : ""}` });
+      setExpandedGroupId(null);
     } else {
       toast({ variant: "destructive", title: "Some periods failed to submit", description: failedPeriods.join(" | ") });
     }
@@ -803,7 +829,11 @@ export default function MarkAttendancePage() {
         </div>
       )}
 
-      {!viewDate && <MissedClassesCard />}
+      {/* Late Marking is for faculty; supporting staff post their CRT period on the day. */}
+      {!viewDate && useAuthStore.getState().user?.role !== "COLLEGE_STAFF" && <MissedClassesCard />}
+
+      {/* Elective batch classes of today (students of several sections, one list) - marked here like any class. */}
+      {!viewDate && <ElectiveAttendanceMarker periods={electivePeriods} onSaved={() => void fetchTodayPeriods()} />}
 
       <div className="flex items-center gap-2">
         <Button variant="outline" size="sm" onClick={() => void fetchTodayPeriods()} disabled={isLoadingPeriods}>
@@ -885,18 +915,20 @@ export default function MarkAttendancePage() {
 
       {isLoadingPeriods ? (
         <div className="h-40 rounded-lg border bg-muted/30 animate-pulse" />
-      ) : groups.length === 0 ? (
+      ) : visibleGroups.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-sm text-muted-foreground">
             <CalendarClock className="mx-auto mb-3 h-8 w-8 text-muted-foreground/60" />
-            {viewDate ? (noClassReason ? `No classes on this date - ${noClassReason}.` : "No allocated lab period falls on this date.") : noClassReason ? `No classes today - ${noClassReason}.` : "No class assigned for today."}
+            {groups.length > 0
+              ? (viewDate ? "All allocated lab periods for this date have already been marked." : "All classes for today have already been marked.")
+              : (viewDate ? (noClassReason ? `No classes on this date - ${noClassReason}.` : "No allocated lab period falls on this date.") : noClassReason ? `No classes today - ${noClassReason}.` : "No class assigned for today.")}
           </CardContent>
         </Card>
       ) : (
         <Card className="overflow-hidden">
           {/* Mobile view */}
           <div className="divide-y sm:hidden">
-            {groups.map((g: TodayPeriodGroup) => {
+            {visibleGroups.map((g: TodayPeriodGroup) => {
               const isSubmitted = g.periods.every((p: TodayPeriod) => p.session?.status === "SUBMITTED");
               const isPending = g.periods.some((p: TodayPeriod) => queuedIds.has(p.sessionId));
               const periodLabel = g.periodNumbers.length > 1 ? `Periods ${g.periodNumbers.join(", ")}` : `P${g.periodNumbers[0]}`;
@@ -942,7 +974,7 @@ export default function MarkAttendancePage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {groups.map((g: TodayPeriodGroup) => {
+                {visibleGroups.map((g: TodayPeriodGroup) => {
                   const isSubmitted = g.periods.every((p: TodayPeriod) => p.session?.status === "SUBMITTED");
                   const isPending = g.periods.some((p: TodayPeriod) => queuedIds.has(p.sessionId));
                   const periodLabel = g.periodNumbers.length > 1 ? `Periods ${g.periodNumbers.join(", ")}` : `P${g.periodNumbers[0]}`;
@@ -980,6 +1012,39 @@ export default function MarkAttendancePage() {
         </Card>
       )}
 
+      {submittedGroups.length > 0 && (
+        <div className="space-y-2">
+          <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setShowSubmitted((v) => !v)}>
+            {showSubmitted ? "Hide" : "View"} submitted today ({submittedGroups.length})
+          </Button>
+          {showSubmitted && (
+            <Card className="overflow-hidden">
+              <div className="divide-y">
+                {submittedGroups.map((g: TodayPeriodGroup) => {
+                  const periodLabel = g.periodNumbers.length > 1 ? `Periods ${g.periodNumbers.join(", ")}` : `P${g.periodNumbers[0]}`;
+                  const sharedBy = g.periods.find((p) => p.sharedSubmittedBy)?.sharedSubmittedBy;
+                  const canView = g.periods.every((p) => p.session?.status === "SUBMITTED" && !!p.session.entries?.length);
+                  return (
+                    <div key={g.groupId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                      <div>
+                        <p className="font-medium">{periodLabel} · {g.subjectName} · Section {g.sectionName}{g.labBatch ? ` (${g.labBatch})` : ""}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatTime12h(g.startTime)} – {formatTime12h(g.endTime)}
+                          {sharedBy ? ` · Marked by ${sharedBy}` : " · Submitted"}
+                        </p>
+                      </div>
+                      {canView && (
+                        <Button size="sm" variant="outline" onClick={() => void handleOpenGroup(g)}>View</Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
+
       {expandedGroupId && isLoadingStudents && <div className="h-64 rounded-lg border bg-muted/30 animate-pulse" />}
 
       {expandedGroupId && !isLoadingStudents && loadError && (
@@ -990,7 +1055,7 @@ export default function MarkAttendancePage() {
 
       {expandedGroupId && !isLoadingStudents && expandedGroup && studentRoster.length > 0 && (
         <>
-          {!isExpandedOpen && (
+          {!isExpandedOpen && !isReadOnly && (
             <Card className="border-amber-200 bg-amber-50">
               <CardContent className="py-4 text-sm text-amber-900">
                 This period group is not open now ({formatTime12h(expandedGroup.startTime)} – {formatTime12h(expandedGroup.closeTime ?? expandedGroup.endTime)}). Attendance can be marked only during the class time - contact the Department Office for a correction.
@@ -1023,7 +1088,7 @@ export default function MarkAttendancePage() {
               </span>
             ) : isReadOnly ? (
               <span className="flex items-center gap-1.5 font-medium text-emerald-700">
-                <Lock className="h-4 w-4" /> Closed — attendance submitted (Read-only)
+                <Lock className="h-4 w-4" /> Closed — attendance submitted{expandedGroup.periods.find((p) => p.sharedSubmittedBy)?.sharedSubmittedBy ? ` by ${expandedGroup.periods.find((p) => p.sharedSubmittedBy)!.sharedSubmittedBy}` : ""} (Read-only)
               </span>
             ) : isExpandedOpen ? (
               <span className="flex items-center gap-1.5 font-medium text-blue-700">
@@ -1167,11 +1232,11 @@ export default function MarkAttendancePage() {
 
           <Card className="overflow-hidden">
             <div className="p-4 border-b">
-              <Label htmlFor="classNotes" className="text-sm font-medium">Record of the Class Work{attendanceOnly ? "" : " *"}</Label>
-              {attendanceOnly && <p className="text-xs text-muted-foreground mt-1">You are covering a colleague on leave in a section you don&apos;t teach - attendance only, class work is optional.</p>}
+              <Label htmlFor="classNotes" className="text-sm font-medium">Record of the Class Work{attendanceOnly || isCrtGroup ? "" : " *"}</Label>
+              {attendanceOnly && <p className="text-xs text-muted-foreground mt-1">You are covering a colleague&apos;s class while they are on leave - attendance only, class work is optional.</p>}
               <Textarea
                 id="classNotes"
-                placeholder={attendanceOnly ? "Optional" : "What was taught/done in this lab/class session? (required)"}
+                placeholder={attendanceOnly || isCrtGroup ? "Optional" : "What was taught/done in this lab/class session? (required)"}
                 value={classNotes}
                 onChange={(e) => setClassNotes(e.target.value)}
                 disabled={isReadOnly || !isExpandedOpen}

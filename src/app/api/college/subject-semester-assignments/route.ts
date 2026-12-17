@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { hodSeesYear } from "@/lib/departments/hodYear";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -18,6 +19,7 @@ import { SubjectInstanceService } from "@/lib/subjects/services/SubjectInstanceS
 import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import { getInChunks } from "@/lib/firestore/inQuery";
 import type { Course, Department, SubjectSemesterAssignment } from "@/types";
+import { expireCatalogSubjects } from "@/lib/timetable/catalogSubjects";
 
 // A master Subject (catalog course + regulation, department-independent) becomes a concrete
 // Subject Instance (SubjectSemesterAssignment, types/teaching.ts) for ONE department's
@@ -73,7 +75,7 @@ export async function GET(request: Request) {
       const sectionSnap = await collegeRef.collection("sections").doc(forSectionId).get();
       if (!sectionSnap.exists) return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 404 });
       const section = sectionSnap.data() as { department: string; courseId?: string; year: number };
-      if (hodScope && !canHodEditDepartment(hodScope, section.department)) {
+      if (hodScope && !(await hodSeesYear(db, session.collegeId, hodScope, section))) {
         return NextResponse.json({ error: "This section is not in your department." }, { status: 403 });
       }
       const [courseDocs, deptDocs] = await Promise.all([
@@ -251,7 +253,7 @@ export async function PATCH(request: Request) {
       updatedAt: now,
     });
     for (const s of plan.sync) batch.update(s.ref, { hoursPerWeek: s.hoursPerWeek, updatedAt: now });
-    await batch.commit();
+    try { await batch.commit(); } finally { expireCatalogSubjects(session.collegeId); }
 
     await writeAuditLogSafe(db, session.collegeId, {
       action: "SUBJECT_UPDATED",
@@ -279,7 +281,8 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "subjectId, departmentId and semester are required" }, { status: 400 });
     }
     const db = getAdminDb();
-    await new SubjectInstanceService(db).unassignSubjectInstance(session.collegeId, subjectId, departmentId, semester);
+    await new SubjectInstanceService(db).unassignSubjectInstance(session.collegeId, subjectId, departmentId, semester)
+      .finally(() => expireCatalogSubjects(session.collegeId));
     await writeAuditLogSafe(db, session.collegeId, {
       action: "SUBJECT_UNASSIGNED",
       performedBy: session.uid,

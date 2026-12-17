@@ -16,6 +16,7 @@ import { toast } from "@/hooks/useToast";
 import { useCollegeType } from "@/hooks/useCollegeType";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { staffEmployeeCategoryLabel } from "@/lib/supportingStaff/employeeCategory";
 import { exportSupportingStaffCsv } from "@/lib/supportingStaff/exportCsv";
 import {
   NON_TECHNICAL_STAFF_DESIGNATION_LABELS,
@@ -34,6 +35,7 @@ const STATUS_VARIANTS: Record<FacultyStatus, "default" | "secondary" | "outline"
   ON_LEAVE: "outline",
   RESIGNED: "secondary",
   RETIRED: "secondary",
+  INACTIVE: "secondary",
   RETAINERSHIP: "default",
 };
 
@@ -54,13 +56,9 @@ export default function HODSupportingStaffPage() {
   async function load() {
     setIsLoading(true);
     try {
-      // Not scope=own: the importer accepts any department this HOD may edit
-      // (their own, their sub-departments, and the branches those manage - see
-      // canHodEditDepartment in supporting-staff/import), so restricting the
-      // list to the HOD's own department alone meant staff they had just
-      // imported into a managed branch were accepted and then invisible here,
-      // reading as "the import didn't work". The list now covers the same
-      // scope the importer allows, which is also what the HOD can already edit.
+      // Not scope=own: the department's own staff plus its sub-departments' (the same set Add / Import accept).
+      // The branches a sub-department only MANAGES are not included - a department's supporting staff belong to
+      // that department alone.
       const res = await fetch("/api/college/supporting-staff");
       const data = await res.json() as { staff: StaffRow[] };
       setStaff(data.staff ?? []);
@@ -108,9 +106,12 @@ export default function HODSupportingStaffPage() {
       key: "designation",
       header: "Role",
       render: (row) => (
-        <p className="text-sm font-medium">
-          {row.designation === "OTHER" && row.otherDesignationTitle ? row.otherDesignationTitle : designationLabel(row.designation)}
-        </p>
+        <div className="space-y-0.5">
+          <p className="text-sm font-medium">
+            {row.designation === "OTHER" && row.otherDesignationTitle ? row.otherDesignationTitle : designationLabel(row.designation)}
+          </p>
+          {row.employeeCategory && <p className="text-xs text-muted-foreground">{staffEmployeeCategoryLabel(row.employeeCategory)}</p>}
+        </div>
       ),
     },
     {

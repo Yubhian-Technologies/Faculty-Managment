@@ -17,7 +17,7 @@ vi.mock("@/lib/examResults/studentSittings", () => ({ loadPublishedSittings: asy
 const ROLE_HOLDERS: Record<string, string[]> = { HOD: ["u-hod"], PRINCIPAL: ["u-prin"], COLLEGE_OFFICE: ["u-office"], LIBRARY: ["u-lib"], HOSTEL: ["u-hostel"], PLACEMENT_DEPT: ["u-place"], PD: ["u-pd"], EXAM_CELL: ["u-exam"], COLLEGE_ACCOUNTS: ["u-accounts"] };
 vi.mock("@/lib/roles/findUsersByRoles", () => ({ findUsersByRoles: async (_db: unknown, _c: string, roles: string[]) => roles.flatMap((r) => (ROLE_HOLDERS[r] ?? []).map((id) => ({ id }))) }));
 vi.mock("@/lib/departments/scope", () => ({
-  getHodDepartmentScope: async () => ({ departments: ["CSE"] }),
+  getHodDepartmentScope: async () => ({ departments: ["CSE"], ownDepartmentNames: ["CSE"], childDepartmentNames: [], managedDepartmentNames: [] }),
   canHodEditDepartment: (scope: { departments: string[] }, d: string) => scope.departments.includes(d),
 }));
 
@@ -237,5 +237,23 @@ describe("apply -> approve -> return -> correct -> issue -> verify -> revoke", (
     await typesCol(D, C).doc("recommendation").update({ isActive: true });
     const { request } = await submitConfigured(D, STUDENT, { typeId: "recommendation", purpose: "Employment", values: { addressedTo: "ACME Ltd" } });
     expect(request.pendingRecipientUids).toEqual(["u-mentor"]);
+  });
+
+  it("College Admin (onBehalfAll) can view, return, approve, and issue steps assigned to another approver", async () => {
+    await typesCol(D, C).doc("bonafide").update({ isActive: true });
+    const { request } = await submitConfigured(D, STUDENT, { typeId: "bonafide", purpose: "Passport" });
+    const collegeAdmin = { uid: "u-cadmin", name: "Admin (College Admin)", collegeId: C, role: "PRINCIPAL", onBehalfAll: true };
+
+    expect((await getRequest(D, collegeAdmin, request.id)).id).toBe(request.id);
+    const returned = await returnRequest(D, collegeAdmin, request.id, "Attach ID");
+    expect(returned.status).toBe("RETURNED");
+
+    await resubmit(D, STUDENT, request.id, { purpose: "Passport" });
+    await decide(D, collegeAdmin, request.id, "APPROVE");
+    const approved = await decide(D, collegeAdmin, request.id, "APPROVE");
+    expect(approved.status).toBe("PENDING_ISSUANCE");
+
+    const issued = await issueConfigured(D, collegeAdmin, request.id, {}, "https://app.test");
+    expect(issued.status).toBe("ISSUED");
   });
 });

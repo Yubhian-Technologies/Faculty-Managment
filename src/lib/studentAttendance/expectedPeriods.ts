@@ -36,8 +36,12 @@ export interface ExpectedSlot {
   day: DayOfWeek;
   periodNumber: number;
   labBatch?: string | null;
+  /** A Counselling slot: owed only by the students whose counsellor is this login uid. */
+  counsellorUid?: string | null;
   /** First IST date this slot is part of the timetable (its publish date). Absent = always. */
   activeFromISO?: string | null;
+  /** Date ranges in which CRT replaces this subject in the timetable. */
+  offBetween?: { from?: string; to?: string }[];
   /** Clock end of this slot's period ("HH:MM"), if its timing could be resolved. */
   endTime?: string | null;
   /** The mid exam this slot is scoped to (see lib/timetable/slotScope.ts); absent = the whole semester. */
@@ -52,6 +56,7 @@ export interface ExpectedPeriod {
   assignmentId: string;
   subjectId: string;
   labBatch?: string;
+  counsellorUid?: string;
 }
 
 export type Calendar = Omit<ClassDayInputs, "dateISO">;
@@ -94,6 +99,7 @@ export function listExpectedPeriods(args: {
     for (const slot of args.slots) {
       if (slot.day !== day) continue;
       if (slot.activeFromISO && date < slot.activeFromISO) continue;
+      if (slot.offBetween?.some((w) => (!w.from || date >= w.from) && (!w.to || date <= w.to))) continue;
       // A slot scoped to one mid only counts inside that mid's teaching stretch.
       if (slot.midScope != null && !slotActiveOn({ midScope: slot.midScope }, date, args.midWindows ?? {})) continue;
       // Today's periods only count once they have ended - the same rule the
@@ -109,6 +115,7 @@ export function listExpectedPeriods(args: {
         assignmentId: slot.assignmentId,
         subjectId: slot.subjectId,
         ...(slot.labBatch ? { labBatch: slot.labBatch } : {}),
+        ...(slot.counsellorUid ? { counsellorUid: slot.counsellorUid } : {}),
       });
     }
   }
@@ -133,14 +140,25 @@ const normBatch = (v: string | null | undefined) => (v ?? "").trim().toLowerCase
 export interface NotPostedIndex {
   periods: ExpectedPeriod[];
   /** Not-posted periods per subject that count against a student (a split lab only counts against its own batch). */
-  forStudent(student: { labBatch?: string | null; joinedOn?: string }): Map<string, number>;
+  forStudent(student: { labBatch?: string | null; mentorUid?: string | null; joinedOn?: string; studentId?: string }): Map<string, number>;
   total: number;
 }
 
-export function buildNotPostedIndex(periods: ExpectedPeriod[]): NotPostedIndex {
+/** Elective subjects and who is enrolled in each: an elective period counts only against its enrolled students. */
+export interface ElectiveEnrollments { subjects: Set<string>; enrolled: Map<string, Set<string>> }
+
+export function buildNotPostedIndex(periods: ExpectedPeriod[], electives?: ElectiveEnrollments | null): NotPostedIndex {
   const common = new Map<string, number>();
   const byBatch = new Map<string, Map<string, number>>();
+  // A Counselling period is owed only by that counsellor's own students (never by the whole section).
+  const byCounsellor = new Map<string, Map<string, number>>();
   for (const p of periods) {
+    if (p.counsellorUid) {
+      const m = byCounsellor.get(p.counsellorUid) ?? new Map<string, number>();
+      m.set(p.subjectId, (m.get(p.subjectId) ?? 0) + 1);
+      byCounsellor.set(p.counsellorUid, m);
+      continue;
+    }
     if (!p.labBatch) { common.set(p.subjectId, (common.get(p.subjectId) ?? 0) + 1); continue; }
     const b = normBatch(p.labBatch);
     const m = byBatch.get(b) ?? new Map<string, number>();
@@ -151,16 +169,24 @@ export function buildNotPostedIndex(periods: ExpectedPeriod[]): NotPostedIndex {
     periods,
     total: periods.length,
     forStudent(student) {
+      // An elective period is owed only by the students enrolled in that subject (the rest never sat it).
+      if (electives && periods.some((p) => electives.subjects.has(p.subjectId))) {
+        const mine = student.studentId ? electives.enrolled.get(student.studentId) : undefined;
+        const own = buildNotPostedIndex(periods.filter((p) => !electives.subjects.has(p.subjectId) || mine?.has(p.subjectId)));
+        return own.forStudent({ labBatch: student.labBatch, mentorUid: student.mentorUid, joinedOn: student.joinedOn });
+      }
       // A student who joined part-way through is only owed the periods from their joining date on.
       if (student.joinedOn) {
         const own = buildNotPostedIndex(periods.filter((p) => countsFromJoining(p.date, student.joinedOn)));
-        return own.forStudent({ labBatch: student.labBatch });
+        return own.forStudent({ labBatch: student.labBatch, mentorUid: student.mentorUid });
       }
       const out = new Map(common);
       // A student with no lab batch is excluded from every split lab period,
       // same as sectionRoster's rule for rostering one.
       const mine = byBatch.get(normBatch(student.labBatch));
       if (mine) for (const [subjectId, n] of mine) out.set(subjectId, (out.get(subjectId) ?? 0) + n);
+      const counselled = student.mentorUid ? byCounsellor.get(student.mentorUid) : undefined;
+      if (counselled) for (const [subjectId, n] of counselled) out.set(subjectId, (out.get(subjectId) ?? 0) + n);
       return out;
     },
   };

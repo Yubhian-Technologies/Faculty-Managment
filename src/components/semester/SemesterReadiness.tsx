@@ -11,6 +11,7 @@ import { ROMAN } from "@/lib/college/academicCalendar";
 import { semesterLabel } from "@/lib/college/semesterDates";
 import { getJson, selectClass } from "./CalendarEditor";
 import { useCalendarData } from "./useCalendarData";
+import { semLabel } from "@/lib/academic/format";
 
 // Semester Changeover > Readiness: is each section of a year ready for a semester - teaching assignments made and the
 // timetable published for it. Read-only counts (api/college/semester-changeover/dates?...&semester=N).
@@ -59,7 +60,7 @@ export function SemesterReadiness() {
           </div>
           <div className="w-48 space-y-1"><Label className="text-xs">Semester</Label>
             <select className={selectClass} value={semester || ""} disabled={!year} onChange={(e) => setSemester(Number(e.target.value))}>
-              {year > 0 && [2 * year - 1, 2 * year].map((s) => <option key={s} value={s}>Semester {s} ({semesterLabel(s)})</option>)}
+              {year > 0 && [2 * year - 1, 2 * year].map((s) => <option key={s} value={s}>Semester {semLabel(s, year)}</option>)}
             </select>
           </div>
           <Button variant="outline" loading={busy} disabled={!catalogId || !year || !semester} onClick={() => void check()}>Check Readiness</Button>

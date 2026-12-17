@@ -11,6 +11,9 @@ import type { SectionLabBatchSetting } from "@/types";
 
 export const LAB_BATCH_SETTINGS = "sectionLabBatchSettings";
 
+/** A lab = a PRACTICAL subject, the kind that has lab batches. */
+export const isLabSubjectType = (type: unknown) => type === "PRACTICAL";
+
 export const labBatchSettingId = (sectionId: string, subjectId: string) => `${sectionId}_${subjectId}`;
 
 export const normalizeBatch = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
@@ -38,6 +41,15 @@ export const labPeriodKey = (day: string, periodNumber: number) => `${day}_${per
 /** settingId (`${sectionId}_${subjectId}`) -> its mode. A lab with no setting is absent. */
 export type LabBatchModes = Map<string, LabBatchMode>;
 
+/** One saved setting document read as a mode (the single reading every loader of these documents uses). */
+export function labBatchModeOf(d: Pick<SectionLabBatchSetting, "batchWise" | "batchByFaculty" | "batchByPeriod" | "batchByPeriodFaculty">): LabBatchMode {
+  return {
+    batchWise: d.batchWise !== false, batchByFaculty: d.batchByFaculty ?? {},
+    ...(d.batchByPeriod ? { batchByPeriod: d.batchByPeriod } : {}),
+    ...(d.batchByPeriodFaculty ? { batchByPeriodFaculty: d.batchByPeriodFaculty } : {}),
+  };
+}
+
 export async function loadLabBatchModes(
   db: Firestore,
   collegeId: string,
@@ -52,12 +64,7 @@ export async function loadLabBatchModes(
   const snaps = await db.getAll(...ids.map((id) => col.doc(id)));
   for (const s of snaps) {
     if (!s.exists) continue;
-    const d = s.data() as SectionLabBatchSetting;
-    out.set(s.id, {
-      batchWise: d.batchWise !== false, batchByFaculty: d.batchByFaculty ?? {},
-      ...(d.batchByPeriod ? { batchByPeriod: d.batchByPeriod } : {}),
-      ...(d.batchByPeriodFaculty ? { batchByPeriodFaculty: d.batchByPeriodFaculty } : {}),
-    });
+    out.set(s.id, labBatchModeOf(s.data() as SectionLabBatchSetting));
   }
   return out;
 }

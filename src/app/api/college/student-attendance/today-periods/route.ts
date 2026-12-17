@@ -1,17 +1,24 @@
 export const dynamic = "force-dynamic";
 
-import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { NextResponse } from "next/server";
+import { draftIsForOtherBatch } from "@/lib/studentAttendance/draftBatch";
+import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
+import { resolveSlotOwnerId } from "@/lib/faculty/resolveFacultyMemberId";
+import { CRT_COLLECTION } from "@/lib/crt/mirror";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import { getNoClassReason } from "@/lib/studentAttendance/classDay";
 import { UNAVAILABLE_MESSAGES } from "@/lib/timetable/currentPeriod";
 import { facultyDayPeriods, todayMarkState } from "@/lib/attendance/checkInRuleServer";
 import { dateInRanges, loadFacultyAllocations } from "@/lib/studentAttendance/labAllocation";
 import { applyOnDutyToEntries, healStaleGatePassLocks, loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
+import { enrolledStudentIds, onlyEnrolled } from "@/lib/openElectives/rosterFilter";
+import { electivePeriodsFrom, isElectiveSlot, type DayPeriodLike } from "@/lib/openElectives/groupPeriods";
+import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
+import { classKey, coveredCounsellingKeys, findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "@/lib/studentAttendance/labClash";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import type { Section, StudentAttendanceEntry, StudentAttendanceSession, TeachingAssignment } from "@/types";
@@ -64,9 +71,10 @@ function allocationSummaries(allocations: Awaited<ReturnType<typeof loadFacultyA
 // This is a READ path — does NOT enforce window for reads (closed rows are shown read-only + "Contact Dept Office").
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER");
+    // COLLEGE_STAFF (supporting staff) see only the CRT periods given to them - no other slot carries their id.
+    const session = await requireCollegeMember("PANEL_MEMBER", "COLLEGE_STAFF");
     const db = getAdminDb();
-    const facultyMemberId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
+    const facultyMemberId = await resolveSlotOwnerId(db, session.collegeId, session.uid);
     if (!facultyMemberId) {
       return NextResponse.json({ date: todayStrIST(), periods: [] });
     }
@@ -81,14 +89,17 @@ export async function GET(request: Request) {
       ? dateParam
       : today;
     const isToday = date === today;
-    const [closedReason, slots, checkIn] = await Promise.all([
+    const [closedReason, allSlots, checkIn] = await Promise.all([
       getNoClassReason(db, session.collegeId, date),
       // The same list the check-out rule reads (lib/attendance/checkInRuleServer.ts): the timetable of the day, labs
       // only on the faculty's own lab dates, plus labs an HOD / Incharge allocated (a past date = only those).
-      facultyDayPeriods(db, session.collegeId, facultyMemberId, date, { isToday, allocations }),
+      facultyDayPeriods(db, session.collegeId, facultyMemberId, date, { isToday, allocations, includeOverlays: true }),
       // Check-in for classes (per college): whether marking is open today - the page's banner; the routes enforce it.
-      isToday ? todayMarkState(db, session.collegeId, { uid: session.uid, role: session.role }) : Promise.resolve({ required: false as const }),
+      isToday && session.role !== "COLLEGE_STAFF" ? todayMarkState(db, session.collegeId, { uid: session.uid, role: session.role }) : Promise.resolve({ required: false as const }),
     ]);
+    // An elective batch has a normal slot in every section it sits in, but it is marked as ONE list (the Elective Classes
+    // card, `electivePeriods` below) - so those per-section slots are not listed again here.
+    const slots = allSlots.filter((s) => !isElectiveSlot(s.slot as { electiveGroupId?: string; electiveBatch?: string }));
     // Office-Only Faculty (lib/faculty/officeOnly.ts) have no classes - say so instead of "No class assigned".
     if (slots.length === 0 && (await officeOnlyBlock(db, session.collegeId, { facultyId: facultyMemberId }))) {
       return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason: "you are Office-Only Faculty (College Office) and have no classes" });
@@ -108,7 +119,8 @@ export async function GET(request: Request) {
     const sessionIds = slots.map((s) => `${s.slot.assignmentId}_${date}_${s.slot.periodNumber}`);
     const sessionMap = new Map<string, StudentAttendanceSession & { id: string }>();
     if (sessionIds.length > 0) {
-      const snaps = await db.getAll(...sessionIds.map((id) => collegeRef.collection("studentAttendance").doc(id)));
+      // A CRT period's session lives in its own collection (lib/crt/mirror.ts).
+      const snaps = await db.getAll(...slots.map((s, i) => collegeRef.collection(isOverlaySlot(s.slot) ? CRT_COLLECTION : "studentAttendance").doc(sessionIds[i])));
       for (const snap of snaps) {
         if (snap.exists) sessionMap.set(snap.id, { ...(snap.data() as StudentAttendanceSession), id: snap.id });
       }
@@ -119,15 +131,60 @@ export async function GET(request: Request) {
 
     // A lab the section's faculty incharge set to "no batch" shows (and rosters) as the whole section.
     const labModes = await loadLabBatchModes(db, session.collegeId, slots.map((s) => ({ sectionId: s.slot.sectionId, subjectId: s.slot.subjectId })));
+    const unsubmittedSectionIds = slots
+      .filter((s) => !isOverlaySlot(s.slot) && sessionMap.get(`${s.slot.assignmentId}_${date}_${s.slot.periodNumber}`)?.status !== "SUBMITTED" && !!s.slot.sectionId && !(s.slot as { electiveBatch?: string }).electiveBatch)
+      .map((s) => s.slot.sectionId!);
+    const sharedSubmitted = await loadSubmittedForSectionsOnDate(db, session.collegeId, unsubmittedSectionIds, date);
+    // Match co-faculty SUBMITTED sessions and fetch their full docs (read-only) so both faculty can view the attendance.
+    const sharedBySlotId = new Map<string, { id: string; facultyName: string }>();
+    const counsellingCover = coveredCounsellingKeys(slots);
+    for (const { slot } of slots) {
+      const id = `${slot.assignmentId}_${date}_${slot.periodNumber}`;
+      if (sessionMap.get(id)?.status === "SUBMITTED" || counsellingCover.has(classKey(slot)) || isOverlaySlot(slot)) continue;
+      const labBatch = effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null;
+      const shared = findSharedSubmittedSession({
+        assignmentId: slot.assignmentId,
+        subjectId: slot.subjectId,
+        sectionId: slot.sectionId,
+        periodNumber: slot.periodNumber,
+        labBatch,
+        electiveBatch: (slot as { electiveBatch?: string }).electiveBatch,
+      }, sharedSubmitted);
+      if (shared) {
+        sharedBySlotId.set(id, {
+          id: `${shared.assignmentId}_${date}_${shared.periodNumber}`,
+          facultyName: shared.facultyName || "another faculty member",
+        });
+      }
+    }
+    const sharedDocIds = [...new Set([...sharedBySlotId.values()].map((x) => x.id).filter((docId) => !sessionMap.has(docId)))];
+    if (sharedDocIds.length > 0) {
+      const sharedSnaps = await db.getAll(...sharedDocIds.map((docId) => collegeRef.collection("studentAttendance").doc(docId)));
+      const loadedShared: (StudentAttendanceSession & { id: string })[] = [];
+      for (const snap of sharedSnaps) {
+        if (snap.exists) {
+          const item = { ...(snap.data() as StudentAttendanceSession), id: snap.id };
+          sessionMap.set(snap.id, item);
+          loadedShared.push(item);
+        }
+      }
+      for (const s of await healStaleGatePassLocks(db, session.collegeId, date, loadedShared)) sessionMap.set(s.id, s);
+    }
     const periods = await Promise.all(
       slots.map(async ({ slot, startTime, endTime, closeTime, unavailableReason, allocated, ...rest }) => {
         const adjustedFrom = "adjustedFrom" in rest ? rest.adjustedFrom : undefined;
-        // An allocated lab period is open all day on its allocated dates.
-        const isOpen = allocated || (!unavailableReason && nowMinutes >= toMinutes(startTime) && nowMinutes < toMinutes(closeTime));
-        // Where "now" sits against the period: not started yet, running, or over.
-        const phase: "UPCOMING" | "OPEN" | "ENDED" = isOpen ? "OPEN" : unavailableReason || nowMinutes < toMinutes(startTime) ? "UPCOMING" : "ENDED";
         const id = `${slot.assignmentId}_${date}_${slot.periodNumber}`;
-        const sess = sessionMap.get(id) ?? null;
+        const shared = sharedBySlotId.get(id);
+        const nowBatch = effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null;
+        const stored = shared ? (sessionMap.get(shared.id) ?? null) : (sessionMap.get(id) ?? null);
+        // A DRAFT opened under another lab batch (the class in-charge changed which batch this lab takes after it was
+        // opened) holds the wrong students. It is not handed to the page as it is: the page then opens the period
+        // again (POST), which re-reads the roster for the batch in force and keeps the marks of students still on it.
+        const sess = !shared && draftIsForOtherBatch(stored, nowBatch) ? null : stored;
+        // An allocated lab period is open all day on its allocated dates (unless already submitted by a co-faculty).
+        const isOpen = !shared && (allocated || (!unavailableReason && nowMinutes >= toMinutes(startTime) && nowMinutes < toMinutes(closeTime)));
+        // Where "now" sits against the period: not started yet, running, or over.
+        const phase: "UPCOMING" | "OPEN" | "ENDED" = shared ? "ENDED" : isOpen ? "OPEN" : unavailableReason || nowMinutes < toMinutes(startTime) ? "UPCOMING" : "ENDED";
         const assignment = assignMap.get(slot.assignmentId);
         return {
           assignmentId: slot.assignmentId,
@@ -147,18 +204,27 @@ export async function GET(request: Request) {
           classroom: slot.classroom ?? null,
           sessionId: id,
           session: sess,
-          sessionStatus: sess?.status ?? null,
+          sessionStatus: shared ? "SUBMITTED" : (stored?.status ?? null),
+          sharedSubmittedBy: shared ? shared.facultyName : null,
           isOpen,
           phase,
-          labBatch: effectiveLabBatch(slot.labBatch, labModes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null,
+          labBatch: nowBatch,
           allocated,
           // Taken over from a colleague ("Adjust / Swap a Class") - shown on the period card.
           adjustedFrom: adjustedFrom ? { facultyName: adjustedFrom.fromFacultyName, subjectName: adjustedFrom.fromSubjectName, onLeave: adjustedFrom.adjustmentId === "LEAVE" } : null,
           // Leave substitute in a section they don't teach: attendance only (class work not needed).
           attendanceOnly: "attendanceOnly" in rest ? !!rest.attendanceOnly : false,
+          // Campus Recruitment Training in this period (lib/crt): the page labels it and posts it as usual.
+          crt: isOverlaySlot(slot),
         };
       })
     );
+
+    // Elective batches of today (students of several sections, one list): their own key, so the normal periods are
+    // untouched. A failed read just omits them.
+    const electivePeriods = isToday
+      ? await electivePeriodsFrom(db, session.collegeId, allSlots as unknown as DayPeriodLike[], date, nowMinutes).catch((err) => { console.error("[today-periods] elective", err); return []; })
+      : [];
 
     // `?withRosters=1` (Mark Attendance, when it loads with internet): each of today's periods also
     // carries its student list, so the phone keeps a copy and the faculty can mark the class with no internet later.
@@ -172,15 +238,20 @@ export async function GET(request: Request) {
         loadOnDutyDay(db, session.collegeId, date),
       ]);
       const sections = new Map(sectionSnaps.filter((x) => x.exists).map((x) => [x.id, x.data() as Section]));
+      const collegeYear = await resolveCollegeAcademicYear(db, session.collegeId);
       const rosters = await Promise.all(needing.map(async (p) => {
         const a = assignMap.get(p.assignmentId);
         if (!a) return null;
         const sec = a.sectionId ? sections.get(a.sectionId) : null;
+        const counsellor = a.counselling === true && a.counsellorUid ? { counsellorUid: a.counsellorUid } : {};
         const where = sec
-          ? { department: sec.department, sectionName: sec.name, year: sec.year, courseId: sec.courseId, labBatch: p.labBatch ?? undefined }
+          ? { department: sec.department, sectionName: sec.name, year: sec.year, courseId: sec.courseId, labBatch: p.labBatch ?? undefined, ...counsellor }
           : a.section?.trim() ? { department: a.department, sectionName: a.section.trim(), year: undefined, courseId: undefined, labBatch: p.labBatch ?? undefined } : null;
         if (!where) return null;
-        const students = sortStudentsForList(await fetchSectionStudentsCached(collegeRef, where)).filter((st) => joinedBy(st, date));
+        const enrolled = await enrolledStudentIds(db, session.collegeId, {
+          subjectId: a.subjectId, academicYear: collegeYear, semester: a.sectionId ? a.timetableSemester : a.semester,
+        });
+        const students = onlyEnrolled(sortStudentsForList(await fetchSectionStudentsCached(collegeRef, where)), enrolled).filter((st) => joinedBy(st, date));
         const entries: StudentAttendanceEntry[] = applyOnDutyToEntries(
           students.map((st) => ({ studentId: st.id, rollNumber: st.rollNumber, name: st.name, status: null, ...(st.status === "DETAINED" ? { detained: true as const } : {}) })), onDutyDay, p.periodNumber,
         );
@@ -188,10 +259,10 @@ export async function GET(request: Request) {
       }));
       const rosterBy = new Map(rosters.filter((r): r is NonNullable<typeof r> => !!r).map((r) => [r.key, r.entries]));
       const withRosters = periods.map((p) => ({ ...p, roster: rosterBy.get(`${p.assignmentId}_${p.periodNumber}`) ?? null }));
-      return NextResponse.json({ date, periods: withRosters, allocations: allocationSummaries(allocations), checkIn });
+      return NextResponse.json({ date, periods: withRosters, electivePeriods, allocations: allocationSummaries(allocations), checkIn });
     }
 
-    return NextResponse.json({ date, periods, allocations: allocationSummaries(allocations), checkIn });
+    return NextResponse.json({ date, periods, electivePeriods, allocations: allocationSummaries(allocations), checkIn });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

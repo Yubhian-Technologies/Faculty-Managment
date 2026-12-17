@@ -23,6 +23,10 @@ export interface PeriodCoverageEntry {
   endTime?: string;
   /** Handed to the applicant through Work Adjustments (lib/leave/periodCoverage.ts RequiredPeriod.takenFrom). */
   takenFrom?: { facultyName: string; subjectName: string };
+  /** A lab period: the substitute takes this lab and its batch, attendance only. */
+  isLab?: boolean;
+  /** A counselling period: the substitute takes the applicant's counselling students, attendance only. */
+  isCounselling?: boolean;
   candidates: { facultyId: string; facultyName: string; facultyDepartment?: string }[];
 }
 

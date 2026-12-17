@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Tag } from "@/components/dashboard/DashboardParts";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
+import { AlertTriangle, Camera, X } from "lucide-react";
 import { vpApi, windowText, type PassView } from "./client";
 import { emptyVisitor, HostPicker, VisitorFields, visitorBody, type HostValue, type VisitorValue } from "./Fields";
 import { PassCard } from "./PassCard";
@@ -80,14 +81,33 @@ function ApplyForm({ maxDays, approvalLabel, onDone }: { maxDays: number; approv
   const [fromTime, setFromTime] = useState("09:00");
   const [toTime, setToTime] = useState("17:00");
   const [busy, setBusy] = useState(false);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const pickPhoto = (f: File | null) => {
+    if (f && f.size > 3 * 1024 * 1024) { toast({ variant: "destructive", title: "The photo must be 3 MB or smaller." }); return; }
+    setPhoto(f);
+    setPreview(f ? URL.createObjectURL(f) : null);
+  };
   const submit = async () => {
     setBusy(true);
     try {
       const r = await vpApi<{ pass: PassView }>("/api/college/visitor-passes", "POST", {
         visitor: visitorBody(visitor), host: someoneElse ? host : undefined, validFrom, validTo: validTo || validFrom, fromTime, toTime,
       });
+      // The photo goes once the pass exists; a failed upload never undoes the pass (the gate can take one).
+      let photoFailed = false;
+      if (photo) {
+        const fd = new FormData();
+        fd.append("file", photo);
+        const up = await fetch(`/api/college/visitor-passes/${encodeURIComponent(r.pass.id)}/photo`, { method: "POST", body: fd }).catch(() => null);
+        photoFailed = !up?.ok;
+      }
       toast({ title: r.pass.status === "PENDING" ? "Pass requested. It is waiting for approval." : "Pass issued. Share it with your visitor." });
+      if (photoFailed) toast({ variant: "destructive", title: "Unable to add the photo. The gate can take it when the visitor arrives." });
       setVisitor(emptyVisitor);
+      pickPhoto(null);
       await qc.invalidateQueries({ queryKey: ["visitor-passes"] });
       onDone();
     } catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
@@ -95,6 +115,19 @@ function ApplyForm({ maxDays, approvalLabel, onDone }: { maxDays: number; approv
   };
   return (
     <Card><CardContent className="space-y-4 p-4">
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={() => fileRef.current?.click()} aria-label="Add the visitor's photo"
+          className="grid h-20 w-16 shrink-0 place-items-center overflow-hidden rounded-md border border-dashed bg-muted/40 text-muted-foreground hover:bg-muted">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {preview ? <img src={preview} alt="Visitor" className="h-full w-full object-cover" /> : <Camera className="h-6 w-6" />}
+        </button>
+        <div className="min-w-0 text-sm">
+          <p className="font-medium">Visitor Photo (Optional)</p>
+          <p className="text-xs text-muted-foreground">Helps the gate recognise the visitor. JPEG, PNG or WebP, up to 3 MB.</p>
+          {photo && <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs text-destructive" onClick={() => pickPhoto(null)}><X className="h-3 w-3" />Remove</button>}
+        </div>
+        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { pickPhoto(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+      </div>
       <VisitorFields value={visitor} onChange={setVisitor} />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="space-y-1.5"><Label htmlFor="vp-from">Visit Date</Label><Input id="vp-from" type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} /></div>
@@ -105,6 +138,10 @@ function ApplyForm({ maxDays, approvalLabel, onDone }: { maxDays: number; approv
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={someoneElse} onChange={(e) => { setSomeoneElse(e.target.checked); setHost(null); }} />The visitor is meeting someone else</label>
       {someoneElse && <HostPicker value={host} onChange={setHost} />}
       <p className="text-xs text-muted-foreground">{approvalLabel === "No Approval" ? "Your pass is issued at once." : `Your pass goes to the ${approvalLabel} for approval.`} The visitor gets the pass link on WhatsApp once it is issued.</p>
+      <p className="flex items-start gap-2 rounded-md border p-3 text-sm">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+        Staff members initiating a visitor request are accountable for the visitor&apos;s purpose, conduct and adherence to institutional rules within the campus.
+      </p>
       <Button onClick={submit} disabled={busy || (someoneElse && !host)}>{approvalLabel === "No Approval" ? "Issue Pass" : "Request Pass"}</Button>
     </CardContent></Card>
   );

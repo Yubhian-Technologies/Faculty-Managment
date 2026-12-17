@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { istDateFromParts } from "@/lib/attendance/istTime";
 import type { StageId } from "@/lib/approvals";
-import { findCategory, PERMISSION_GROUPS } from "./categories";
+import { findCategory, maxDaysFor, PERMISSION_GROUPS } from "./categories";
 import { REQUESTER_ROLE_LABELS } from "./roles";
 import { DEFAULT_LIMITS, PERMISSION_STAGE_LABELS, type PermissionLimits, type PermissionStage } from "./types";
 
@@ -155,7 +155,8 @@ export function checkLimits(
     errors.push("Specify the custom permission type");
   }
   const days = spanDays(input.fromDate, input.toDate);
-  if (days > limits.maxDays) errors.push(`A request can cover at most ${limits.maxDays} day${limits.maxDays === 1 ? "" : "s"}`);
+  const maxDays = maxDaysFor(input.categoryId, limits.maxDays);
+  if (days > maxDays) errors.push(`A request can cover at most ${maxDays} day${maxDays === 1 ? "" : "s"}`);
   if (opts.today && input.fromDate < shiftDate(opts.today, -limits.maxBackdateDays)) {
     errors.push(limits.maxBackdateDays === 0 ? "A request can't start in the past" : `A request can't start more than ${limits.maxBackdateDays} day${limits.maxBackdateDays === 1 ? "" : "s"} in the past`);
   }

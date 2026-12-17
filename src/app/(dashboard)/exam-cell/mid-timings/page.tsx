@@ -17,6 +17,7 @@ import { toast } from "@/hooks/useToast";
 import { formatDMY } from "@/lib/utils";
 import type { Course, ExamMidSchedule, ExamMidSettings } from "@/types";
 import { useCourseSemesterPlan } from "@/hooks/useCourseSemesterPlan";
+import { semLabel } from "@/lib/academic/format";
 
 // Local calendar date, not toISOString() (that's UTC - would read as
 // yesterday for anyone east of UTC late at night). Same helper as Circulars.
@@ -76,8 +77,8 @@ export default function ExamCellMidTimingsPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader
-        title="Mid Timings & Dates"
-        description="Publish the date and time window of each Mid for each course and semester. Published entries can still be edited or removed."
+        title="Mid Dates & Timings"
+        description="Publish the date and time of each Mid for each course and semester. Published entries can still be edited or removed."
         actions={
           <Button onClick={() => setFormOpen(true)} disabled={midCount === 0}>
             <Plus className="h-4 w-4 mr-2" />Publish Timings
@@ -118,7 +119,7 @@ export default function ExamCellMidTimingsPage() {
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <p className="text-sm font-semibold">{s.courseName}</p>
-                      <Badge variant="outline" className="text-[10px]">Sem {s.semester}/{s.totalSemesters}</Badge>
+                      <Badge variant="outline" className="text-[10px]">Sem {semLabel(s.semester)}</Badge>
                       <Badge variant="outline" className="text-[10px]">Mid {s.midNumber}</Badge>
                     </div>
                     <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -165,7 +166,7 @@ export default function ExamCellMidTimingsPage() {
         open={deleteTarget !== null}
         onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}
         title="Remove this mid timing?"
-        description={deleteTarget ? `${deleteTarget.courseName} - Sem ${deleteTarget.semester}/${deleteTarget.totalSemesters} - Mid ${deleteTarget.midNumber} will be deleted.` : undefined}
+        description={deleteTarget ? `${deleteTarget.courseName} - Sem ${semLabel(deleteTarget.semester)} - Mid ${deleteTarget.midNumber} will be deleted.` : undefined}
         confirmLabel="Remove"
         variant="destructive"
         onConfirm={handleDelete}

@@ -17,7 +17,7 @@ import type { Holiday, SemBreak, SummerHoliday } from "@/types";
 // (academics/holidays).
 // Students: their own holidays (the server leaves out ones given to other years / branches).
 // Staff (HOD, Faculty): every holiday - a holiday given to some years / branches only names them.
-export function HolidaysView({ forStaff = false }: { forStaff?: boolean }) {
+export function HolidaysView({ forStaff = false, calendarTab = true }: { forStaff?: boolean; calendarTab?: boolean }) {
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [semBreaks, setSemBreaks] = useState<SemBreak[]>([]);
   const [summer, setSummer] = useState<SummerHoliday[]>([]);
@@ -47,10 +47,10 @@ export function HolidaysView({ forStaff = false }: { forStaff?: boolean }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Holidays" description="View the official holiday schedule and the academic calendar of the year." />
-      <SegmentedTabs value={tab} onChange={(v) => setTab(v as "HOLIDAYS" | "CALENDAR")} options={[{ key: "HOLIDAYS", label: "Holidays" }, { key: "CALENDAR", label: "Academic Calendar" }]} />
+      <PageHeader title="Holidays" description={calendarTab ? "View the official holiday schedule and the academic calendar of the year." : "View the official holiday schedule of the year."} />
+      {calendarTab && <SegmentedTabs value={tab} onChange={(v) => setTab(v as "HOLIDAYS" | "CALENDAR")} options={[{ key: "HOLIDAYS", label: "Holidays" }, { key: "CALENDAR", label: "Academic Calendar" }]} />}
 
-      {tab === "CALENDAR" ? (
+      {calendarTab && tab === "CALENDAR" ? (
         <AcademicCalendarView />
       ) : isLoading ? (
         <TableSkeleton />

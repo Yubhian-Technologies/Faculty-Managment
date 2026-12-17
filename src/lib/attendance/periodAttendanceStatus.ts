@@ -74,3 +74,54 @@ export function resolvePeriodCompletionStatus(params: {
   // PENDING so a Principal checking mid-class doesn't see a false "missed".
   return now.getTime() < periodEnd.getTime() ? "PENDING" : "NOT_MARKED";
 }
+
+export interface BlockPeriodLike {
+  assignmentId: string;
+  periodNumber: number;
+  endTime: string;
+  sectionId?: string | null;
+  labBatch?: string | null;
+}
+
+/**
+ * Resolves the effective completion `endTime` for each slot on a single day: consecutive periods
+ * sharing the same class (`assignmentId`, `sectionId`, `labBatch`) form a continuous block (e.g. a
+ * 3-period lab in periods 5, 6, 7) and share the block's final `endTime` so marking attendance
+ * during any period of the lab counts all periods in the block as `ON_TIME`.
+ */
+export function blockEffectiveEndTimes(periods: readonly BlockPeriodLike[]): string[] {
+  if (periods.length === 0) return [];
+  const indexed = periods.map((p, i) => ({ p, i })).sort((a, b) => a.p.periodNumber - b.p.periodNumber);
+  const out = periods.map((p) => p.endTime);
+
+  const sameClass = (a: BlockPeriodLike, b: BlockPeriodLike) =>
+    a.assignmentId === b.assignmentId &&
+    (a.sectionId ?? "") === (b.sectionId ?? "") &&
+    (a.labBatch ?? "") === (b.labBatch ?? "");
+
+  let start = 0;
+  while (start < indexed.length) {
+    let end = start;
+    while (
+      end + 1 < indexed.length &&
+      indexed[end + 1].p.periodNumber === indexed[end].p.periodNumber + 1 &&
+      sameClass(indexed[start].p, indexed[end + 1].p)
+    ) {
+      end += 1;
+    }
+    if (end > start) {
+      let maxEnd = indexed[start].p.endTime;
+      for (let k = start + 1; k <= end; k++) {
+        const cand = indexed[k].p.endTime;
+        if (cand && (!maxEnd || toMinutes(cand) > toMinutes(maxEnd))) {
+          maxEnd = cand;
+        }
+      }
+      for (let k = start; k <= end; k++) {
+        out[indexed[k].i] = maxEnd;
+      }
+    }
+    start = end + 1;
+  }
+  return out;
+}

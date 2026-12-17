@@ -164,6 +164,32 @@ describe("print page: section-wise blocks", () => {
     expect(h).toContain('<td class="n b">12</td>');
   });
 
+  it("puts a section named differently from year to year in one column", () => {
+    const cad = (over: Partial<SectionRow>) => sec({ branch: "cad", branchLabel: "AI and Data Science", branchCode: "CAD", ...over });
+    const h = buildPrintHtml({
+      total: 264,
+      matrices: [],
+      sections: [
+        cad({ year: 1, section: "csd-a", sectionLabel: "CSD-A", count: 60 }),
+        cad({ year: 1, section: "csd-b", sectionLabel: "CSD-B", count: 60 }),
+        cad({ year: 2, section: "cad-a", sectionLabel: "CAD-A", count: 72 }),
+        cad({ year: 2, section: "cad-b", sectionLabel: "CAD-B", count: 72 }),
+      ],
+    }, ctx);
+    expect(h).toContain("<thead><tr><th>Year</th><th>A</th><th>B</th><th>Total</th></tr></thead>");
+    expect(h).toContain('<tr><td class="c">I</td><td class="n">60</td><td class="n">60</td><td class="n b">120</td></tr>');
+  });
+
+  it("treats a section named only after its department as that department's A", () => {
+    const ce = (over: Partial<SectionRow>) => sec({ branch: "ce", branchLabel: "Civil Engineering", branchCode: "CE", ...over });
+    const h = buildPrintHtml({
+      total: 127,
+      matrices: [],
+      sections: [ce({ year: 1, section: "ce", sectionLabel: "CE", count: 60 }), ce({ year: 2, section: "ce-a", sectionLabel: "CE-A", count: 67 })],
+    }, ctx);
+    expect(h).toContain('<tr><td>CE</td><td class="n">60</td><td class="n">67</td><td class="n b">127</td></tr>');
+  });
+
   it("keeps students with no year or no section instead of dropping them", () => {
     const odd = [
       sec({ year: 1, section: "cse-a", sectionLabel: "CSE-A", count: 4 }),

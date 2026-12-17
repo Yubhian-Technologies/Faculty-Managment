@@ -89,15 +89,21 @@ export function selectedSignatureRows(groups: SignatureGroup[] | undefined | nul
 }
 
 /** The row printed when the college has ticked nothing. */
-export function defaultSignatureRow(departmentName?: string): string[] {
-  return ["TimeTable In-Charge", getHodSignatureLabel(departmentName), "PRINCIPAL"];
+/** "HOD-AI" from the main department's own short code when given, else worked out from the name. */
+function hodLabelFor(departmentName?: string, hodCode?: string): string {
+  const code = hodCode?.trim();
+  return code ? `HOD-${code.toUpperCase()}` : getHodSignatureLabel(departmentName);
+}
+
+export function defaultSignatureRow(departmentName?: string, hodCode?: string): string[] {
+  return ["TimeTable In-Charge", hodLabelFor(departmentName, hodCode), "PRINCIPAL"];
 }
 
 /**
  * Rows to print for one timetable. A bare "HOD" becomes the section's own
  * "HOD-<dept>" label, exactly as the default row does.
  */
-export function resolveSignatureRows(rows: string[][] | undefined, departmentName?: string): string[][] {
-  if (!rows || rows.length === 0) return [defaultSignatureRow(departmentName)];
-  return rows.map((row) => row.map((label) => (label.trim().toLowerCase() === "hod" ? getHodSignatureLabel(departmentName) : label)));
+export function resolveSignatureRows(rows: string[][] | undefined, departmentName?: string, hodCode?: string): string[][] {
+  if (!rows || rows.length === 0) return [defaultSignatureRow(departmentName, hodCode)];
+  return rows.map((row) => row.map((label) => (label.trim().toLowerCase() === "hod" ? hodLabelFor(departmentName, hodCode) : label)));
 }

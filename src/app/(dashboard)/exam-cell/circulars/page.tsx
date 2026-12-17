@@ -16,6 +16,7 @@ import { toast } from "@/hooks/useToast";
 import { formatDate, formatDMY } from "@/lib/utils";
 import type { Course, ExamCircular } from "@/types";
 import { useCourseSemesterPlan } from "@/hooks/useCourseSemesterPlan";
+import { semLabel } from "@/lib/academic/format";
 
 export default function ExamCellCircularsPage() {
   const [circulars, setCirculars] = useState<ExamCircular[]>([]);
@@ -88,7 +89,7 @@ export default function ExamCellCircularsPage() {
                       <p className="text-sm font-semibold truncate">{c.title}</p>
                       {isNotice ? (
                         <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                          <Badge variant="outline" className="text-[10px]">{c.courseName} · Semester {c.semester}/{c.totalSemesters}</Badge>
+                          <Badge variant="outline" className="text-[10px]">{c.courseName} · Semester {semLabel(c.semester)}</Badge>
                           <span className="inline-flex items-center gap-1"><CalendarClock className="h-3 w-3" />{c.noticeDate ? formatDMY(c.noticeDate) : "-"}</span>
                           <span>· {c.createdByName} · shared {formatDate(c.createdAt)}</span>
                         </p>

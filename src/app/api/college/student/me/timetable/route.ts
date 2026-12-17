@@ -1,13 +1,16 @@
 export const dynamic = "force-dynamic";
 
+import { withoutCrtReplaced } from "@/lib/timetable/overlay";
 import { withCurriculumSerial } from "@/lib/subjects/curriculumOrder";
 import { NextResponse } from "next/server";
 import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/students/passwordGate";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
-import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
-import { getSectionTimetableData } from "@/lib/students/sectionTimetableData";
+import { getActiveSubstitutionsForDates, currentWeekDateKeys, prewarmSubstitutions } from "@/lib/leave/periodCoverage";
+import { loadSectionCore } from "@/lib/students/sectionCore";
+import { getSectionTimetableExtras } from "@/lib/students/sectionTimetableExtras";
+import { studentSlotFilter } from "@/lib/openElectives/slotQueries";
 import { resolveCurrentSemester, matchesCurrentSemester, writableSemester } from "@/lib/college/semester";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import type {
@@ -66,9 +69,17 @@ export async function GET(request: Request) {
     }
     const section = { id: sectionDoc.id, ...sectionDoc.data() } as Section;
 
-    // Section-level data (not per student) - shared across the section's students, see sectionTimetableData.ts.
-    const { course, timing, departments, timetableRules, slots: sectionSlots, assignments: sectionAssignments, subjects } =
-      await getSectionTimetableData(db, session.collegeId, section);
+    // The substitution pool's lookup starts now, beside the section data's, so a slow cache costs one wait, not two in a row.
+    prewarmSubstitutions(db, session.collegeId, currentWeekDateKeys(weekParam ?? undefined));
+
+    // Section-level data (not per student) - shared across the section's students: course, timing, slots and subjects from
+    // the fleet-wide copy (sectionCore.ts); assignments, departments and rules from the per-instance copy (sectionTimetableExtras.ts).
+    const [core, extras] = await Promise.all([
+      loadSectionCore(db, session.collegeId, section),
+      getSectionTimetableExtras(db, session.collegeId, section),
+    ]);
+    const { course, timing, slots: sectionSlots, subjects } = core;
+    const { departments, timetableRules, assignments: sectionAssignments } = extras;
 
     const configuredSemesters = (timing?.semesters ?? []).map((s) => s.semester);
     const validRequestedSemester =
@@ -82,8 +93,11 @@ export async function GET(request: Request) {
 
     // The HOD's per-subject cell colour lives on the assignment; shown on screen only.
     const colorByAssignment = new Map(sectionAssignments.map((a) => [a.id, a.cellColor]));
-    const rawSlots = sectionSlots
+    // An elective period shows only the student's own batch (its slot is per batch, per section).
+    const seesSlot = await studentSlotFilter(db, session.collegeId, student.id, currentSemester, core.academicYear);
+    const rawSlots = withoutCrtReplaced(sectionSlots)
       .filter((s) => matchesCurrentSemester(s.semester, currentSemester))
+      .filter((s) => seesSlot(s as typeof s & { electiveGroupId?: string; electiveBatch?: string }))
       .map((s) => {
         const sub = s.subjectId ? subjectMap.get(s.subjectId) : undefined;
         return { ...s, subjectCode: sub?.code, shortCode: sub?.shortCode, subjectType: sub?.type, cellColor: colorByAssignment.get(s.assignmentId) };
@@ -104,7 +118,10 @@ export async function GET(request: Request) {
     const substitutions = await getActiveSubstitutionsForDates(
       db,
       session.collegeId,
-      currentWeekDateKeys(weekParam ?? undefined)
+      currentWeekDateKeys(weekParam ?? undefined),
+      // Only the sections whose periods this student sees (their own, plus any elective section) - not every section
+      // with a leave in force.
+      { sectionIds: Array.from(new Set(rawSlots.map((s) => s.sectionId).filter(Boolean))) }
     );
     const substitutionBySlotId = new Map(substitutions.map((s) => [s.timetableSlotId, s]));
     const slots = rawSlots.map((s) => {

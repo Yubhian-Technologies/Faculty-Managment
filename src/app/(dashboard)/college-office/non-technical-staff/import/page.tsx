@@ -65,6 +65,7 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
   // defaults it automatically with no picker).
   const activeDepartments = useActiveDepartments();
   const departmentNames = useMemo(() => activeDepartments.map((dep) => dep.name), [activeDepartments]);
+  const departmentCodes = useMemo(() => activeDepartments.map((dep) => dep.code).filter((c): c is string => !!c), [activeDepartments]);
 
   // A two-sheet .xlsx rather than a flat CSV: sheet one is the template to fill
   // in (headers + the per-column guidance row), sheet two shows five completed
@@ -493,6 +494,7 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
                   onChange={(v) => setFixField(c.key, v)}
                   designationOptions={designationOptions}
                   departmentOptions={departmentNames}
+                  departmentCodeOptions={departmentCodes}
                 />
               ))}
             </div>

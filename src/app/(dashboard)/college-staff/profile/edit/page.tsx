@@ -13,7 +13,7 @@ import { TextInput } from "@/components/shared/ProfileFieldPrimitives";
 import { staffDesignationLabel } from "@/components/supportingStaff/SupportingStaffSelfProfile";
 import { useOwnSupportingStaff } from "@/hooks/useOwnSupportingStaff";
 import { supportingStaffCategoryLabel } from "@/lib/supportingStaff/roleCategory";
-import { PHONE_REGEX, EMAIL_REGEX, APAAR_REGEX } from "@/lib/validations";
+import { EMAIL_REGEX, APAAR_REGEX } from "@/lib/validations";
 import { toast } from "@/hooks/useToast";
 import { formatDate } from "@/lib/utils";
 import type { SupportingStaffMember } from "@/types";
@@ -23,7 +23,6 @@ interface IdentityForm {
   apaarFacultyId: string;
   highestQualification: string;
   email: string;
-  mobileNo: string;
 }
 
 // Self-service Identity & Employment editor for a Supporting Staff member's own "My Profile" - the counterpart of
@@ -57,10 +56,9 @@ function IdentityEditForm({ staff }: { staff: Partial<SupportingStaffMember> }) 
     apaarFacultyId: staff.apaarFacultyId ?? "",
     highestQualification: staff.highestQualification ?? "",
     email: staff.email ?? "",
-    mobileNo: staff.mobileNo ?? "",
   }));
   const [extraPhones, setExtraPhones] = useState<{ label?: string; number: string }[]>(() => staff.additionalPhoneNumbers ?? []);
-  // The mobile number as stored: a number that was already there (maybe not 10 digits) never blocks an unrelated save.
+  // Mobile No is the sign-in username: shown, never sent (only the College Office / HOD change it).
   const storedMobile = staff.mobileNo ?? "";
 
   function set(patch: Partial<IdentityForm>) {
@@ -75,14 +73,6 @@ function IdentityEditForm({ staff }: { staff: Partial<SupportingStaffMember> }) 
     }
     if (!form.highestQualification.trim()) {
       toast({ variant: "destructive", title: "Highest Qualification is required" });
-      return;
-    }
-    if (!form.mobileNo.trim()) {
-      toast({ variant: "destructive", title: "Mobile No is required" });
-      return;
-    }
-    if (form.mobileNo.trim() !== storedMobile.trim() && !PHONE_REGEX.test(form.mobileNo.trim())) {
-      toast({ variant: "destructive", title: "Mobile No must be exactly 10 digits, starting with 6, 7, 8 or 9" });
       return;
     }
     if (form.email.trim() && !EMAIL_REGEX.test(form.email.trim())) {
@@ -104,7 +94,6 @@ function IdentityEditForm({ staff }: { staff: Partial<SupportingStaffMember> }) 
           apaarFacultyId: form.apaarFacultyId.trim(),
           highestQualification: form.highestQualification.trim(),
           email: form.email.trim(),
-          mobileNo: form.mobileNo.trim(),
           additionalPhoneNumbers: extraPhones.filter((p) => p.number.trim()),
         }),
       });
@@ -129,13 +118,13 @@ function IdentityEditForm({ staff }: { staff: Partial<SupportingStaffMember> }) 
           Back to My Profile
         </Link>
       </Button>
-      <PageHeader title="Edit Identity & Employment" description={`Employee ID: ${staff.employeeId ?? ""}`} />
+      <PageHeader title="Edit Identity & Employment" description={staff.employeeId?.trim() ? `Employee ID: ${staff.employeeId}` : `Mobile No: ${storedMobile}`} />
 
       <form onSubmit={(e) => void handleSubmit(e)}>
         <Card className="mt-6">
           <CardHeader><CardTitle className="text-base">Identity & Employment</CardTitle></CardHeader>
           <CardContent className="space-y-5">
-            <p className="text-xs text-muted-foreground -mt-2">Employee ID, College Email, Department, Designation, Staff Category and Date of Joining are set by your HOD or the College Office and cannot be changed here.</p>
+            <p className="text-xs text-muted-foreground -mt-2">Employee ID, College Email, Mobile No (your sign-in), Department, Designation, Staff Category and Date of Joining are set by your HOD or the College Office and cannot be changed here.</p>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
@@ -226,15 +215,9 @@ function IdentityEditForm({ staff }: { staff: Partial<SupportingStaffMember> }) 
                     + Add Number
                   </Button>
                 </div>
-                <Input
-                  type="tel" inputMode="numeric" autoComplete="off"
-                  value={form.mobileNo}
-                  onChange={(e) => set({ mobileNo: e.target.value })}
-                  placeholder="9876543210"
-                />
-                {!!form.mobileNo.trim() && form.mobileNo.trim() !== storedMobile.trim() && !PHONE_REGEX.test(form.mobileNo.trim()) && (
-                  <p className="text-xs text-destructive">Must be 10 digits, starting with 6, 7, 8 or 9.</p>
-                )}
+                {/* Their sign-in username - changed only by the College Office / HOD (api supporting-staff/me refuses it). */}
+                <Input type="tel" value={storedMobile} disabled />
+                <p className="text-xs text-muted-foreground">You sign in with this number. To change it, ask your College Office or HOD.</p>
               </div>
             </div>
 

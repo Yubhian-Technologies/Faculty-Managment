@@ -25,6 +25,10 @@ import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { sidebarNavGroups } from "./navGroups";
 import { useCustomNav } from "@/hooks/useCustomNav";
 import { useDayScholar } from "@/hooks/useDayScholar";
+import { useHostelRepAccess } from "@/hooks/useHostelRepAccess";
+import { useHostelEnabled } from "@/hooks/useHostelEnabled";
+import { isHostelNavHref } from "@/lib/hostel/enabled";
+import { useHosteller } from "@/hooks/useHosteller";
 import { WorkContextSwitcher } from "./WorkContextSwitcher";
 import { readOnlyNavItems } from "./readOnlyNav";
 import { LocationDeptSwitcher } from "./LocationDeptSwitcher";
@@ -32,12 +36,15 @@ import { useWorkContext } from "@/hooks/useWorkContext";
 import { OrgScopeTree } from "./OrgScopeTree";
 import { ROLE_LABELS } from "@/types";
 import { getInitials } from "@/lib/utils";
+import { withHiringGroup } from "./navGroups";
 
 const INTERVIEW_NAV_ITEM: NavItem = {
   label: "My Interviews",
   href: "/panel/interviews",
   iconName: "CalendarDays",
   roles: ["PANEL_MEMBER"],
+  // Its own "Hiring" group (with Demo Session), placed before the person's leave / personal items.
+  section: "Hiring",
 };
 
 // Panel Scoring and Appointment Letters were folded into this tab (see
@@ -67,6 +74,9 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
   const { collegeInfo } = useCollegeInfo();
   const { apply: applyCustomNav } = useCustomNav();
   const { eligible: isDayScholar } = useDayScholar();
+  const { isRep: hostelRep } = useHostelRepAccess();
+  const { hostelEnabled } = useHostelEnabled();
+  const { hosteller: isHosteller } = useHosteller();
   const collapsed = useUIStore((s) => s.sidebarCollapsed);
   const setCollapsed = useUIStore((s) => s.setSidebarCollapsed);
 
@@ -82,6 +92,13 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
   const baseNavItems = filterVisibleNavItems(contextItems, hiddenModules, hiddenItems, user.realRole, true)
     .filter((item) => !hideSubDepartmentsLink || item.href !== "/hod/settings/sub-departments")
     .filter((item) => isDayScholar || item.href !== "/student/gate-pass") // hostellers never see Gate Pass
+    .filter(
+      (item) =>
+        isHosteller ||
+        (item.href !== "/student/shows" && item.href !== "/student/hostel-attendance"),
+    ) // day scholars never see Movie Shows or Hostel Attendance
+    .filter((item) => hostelRep || item.href !== "/student/hostel-rep")
+    .filter((item) => hostelEnabled || !isHostelNavHref(item.href)) // hostel is on only for the colleges that have it
     .filter((item) => hasSupportingStaffSplit(collegeType) || item.href !== "/hod/settings/designations");
 
   // Inject dynamic nav items based on panel assignments (any role can be a panel member)
@@ -112,10 +129,11 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
         href: `/coordinator/${coordinatorBatchId}`,
         iconName: "QrCode",
         roles: [user.role],
+        ...(injected.length === 0 ? { section: "Hiring" } : {}),
       });
     }
     if (injected.length > 0) {
-      navItems = [baseNavItems[0], ...injected, ...baseNavItems.slice(1)];
+      navItems = withHiringGroup(baseNavItems, injected);
     }
   }
 

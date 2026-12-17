@@ -402,3 +402,43 @@ describe("HOD paged list", () => {
     expect(isHodOnDemandRequest(new URLSearchParams(""))).toBe(false);
   });
 });
+
+describe("HOD roster cache (a short per-HOD copy of the roster for repeated reads)", () => {
+  const roster: FakeStudent[] = [
+    stu("c1", { department: "CSE", year: 2, section: "A", rollNumber: "R1", name: "Anu", course: "B.Tech" }),
+    stu("c2", { department: "CSE", year: 2, section: "A", rollNumber: "R2", name: "Bala", course: "B.Tech" }),
+  ];
+  const ctx = hodContext({ own: ["CSE"] });
+
+  it("a repeat read inside the window costs no student reads, and fresh reads again", async () => {
+    process.env.HOD_ROSTER_CACHE_MS = "60000";
+    try {
+      const opts = { page: 1, pageSize: 20, search: "", binding: "cache-test|uid-1|primary|" };
+      const { collection, stats } = fakeStudentsCollection(roster);
+      const first = await fetchHodStudentsPage(collection, ctx, primaryFilters, opts);
+      const afterFirst = stats.docsRead;
+      expect(afterFirst).toBeGreaterThan(0);
+      const second = await fetchHodStudentsPage(collection, ctx, primaryFilters, { ...opts, search: "an" });
+      expect(stats.docsRead).toBe(afterFirst); // the search re-used the roster
+      expect(second.students.map((s) => s.id)).toEqual(["c1"]);
+      expect(first.total).toBe(2);
+      await fetchHodStudentsPage(collection, ctx, primaryFilters, { ...opts, fresh: true });
+      expect(stats.docsRead).toBeGreaterThan(afterFirst); // fresh=1 reads it again
+    } finally {
+      delete process.env.HOD_ROSTER_CACHE_MS;
+    }
+  });
+
+  it("two HODs never share a roster", async () => {
+    process.env.HOD_ROSTER_CACHE_MS = "60000";
+    try {
+      const a = fakeStudentsCollection(roster);
+      const b = fakeStudentsCollection(roster);
+      await fetchHodStudentsPage(a.collection, ctx, primaryFilters, { page: 1, pageSize: 20, search: "", binding: "cache-test|uid-A|primary|" });
+      await fetchHodStudentsPage(b.collection, ctx, primaryFilters, { page: 1, pageSize: 20, search: "", binding: "cache-test|uid-B|primary|" });
+      expect(b.stats.docsRead).toBeGreaterThan(0);
+    } finally {
+      delete process.env.HOD_ROSTER_CACHE_MS;
+    }
+  });
+});

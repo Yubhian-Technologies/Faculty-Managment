@@ -7,7 +7,7 @@ import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireCollegeMember, isDepartmentOffice } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
 import { forgetHeldRoles } from "@/lib/auth/liveRoles";
 import { seatBlockReason } from "@/lib/roles/seatEligibility";
 
@@ -141,7 +141,7 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    if (!canHodEditDepartment(scope, target.department ?? "")) {
+    if (!canHodManageFacultyDepartment(scope, target.department ?? "")) {
       return NextResponse.json({ error: "That person is not in your department" }, { status: 403 });
     }
     if ((target.seatRoles ?? []).includes(SEAT)) {

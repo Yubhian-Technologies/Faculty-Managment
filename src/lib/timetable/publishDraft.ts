@@ -1,9 +1,12 @@
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import type { DraftSlot, TimetableDraft, TimetableSlot } from "@/types";
 import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 import { draftFacultyIds } from "@/lib/timetable/draftAccess";
 import type { SlotIdentity } from "@/lib/timetable/liveSlots";
+import { splitCapLifted } from "@/lib/openElectives/splitCap";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 
 // Publishing a draft = replacing a section's GENERATED slots with the draft's.
 //
@@ -25,7 +28,7 @@ import type { SlotIdentity } from "@/lib/timetable/liveSlots";
 // pointing at it - and re-running a publish is idempotent.
 
 export type PublishOutcome =
-  | { ok: true; published: number; replaced: number; droppedStaleAssignments: number; slotIds: string[] }
+  | { ok: true; published: number; replaced: number; droppedStaleAssignments: number; droppedSubjects: string[]; slotIds: string[] }
   | { ok: false; status: number; error: string; issues?: string[] };
 
 export interface PublishInput {
@@ -56,7 +59,7 @@ export function publishedSlotId(
 
 const cellOf = (day: string, period: number) => `${day}:${period}`;
 
-export async function publishSectionDraft(input: PublishInput): Promise<PublishOutcome> {
+async function publishSectionDraftUnwrapped(input: PublishInput): Promise<PublishOutcome> {
   const { db, collegeId, section, semester, currentAcademicYear } = input;
   const collegeRef = db.collection("colleges").doc(collegeId);
   const slotsCol = collegeRef.collection("timetableSlots");
@@ -90,18 +93,35 @@ export async function publishSectionDraft(input: PublishInput): Promise<PublishO
     // the HOD believed was removed back onto the live timetable. Drop them
     // here, the one place every draft->live transition goes through,
     // regardless of how the draft ended up stale.
-    const validAssignmentIds = new Set(assignmentsSnap.docs.map((d) => d.id));
+    // An elective batch's periods are placed pinned, once for every section (timetable-slots POST) and carry the
+    // elective tags attendance reads - the draft never owns them, so a placement of one here (an old draft, or a slot
+    // adopted by an earlier "unlock") is left out and the live, tagged slot is kept as it is.
+    const electiveAssignmentIds = new Set(
+      assignmentsSnap.docs.filter((d) => !!d.get("electiveGroupId") && !!d.get("electiveBatch")).map((d) => d.id),
+    );
+    const validAssignmentIds = new Set(assignmentsSnap.docs.map((d) => d.id).filter((id) => !electiveAssignmentIds.has(id)));
     // The same assignment twice in one cell is one placement recorded twice (it would get the
     // same slot id), so keep the first rather than refusing the whole publish over it.
     const seenPlacements = new Set<string>();
+    // Named back to the caller: a placement left out here never reaches the published timetable, and
+    // "Timetable published" alone would not say so.
+    const droppedSubjects = new Set<string>();
+    let electiveLeftOut = 0;
     const publishable = draft.slots.filter((s) => {
-      if (!validAssignmentIds.has(s.assignmentId)) return false;
+      if (electiveAssignmentIds.has(s.assignmentId)) {
+        electiveLeftOut += 1;
+        return false;
+      }
+      if (!validAssignmentIds.has(s.assignmentId)) {
+        droppedSubjects.add(s.subjectName || s.subjectId);
+        return false;
+      }
       const key = `${cellOf(s.day, s.periodNumber)}:${s.assignmentId}`;
       if (seenPlacements.has(key)) return false;
       seenPlacements.add(key);
       return true;
     });
-    const droppedCount = draft.slots.length - publishable.length;
+    const droppedCount = draft.slots.length - publishable.length - electiveLeftOut;
     if (publishable.length === 0) {
       return {
         ok: false, status: 400,
@@ -113,9 +133,12 @@ export async function publishSectionDraft(input: PublishInput): Promise<PublishO
     const own = ownSlotsSnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as object) }) as TimetableSlot)
       .filter((s) => input.isLiveSlot(s));
-    const stale = own.filter((s) => s.source === "GENERATED");
+    // An elective batch's slot is never the draft's to replace, even one an earlier "unlock" marked GENERATED.
+    const isElectiveSlot = (s: TimetableSlot) => !!s.electiveGroupId && !!s.electiveBatch;
+    const stale = own.filter((s) => s.source === "GENERATED" && !isElectiveSlot(s));
     // Slots written before `source` existed are manual by definition.
-    const pinned = own.filter((s) => s.source !== "GENERATED");
+    // A CRT overlay shares its cell with the subject on purpose - it is neither pinned nor replaced.
+    const pinned = own.filter((s) => (s.source !== "GENERATED" || isElectiveSlot(s)) && !isOverlaySlot(s));
 
     // ── Re-validate the section's cells (F-23) ──────────────────────────────
     const issues: string[] = [];
@@ -137,7 +160,8 @@ export async function publishSectionDraft(input: PublishInput): Promise<PublishO
         const bySubject = new Map<string, DraftSlot[]>();
         for (const s of inCell) bySubject.set(s.subjectId, [...(bySubject.get(s.subjectId) ?? []), s]);
         const subjects = Array.from(bySubject.values());
-        const involvesNonTeaching = inCell.some((s) => s.subjectType === "NON_TEACHING");
+        const capOf = (s: DraftSlot) => ({ type: s.subjectType, category: s.subjectCategory });
+        const involvesNonTeaching = splitCapLifted(capOf(inCell[0]), inCell.slice(1).map(capOf));
         const tooManyFaculty = subjects.some((g) => g.length > MAX_FACULTY_PER_SUBJECT);
         const overSubjectCap = !involvesNonTeaching && subjects.length > 2;
         if (tooManyFaculty || overSubjectCap) {
@@ -211,6 +235,13 @@ export async function publishSectionDraft(input: PublishInput): Promise<PublishO
     });
     bumpGuards(tx, guards, input.writer);
 
-    return { ok: true, published: publishable.length, replaced: stale.length, droppedStaleAssignments: droppedCount, slotIds: newIds };
+    return { ok: true, published: publishable.length, replaced: stale.length, droppedStaleAssignments: droppedCount, droppedSubjects: [...droppedSubjects], slotIds: newIds };
   });
+}
+
+/** Moves / removes timetable slots of faculty: their cached slot lists (lib/timetable/facultySlots.ts) are expired once it has saved. */
+export async function publishSectionDraft(...args: Parameters<typeof publishSectionDraftUnwrapped>): Promise<Awaited<ReturnType<typeof publishSectionDraftUnwrapped>>> {
+  const out = await publishSectionDraftUnwrapped(...args);
+  if ((out as { ok?: boolean }).ok) expireFacultySlots(args[0].collegeId);
+  return out;
 }

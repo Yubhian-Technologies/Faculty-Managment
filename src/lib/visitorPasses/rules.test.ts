@@ -42,7 +42,14 @@ describe("visitor and window", () => {
   });
   it("visitor details are checked; people default 1; vehicle upper-case", () => {
     expect(cleanVisitor({ name: "  Ravi  Kumar ", mobile: "9876543210", purpose: "Meeting", vehicle: "ap 37 ab 1234" }))
-      .toEqual({ name: "Ravi Kumar", mobile: "9876543210", purpose: "Meeting", people: 1, vehicle: "AP 37 AB 1234" });
+      .toEqual({ name: "Ravi Kumar", mobile: "9876543210", purpose: "Meeting", people: 1, vehicle: "AP 37 AB 1234", about: null, comingVia: "WALK" });
+    // The new form: accompanying visitors, about, coming via; a vehicle number only for an own 2- / 4-wheeler.
+    expect(cleanVisitor({ name: "Ravi", mobile: "9876543210", purpose: "Meeting", about: " Parent ", comingVia: "TWO_WHEELER", vehicle: "ap39x1", accompanying: 2 }))
+      .toMatchObject({ people: 3, about: "Parent", comingVia: "TWO_WHEELER", vehicle: "AP39X1" });
+    expect(cleanVisitor({ name: "Ravi", mobile: "9876543210", purpose: "Meeting", comingVia: "BUS", vehicle: "AP39X1", accompanying: 0 }))
+      .toMatchObject({ people: 1, vehicle: null });
+    expect(() => cleanVisitor({ name: "Ravi", mobile: "9876543210", purpose: "Meeting", comingVia: "PLANE" })).toThrow();
+    expect(() => cleanVisitor({ name: "Ravi", mobile: "9876543210", purpose: "Meeting", accompanying: 50 })).toThrow();
     expect(() => cleanVisitor({ name: "R", mobile: "9876543210", purpose: "Meeting" })).toThrow();
     expect(() => cleanVisitor({ name: "Ravi", mobile: "9876543210", purpose: "x" })).toThrow();
     expect(() => cleanVisitor({ name: "Ravi", mobile: "9876543210", purpose: "Meeting", people: 0 })).toThrow();

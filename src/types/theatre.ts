@@ -61,6 +61,8 @@ export interface TheatreFoodItem {
   name: string;
   price: number;
   available: boolean;
+  /** Optional photo; without one the item shows an icon picked from its name. */
+  imageUrl?: string;
 }
 
 export interface TheatreFoodLine {
@@ -76,6 +78,8 @@ export interface TheatreFoodOrder {
   ticketId: string;
   seatId: string;
   studentId: string;
+  /** The student's login, so status updates can be sent to them. Older orders have none. */
+  studentUid?: string;
   studentName: string;
   lines: TheatreFoodLine[];
   total: number;

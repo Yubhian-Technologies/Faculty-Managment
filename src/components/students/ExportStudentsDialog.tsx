@@ -11,6 +11,7 @@ import { dmy } from "@/lib/utils";
 import { departmentsOfferingCourse, yearOptionsForCourse, yearOptionsForDepartment } from "@/components/students/RosterFieldInputs";
 import { PRIMARY_ROSTER_FIELDS, ROSTER_DETAIL_GROUPS, ROSTER_FIELDS, rosterFieldDisplay, type RosterField } from "@/lib/students/rosterFields";
 import { REDACTED_FOR_DEPARTMENT_ROLES } from "@/lib/students/listProjection";
+import { admissionDisplay, courseYearLabel, studentEntryType } from "@/lib/students/principalView";
 import type { Course, Department, StudentListItem } from "@/types";
 
 // Students > Export (College Office, Principal / VP, HOD): every student matching the picked Course(s) ->
@@ -32,13 +33,13 @@ const EXTRAS: Extra[] = [
   { key: "section", label: "Section", value: (s) => s.section || "" },
   { key: "secondaryDepartment", label: "Core Department", value: (s) => (s as { secondaryDepartment?: string }).secondaryDepartment || "" },
   { key: "status", label: "Status", value: (s) => STATUSES.find((x) => x.value === (s.status || "REGULAR"))?.label ?? String(s.status ?? "") },
-  { key: "mentor", label: "Mentor", value: (s) => String((s as { mentorName?: string }).mentorName ?? "") },
+  { key: "mentor", label: "Counsellor", value: (s) => String((s as { mentorName?: string }).mentorName ?? "") },
 ];
 
 interface Group { id: string; title: string; fields: RosterField[]; extras?: Extra[] }
 
 export function ExportStudentsDialog({
-  open, onOpenChange, mode, departments, courses, years,
+  open, onOpenChange, mode, departments, courses, years, mergeCourseColumn = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -48,6 +49,8 @@ export function ExportStudentsDialog({
   courses: Course[];
   /** Year fallback when a course has no length (empty = 1..the longest course). */
   years?: number[];
+  /** Course, Department, Year and Section as one "Course and Year of Study" column (Principal / VP / College Admin, Office, HOD). */
+  mergeCourseColumn?: boolean;
 }) {
   const [pickCourses, setPickCourses] = useState<string[]>([]);
   const [pickDepts, setPickDepts] = useState<string[]>([]);
@@ -58,13 +61,21 @@ export function ExportStudentsDialog({
   const hidden = useMemo(() => new Set<string>(mode === "hod" ? REDACTED_FOR_DEPARTMENT_ROLES : []), [mode]);
   const groups = useMemo<Group[]>(() => {
     const byKey = new Map(ROSTER_FIELDS.map((f) => [f.key, f]));
-    const out: Group[] = [{ id: "identity", title: "Student, Class & Mentor", fields: PRIMARY_ROSTER_FIELDS.filter((f) => !hidden.has(f.key)), extras: EXTRAS }];
+    const out: Group[] = [{ id: "identity", title: "Student, Class & Counsellor", fields: PRIMARY_ROSTER_FIELDS.filter((f) => !hidden.has(f.key)), extras: EXTRAS }];
     for (const g of ROSTER_DETAIL_GROUPS) {
       const fields = g.keys.map((k) => byKey.get(k)).filter((f): f is RosterField => !!f && !hidden.has(f.key));
       if (fields.length) out.push({ id: g.title, title: g.title, fields });
     }
-    return out;
-  }, [hidden]);
+    if (!mergeCourseColumn) return out;
+    // Course, Department, Current year of Study and Section become one column, where Course was.
+    const [identity, ...rest] = out;
+    const merged: RosterField = { key: "courseAndYear", label: "Course and Year of Study", kind: "text" };
+    return [{
+      ...identity,
+      fields: identity.fields.flatMap((f) => (f.key === "course" ? [merged] : f.key === "department" || f.key === "year" ? [] : [f])),
+      extras: identity.extras?.filter((e) => e.key !== "section" && e.key !== "secondaryDepartment"), // Core Department is already a field
+    }, ...rest];
+  }, [hidden, mergeCourseColumn]);
   const [pickGroups, setPickGroups] = useState<string[]>(["identity", "Contact & Address", "Family & Guardian"]);
 
   const fallbackYears = useMemo(() => {
@@ -95,6 +106,7 @@ export function ExportStudentsDialog({
   async function load(): Promise<{ rows: StudentListItem[]; note: string }> {
     if (mode === "college") {
       const p = new URLSearchParams({ export: "1" });
+      if (mergeCourseColumn) p.set("sem", "1");
       if (pickCourses.length) p.set("courses", pickCourses.join(","));
       if (depts.length) p.set("departments", depts.join(","));
       if (yrs.length) p.set("years", yrs.join(","));
@@ -104,7 +116,7 @@ export function ExportStudentsDialog({
       if (!res.ok) throw new Error(j.error ?? "Unable to export the students.");
       return { rows: j.students ?? [], note: j.truncated ? ` (first ${j.students?.length} of ${j.total} - narrow the filters for the rest)` : "" };
     }
-    const res = await fetch("/api/college/students?selectAll=1");
+    const res = await fetch(`/api/college/students?selectAll=1${mergeCourseColumn ? "&sem=1" : ""}`);
     const j = (await res.json()) as { students?: StudentListItem[]; truncated?: boolean; error?: string };
     if (!res.ok) throw new Error(j.error ?? "Unable to export the students.");
     const rows = (j.students ?? []).filter((s) => {
@@ -133,9 +145,18 @@ export function ExportStudentsDialog({
       const ws = wb.addWorksheet("Students", { views: [{ state: "frozen", ySplit: 1 }] });
       const headers = ["S.No", ...fields.map((f) => f.label), ...extras.map((e) => e.label)];
       ws.columns = headers.map((h) => ({ header: h, width: Math.min(40, Math.max(10, h.length + 2)) }));
+      const cell = (f: RosterField, s: StudentListItem) => {
+        if (f.key === "courseAndYear") return courseYearLabel(s, departments);
+        if (f.key === "studentType") return studentEntryType(s);
+        if (f.key === "admissionType") return admissionDisplay(s);
+        return f.kind === "date" ? dmy(rosterFieldDisplay(f, s)) : rosterFieldDisplay(f, s);
+      };
       sorted.forEach((s, i) => {
-        ws.addRow([i + 1, ...fields.map((f) => (f.kind === "date" ? dmy(rosterFieldDisplay(f, s)) : rosterFieldDisplay(f, s))), ...extras.map((e) => e.value(s))]);
+        ws.addRow([i + 1, ...fields.map((f) => cell(f, s)), ...extras.map((e) => e.value(s))]);
       });
+      // The merged column needs more room than its header.
+      const mergedAt = fields.findIndex((f) => f.key === "courseAndYear");
+      if (mergedAt >= 0) ws.getColumn(mergedAt + 2).width = 30;
       ws.getRow(1).font = { bold: true };
       // Text, never numbers: Regd. Nos, phone, Aadhaar and account numbers must not turn into 9.18E+09.
       ws.eachRow((row, n) => { if (n > 1) row.eachCell((c, col) => { if (col > 1) c.numFmt = "@"; }); });

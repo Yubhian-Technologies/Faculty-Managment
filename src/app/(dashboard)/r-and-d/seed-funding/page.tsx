@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, Trash2, Check, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { useResearchFilters } from "@/components/research/ResearchFilterBar";
+import { WRAP_CLASS, ACTIONS_CLASS } from "@/components/research/tableLayout";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { researchRecordHref } from "@/lib/research/modules";
 import { ChangedFieldsButton } from "@/components/research/PendingChangesPanel";
@@ -44,8 +46,10 @@ export default function RAndDSeedFundingPage() {
 
   useEffect(() => { void load(); }, []);
 
-  const pending = useMemo(() => projects.filter((p) => p.status === "PENDING"), [projects]);
-  const official = useMemo(() => projects.filter((p) => p.status !== "PENDING"), [projects]);
+  // Department, then Faculty Name, then the module's own filters narrow both tabs.
+  const { filtered: shown, bar: filterBar } = useResearchFilters(projects);
+  const pending = useMemo(() => shown.filter((p) => p.status === "PENDING"), [shown]);
+  const official = useMemo(() => shown.filter((p) => p.status !== "PENDING"), [shown]);
 
   async function handleDelete(project: SeedFundingRow) {
     setDeleting(true);
@@ -117,8 +121,8 @@ export default function RAndDSeedFundingPage() {
   };
 
   const sharedColumns: Column<SeedFundingRow>[] = [
-    { key: "title", header: "Title" },
-    { key: "piName", header: "PI", hideOnMobile: true },
+    { key: "title", className: WRAP_CLASS, header: "Title" },
+    { key: "piName", className: WRAP_CLASS, header: "PI", hideOnMobile: true },
     {
       key: "projectStatus", header: "Status", hideOnMobile: true,
       render: (row) => <span className="text-sm text-muted-foreground">{row.projectStatus === "SANCTIONED" ? "Sanctioned" : "Completed"}</span>,
@@ -133,7 +137,7 @@ export default function RAndDSeedFundingPage() {
     ownerColumn,
     ...sharedColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -155,7 +159,7 @@ export default function RAndDSeedFundingPage() {
     { ...ownerColumn, header: "Submitted By" },
     ...sharedColumns,
     {
-      key: "actions",
+      key: "actions", className: ACTIONS_CLASS,
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
@@ -208,6 +212,8 @@ export default function RAndDSeedFundingPage() {
           {pending.length > 0 && <Badge variant="destructive" className="text-xs">{pending.length}</Badge>}
         </button>
       </div>
+
+      {filterBar}
 
       {tab === "official" ? (
         <DataTable

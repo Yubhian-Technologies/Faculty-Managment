@@ -257,7 +257,7 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
               {days.map(({ date, key, record }) => {
                 const dayName = date.toLocaleDateString("en-IN", { weekday: "short" });
                 return (
-                  <div key={key} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div key={key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3">
                     <div className="w-32 shrink-0">
                       <p className="text-sm font-medium">{formatDate(date)}</p>
                       <p className="text-xs text-muted-foreground">{dayName}</p>
@@ -291,14 +291,14 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
                       )}
                     </div>
 
-                    <div className="min-w-0 max-w-[55%] text-right">
+                    <div className="min-w-0 w-full text-left sm:w-auto sm:max-w-[55%] sm:text-right">
                       {record?.checkIn || record?.checkOut ? (
                         <p className="text-xs text-muted-foreground whitespace-nowrap">
                           {record.checkIn ?? "—"} – {record.checkOut ?? "—"}
                         </p>
                       ) : null}
                       {record?.remarks ? (
-                        <p className="text-xs text-muted-foreground italic mt-0.5 break-words">{record.remarks}</p>
+                        <p className="text-xs text-muted-foreground italic mt-0.5 break-words [overflow-wrap:anywhere]">{record.remarks}</p>
                       ) : null}
                       {record?.lateReason ? (
                         <p className="text-xs font-medium text-amber-700 mt-0.5">Late: {record.lateReason}</p>

@@ -257,6 +257,26 @@ export interface TeachingAssignment {
   assignmentSemester?: string;
   passPercentage?: number;
   studentFeedback?: number;   // average student feedback rating for this teaching period, as a %
+  /** A Counselling assignment (lib/counselling): the faculty member is the counsellor `counsellorUid` of the section's students and takes attendance of those only. */
+  counselling?: boolean;
+  counsellorUid?: string;
+  /**
+   * A CRT overlay assignment (lib/crt): `facultyId` is the marker's own record id (faculty OR supporting staff, `markerType`),
+   * `markerUid` their login. It shares a cell with the regular subject (`hostAssignmentId`, absent when the period is empty);
+   * `countsForSubject` = its attendance is also the subject's for that period; `replacesSubjectLoad` = the subject
+   * faculty's load drops by it; `inTeachingLoad` = it is an ordinary row in the marker's Teaching Assignments / load
+   * (then `isNonTeachingLoad` / `excludeFromResume` are false, otherwise true).
+   */
+  crt?: boolean;
+  crtItemId?: string;
+  markerUid?: string;
+  markerType?: "FACULTY" | "STAFF";
+  hostAssignmentId?: string;
+  countsForSubject?: boolean;
+  replacesSubjectLoad?: boolean;
+  inTeachingLoad?: boolean;
+  activeFrom?: string;
+  activeTo?: string;
   isNonTeachingLoad?: boolean;
   excludeFromResume?: boolean;
 
@@ -274,6 +294,11 @@ export interface TeachingAssignment {
 
   // Cell color picked in the timetable editor (key of SUBJECT_COLORS); absent = default.
   cellColor?: string;
+
+  // Set on the per-section copies of an elective batch assignment (lib/openElectives): the elective group and the
+  // batch (one faculty, students of several sections). Such a period is placed pinned, once for every section.
+  electiveGroupId?: string;
+  electiveBatch?: string;
 
   // Who taught it before each "Replace Faculty" (lib/teaching/replaceFaculty.ts), oldest first. The assignment, its
   // timetable and its attendance stay; classes marked before `at` keep the earlier faculty's name on them.
@@ -420,6 +445,8 @@ export interface TimetableSlot {
   // Set only by the flexible-cell dialog: this slot's own `labBatch` wins over the faculty's default batch
   // (sectionLabBatchSettings.batchByFaculty), so one faculty can take Batch 1 one day and Batch 2 on another.
   batchPinned?: boolean;
+  /** A Counselling period's counsellor (login uid), stamped by lib/counselling: each takes their own students. */
+  counsellorUid?: string;
   // Set only by the flexible-cell dialog: the mid exam (1, 2, ...) whose teaching stretch this slot is in force
   // for - from the end of the previous mid (or the semester start) to the day before this mid begins (see
   // lib/timetable/slotScope.ts). Absent = the whole semester, as every slot always was.
@@ -431,6 +458,10 @@ export interface TimetableSlot {
   mergeWithNext?: boolean;
   /** Which of the subject's short codes this period shows (picked when it was placed). */
   displayCode?: string;
+  /** An elective batch's period (placed once for every section its students sit in): attendance, the student timetable
+   *  and marks read these. Only the pinned placement (timetable-slots POST) writes them - never the draft / publish. */
+  electiveGroupId?: string;
+  electiveBatch?: string;
   source?: TimetableSlotSource; // absent on rows written before this field existed - treat as MANUAL
   isPinned?: boolean;
   // Which of the course-year's configured semesters (CourseYearTiming.
@@ -482,6 +513,19 @@ export interface TimetableSlot {
   // college/teaching-assignments both attach it now too, so every read-only
   // timetable view can filter by Theory vs Practical without a second fetch.
   subjectType?: SubjectType;
+  /** Written by overlay features (counselling, CRT). Absent on ordinary periods. */
+  kind?: "COUNSELLING" | "CRT";
+  /** A CRT slot that takes its cell over (lib/timetable/overlay.ts), from `replacesFrom`. */
+  replacesInTimetable?: boolean;
+  replacesFrom?: string;
+  /** CRT overlay: the slot of the regular subject in the same cell, and who takes the attendance. */
+  hostSlotId?: string;
+  hostAssignmentId?: string;
+  markerUid?: string;
+  markerType?: "FACULTY" | "STAFF";
+  /** CRT overlay: the period is active only from / to these dates (YYYY-MM-DD), inclusive. */
+  activeFrom?: string;
+  activeTo?: string;
 }
 
 // ─── Timetable Rules ──────────────────────────────────────────────────────────
@@ -551,6 +595,8 @@ export interface DraftSlot {
   subjectName: string;
   subjectCode?: string;
   subjectType: SubjectType;
+  /** The subject's curriculum category (OEC / PEC lift the two-subject cap of a cell). Absent on older drafts. */
+  subjectCategory?: string;
   day: DayOfWeek;
   periodNumber: number;
   /** True for the 2nd..Nth period of a lab block - kept together when moved. */

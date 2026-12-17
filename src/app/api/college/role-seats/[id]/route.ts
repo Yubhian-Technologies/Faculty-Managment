@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { forgetHeldRoles } from "@/lib/auth/liveRoles";
 import { assignSeat, deactivateSeat, listSeatHistory, reactivateSeat, SeatError, seatsCol, updateSeat } from "@/lib/roles/seats";
-import { assertCanAssign, requireSeatManager } from "@/lib/roles/seatContext";
+import { assertCanAssign, requireSeatManager, RND_HEAD_SEAT_ROLE } from "@/lib/roles/seatContext";
 import type { OutgoingHolderAction, RoleSeat } from "@/types/roleSeats";
 
 // One seat: GET its holder history; PATCH to assign / vacate / edit / remove it.
@@ -13,6 +13,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     const { id } = await params;
     const ctx = await requireSeatManager(request);
+    if (ctx.rndOnly) {
+      const seatSnap = await seatsCol(getAdminDb(), ctx.collegeId).doc(id).get();
+      if ((seatSnap.data() as { role?: string } | undefined)?.role !== RND_HEAD_SEAT_ROLE) assertCanAssign(ctx);
+    }
     return NextResponse.json({ history: await listSeatHistory(getAdminDb(), ctx.collegeId, id) });
   } catch (err) {
     const badBody = badBodyResponse(err);
@@ -38,7 +42,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const seatSnap = await seatsCol(db, ctx.collegeId).doc(id).get();
     if (!seatSnap.exists) return NextResponse.json({ error: "Seat not found" }, { status: 404 });
     const seat = { id: seatSnap.id, ...seatSnap.data() } as RoleSeat;
-    assertCanAssign(ctx);
+    assertCanAssign(ctx, seat.role);
     const previousHolder = seat.holderUid;
 
     if (body.action === "ASSIGN") {

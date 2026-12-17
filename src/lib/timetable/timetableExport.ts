@@ -7,6 +7,7 @@
 // Same shared grid/column derivation as the on-screen table and the PDF
 // (lib/timetable/gridModel.ts), so the three renderings can't drift.
 
+import { withoutCrtReplaced } from "./overlay";
 import { subjectAbbreviation } from "@/lib/timetable/subjectAbbreviation";
 import ExcelJS from "exceljs";
 import type { CourseYearTiming, DayOfWeek, Department, PeriodTiming, Subject, TeachingAssignment, TimetableSlot } from "@/types";
@@ -24,6 +25,8 @@ import { resolveSignatureRows } from "./signatureAuthority";
 import { buildTimetableHeaderLines, collegeHeading, departmentHeading, facultyClassLabel, facultyTimetableTitle, groupAllocationByType, facultyInitials, timetableTitle } from "./timetableHeader";
 
 export interface SectionTimetableXlsxOptions {
+  /** Keep subjects a CRT period replaces (default false: they are left out). */
+  showCrtReplaced?: boolean;
   collegeName?: string;
   collegeCode?: string;
   affiliation?: string;
@@ -33,6 +36,10 @@ export interface SectionTimetableXlsxOptions {
   /** The college's own logo; the bundled Vishnu logo is used when absent or unreachable. */
   logoUrl?: string;
   departmentName?: string;
+  /** Names the MAIN department in the "DEPARTMENT OF ..." heading when the section belongs to a sub-department; the BRANCH line keeps `departmentName`. */
+  headingDepartmentName?: string;
+  /** The main department's short code, for the "HOD-<code>" signature of a sub-department's section. */
+  headingDepartmentCode?: string;
   courseName?: string;
   sectionName?: string;
   sectionYear?: number;
@@ -131,12 +138,13 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
     semesterLabel,
     classInchargeName,
     periodTimings,
-    slots,
+    slots: allSlots,
     subjects = [],
     assignments = [],
     lunchBreak,
     shortBreaks,
   } = opts;
+  const slots = opts.showCrtReplaced ? allSlots : withoutCrtReplaced(allSlots);
 
   const days = resolveTimetableDays(null, opts.days?.length ? opts.days : slots.map((s) => s.day));
   const columns = buildTimetableColumns(
@@ -199,7 +207,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
 
   if (collegeName) putAcross(collegeHeading(collegeName, city), { bold: true, size: 14 }, textFrom);
   if (affiliation) putAcross(affiliation, { bold: true, size: 11 }, textFrom);
-  const deptHeading = departmentHeading(departmentName);
+  const deptHeading = departmentHeading(opts.headingDepartmentName || departmentName);
   if (deptHeading) putAcross(deptHeading, { bold: true, size: 11 }, textFrom);
   putAcross(timetableTitle(opts.academicYear), { bold: true, size: 11 }, textFrom);
   // Logo: fitted inside the Day column and the letterhead rows above the title.
@@ -322,7 +330,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
         const notes = [
           s.labBatch,
           s.classroom ? (/^room/i.test(s.classroom.trim()) ? s.classroom.trim() : `ROOM NO: ${s.classroom.trim()}`) : undefined,
-          s.substituteFacultyName ? `Sub: ${s.substituteFacultyName}` : undefined,
+          s.substituteFacultyName ? `Sub: ${s.substituteFacultyName}` : (s as { substituteForName?: string }).substituteForName ? `For: ${(s as { substituteForName?: string }).substituteForName}` : undefined,
         ].filter((v): v is string => !!v);
         const initials = facultyInitials(s.facultyName);
         richText.push({ text: slotShortCode(s, subjectMap), font: { size: 10 } });
@@ -423,7 +431,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
 
   // ── Equally-spaced signature blocks, one row per chosen group ──────────────
   r += 2; // spacer
-  for (const row of resolveSignatureRows(opts.signatureRows, departmentName)) {
+  for (const row of resolveSignatureRows(opts.signatureRows, departmentName, opts.headingDepartmentCode)) {
     const sigGroups = splitColumns(lastCol, row.map(() => 1));
     row.forEach((label, i) => {
       const [from, to] = sigGroups[i];

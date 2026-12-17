@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { hodSeesYear } from "@/lib/departments/hodYear";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -10,7 +11,7 @@ import { applyCeaEntries, isEntered } from "@/lib/cea/marks";
 import { ceaMarksCol, internalSubmitted, syncCeaIntoInternal } from "@/lib/cea/marksServer";
 import { midOf } from "@/lib/cea/rules";
 import { CeaError, ceaErrorResponse } from "@/lib/cea/server";
-import { editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import type { CeaMarksSheet } from "@/types";
 
 // The faculty member's own CEA sheet: { rev, entries?, heldOn?, action?: "SUBMIT" | "REOPEN" }.
@@ -28,7 +29,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ she
     const sheet = (await ceaMarksCol(db, session.collegeId).doc(sheetId).get()).data() as CeaMarksSheet | undefined;
     if (!sheet) throw new CeaError("Not started yet", 404);
     if (session.role === "PANEL_MEMBER" && sheet.facultyId !== (await resolveFacultyMemberId(db, session.collegeId, session.uid))) throw new CeaError("This isn't your section", 403);
-    if (session.role === "HOD" && !editableDepartmentNames(await getHodDepartmentScope(db, session.collegeId, session.uid)).includes(sheet.department)) throw new CeaError("Not your department", 403);
+    if (session.role === "HOD" && !(await hodSeesYear(db, session.collegeId, await getHodDepartmentScope(db, session.collegeId, session.uid), sheet))) throw new CeaError("Not your department", 403);
     return NextResponse.json({ sheet });
   } catch (err) {
     return ceaErrorResponse(err, "[college/cea/marks/[sheetId] GET]");

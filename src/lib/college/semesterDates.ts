@@ -10,6 +10,7 @@
 // Pure: the routes load the stored timing, plan here, and write.
 
 import { academicSessionLabel, currentAcademicStartYear, parseAcademicYearStart } from "@/lib/college/academicSession";
+import { semLabel } from "@/lib/academic/format";
 
 export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -39,19 +40,22 @@ export interface SemesterDates {
   academicYear?: string;
 }
 
+/** "2-1" when the course-year is known, else the plain number (as before). */
+const semName = (n: number, year?: number | null) => (year ? semLabel(n, year) : String(n));
+
 const valid = (iso: unknown): iso is string => typeof iso === "string" && ISO_DATE.test(iso) && !Number.isNaN(new Date(`${iso}T00:00:00Z`).getTime());
 
 /** Input as posted by the forms: class-work dates may be blank. */
 export interface SemesterDatesInput { semester?: unknown; startDate?: unknown; classWorkStart?: unknown; classWorkEnd?: unknown; endDate?: unknown }
 
 /** Reads and checks one posted semester; blank class-work dates take the semester's own. */
-export function readSemesterDates(s: SemesterDatesInput): { ok: true; dates: SemesterDates } | { ok: false; error: string } {
+export function readSemesterDates(s: SemesterDatesInput, year?: number | null): { ok: true; dates: SemesterDates } | { ok: false; error: string } {
   const semester = Number(s.semester);
   if (!Number.isInteger(semester) || semester < 1) return { ok: false, error: "Each semester needs a valid number (1, 2, 3 ...)." };
   const blank = (v: unknown) => v == null || v === "";
-  if (!valid(s.startDate) || !valid(s.endDate)) return { ok: false, error: `Semester ${semester}: enter the Semester Start and Semester End dates.` };
+  if (!valid(s.startDate) || !valid(s.endDate)) return { ok: false, error: `Semester ${semName(semester, year)}: enter the Semester Start and Semester End dates.` };
   if ((!blank(s.classWorkStart) && !valid(s.classWorkStart)) || (!blank(s.classWorkEnd) && !valid(s.classWorkEnd))) {
-    return { ok: false, error: `Semester ${semester}: enter a valid Class-Work Start and End date, or leave them blank.` };
+    return { ok: false, error: `Semester ${semName(semester, year)}: enter a valid Class-Work Start and End date, or leave them blank.` };
   }
   const dates: SemesterDates = {
     semester,
@@ -60,12 +64,12 @@ export function readSemesterDates(s: SemesterDatesInput): { ok: true; dates: Sem
     classWorkEnd: valid(s.classWorkEnd) ? s.classWorkEnd : s.endDate,
     end: s.endDate,
   };
-  const err = orderError(dates);
+  const err = orderError(dates, year);
   return err ? { ok: false, error: err } : { ok: true, dates };
 }
 
-function orderError(d: SemesterDates): string | null {
-  const n = `Semester ${d.semester}`;
+function orderError(d: SemesterDates, year?: number | null): string | null {
+  const n = `Semester ${semName(d.semester, year)}`;
   if (d.classWorkStart < d.start) return `${n}: Class-Work Start can't be before the Semester Start.`;
   if (d.classWorkEnd < d.classWorkStart) return `${n}: Class-Work End can't be before the Class-Work Start.`;
   if (d.end < d.classWorkEnd) return `${n}: Semester End can't be before the Class-Work End.`;
@@ -73,32 +77,45 @@ function orderError(d: SemesterDates): string | null {
 }
 
 /** A whole course-year's list: each semester in order, unique numbers, the next one starting after the last ends. */
-export function semesterListError(list: SemesterDates[]): string | null {
+export function semesterListError(list: SemesterDates[], year?: number | null): string | null {
   const sorted = [...list].sort((a, b) => a.semester - b.semester);
   const seen = new Set<number>();
   for (const s of sorted) {
-    if (seen.has(s.semester)) return `Semester ${s.semester} is listed twice.`;
+    if (seen.has(s.semester)) return `Semester ${semName(s.semester, year)} is listed twice.`;
     seen.add(s.semester);
-    const err = orderError(s);
+    const err = orderError(s, year);
     if (err) return err;
   }
   for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i].start <= sorted[i - 1].end) return `Semester ${sorted[i].semester} must start after Semester ${sorted[i - 1].semester} ends.`;
+    if (sorted[i].start <= sorted[i - 1].end) return `Semester ${semName(sorted[i].semester, year)} must start after Semester ${semName(sorted[i - 1].semester, year)} ends.`;
   }
   return null;
 }
 
 /** The first date outside the academic session, as a message; null when inside (or the session has no dates). */
-export function outsideSessionError(list: SemesterDates[], session: { label?: string; startDate?: string; endDate?: string } | null | undefined): string | null {
+export function outsideSessionError(list: SemesterDates[], session: { label?: string; startDate?: string; endDate?: string } | null | undefined, year?: number | null): string | null {
   if (!session?.startDate || !session.endDate) return null;
   const out = list.find((s) => s.start < session.startDate! || s.end > session.endDate!);
-  return out ? `Semester ${out.semester} must fall within the ${session.label ?? "current"} academic year (${session.startDate} to ${session.endDate}).` : null;
+  return out ? `Semester ${semName(out.semester, year)} must fall within the ${session.label ?? "current"} academic year (${session.startDate} to ${session.endDate}).` : null;
 }
 
 /** Sets (adds or replaces) one semester in a course-year's list and checks the result. */
-export function withSemester(current: SemesterDates[], next: SemesterDates): { ok: true; semesters: SemesterDates[] } | { ok: false; error: string } {
+export function withSemester(current: SemesterDates[], next: SemesterDates, year?: number | null): { ok: true; semesters: SemesterDates[] } | { ok: false; error: string } {
   const semesters = [...current.filter((s) => s.semester !== next.semester), next].sort((a, b) => a.semester - b.semester);
-  const err = semesterListError(semesters);
+  const err = semesterListError(semesters, year);
+  return err ? { ok: false, error: err } : { ok: true, semesters };
+}
+
+/**
+ * Replaces several semesters of a course-year at once and checks the RESULT. Setting them one after another
+ * judged the half-way state: moving Semester 1's end to February while the old Semester 2 (starting in December) was
+ * still stored refused the whole save ("Semester 2 must start after Semester 1 ends") although the new Semester 2
+ * was about to replace it.
+ */
+export function withSemesters(current: SemesterDates[], next: SemesterDates[], year?: number | null): { ok: true; semesters: SemesterDates[] } | { ok: false; error: string } {
+  const replaced = new Set(next.map((s) => s.semester));
+  const semesters = [...current.filter((s) => !replaced.has(s.semester)), ...next].sort((a, b) => a.semester - b.semester);
+  const err = semesterListError(semesters, year);
   return err ? { ok: false, error: err } : { ok: true, semesters };
 }
 

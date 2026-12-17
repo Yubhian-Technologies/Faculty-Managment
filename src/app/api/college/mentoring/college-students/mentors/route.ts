@@ -23,11 +23,11 @@ export async function GET(request: Request) {
     for (const d of snap.docs) {
       const s = d.data() as { mentorUid?: string; mentorName?: string; status?: string };
       if (s.status === "GRADUATED" || !s.mentorUid) continue;
-      if (!byUid.has(s.mentorUid)) byUid.set(s.mentorUid, s.mentorName || "Mentor");
+      if (!byUid.has(s.mentorUid)) byUid.set(s.mentorUid, s.mentorName || "Counsellor");
     }
     const mentors = [...byUid].map(([uid, name]) => ({ uid, name })).sort((a, b) => a.name.localeCompare(b.name));
     return NextResponse.json({ mentors });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/college-students/mentors GET]");
+    return mentoringErrorResponse(err, "[college/counselling/college-students/counsellors GET]");
   }
 }

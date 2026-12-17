@@ -7,7 +7,7 @@ import { authenticate, collegeFor, failure, isId } from "@/lib/visitorPasses/htt
 import { canView, isDesk, passesCol } from "@/lib/visitorPasses/server";
 import type { VisitorPass } from "@/types/visitorPass";
 
-// The visitor's photo, taken at the gate: POST (the gate, multipart `file`, JPEG / PNG / WebP <= 3 MB) and GET
+// The visitor's photo: POST (the gate, or the applicant when applying - multipart `file`, JPEG / PNG / WebP <= 3 MB) and GET
 // (whoever may open the pass). Kept private in Storage visitor-photos/{college}/{passId} - never a public URL.
 type Params = { params: Promise<{ id: string }> };
 const notFound = () => new VisitorPassError("Visitor pass not found. It may have been deleted.", 404, "NOT_FOUND");
@@ -16,15 +16,18 @@ export async function POST(request: Request, { params }: Params) {
   try {
     const { db, actor } = await authenticate();
     const { id } = await params;
-    if (!isDesk(actor)) throw new VisitorPassError("Only the Visitor Pass Admin takes the visitor's photo.", 403, "FORBIDDEN");
     if (!isId(id)) throw notFound();
     const ref = passesCol(db, collegeFor(actor, new URL(request.url).searchParams.get("c"))).doc(id);
     const pass = (await ref.get()).data() as VisitorPass | undefined;
     if (!pass) throw notFound();
-    if (pass.status !== "APPROVED" || pass.movement === "EXITED") throw new VisitorPassError("A photo can be added only while the pass is in use.", 409, "CONFLICT");
+    // The gate (a pass in use), or the staff member who applied (pending / issued, before the visitor leaves).
+    const desk = isDesk(actor);
+    if (!desk && pass.applicant.uid !== actor.uid) throw new VisitorPassError("Only the Visitor Pass Admin or the staff member who applied adds the visitor's photo.", 403, "FORBIDDEN");
+    const usable = desk ? pass.status === "APPROVED" : pass.status === "PENDING" || pass.status === "APPROVED";
+    if (!usable || pass.movement === "EXITED") throw new VisitorPassError("A photo can be added only while the pass is in use.", 409, "CONFLICT");
     let file: File | null = null;
     try { file = (await request.formData()).get("file") as File | null; } catch { /* below */ }
-    if (!file || typeof file.arrayBuffer !== "function") throw new VisitorPassError("Take the visitor's photo.");
+    if (!file || typeof file.arrayBuffer !== "function") throw new VisitorPassError("Add the visitor's photo.");
     const buf = Buffer.from(await file.arrayBuffer());
     if (buf.length > 3 * 1024 * 1024) throw new VisitorPassError("The photo must be 3 MB or smaller.");
     const kind = buf[0] === 0xff && buf[1] === 0xd8 ? "image/jpeg" : buf[0] === 0x89 && buf[1] === 0x50 ? "image/png" : buf.slice(8, 12).toString() === "WEBP" ? "image/webp" : null;

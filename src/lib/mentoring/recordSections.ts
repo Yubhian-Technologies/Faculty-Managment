@@ -59,7 +59,7 @@ export const FOLLOW_UP_STATUS_OPTIONS = ["Open", "In progress", "Done"] as const
 export const ESCALATION_TO_OPTIONS = ["HOD", "Counsellor", "Vice-Principal", "Principal"] as const;
 export const ESCALATION_STATUS_OPTIONS = ["Open", "Under review", "Resolved"] as const;
 
-const DOCS_NOTE = "Copies of supporting documents are submitted to the mentor";
+const DOCS_NOTE = "Copies of supporting documents are submitted to the counsellor";
 const docsCol: EntryColumn = { key: "docReceived", label: "Supporting document received", kind: "check" };
 // An uploaded copy (certificate, offer letter, scorecard ...) - optional; the student or the mentor attaches it
 // through api/upload/mentoring-doc. Stored as the file's link.
@@ -86,7 +86,7 @@ export const ENTRY_SECTIONS: EntrySection[] = [
   freeText("previousAwards", "Scholarships / awards received", `Before joining the college. ${DOCS_NOTE}.`, true),
   freeText("previousCoCurricular", "Co-curricular achievements", `Before joining the college. ${DOCS_NOTE}.`, true),
   freeText("previousExtraCurricular", "Extra-curricular achievements", `Before joining the college. ${DOCS_NOTE}.`, true),
-  freeText("healthRecord", "Health record of chronic ailment or allergy", "Only what the mentor needs to know. Visible to this student's mentor and HOD.", false),
+  freeText("healthRecord", "Health record of chronic ailment or allergy", "Only what the counsellor needs to know. Visible to this student's counsellor and HOD.", false),
   freeText("otherInfo", "Any other information", "Anything else worth keeping on the record.", false),
 
   // ── Student information (booklet p.1) ──────────────────────────────────────
@@ -109,7 +109,7 @@ export const ENTRY_SECTIONS: EntrySection[] = [
   {
     key: "guardians",
     title: "Guardian",
-    hint: "Someone other than the parents who looks after the student. Kept by the mentor - students cannot edit it.",
+    hint: "Someone other than the parents who looks after the student. Kept by the counsellor - students cannot edit it.",
     layout: "table",
     columns: [
       { key: "name", label: "Name of the guardian", kind: "text", required: true },
@@ -126,7 +126,7 @@ export const ENTRY_SECTIONS: EntrySection[] = [
   {
     key: "addressChanges",
     title: "Change of address or phone number",
-    hint: "Changes the student tells the mentor about, after the details above were filled in.",
+    hint: "Changes the student tells the counsellor about, after the details above were filled in.",
     layout: "table",
     columns: [
       { key: "what", label: "What changed", kind: "select", options: ["Residential address", "Father's phone", "Mother's phone", "Guardian's phone"], required: true },
@@ -248,7 +248,7 @@ export const ENTRY_SECTIONS: EntrySection[] = [
   {
     key: "weeklyAttendance",
     title: "Weekly attendance",
-    hint: "Whether the student came to the weekly mentoring check-in. Class attendance is read from the college's attendance records - nothing to type for that.",
+    hint: "Whether the student came to the weekly counselling check-in. Class attendance is read from the college's attendance records - nothing to type for that.",
     layout: "table",
     columns: [
       { key: "weekStart", label: "Week starting", kind: "date", required: true },
@@ -262,7 +262,7 @@ export const ENTRY_SECTIONS: EntrySection[] = [
   {
     key: "actionItems",
     title: "Action items and follow-ups",
-    hint: "What the mentor and the student agreed to do, and whether it got done.",
+    hint: "What the counsellor and the student agreed to do, and whether it got done.",
     layout: "table",
     columns: [
       { key: "action", label: "Action", kind: "textarea", required: true },
@@ -276,7 +276,7 @@ export const ENTRY_SECTIONS: EntrySection[] = [
   {
     key: "escalations",
     title: "Referral / escalation",
-    hint: "A concern passed to someone else for support. Visible to this student's mentor and HOD only; the college summary shows counts, never this text.",
+    hint: "A concern passed to someone else for support. Visible to this student's counsellor and HOD only; the college summary shows counts, never this text.",
     layout: "table",
     columns: [
       { key: "concern", label: "Concern", kind: "textarea", required: true },
@@ -293,7 +293,7 @@ export const ENTRY_SECTIONS: EntrySection[] = [
   // ── Mentor meetings (booklet p.13-16) ──────────────────────────────────────
   {
     key: "meetings",
-    title: "Mentor meetings",
+    title: "Counsellor meetings",
     hint: "The booklet asks for 6 to 8 meetings in a semester.",
     layout: "table",
     perSemester: true,

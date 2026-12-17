@@ -80,6 +80,8 @@ const ROLE_PATH_MAP: Record<string, string[]> = {
   VISITOR_PASS_ADMIN: ["/visitor-desk"],
   THEATRE_ADMIN: ["/theatre-admin", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH],
   SCHOLARSHIP_CELL: ["/scholarship"],
+  DEPUTY_CHIEF_WARDEN: ["/deputy-chief-warden"],
+  WARDEN: ["/warden"],
   ADMINISTRATION: ["/administration", "/location-staff-admin", "/location-dept-head"],
   HR_ADMIN: ["/hr-admin"],
   ADMIN_OFFICE: ["/admin-office"],
@@ -116,6 +118,7 @@ const ROLE_PATH_MAP: Record<string, string[]> = {
   R_AND_D: ["/r-and-d", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH],
   RND_COORDINATOR: ["/rnd-coordinator"],
   PANEL_MEMBER: ["/panel", "/coordinator", EVALUATION_PATH, LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH],
+  SPECIAL_FACULTY: ["/special-faculty", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH],
   ACCOUNTS: ["/accounts", PANEL_INTERVIEWS_PATH, EVALUATION_PATH, CANDIDATE_PROFILE_PATH, LEAVE_ADJUSTMENTS_PATH],
   COLLEGE_ACCOUNTS: ["/college-accounts", CANDIDATE_PROFILE_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH],
   FINANCE: ["/finance", LEAVE_ADJUSTMENTS_PATH],
@@ -124,10 +127,14 @@ const ROLE_PATH_MAP: Record<string, string[]> = {
   STUDENT: ["/student"],
 };
 
+// Segment-aware prefix match: "/hod" matches "/hod" and "/hod/x", never "/hodx".
+function matchesPath(pathname: string, prefix: string): boolean {
+  if (prefix === "/") return pathname === "/";
+  return pathname === prefix || pathname.startsWith(prefix + "/");
+}
+
 function isPublicPath(pathname: string): boolean {
-  return PUBLIC_PATHS.some(
-    (p) => pathname === p || pathname.startsWith(p + "/")
-  );
+  return PUBLIC_PATHS.some((p) => matchesPath(pathname, p));
 }
 
 // A role may reach its own paths plus the dashboards of every lower-level role it
@@ -181,7 +188,9 @@ export async function proxy(request: NextRequest) {
     }
 
     const role = payload.role as string | undefined;
-    if (role) {
+    // A signed session with no role must not pass through unchecked: treat it as invalid.
+    if (!role) throw new Error("session has no role");
+    {
       // A login can hold several roles at once (its own plus any seats - see
       // types/roleSeats.ts): page access is the union of each role's paths.
       // The API guards do the real, live check; this is coarse gating only.
@@ -193,7 +202,8 @@ export async function proxy(request: NextRequest) {
       // signed-in role here, because who may open a given page is enforced by
       // its API (enabled + the page's roles + nav visibility), not by path.
       // The College Office also opens the Principal's college-wide pages, view only (lib/auth/officeView.ts).
-      const hasAccess = allowedPaths.some((p) => pathname.startsWith(p)) || pathname.startsWith("/pages/")
+      const hasAccess = allowedPaths.some((p) => matchesPath(pathname, p)) || pathname.startsWith("/pages/")
+        || pathname === "/reports"
         || (heldRoles.includes("COLLEGE_OFFICE") && isOfficeViewPath(pathname));
       if (!hasAccess && pathname !== "/") {
         const defaultPath =

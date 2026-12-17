@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { Section, TeachingAssignment } from "@/types";
 import type { MidMarksSheet } from "@/types/midMarks";
+import { hodSeesYear } from "@/lib/departments/hodYear";
 import { loadMidSettings } from "@/lib/exams/midSettings";
 import { questionSheetsFor } from "@/lib/exams/questionMarksServer";
 import type { QuestionSheet } from "@/lib/exams/questionMarks";
@@ -10,7 +11,7 @@ import { sectionRoster } from "@/lib/exams/sectionRoster";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { istDateKey } from "@/lib/attendance/istTime";
-import { editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { completeCount, MidMarksError, reconcileRoster, withinLastDate } from "./sheet";
 import { formatCache } from "./formatServer";
 
@@ -63,7 +64,7 @@ export interface Ctx {
 
 /** The section's students in list order, as a sheet lists them. */
 export async function rosterOf(db: Db, c: string, ctx: Ctx) {
-  return sortStudentsForList(await sectionRoster(college(db, c), { department: ctx.section.department, sectionName: ctx.section.name, courseId: ctx.section.courseId ?? ctx.a.courseId ?? "", year: ctx.section.year }))
+  return sortStudentsForList(await sectionRoster(college(db, c), { department: ctx.section.department, sectionName: ctx.section.name, courseId: ctx.section.courseId ?? ctx.a.courseId ?? "", year: ctx.section.year, db, subjectId: ctx.a.subjectId, semester: ctx.a.timetableSemester, batch: (ctx.a as { electiveBatch?: string }).electiveBatch }))
     .map((s) => ({ id: s.id as string, rollNumber: s.rollNumber ?? "", name: s.name ?? "" }));
 }
 
@@ -210,6 +211,6 @@ export async function assertReader(db: Db, c: string, session: { uid: string; ro
   if (["EXAM_CELL", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"].includes(session.role)) return;
   const me = await resolveFacultyMemberId(db, c, session.uid).catch(() => "");
   if (me && me === sheet.facultyId) return;
-  if (session.role === "HOD" && editableDepartmentNames(await getHodDepartmentScope(db, c, session.uid)).includes(sheet.department)) return;
+  if (session.role === "HOD" && await hodSeesYear(db, c, await getHodDepartmentScope(db, c, session.uid), sheet)) return;
   throw new MidMarksError("You do not have access to this sheet.", 403);
 }

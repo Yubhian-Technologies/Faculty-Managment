@@ -30,7 +30,7 @@ describe("self-service field lists", () => {
   });
 
   it("Employee ID, College Email, Designation, Department, Category, Joining Date and Status are locked", () => {
-    for (const f of ["employeeId", "collegeEmail", "designation", "department", "staffCategory", "joiningDate", "status"]) {
+    for (const f of ["employeeId", "collegeEmail", "designation", "department", "staffCategory", "employeeCategory", "joiningDate", "status"]) {
       expect(SELF_LOCKED_STAFF_FIELDS).toContain(f);
     }
   });

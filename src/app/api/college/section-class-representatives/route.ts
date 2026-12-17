@@ -8,6 +8,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { authorizedSection } from "@/lib/students/sectionInchargeAuth";
 import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import type { Section } from "@/types";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { MAX_CLASS_REPRESENTATIVES, classRepresentativeCountOf, validateRepresentativePicks } from "@/lib/sections/classRepresentatives";
@@ -36,6 +37,8 @@ export async function PATCH(request: Request) {
       const batch = db.batch();
       const updated: { id: string; classRepresentatives: NonNullable<Section["classRepresentatives"]> }[] = [];
       for (const d of snap.docs) {
+        // Only the years that are this HOD's: a shared year's Class Representatives belong to the managing HOD.
+        if (!(await hodOwnsYear(db, session.collegeId, scope, d.data() as Section))) continue;
         const picks = ((d.data() as Section).classRepresentatives ?? []).slice(0, count);
         batch.update(d.ref, { classRepresentativeCount: count, classRepresentatives: picks, updatedAt: FieldValue.serverTimestamp() });
         updated.push({ id: d.id, classRepresentatives: picks });

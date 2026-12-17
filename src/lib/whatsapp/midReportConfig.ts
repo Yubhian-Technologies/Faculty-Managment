@@ -55,6 +55,44 @@ Regards,
 Vishnu Women's University`,
 };
 
+/** VIT's approved template (15 values: the VWU message plus the class, the Mid total, the status wording and the contacts).
+ *  The Channel ID is VIT's own - the Super Admin types it; "Use Approved VIT Template" keeps what is in that box. */
+export const VIT_APPROVED_TEMPLATE: Omit<MidReportConfig, "enabled" | "updatedAt" | "updatedByName"> = {
+  templateName: "student_attendance_mid_marks_vit",
+  templateId: "66d7776a-e02e-4166-8480-cfb342d0bc3d",
+  channelId: "",
+  languageCode: "en",
+  header: "",
+  footer: "",
+  variables: ["studentName", "rollNumber", "classSection", "reportDate", "midLabel", "subjectMarks", "midTotal", "held", "attended", "percent", "attendanceStatus", "classInCharge", "classInChargeMobile", "hodName", "hodMobile"],
+  body: `Dear Parent,
+
+Please find below the academic progress report of your ward, {{1}} (Registration Number: {{2}}), studying {{3}} for the current semester as of {{4}}.
+
+{{5}} EXAMINATION PERFORMANCE:
+Subject-wise Marks:
+{{6}}
+
+Total Marks: {{7}}
+
+ATTENDANCE SUMMARY:
+Total Classes Held: {{8}}
+Total Classes Attended: {{9}}
+Aggregate Attendance: {{10}}% ({{11}})
+
+Note on Attendance:
+i) below 65% is a shortage of attendance, ii) 65% to 75% is under condonation & iii) 75% and above is good attendance.
+
+Please monitor your ward's performance and encourage them to improve their academic performance.
+
+For any queries, please contact:
+Class In-charge: {{12}} (Mobile: {{13}}) (or)
+HOD: {{14}} (Mobile: {{15}})
+
+Regards,
+Vishnu Institute of Technology.`,
+};
+
 export const EMPTY_MID_REPORT_CONFIG: MidReportConfig = { enabled: false, templateName: "", templateId: "", channelId: "", languageCode: "en", header: "", body: "", footer: "", variables: [...DEFAULT_MID_REPORT_VARIABLES] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

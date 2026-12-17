@@ -8,5 +8,5 @@ export default function Page() {
   const viewOnly = useCollegeViewOnly();
   return viewOnly
     ? <PermissionsWorkspace mode="faculty" tabs={["oversight"]} title="Student Permissions" description="Every student permission request in the college (view only)." />
-    : <PermissionsWorkspace mode="faculty" tabs={["inbox", "oversight", "new", "routing"]} title="Student Permissions" description="College-wide student permission oversight and approval chain configuration." />;
+    : <PermissionsWorkspace mode="faculty" tabs={["inbox", "oversight", "new", "routing"]} title="Student Permissions" description="Monitor all student permission requests across the college and configure who approves them, and in what order." />;
 }

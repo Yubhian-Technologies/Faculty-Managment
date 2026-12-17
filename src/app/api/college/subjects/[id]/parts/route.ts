@@ -8,6 +8,7 @@ import { CURRICULUM_ROLES, subjectErrorResponse } from "@/lib/subjects/http";
 import { SubjectMasterService } from "@/lib/subjects/services/SubjectMasterService";
 import { firstPartFor, isPartKey, partsOf } from "@/lib/subjects/parts";
 import type { Subject } from "@/types";
+import { expireCatalogSubjects } from "@/lib/timetable/catalogSubjects";
 
 // A subject taught in two parts by two departments (Academics; Principal / VP / Super Admin too).
 //  GET   -> the parts, the frozen syllabus' unit count, and every section teaching it now with its order (which part
@@ -62,7 +63,7 @@ export async function PUT(request: Request, { params }: Params) {
     if (body.parts !== null && !Array.isArray(body.parts)) return NextResponse.json({ error: "Enter the two parts." }, { status: 400 });
     const result = await new SubjectMasterService().setParts({
       collegeId: session.collegeId, subjectId: id, parts: body.parts, actor: { uid: session.uid, name: session.email },
-    });
+    }).finally(() => expireCatalogSubjects(session.collegeId));
     return NextResponse.json(result);
   } catch (err) {
     return subjectErrorResponse(err, "[subjects/[id]/parts PUT]");
@@ -78,7 +79,7 @@ export async function PATCH(request: Request, { params }: Params) {
     const result = await new SubjectMasterService().setPartPlan({
       collegeId: session.collegeId, subjectId: id, first: obj(body.first), assignmentParts: obj(body.assignmentParts),
       actor: { uid: session.uid, name: session.email },
-    });
+    }).finally(() => expireCatalogSubjects(session.collegeId));
     return NextResponse.json(result);
   } catch (err) {
     return subjectErrorResponse(err, "[subjects/[id]/parts PATCH]");

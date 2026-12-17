@@ -167,4 +167,14 @@ describe("validatePlacement - non-teaching subjects sharing a period", () => {
     const twoLabs = { slots: [labSlot("labA", "a1"), labSlot("labB", "a2")] };
     expect(validatePlacement(labCtx, twoLabs, { ...placementOpts, subjectId: "labC", facultyId: "f3", assignmentId: "a3", allowSplit: true })).toMatch(/already has 2 subjects/);
   });
+
+  it("lets a THIRD elective share a cell with two electives, but not with a core subject", () => {
+    const sub = (id: string, category: string) => ({ id, type: "THEORY", category }) as unknown as import("@/types").Subject;
+    const slot = (subjectId: string, assignmentId: string) =>
+      ({ assignmentId, facultyId: assignmentId, facultyName: assignmentId, subjectId, subjectName: subjectId, subjectType: "THEORY", day: "MON", periodNumber: 1 }) as unknown as import("@/types").DraftSlot;
+    const ctx = makeContext({ subjectsById: new Map([["s1", sub("s1", "OEC")], ["s2", sub("s2", "OEC")], ["s3", sub("s3", "OEC")], ["c1", sub("c1", "PCC")], ["c2", sub("c2", "PCC")]]) });
+    const next = { ...placementOpts, subjectId: "s3", facultyId: "f3", assignmentId: "a3", allowSplit: true };
+    expect(validatePlacement(ctx, { slots: [slot("s1", "a1"), slot("s2", "a2")] }, next)).toBeNull();
+    expect(validatePlacement(ctx, { slots: [slot("c1", "a1"), slot("c2", "a2")] }, next)).toMatch(/already has 2 subjects/);
+  });
 });

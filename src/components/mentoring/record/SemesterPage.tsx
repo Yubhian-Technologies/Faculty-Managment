@@ -182,7 +182,7 @@ function Sheet({ api, sheet, stale, onOpenMeetings, readOnly }: { api: string; s
             <span><strong>{src.label}.</strong> <span className="text-muted-foreground">{sheet.subjectsNote}</span></span>
           </p>
           {!sheet.mids.mid1 && !sheet.mids.mid2 && sheet.subjects.length > 0 && (
-            <p className="mt-1 text-xs text-muted-foreground">Mid 1 and Mid 2 attendance appear once the Exam Cell publishes the Mid examination dates for this semester. Mid marks appear once the Exam Cell freezes them; internal marks come from the Exam Cell's internal marks setup.</p>
+            <p className="mt-1 text-xs text-muted-foreground">Mid 1 and Mid 2 attendance appear once the Exam Cell publishes the Mid examination dates for this semester. Mid marks appear once the Exam Cell freezes them; internal marks come from the Exam Cell&apos;s internal marks setup.</p>
           )}
         </CardContent>
       </Card>
@@ -228,7 +228,7 @@ function Sheet({ api, sheet, stale, onOpenMeetings, readOnly }: { api: string; s
       >
         <span className="flex items-center gap-2 text-sm">
           {metTarget ? <CalendarCheck className="h-4 w-4 text-emerald-600" /> : <AlertTriangle className="h-4 w-4 text-amber-600" />}
-          <span><strong>{sheet.meetingCount}</strong> mentor meeting{sheet.meetingCount === 1 ? "" : "s"} recorded this semester
+          <span><strong>{sheet.meetingCount}</strong> counsellor meeting{sheet.meetingCount === 1 ? "" : "s"} recorded this semester
             <span className="text-muted-foreground"> · the booklet asks for {MEETINGS_TARGET.min} to {MEETINGS_TARGET.max}</span></span>
         </span>
         <span className="text-xs text-primary">Open meetings →</span>
@@ -259,13 +259,13 @@ function Remarks({ api, sheet }: { api: string; sheet: MentoringSemesterSheet })
 
   return (
     <Card>
-      <CardHeader className="pb-1"><CardTitle className="text-base">Mentor&apos;s remarks on attendance and performance</CardTitle></CardHeader>
+      <CardHeader className="pb-1"><CardTitle className="text-base">Counsellor&apos;s remarks on attendance and performance</CardTitle></CardHeader>
       <CardContent className="space-y-2">
         <Textarea value={text} rows={4} maxLength={SEMESTER_REMARKS_MAX_LENGTH} placeholder="Attendance, performance, and what the student should work on this semester…" onChange={(e) => setText(e.target.value)} className="print:hidden" />
         <p className="hidden print:block text-sm whitespace-pre-wrap min-h-24">{text}</p>
         <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
           <span className="text-xs text-muted-foreground">
-            {saved ? `Last saved by ${saved.byName}${saved.at ? ` · ${new Date(saved.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}` : "Visible to this student's mentor and HOD only."}
+            {saved ? `Last saved by ${saved.byName}${saved.at ? ` · ${new Date(saved.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}` : "Visible to this student's counsellor and HOD only."}
           </span>
           <Button size="sm" onClick={save} disabled={saving || !dirty}><Save className="h-4 w-4 mr-1" /> {saving ? "Saving…" : "Save remarks"}</Button>
         </div>

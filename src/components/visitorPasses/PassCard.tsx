@@ -1,5 +1,6 @@
 "use client";
 
+import { COMING_VIA_LABEL } from "@/types/visitorPass";
 import { useState } from "react";
 import QRCode from "react-qr-code";
 import { Copy, Download, MessageCircle, Printer, Share2 } from "lucide-react";
@@ -39,6 +40,7 @@ export function PassCard({ pass, collegeName = "", onChanged, showQr = true, sho
         <div className="min-w-0">
           <p className="font-semibold break-words">{pass.visitor.name}{pass.visitor.people > 1 && <span className="text-sm font-normal text-muted-foreground"> +{pass.visitor.people - 1}</span>}</p>
           <p className="text-sm text-muted-foreground break-words">{pass.visitor.purpose}</p>
+          {pass.visitor.about && <p className="text-xs text-muted-foreground break-words">{pass.visitor.about}</p>}
           {showCollege && pass.collegeName && <p className="text-xs text-muted-foreground break-words">{pass.collegeName}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -51,7 +53,7 @@ export function PassCard({ pass, collegeName = "", onChanged, showQr = true, sho
         <div className="flex gap-2"><dt className="text-muted-foreground">Meeting</dt><dd className="min-w-0 break-words">{pass.hostLabel}</dd></div>
         <div className="flex gap-2"><dt className="text-muted-foreground">When</dt><dd className="min-w-0">{windowText(pass)}</dd></div>
         <div className="flex gap-2"><dt className="text-muted-foreground">Mobile</dt><dd>{pass.visitor.mobile}</dd></div>
-        {pass.visitor.vehicle && <div className="flex gap-2"><dt className="text-muted-foreground">Vehicle</dt><dd>{pass.visitor.vehicle}</dd></div>}
+        {(pass.visitor.comingVia || pass.visitor.vehicle) && <div className="flex gap-2"><dt className="text-muted-foreground">Coming Via</dt><dd>{[pass.visitor.comingVia ? COMING_VIA_LABEL[pass.visitor.comingVia] : null, pass.visitor.vehicle].filter(Boolean).join(" · ")}</dd></div>}
         {pass.passNumber && <div className="flex gap-2"><dt className="text-muted-foreground">Pass No.</dt><dd className="font-mono">{pass.passNumber}</dd></div>}
         <div className="flex gap-2"><dt className="text-muted-foreground">Asked by</dt><dd className="min-w-0 break-words">{pass.applicant.name}</dd></div>
       </dl>

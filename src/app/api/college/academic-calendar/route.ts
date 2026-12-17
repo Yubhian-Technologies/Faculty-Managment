@@ -6,8 +6,9 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import { facultyDepartmentOf } from "@/lib/leave/holidaysCount";
 import { findOwnStudent } from "@/lib/students/ownContext";
+import { cachedValue } from "@/lib/firestore/sharedReads";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
-import type { AcademicCalendar } from "@/lib/college/academicCalendar";
+import { effectiveCalendar, type AcademicCalendar } from "@/lib/college/academicCalendar";
 import type { Course, Department, Section } from "@/types";
 
 // The Academic Calendar, read-only, for everyone who looks at it (Semester Changeover > Academic Calendar is where it is
@@ -15,9 +16,12 @@ import type { Course, Department, Section } from "@/types";
 //   Principal / Vice Principal / College Admin / College Office / Academics / Exam Cell / Super Admin: every calendar.
 //   HOD: the calendars their departments follow (every department they head, not just the one "Working as").
 //   Faculty: the calendars their own department follows.
-//   Student: the calendar of their own class (current section's course) for their own year.
+//   Student: the calendar of their own class (current section's course) for their own year - the REVISED one when the
+//            Principal has revised it (they are not sent the original).
+// Everyone else is sent the original plus the revised calendar (`revision`) when there is one.
 // A narrower viewer is only ever told about the departments inside their own scope.
 
+const CALENDAR_CACHE_MS = 120_000;
 const WIDE = ["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE", "ACADEMICS", "EXAM_CELL"];
 const unauthorized = () => NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
 
@@ -26,9 +30,13 @@ export async function GET() {
     const session = await requireCollegeMember(...WIDE, "HOD", "PANEL_MEMBER", "STUDENT");
     const db = getAdminDb();
     const college = db.collection("colleges").doc(session.collegeId);
-    const [calSnap, courseSnap, deptSnap] = await Promise.all([college.collection("academicCalendars").get(), college.collection("courses").get(), college.collection("departments").get()]);
-    const deptName = new Map(deptSnap.docs.map((d) => [d.id, String((d.data() as Department).name ?? "")]));
-    const courses = courseSnap.docs.map((d) => ({ ...(d.data() as Course), id: d.id }));
+    // The three lists are the same for every viewer (what a viewer may see is decided below), change rarely and were read
+    // on every open of the Holidays page (about 35 documents), so one copy is shared per server instance.
+    const read = (name: "academicCalendars" | "courses" | "departments") =>
+      cachedValue(`academic-calendar/${session.collegeId}/${name}`, WIDE.includes(session.role) ? 0 : CALENDAR_CACHE_MS, async () => (await college.collection(name).get()).docs.map((d) => ({ id: d.id, data: d.data() as Record<string, unknown> })));
+    const [calDocs, courseDocs, deptDocs] = await Promise.all([read("academicCalendars"), read("courses"), read("departments")]);
+    const deptName = new Map(deptDocs.map((d) => [d.id, String((d.data as unknown as Department).name ?? "")]));
+    const courses = courseDocs.map((d) => ({ ...(d.data as unknown as Course), id: d.id }));
     const nameOfCourse = (id: string) => { const c = courses.find((x) => x.id === id); return c ? deptName.get(c.departmentId) || c.name || "" : ""; };
     const coursesOf = (names: Iterable<string>) => { const n = new Set(names); return courses.filter((c) => n.has(deptName.get(c.departmentId) ?? "")).map((c) => c.id); };
 
@@ -54,17 +62,26 @@ export async function GET() {
       }
     }
 
-    const calendars = calSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AcademicCalendar, "id">) }))
+    const calendars = calDocs.map((d) => ({ id: d.id, ...(d.data as unknown as Omit<AcademicCalendar, "id">) }))
       .filter((c) => onlyYear == null || c.year === onlyYear)
       .map((c) => {
         const ids = allowed ? (c.courseIds ?? []).filter((x) => allowed!.has(x)) : (c.courseIds ?? []);
         return { c, ids };
       })
       .filter(({ ids }) => !allowed || ids.length > 0)
-      .map(({ c, ids }) => ({
-        id: c.id, catalogId: c.catalogId, programme: c.programme, academicYear: c.academicYear, year: c.year, batch: c.batch ?? "", refNo: c.refNo ?? "", issuedOn: c.issuedOn ?? "",
-        semesters: c.semesters, departments: [...new Set(ids.map(nameOfCourse).filter(Boolean))].sort(),
-      }))
+      .map(({ c, ids }) => {
+        const base = {
+          id: c.id, catalogId: c.catalogId, programme: c.programme, academicYear: c.academicYear, year: c.year, batch: c.batch ?? "",
+          departments: [...new Set(ids.map(nameOfCourse).filter(Boolean))].sort(),
+        };
+        // A student sees only the current calendar: the revised one when there is one. Staff get the original AND the
+        // revised calendar and choose which to read.
+        if (session.role === "STUDENT") {
+          const e = effectiveCalendar(c);
+          return { ...base, refNo: e.refNo ?? "", issuedOn: e.issuedOn ?? "", semesters: e.semesters, ...(e.revised ? { revised: true, revisionReason: c.revision?.reason ?? "" } : {}) };
+        }
+        return { ...base, refNo: c.refNo ?? "", issuedOn: c.issuedOn ?? "", semesters: c.semesters, ...(c.revision ? { revision: c.revision } : {}) };
+      })
       .sort((a, b) => b.academicYear.localeCompare(a.academicYear) || a.year - b.year);
     return NextResponse.json({ calendars, scope });
   } catch (err) {

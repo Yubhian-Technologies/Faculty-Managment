@@ -9,7 +9,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
-import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope, canHodManageFacultyDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { SUPPORTING_STAFF_ROLE_CATEGORY, canRoleCreateSupportingStaff, supportingStaffCategoryLabel } from "@/lib/supportingStaff/roleCategory";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
@@ -19,6 +19,8 @@ import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { parseNewStaff, type NewStaffBody } from "@/lib/supportingStaff/newStaffSchema";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { isStaffMobileTaken, releaseStaffMobile, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
+import { staffLoginEmailFor } from "@/lib/supportingStaff/staffLoginIdentity";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, ROLE_LABELS } from "@/types";
 import type {
   SupportingStaffDesignation, FacultyStatus, CollegeType,
@@ -60,9 +62,14 @@ export async function GET(request: Request) {
     // Faculty view.
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid, { activeOnly: !deptFilter });
+      // A department's supporting staff belong to that department only: the ambient list is its own + true
+      // sub-departments, never the branches a sub-department merely MANAGES (shared first year). An explicit
+      // `department` (e.g. the Timetable Incharge picker for one course-year) may still name a managed branch.
       const ownedNames = ownOnly
         ? scope.ownDepartmentNames
-        : [...scope.ownDepartmentNames, ...scope.childDepartmentNames, ...scope.managedDepartmentNames];
+        : deptFilter
+          ? [...scope.ownDepartmentNames, ...scope.childDepartmentNames, ...scope.managedDepartmentNames]
+          : facultyManageableDepartmentNames(scope);
       if (deptFilter) {
         if (!ownedNames.includes(deptFilter)) {
           return NextResponse.json({ error: "That department isn't yours to manage" }, { status: 403 });
@@ -194,15 +201,31 @@ export async function POST(request: Request) {
 
     // One employee-ID rule for faculty and staff (lib/firestore/employeeIds.ts):
     // not held by another staff member of this college, nor by any faculty member.
-    const idCheck = await employeeIdTaken(db, collegeId, employeeId);
-    if (idCheck.taken) {
-      return NextResponse.json({ error: employeeIdTakenMessage(idCheck) }, { status: 409 });
+    // Employee ID is optional for staff: none given = nothing to check or reserve.
+    if (employeeId) {
+      const idCheck = await employeeIdTaken(db, collegeId, employeeId);
+      if (idCheck.taken) {
+        return NextResponse.json({ error: employeeIdTakenMessage(idCheck) }, { status: 409 });
+      }
     }
+
+    // Mobile No is the sign-in username: unique across all staff of all colleges
+    // (lib/supportingStaff/staffMobile.ts). Claimed BEFORE the login exists, so a
+    // clash never leaves an Auth user behind; given back if anything below fails.
+    const docRef = db.collection("colleges").doc(collegeId).collection("supportingStaff").doc();
+    const mobileNo = body.mobileNo;
+    await reserveStaffMobile(db, collegeId, mobileNo, docRef.id);
+
+    // No College Email: the login gets a synthetic sign-in address (they sign in
+    // with their Mobile No / Employee ID); the record's College Email stays blank.
+    const loginEmail = collegeEmail || staffLoginEmailFor(docRef.id);
 
     // The login and every document that goes with it are one unit (withAuthUser):
     // the three writes below are a single batch, and a failure after the Auth user
     // exists removes it again instead of leaving an orphan login.
-    const created = await withAuthUser({ email: collegeEmail, password, displayName: finalName, db }, async (uid) => {
+    let created: { id: string; uid: string };
+    try {
+    created = await withAuthUser({ email: loginEmail, password, displayName: finalName, db }, async (uid) => {
     const now = new Date();
     const batch = db.batch();
 
@@ -210,7 +233,7 @@ export async function POST(request: Request) {
         uid,
         collegeId,
         name: finalName,
-        email: collegeEmail,
+        email: loginEmail,
         role: "COLLEGE_STAFF",
         designation: designationLabel(resolvedDesignation),
         ...(department ? { department } : {}),
@@ -220,16 +243,14 @@ export async function POST(request: Request) {
         updatedAt: now,
       });
 
-    const docRef = db.collection("colleges").doc(collegeId).collection("supportingStaff").doc();
-
     batch.set(docRef, {
       collegeId,
       ...(department ? { department } : {}),
-      employeeId,
+      employeeId: employeeId ?? "",
       ...(body.apaarFacultyId ? { apaarFacultyId: body.apaarFacultyId } : {}),
-      collegeEmail,
+      collegeEmail: collegeEmail ?? "",
       ...(body.email ? { email: body.email } : {}),
-      mobileNo: body.mobileNo ?? "",
+      mobileNo,
       // Firestore has no ignoreUndefinedProperties, so a wholly-empty list
       // (or one with only blank rows) is left out entirely rather than
       // written as [] - same pattern as Faculty's own additionalPhoneNumbers
@@ -241,6 +262,7 @@ export async function POST(request: Request) {
         return numbers.length > 0 ? { additionalPhoneNumbers: numbers } : {};
       })()),
       staffCategory,
+      employeeCategory: body.employeeCategory,
       designation: resolvedDesignation,
       ...(body.otherDesignationTitle ? { otherDesignationTitle: body.otherDesignationTitle } : {}),
       highestQualification,
@@ -264,27 +286,37 @@ export async function POST(request: Request) {
     });
 
     batch.set(db.collection("systemUsers").doc(uid), {
-      uid, role: "COLLEGE_STAFF", collegeId, email: collegeEmail, name: finalName,
+      uid, role: "COLLEGE_STAFF", collegeId, email: loginEmail, name: finalName,
       ...(profilePhotoUrl ? { profilePhotoUrl } : {}),
     });
 
     // Race-proof the employee-ID rule: the pre-check above can pass for two
     // concurrent requests, the lock doc cannot (lib/firestore/employeeIdKeys.ts).
-    // A failure here unwinds the Auth user via withAuthUser.
-    await reserveEmployeeId(db, collegeId, employeeId, { collection: "supportingStaff", id: docRef.id });
+    // A failure here unwinds the Auth user via withAuthUser. (No ID = no lock.)
+    if (employeeId) await reserveEmployeeId(db, collegeId, employeeId, { collection: "supportingStaff", id: docRef.id });
     try {
       await batch.commit();
     } catch (commitErr) {
-      await releaseEmployeeId(db, collegeId, employeeId, { collection: "supportingStaff", id: docRef.id });
+      if (employeeId) await releaseEmployeeId(db, collegeId, employeeId, { collection: "supportingStaff", id: docRef.id });
       throw commitErr;
     }
     return { id: docRef.id, uid };
     });
+    } catch (createErr) {
+      await releaseStaffMobile(db, collegeId, mobileNo, docRef.id);
+      throw createErr;
+    }
 
     return NextResponse.json(created, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
+    if (isStaffMobileTaken(err)) {
+      return NextResponse.json({ error: err.userMessage, code: "STAFF_MOBILE_TAKEN" }, { status: 409 });
+    }
+    if (isEmployeeIdReserved(err)) {
+      return NextResponse.json({ error: employeeIdTakenMessage({ taken: true, heldBy: err.heldBy }) }, { status: 409 });
+    }
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }

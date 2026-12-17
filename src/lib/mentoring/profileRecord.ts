@@ -119,6 +119,7 @@ const QUALIFYING_PARTS = [
   { suffix: "Institution", label: "Name of the institution", kind: "text" as const },
   { suffix: "YearOfPass", label: "Year of passing", kind: "text" as const },
   { suffix: "Board", label: "Board", kind: "text" as const },
+  { suffix: "Marks", label: "Marks obtained", kind: "text" as const },
   { suffix: "Percentage", label: "% of marks obtained", kind: "text" as const },
 ];
 
@@ -257,9 +258,9 @@ export function buildRecordProfile(student: Source, overrides: Record<string, st
   }));
   const qualifying: QualifyingRow[] = QUALIFYING.map(({ exam, prefix }) => {
     const cell = (suffix: string) => viewOf(FIELD_DEFS.get(`${prefix}${suffix}`)!, student, overrides, isHod);
-    return { exam, prefix, institution: cell("Institution"), yearOfPass: cell("YearOfPass"), board: cell("Board"), percentage: cell("Percentage") };
+    return { exam, prefix, institution: cell("Institution"), yearOfPass: cell("YearOfPass"), board: cell("Board"), marks: cell("Marks"), percentage: cell("Percentage") };
   });
-  const all = [...groups.flatMap((g) => g.fields), ...qualifying.flatMap((q) => [q.institution, q.yearOfPass, q.board, q.percentage])];
+  const all = [...groups.flatMap((g) => g.fields), ...qualifying.flatMap((q) => [q.institution, q.yearOfPass, q.board, q.marks, q.percentage])];
   // Hostel name / room only count as missing for a hosteller.
   const missing = all.filter((x) => x.editable && !x.value && (hosteller || !HOSTEL_DETAIL_KEYS.includes(x.key)) && (hasEntrance || !ENTRANCE_DETAIL_KEYS.includes(x.key)));
   const otherGroups = buildOwnProfileGroups(student as Partial<StudentRecord>, { includeEmpty: true, exclude: coveredRosterKeys(student) })
@@ -269,7 +270,7 @@ export function buildRecordProfile(student: Source, overrides: Record<string, st
     .map((g) => (g.title === "Previous Education" ? { ...g, rows: g.rows.filter((r) => r.value) } : g))
     .filter((g) => g.rows.length > 0);
   const legacy = LEGACY_OVERRIDE_LABELS.filter(([k]) => text(overrides[k])).map(([k, label]) => ({ label, value: text(overrides[k]) }));
-  if (legacy.length > 0) otherGroups.push({ title: "Earlier entries by the mentor (no longer asked)", rows: legacy });
+  if (legacy.length > 0) otherGroups.push({ title: "Earlier entries by the counsellor (no longer asked)", rows: legacy });
   return { groups, qualifying, otherGroups, missingCount: missing.length };
 }
 

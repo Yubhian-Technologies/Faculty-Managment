@@ -4,27 +4,56 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
+import { Minus, Plus } from "lucide-react";
+import { COMING_VIA_LABEL, VISITOR_COMING_VIA, hasOwnVehicle, type VisitorComingVia } from "@/types/visitorPass";
 import { vpApi } from "./client";
 
 // Form parts shared by the staff Apply form and the gate's walk-in form.
 
-export interface VisitorValue { name: string; mobile: string; purpose: string; people: string; vehicle: string }
-export const emptyVisitor: VisitorValue = { name: "", mobile: "", purpose: "", people: "1", vehicle: "" };
+export interface VisitorValue { name: string; about: string; purpose: string; mobile: string; comingVia: VisitorComingVia; vehicle: string; accompanying: number }
+export const emptyVisitor: VisitorValue = { name: "", about: "", purpose: "", mobile: "", comingVia: "WALK", vehicle: "", accompanying: 0 };
 
+/** The visitor's details: name, about, reason, mobile, how they come (+ vehicle no for their own 2- / 4-wheeler),
+ *  accompanying visitors. */
 export function VisitorFields({ value, onChange }: { value: VisitorValue; onChange: (v: VisitorValue) => void }) {
-  const set = (k: keyof VisitorValue) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...value, [k]: e.target.value });
+  const set = (k: "name" | "about" | "purpose" | "mobile" | "vehicle") => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...value, [k]: e.target.value });
+  const step = (d: number) => onChange({ ...value, accompanying: Math.min(49, Math.max(0, value.accompanying + d)) });
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <div className="space-y-3">
       <div className="space-y-1.5"><Label htmlFor="v-name">Visitor Name</Label><Input id="v-name" value={value.name} onChange={set("name")} maxLength={80} /></div>
+      <div className="space-y-1.5"><Label htmlFor="v-about">About the Visitor (Optional)</Label>
+        <Textarea id="v-about" rows={2} value={value.about} onChange={set("about")} maxLength={300} placeholder="Who they are, e.g. parent of a student, vendor, guest lecturer" /></div>
+      <div className="space-y-1.5"><Label htmlFor="v-purpose">Reason of Visit</Label>
+        <Textarea id="v-purpose" rows={2} value={value.purpose} onChange={set("purpose")} maxLength={300} /></div>
       <div className="space-y-1.5"><Label htmlFor="v-mobile">Visitor Mobile No</Label><Input id="v-mobile" inputMode="tel" value={value.mobile} onChange={set("mobile")} maxLength={14} placeholder="10-digit mobile" /></div>
-      <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="v-purpose">Purpose of Visit</Label><Input id="v-purpose" value={value.purpose} onChange={set("purpose")} maxLength={200} /></div>
-      <div className="space-y-1.5"><Label htmlFor="v-people">Number of People</Label><Input id="v-people" type="number" min={1} max={50} value={value.people} onChange={set("people")} /></div>
-      <div className="space-y-1.5"><Label htmlFor="v-vehicle">Vehicle No (Optional)</Label><Input id="v-vehicle" value={value.vehicle} onChange={set("vehicle")} maxLength={20} /></div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5"><Label htmlFor="v-via">Coming Via</Label>
+          <select id="v-via" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={value.comingVia}
+            onChange={(e) => onChange({ ...value, comingVia: e.target.value as VisitorComingVia, vehicle: hasOwnVehicle(e.target.value as VisitorComingVia) ? value.vehicle : "" })}>
+            {VISITOR_COMING_VIA.map((v) => <option key={v} value={v}>{COMING_VIA_LABEL[v]}</option>)}
+          </select></div>
+        {hasOwnVehicle(value.comingVia) && (
+          <div className="space-y-1.5"><Label htmlFor="v-vehicle">Vehicle No (Optional)</Label><Input id="v-vehicle" value={value.vehicle} onChange={set("vehicle")} maxLength={20} placeholder="e.g. AP 39 AB 1234" /></div>
+        )}
+      </div>
+      <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+        <span className="text-sm font-medium">Accompanying Visitors</span>
+        <span className="flex items-center gap-3">
+          <Button type="button" size="icon" variant="outline" className="h-8 w-8" onClick={() => step(-1)} disabled={value.accompanying === 0} aria-label="One less"><Minus className="h-4 w-4" /></Button>
+          <span className="w-6 text-center text-sm font-semibold tabular-nums" aria-live="polite">{value.accompanying}</span>
+          <Button type="button" size="icon" variant="outline" className="h-8 w-8" onClick={() => step(1)} disabled={value.accompanying >= 49} aria-label="One more"><Plus className="h-4 w-4" /></Button>
+        </span>
+      </div>
     </div>
   );
 }
 
-export const visitorBody = (v: VisitorValue) => ({ name: v.name, mobile: v.mobile, purpose: v.purpose, people: Number(v.people) || 1, vehicle: v.vehicle });
+export const visitorBody = (v: VisitorValue) => ({
+  name: v.name, about: v.about, purpose: v.purpose, mobile: v.mobile, comingVia: v.comingVia,
+  vehicle: hasOwnVehicle(v.comingVia) ? v.vehicle : "", accompanying: v.accompanying,
+});
 
 interface HostOptions { people: { uid: string; name: string; role: string; department: string | null }[]; departments: string[]; offices: { role: string; label: string }[] }
 export type HostValue = { kind: "PERSON"; uid: string } | { kind: "OFFICE"; role: string; department?: string } | null;

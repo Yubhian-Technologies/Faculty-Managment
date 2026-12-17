@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { batchNotify } from "@/lib/notify";
+import { findUsersWithMatchedRole } from "@/lib/roles/findUsersByRoles";
 import type {
   FoodOrderStatus, ShowStatus, TheatreFoodItem, TheatreFoodLine, TheatreFoodOrder, TheatreShow, TheatreTicket,
 } from "@/types/theatre";
@@ -211,7 +212,7 @@ export async function delayShow(db: Firestore, collegeId: string, showId: string
     };
     for (const k of ["entryOpensAtMs", "cancelUntilMs"] as const) if (show[k]) patch[k] = shift(show[k]);
     // Food always follows the show, even if its menu had already opened.
-    if (show.foodOpensAtMs) patch.foodOpensAtMs = show.foodOpensAtMs + delta;
+    if (show.foodOpensAtMs && show.foodOpensAtMs > 1) patch.foodOpensAtMs = show.foodOpensAtMs + delta;
     tx.update(ref, patch);
     return { ...show, ...patch } as TheatreShow;
   });
@@ -325,6 +326,8 @@ export async function bookSeatsOnce(
   const reqRef = key ? showRef.collection("bookings").doc(`${student.id}__${key}`) : null;
   const tickets = theatreCol(db, collegeId, "theatreTickets");
   const seatRefs = ids.map((s) => showRef.collection("seats").doc(s));
+  const holdRefs = ids.map((s) => showRef.collection("seatHolds").doc(s));
+  const holdOwnerRef = showRef.collection("studentHolds").doc(student.id);
 
   return singleFlight(`${collegeId}/${showId}/${student.id}`, async () => {
     // A cheap read first: a seat somebody else holds is refused without opening a transaction.
@@ -367,6 +370,14 @@ export async function bookSeatsOnce(
           throw new TheatreRefused("TAKEN", d.studentId === student.id ? `You already hold seat ${ids[i]}.` : `Seat ${ids[i]} was just taken. Pick another seat.`);
         }
       });
+      // A seat another student is picking right now (a live hold) is theirs to lock first; an expired hold means nothing.
+      const holdSnaps = await Promise.all(holdRefs.map((r) => tx.get(r)));
+      holdSnaps.forEach((snap, i) => {
+        const h = snap.exists ? (snap.data() as { studentId?: string; expiresAtMs?: number }) : null;
+        if (h && h.studentId !== student.id && Number(h.expiresAtMs ?? 0) > now) {
+          throw new TheatreRefused("HELD", `Seat ${ids[i]} is being booked by another student. Pick another seat.`);
+        }
+      });
       if (held + ids.length > show.maxSeatsPerStudent) {
         throw new TheatreRefused("LIMIT", `You can book ${show.maxSeatsPerStudent} seat${show.maxSeatsPerStudent === 1 ? "" : "s"} for this show. You hold ${held}.`);
       }
@@ -383,6 +394,9 @@ export async function bookSeatsOnce(
         out.push(ticket);
       });
       tx.set(lockRef, { count: held + ids.length });
+      // The seats are booked, so this student's picks are no longer holds.
+      holdSnaps.forEach((snap, i) => { if (snap.exists && (snap.data() as { studentId?: string }).studentId === student.id) tx.delete(holdRefs[i]); });
+      tx.delete(holdOwnerRef);
       // The answer is kept for a day so a retry of this same request gets the same tickets back.
       if (reqRef) tx.set(reqRef, { seats: ids, tickets: out, createdAtMs: now, expiresAt: new Date(now + KEY_TTL_MS) });
       return { tickets: out, replayed: false };
@@ -398,6 +412,95 @@ export async function bookSeats(
   db: Firestore, collegeId: string, showId: string, student: TheatreStudent, seatIds: string[], now: number
 ): Promise<TheatreTicket[]> {
   return (await bookSeatsOnce(db, collegeId, showId, student, seatIds, now)).tickets;
+}
+
+/** How long a pick stays "being booked" for others without a refresh from the student's page. */
+export const HOLD_MS = 90_000;
+
+export type HoldRefusal = "TAKEN" | "HELD" | "LIMIT";
+
+/**
+ * The seats a student has picked but not locked yet. Other students see them as "being booked" and cannot pick them;
+ * the booking itself re-checks them, so a hold is advisory for display and exclusive only while it is live.
+ * Each call replaces the student's previous holds with `seatIds` (an empty list releases everything).
+ * One document per seat means two students going for the same seat are ordered by the database, and nothing else is shared.
+ */
+export async function setSeatHolds(
+  db: Firestore, collegeId: string, showId: string, student: TheatreStudent, seatIds: string[], now: number
+): Promise<{ held: string[]; rejected: { seat: string; reason: HoldRefusal }[] }> {
+  const wanted = [...new Set(seatIds.map((s) => String(s).trim().toUpperCase()))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const showRef = theatreCol(db, collegeId, "theatreShows").doc(showId);
+  const ownerRef = showRef.collection("studentHolds").doc(student.id);
+  const lockRef = showRef.collection("studentLocks").doc(student.id);
+  const holdRef = (seat: string) => showRef.collection("seatHolds").doc(seat);
+
+  return singleFlight(`hold/${collegeId}/${showId}/${student.id}`, () => runTx(db, async (tx) => {
+    const showSnap = await tx.get(showRef);
+    if (!showSnap.exists) throw new TheatreRefused("NOT_FOUND", "Show not found. It may have been deleted.", 404);
+    const show = { ...(showSnap.data() as TheatreShow), id: showId };
+    if (!canStudentSeeShow(student, show)) throw new TheatreRefused("NOT_FOUND", "Show not found. It may have been deleted.", 404);
+    if (wanted.length > 0) {
+      const closed = bookingClosedReason(show, now);
+      if (closed) throw new TheatreRefused("CLOSED", closed);
+      for (const s of wanted) if (!isValidSeat(show, s)) throw new TheatreRefused("BAD_SEAT", `Seat ${s} is not available in this show.`, 400);
+    }
+    const ownerSnap = await tx.get(ownerRef);
+    const prev = ownerSnap.exists ? ((ownerSnap.data() as { seats?: string[] }).seats ?? []) : [];
+    const lockSnap = await tx.get(lockRef);
+    const booked = lockSnap.exists ? Number((lockSnap.data() as { count?: number }).count ?? 0) : 0;
+    const room = Math.max(0, show.maxSeatsPerStudent - booked);
+    const all = [...new Set([...wanted, ...prev])];
+    const holdSnaps = new Map(await Promise.all(all.map(async (s) => [s, await tx.get(holdRef(s))] as const)));
+    const seatSnaps = new Map(await Promise.all(wanted.map(async (s) => [s, await tx.get(showRef.collection("seats").doc(s))] as const)));
+
+    const held: string[] = [];
+    const rejected: { seat: string; reason: HoldRefusal }[] = [];
+    for (const seat of wanted) {
+      const sd = seatSnaps.get(seat)!;
+      const taken = sd.exists && !!(sd.data() as { ticketId?: string | null }).ticketId;
+      const hd = holdSnaps.get(seat)!;
+      const h = hd.exists ? (hd.data() as { studentId?: string; expiresAtMs?: number }) : null;
+      if (taken) rejected.push({ seat, reason: "TAKEN" });
+      else if (h && h.studentId !== student.id && Number(h.expiresAtMs ?? 0) > now) rejected.push({ seat, reason: "HELD" });
+      else if (held.length >= room) rejected.push({ seat, reason: "LIMIT" });
+      else held.push(seat);
+    }
+    for (const seat of held) tx.set(holdRef(seat), { studentId: student.id, expiresAtMs: now + HOLD_MS });
+    for (const seat of prev) {
+      if (held.includes(seat)) continue;
+      const h = holdSnaps.get(seat)?.data() as { studentId?: string } | undefined;
+      if (h?.studentId === student.id) tx.delete(holdRef(seat)); // only ever release one's own hold
+    }
+    if (held.length > 0) tx.set(ownerRef, { seats: held, expiresAtMs: now + HOLD_MS });
+    else tx.delete(ownerRef);
+    return { held, rejected };
+  }));
+}
+
+export interface SeatMapData {
+  booked: { id: string; studentId: string | null }[];
+  holds: { id: string; studentId: string; expiresAtMs: number }[];
+}
+const mapCache = new Map<string, { at: number; value: SeatMapData }>();
+
+/**
+ * Every booked seat and every hold of a show, for drawing the seat map. Read once per server instance
+ * every `ttlMs`, however many students are polling, so a crowd on the page costs a bounded number of reads
+ * (a show has at most one document per seat in each list).
+ */
+export async function seatMapData(db: Firestore, collegeId: string, showId: string, now: number = Date.now(), ttlMs = 2000): Promise<SeatMapData> {
+  const key = `${collegeId}/${showId}`;
+  const hit = mapCache.get(key);
+  if (ttlMs > 0 && hit && now - hit.at >= 0 && now - hit.at < ttlMs) return hit.value;
+  const showRef = theatreCol(db, collegeId, "theatreShows").doc(showId);
+  const [seats, holds] = await Promise.all([takenSeatsQuery(db, collegeId, showId).get(), showRef.collection("seatHolds").get()]);
+  const value: SeatMapData = {
+    booked: seats.docs.map((d) => ({ id: d.id, studentId: (d.data() as { studentId?: string | null }).studentId ?? null })),
+    holds: holds.docs.map((d) => ({ id: d.id, ...(d.data() as { studentId: string; expiresAtMs: number }) })),
+  };
+  if (mapCache.size > 200) mapCache.clear();
+  if (ttlMs > 0) mapCache.set(key, { at: now, value });
+  return value;
 }
 
 export async function cancelTicket(db: Firestore, collegeId: string, ticketId: string, by: { studentId?: string; admin?: boolean }, now: number): Promise<void> {
@@ -510,7 +613,7 @@ export async function placeFoodOrderOnce(
   }
   const total = Math.round(lines.reduce((a, l) => a + l.price * l.quantity, 0) * 100) / 100;
   const order: Omit<TheatreFoodOrder, "id"> = {
-    showId: t.showId, ticketId, seatId: t.seatId, studentId: student.id, studentName: student.name,
+    showId: t.showId, ticketId, seatId: t.seatId, studentId: student.id, ...(student.uid ? { studentUid: student.uid } : {}), studentName: student.name,
     lines, total, status: "PLACED", createdAtMs: now, updatedAtMs: now,
   };
   // The existence check and the write are one transaction, so two parallel copies of the same request place one order.
@@ -535,7 +638,62 @@ export async function setFoodOrderStatus(
       if (o.studentId !== by.studentId) throw new TheatreRefused("NOT_FOUND", "Order not found. It may have been deleted.", 404);
       if (to !== "CANCELLED" || o.status !== "PLACED") throw new TheatreRefused("NOT_ALLOWED", "An order can be cancelled only before it is being prepared.");
     }
+    // Food is handed over only to someone who is inside: their ticket was scanned at the door and the show has started.
+    if (by.admin && to === "DELIVERED") {
+      const [tSnap, shSnap] = await Promise.all([tx.get(theatreCol(db, collegeId, "theatreTickets").doc(o.ticketId)), tx.get(theatreCol(db, collegeId, "theatreShows").doc(o.showId))]);
+      const problem = deliverBlockReason(tSnap.exists ? (tSnap.data() as TheatreTicket).status : undefined, shSnap.exists ? (shSnap.data() as TheatreShow) : null, now);
+      if (problem) throw new TheatreRefused("NOT_ENTERED", problem);
+    }
     if (!(FOOD_STATUS_NEXT[o.status] ?? []).includes(to)) throw new TheatreRefused("BAD_STATUS", `An order that is ${o.status.toLowerCase()} cannot be set to ${to.toLowerCase()}.`);
     tx.update(ref, { status: to, updatedAtMs: now });
   });
+}
+
+/** Tell the college's Theatre Admin(s) about a new or cancelled food order. Never fails the order. */
+export async function notifyAdminsOfOrder(db: Firestore, collegeId: string, order: TheatreFoodOrder, kind: "PLACED" | "CANCELLED"): Promise<void> {
+  try {
+    const admins = (await findUsersWithMatchedRole(db, collegeId, ["THEATRE_ADMIN"], { exact: true })).map((m) => m.doc.id);
+    const items = order.lines.map((l) => `${l.quantity} x ${l.name}`).join(", ");
+    await batchNotify(
+      db, collegeId, admins, kind === "PLACED" ? "THEATRE_FOOD_ORDER" : "THEATRE_FOOD_ORDER_CANCELLED",
+      kind === "PLACED" ? "New Food Order" : "Food Order Cancelled",
+      `Seat ${order.seatId} - ${order.studentName}: ${items}.`, "/theatre-admin/orders",
+    );
+  } catch (err) { console.error("[theatre] notifyAdminsOfOrder", err); }
+}
+
+/** Tell the student their order moved on (being prepared, delivered, cancelled by the counter). Never fails the update. */
+export async function notifyStudentOfOrder(db: Firestore, collegeId: string, orderId: string, to: FoodOrderStatus): Promise<void> {
+  try {
+    const snap = await theatreCol(db, collegeId, "theatreFoodOrders").doc(orderId).get();
+    const o = snap.exists ? (snap.data() as TheatreFoodOrder) : null;
+    if (!o?.studentUid) return;
+    const text: Record<string, [string, string]> = {
+      PREPARING: ["Order Being Prepared", `Your food order for seat ${o.seatId} is being prepared.`],
+      DELIVERED: ["Order Delivered", `Your food order has been delivered to seat ${o.seatId}.`],
+      CANCELLED: ["Order Cancelled", `Your food order for seat ${o.seatId} was cancelled by the counter.`],
+    };
+    const [title, message] = text[to] ?? [];
+    if (!title) return;
+    await batchNotify(db, collegeId, [o.studentUid], "THEATRE_FOOD_ORDER_STATUS", title, message, "/student/shows?tab=tickets");
+  } catch (err) { console.error("[theatre] notifyStudentOfOrder", err); }
+}
+
+/** Why an order cannot be marked delivered yet, or "" when it can: the student must have been scanned in and the show must have started. */
+export function deliverBlockReason(ticketStatus: string | undefined, show: Pick<TheatreShow, "startsAtMs"> | null, now: number): string {
+  if (show && now < show.startsAtMs) return "The show has not started yet. Food is delivered once the show starts.";
+  if (ticketStatus !== "USED") return "This student has not entered the theatre yet. Mark it delivered after their ticket is scanned.";
+  return "";
+}
+
+/** After a booking: tell the student food can be ordered from their seat once the show starts (only when the show serves food). Never fails the booking. */
+export async function notifyFoodAvailable(db: Firestore, collegeId: string, showId: string, uid: string): Promise<void> {
+  try {
+    const snap = await theatreCol(db, collegeId, "theatreShows").doc(showId).get();
+    const show = snap.exists ? (snap.data() as TheatreShow) : null;
+    if (!show || show.foodAvailable === false || show.status === "CANCELLED") return;
+    await batchNotify(db, collegeId, [uid], "THEATRE_FOOD_AVAILABLE", "Food Is Available",
+      `Food will be served at ${show.movieName}. When the show starts at ${istStamp(show.startsAtMs)}, open My Tickets and tap Order Food to have it brought to your seat.`,
+      "/student/shows?tab=tickets");
+  } catch (err) { console.error("[theatre] notifyFoodAvailable", err); }
 }

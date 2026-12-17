@@ -68,8 +68,14 @@ export type UserRole =
   // Scholarship Cell - marks Category A students FR / NFR (fee reimbursement) and records the government money
   // received (lib/fees). LOCATION-scoped like ACCOUNTS: one login per location, picks the college on each screen.
   | "SCHOLARSHIP_CELL"
+  // Hostel (lib/hostel): the Deputy Chief Warden (one per location) appoints Wardens and picks Hostel Representatives; a Warden looks after
+  // the blocks assigned to them. Both LOCATION-scoped (hostel blocks belong to the location, shared by its colleges). The college AO is the
+  // existing college-level HOSTEL login.
+  | "DEPUTY_CHIEF_WARDEN"
+  | "WARDEN"
   | "COLLEGE_ACCOUNTS"
   | "PANEL_MEMBER"
+  | "SPECIAL_FACULTY"
   | "ACCOUNTS"
   | "FINANCE"
   | "PURCHASE_DEPT"
@@ -107,8 +113,11 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   THEATRE_ADMIN: "Theatre Admin",
   VISITOR_PASS_ADMIN: "Visitor Pass Admin",
   SCHOLARSHIP_CELL: "Scholarship Cell",
+  DEPUTY_CHIEF_WARDEN: "Deputy Chief Warden",
+  WARDEN: "Warden",
   COLLEGE_ACCOUNTS: "College Accounts",
   PANEL_MEMBER: "Faculty",
+  SPECIAL_FACULTY: "Special Faculty",
   ACCOUNTS: "Accounts",
   FINANCE: "Finance",
   PURCHASE_DEPT: "Purchase Department",
@@ -128,7 +137,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 export const MANAGEABLE_STAFF_ROLES: UserRole[] = [
   "HOD", "DEPARTMENT_OFFICE", "COLLEGE_OFFICE", "VICE_PRINCIPAL", "COLLEGE_ADMIN", "COLLEGE_STAFF",
   "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "EXAM_CELL",
-  "PANEL_MEMBER", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS",
+  "PANEL_MEMBER", "SPECIAL_FACULTY", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS",
 ];
 
 export const ROLE_DASHBOARD_PATHS: Record<UserRole, string> = {
@@ -162,8 +171,11 @@ export const ROLE_DASHBOARD_PATHS: Record<UserRole, string> = {
   THEATRE_ADMIN: "/theatre-admin",
   VISITOR_PASS_ADMIN: "/visitor-desk",
   SCHOLARSHIP_CELL: "/scholarship",
+  DEPUTY_CHIEF_WARDEN: "/deputy-chief-warden",
+  WARDEN: "/warden",
   COLLEGE_ACCOUNTS: "/college-accounts",
   PANEL_MEMBER: "/panel",
+  SPECIAL_FACULTY: "/special-faculty",
   ACCOUNTS: "/accounts",
   FINANCE: "/finance",
   PURCHASE_DEPT: "/purchase",
@@ -212,8 +224,11 @@ export const ROLE_LEVEL: Record<UserRole, 0 | 1 | 2 | 3 | 4 | 5 | 6> = {
   THEATRE_ADMIN: 4,
   VISITOR_PASS_ADMIN: 2,
   SCHOLARSHIP_CELL: 2,
+  DEPUTY_CHIEF_WARDEN: 2,
+  WARDEN: 3,
   COLLEGE_ACCOUNTS: 4,
   PANEL_MEMBER: 5,
+  SPECIAL_FACULTY: 5,
   STUDENT: 6,
   CLASS_LEADER: 6,
 };
@@ -246,6 +261,8 @@ export const ROLE_SCOPE: Record<UserRole, RoleScope> = {
   LOCATION_DEPT_HEAD: "LOCATION",
   ACCOUNTS: "LOCATION",
   SCHOLARSHIP_CELL: "LOCATION",
+  DEPUTY_CHIEF_WARDEN: "LOCATION",
+  WARDEN: "LOCATION",
   PRINCIPAL: "COLLEGE",
   VICE_PRINCIPAL: "COLLEGE",
   COLLEGE_ADMIN: "COLLEGE",
@@ -270,6 +287,7 @@ export const ROLE_SCOPE: Record<UserRole, RoleScope> = {
   VISITOR_PASS_ADMIN: "LOCATION",
   COLLEGE_ACCOUNTS: "COLLEGE",
   PANEL_MEMBER: "COLLEGE",
+  SPECIAL_FACULTY: "COLLEGE",
   STUDENT: "COLLEGE",
   CLASS_LEADER: "COLLEGE",
 };
@@ -1182,7 +1200,11 @@ export type FacultyStatus =
   | "ON_LEAVE"
   | "RESIGNED"
   | "RETIRED"
-  | "RETAINERSHIP";
+  | "RETAINERSHIP"
+  // INACTIVE - still on the college's rolls but not working for now: kept out of every picker
+  // (teaching assignments, subjects, timetable, seats ...) exactly like RESIGNED/RETIRED, and the
+  // login is read-only (lib/auth/readOnlyAccess.ts). Unlike those two it carries no date field.
+  | "INACTIVE";
 
 export const FACULTY_STATUS_LABELS: Record<FacultyStatus, string> = {
   INTERVIEW_DONE: "Interview Done",
@@ -1191,6 +1213,7 @@ export const FACULTY_STATUS_LABELS: Record<FacultyStatus, string> = {
   RESIGNED: "Resigned",
   RETIRED: "Retired",
   RETAINERSHIP: "Retainership",
+  INACTIVE: "Inactive",
 };
 
 // Statuses that count as "currently available to work" - the only ones that
@@ -1700,6 +1723,12 @@ export interface ResearchPublication {
   // of a blank resubmission. Edits made while still PENDING/REJECTED aren't
   // logged here - only ones that reopen an already-accepted record.
   changeLog?: { changedAt: Timestamp; changedBy: string; changedByName: string; changes: string[] }[];
+  /**
+   * Not stored: added by the publications GET when this record's DOI / ISBN /
+   * ISSN repeats on its own profile, or the same paper is on another profile
+   * in the college (lib/publications/duplicateWarning.ts). Display only.
+   */
+  repeatWarnings?: string[];
   title: string;
   coAuthors: string;
   journalOrConference: string;
@@ -3279,6 +3308,7 @@ export type NotificationType =
   | "VISITOR_PASS_CANCELLED"
   | "VISITOR_PASS_REVOKED"
   | "VISITOR_PASS_VISITOR"
+  | "SUBJECT_FEEDBACK_OPEN"
   // Monthly Department Report (types/monthlyReport.ts)
   | "MONTHLY_REPORT_SUBMITTED"
   | "MONTHLY_REPORT_REOPENED"
@@ -3335,6 +3365,8 @@ export type NotificationType =
   | "EXTERNAL_EVENT_PLAN_SUBMITTED"
   | "EXTERNAL_EVENT_COVER"
   | "EXTERNAL_EVENT_REPORT_SUBMITTED"
+  // Bug report resolved by the Super Admin (see lib/bugReports)
+  | "BUG_REPORT_RESOLVED"
   | "LEAVE_OD_PROOF_VERIFIED"
   | "LEAVE_OD_PROOF_REJECTED"
   // Automatic reminder to the requester, sent once 24h after their On Duty
@@ -3471,6 +3503,11 @@ export type AuditAction =
   | "VISITOR_PASS_SCANNED"
   | "VISITOR_PASS_SETTINGS_CHANGED"
   | "STUDENT_PROFILE_DOWNLOADED"
+  // Student feedback on faculty (lib/subjectFeedback)
+  | "SUBJECT_FEEDBACK_OPENED"
+  | "SUBJECT_FEEDBACK_CLOSED"
+  | "SUBJECT_FEEDBACK_EXTENDED"
+  | "SUBJECT_FEEDBACK_QUESTIONS_CHANGED"
   // Recruitment module. CANDIDATE_SHORTLISTED/CANDIDATE_ARRIVED/CANDIDATE_STAGE_ADVANCED/
   // HIRING_DECISION_MADE/DOCUMENTS_VERIFIED/JOINING_LETTER_UPLOADED all log targetId as
   // the CandidateApplication id (not the Candidate id) since that's where this state lives.
@@ -3700,6 +3737,7 @@ export type AuditAction =
   | "SUBJECT_PARTS_CHANGED"
   | "SUBJECT_PART_PLAN_CHANGED"
   | "ATTENDANCE_TIMINGS_CHANGED"
+  | "COUNSELLING_PERIODS_SWITCHED"
   | "SUBJECT_RENAMED"
   | "SUBJECT_SYLLABUS_CHANGED"
   | "SUBJECTS_ASSIGNED"

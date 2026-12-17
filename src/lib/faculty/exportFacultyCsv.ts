@@ -253,16 +253,67 @@ function degreeList(primary: DegreeDetail | undefined, additional: DegreeDetail[
   return [primary, ...(additional ?? [])].filter((d): d is DegreeDetail => !!d);
 }
 
+// Lift legacy key names on un-migrated docs (doc-level qualification/experienceYears,
+// flat personal keys, academicProfile) - everything below reads the new names only.
+function prepare(rawFaculty: FacultyMember): { faculty: FacultyMember; p: Partial<FacultyProfileFields> } {
+  const faculty = migrateFacultyDoc(rawFaculty as unknown as Record<string, unknown>) as unknown as FacultyMember;
+  return { faculty, p: normalizeAcademicProfile(faculty.academicProfile) ?? {} };
+}
+
+// Every repeating ("group") field's entries, one string[] per entry in the
+// order of that group's subFieldLabels, entries whose every sub-field is blank
+// left out. The single source for both the CSV's combined cell (combineGroup)
+// and the Excel export's per-group sheets (exportFacultyXlsx.ts), so the two
+// can never disagree on what an entry holds.
+function groupEntriesOf(faculty: FacultyMember, p: Partial<FacultyProfileFields>): Record<string, string[][]> {
+  const teaching = p.teachingAssignment;
+  const raw: Record<string, string[][]> = {
+    additionalPhones: (faculty.additionalPhoneNumbers ?? []).map((n) => [n.label ?? "", n.number ?? ""]),
+    // Auto-migrates a record still on the old flat ratificationProceedingsNumber/
+    // ratificationDate pair into a single entry (Designation blank) - see
+    // ratificationRecordsFromDoc's own doc-comment.
+    ratificationsGroup: ratificationRecordsFromDoc(faculty as unknown as Record<string, unknown>).map(ratificationCells),
+    additionalQualifiedExams: p.netSletSetGateOthers === "YES"
+      ? (p.additionalQualifiedExams ?? []).map((e) => [qualifiedExamName(e.exam, e.pleaseSpecifyExam), s(e.examScore), s(e.qualifiedYear)])
+      : [],
+    secondaryEducation: p.secondaryEducation ? [schoolDegreeCells(p.secondaryEducation)] : [],
+    intermediateDiplomaIti: p.intermediateDiplomaIti ? [intermediateDegreeCells(p.intermediateDiplomaIti)] : [],
+    ugDetailsGroup: degreeList(p.ugDetails, p.additionalUgDetails).map(degreeCells),
+    pgDetailsGroup: degreeList(p.pgDetails, p.additionalPgDetails).map(degreeCells),
+    phdDetailsGroup: degreeList(p.phdDetails, p.additionalPhdDetails).map((d) => doctoralDegreeCells(d)),
+    postdoctoralFellowshipDetailsGroup: p.postdoctoralFellowshipDetails ? [doctoralDegreeCells(p.postdoctoralFellowshipDetails, true)] : [],
+    educationalQualifications: (p.educationalQualifications ?? []).map(staffQualificationCells),
+    academicExperienceGroup: (p.academicExperience ?? []).map(experienceCells),
+    industryExperienceGroup: (p.industryExperience ?? []).map(experienceCells),
+    researchExperienceGroup: (p.researchExperience ?? []).map(experienceCells),
+    promotionHistoryGroup: (p.promotionHistory ?? []).map(promotionCells),
+    coursesGroup: (teaching?.courses ?? []).map(courseCells),
+    publicationsGroup: (p.publications ?? []).map(publicationCells),
+    newLabsEstablishedGroup: (p.newLabsEstablished ?? []).map(labCells),
+    academicResponsibilitiesGroup: (p.academicResponsibilities ?? []).map(adminRespCells),
+    fdpsWorkshopsMoocsCertificationsGroup: (p.fdpsWorkshopsMoocsCertifications ?? []).map(trainingCells),
+    professionalMembershipsGroup: (p.professionalMemberships ?? []).map(membershipCells),
+    awardsRecognitionGroup: (p.awardsRecognition ?? []).map(awardCells),
+  };
+  const out: Record<string, string[][]> = {};
+  for (const [key, entries] of Object.entries(raw)) out[key] = entries.filter((cells) => cells.some((c) => !!c));
+  return out;
+}
+
+/** Each repeating field's entries for one faculty member (see groupEntriesOf). */
+export function buildGroupEntries(rawFaculty: FacultyMember): Record<string, string[][]> {
+  const { faculty, p } = prepare(rawFaculty);
+  return groupEntriesOf(faculty, p);
+}
+
 // Exported for src/lib/faculty/profileCompletion.ts, which reuses this same
 // flattening (one string cell per EXPORT_FIELDS key, "" meaning blank) to
 // decide whether a field counts as filled - rather than re-deriving every
 // field from FacultyMember a second time.
 export function buildRow(rawFaculty: FacultyMember, teachingSummary: string): Record<string, string> {
-  // Lift legacy key names on un-migrated docs (doc-level qualification/experienceYears,
-  // flat personal keys, academicProfile) - everything below reads the new names only.
-  const faculty = migrateFacultyDoc(rawFaculty as unknown as Record<string, unknown>) as unknown as FacultyMember;
-  const p: Partial<FacultyProfileFields> = normalizeAcademicProfile(faculty.academicProfile) ?? {};
-  const teaching = p.teachingAssignment;
+  const { faculty, p } = prepare(rawFaculty);
+  const groups = groupEntriesOf(faculty, p);
+  const g = (key: string) => combineGroup(key, groups[key] ?? []);
 
   // Total/Internal/External Years of Experience - computed live the same
   // canonical way as the faculty profile page (FacultyProfileHub), not read
@@ -288,7 +339,7 @@ export function buildRow(rawFaculty: FacultyMember, teachingSummary: string): Re
     aicteFacultyId: s(faculty.aicteFacultyId),
     email: s(faculty.email),
     mobileNo: s(faculty.mobileNo),
-    additionalPhones: combineGroup("additionalPhones", (faculty.additionalPhoneNumbers ?? []).map((n) => [n.label ?? "", n.number ?? ""])),
+    additionalPhones: g("additionalPhones"),
     status: s(faculty.status),
     employeeCategory: faculty.employeeCategory ? (EMPLOYEE_CATEGORY_LABELS[faculty.employeeCategory] ?? s(faculty.employeeCategory)) : "",
     officialEmail: s(faculty.officialEmail),
@@ -332,10 +383,7 @@ export function buildRow(rawFaculty: FacultyMember, teachingSummary: string): Re
     // Auto-migrates a record still on the old flat ratificationProceedingsNumber/
     // ratificationDate pair into a single entry (Designation blank) - see
     // ratificationRecordsFromDoc's own doc-comment.
-    ratificationsGroup: combineGroup(
-      "ratificationsGroup",
-      ratificationRecordsFromDoc(faculty as unknown as Record<string, unknown>).map(ratificationCells)
-    ),
+    ratificationsGroup: g("ratificationsGroup"),
 
     // ─── Academic Qualification ─────────────────────────────────────────────
     academicProfileHighestQualification: s(p.highestQualification),
@@ -345,26 +393,21 @@ export function buildRow(rawFaculty: FacultyMember, teachingSummary: string): Re
     pleaseSpecifyExam: s(p.pleaseSpecifyExam),
     examScore: s(p.examScore),
     qualifiedYear: s(p.qualifiedYear),
-    additionalQualifiedExams: combineGroup(
-      "additionalQualifiedExams",
-      p.netSletSetGateOthers === "YES"
-        ? (p.additionalQualifiedExams ?? []).map((e) => [qualifiedExamName(e.exam, e.pleaseSpecifyExam), s(e.examScore), s(e.qualifiedYear)])
-        : []
-    ),
-    secondaryEducation: combineGroup("secondaryEducation", p.secondaryEducation ? [schoolDegreeCells(p.secondaryEducation)] : []),
-    intermediateDiplomaIti: combineGroup("intermediateDiplomaIti", p.intermediateDiplomaIti ? [intermediateDegreeCells(p.intermediateDiplomaIti)] : []),
-    ugDetailsGroup: combineGroup("ugDetailsGroup", degreeList(p.ugDetails, p.additionalUgDetails).map(degreeCells)),
-    pgDetailsGroup: combineGroup("pgDetailsGroup", degreeList(p.pgDetails, p.additionalPgDetails).map(degreeCells)),
-    phdDetailsGroup: combineGroup("phdDetailsGroup", degreeList(p.phdDetails, p.additionalPhdDetails).map((d) => doctoralDegreeCells(d))),
-    postdoctoralFellowshipDetailsGroup: combineGroup("postdoctoralFellowshipDetailsGroup", p.postdoctoralFellowshipDetails ? [doctoralDegreeCells(p.postdoctoralFellowshipDetails, true)] : []),
-    educationalQualifications: combineGroup("educationalQualifications", (p.educationalQualifications ?? []).map(staffQualificationCells)),
+    additionalQualifiedExams: g("additionalQualifiedExams"),
+    secondaryEducation: g("secondaryEducation"),
+    intermediateDiplomaIti: g("intermediateDiplomaIti"),
+    ugDetailsGroup: g("ugDetailsGroup"),
+    pgDetailsGroup: g("pgDetailsGroup"),
+    phdDetailsGroup: g("phdDetailsGroup"),
+    postdoctoralFellowshipDetailsGroup: g("postdoctoralFellowshipDetailsGroup"),
+    educationalQualifications: g("educationalQualifications"),
 
     // ─── Professional Experience ────────────────────────────────────────────
-    academicExperienceGroup: combineGroup("academicExperienceGroup", (p.academicExperience ?? []).map(experienceCells)),
-    industryExperienceGroup: combineGroup("industryExperienceGroup", (p.industryExperience ?? []).map(experienceCells)),
-    researchExperienceGroup: combineGroup("researchExperienceGroup", (p.researchExperience ?? []).map(experienceCells)),
-    promotionHistoryGroup: combineGroup("promotionHistoryGroup", (p.promotionHistory ?? []).map(promotionCells)),
-    coursesGroup: combineGroup("coursesGroup", (teaching?.courses ?? []).map(courseCells)),
+    academicExperienceGroup: g("academicExperienceGroup"),
+    industryExperienceGroup: g("industryExperienceGroup"),
+    researchExperienceGroup: g("researchExperienceGroup"),
+    promotionHistoryGroup: g("promotionHistoryGroup"),
+    coursesGroup: g("coursesGroup"),
 
     // ─── Research & Innovation ───────────────────────────────────────────────
     publicationsFirstOrCorrespondingAuthor: s(p.publicationsFirstOrCorrespondingAuthor),
@@ -383,14 +426,14 @@ export function buildRow(rawFaculty: FacultyMember, teachingSummary: string): Re
     researcherId: s(p.researcherId),
     googleScholarId: s(p.googleScholarId),
     irinsProfile: s(p.irinsProfile),
-    publicationsGroup: combineGroup("publicationsGroup", (p.publications ?? []).map(publicationCells)),
+    publicationsGroup: g("publicationsGroup"),
 
     // ─── Professional Development ───────────────────────────────────────────
-    newLabsEstablishedGroup: combineGroup("newLabsEstablishedGroup", (p.newLabsEstablished ?? []).map(labCells)),
-    academicResponsibilitiesGroup: combineGroup("academicResponsibilitiesGroup", (p.academicResponsibilities ?? []).map(adminRespCells)),
-    fdpsWorkshopsMoocsCertificationsGroup: combineGroup("fdpsWorkshopsMoocsCertificationsGroup", (p.fdpsWorkshopsMoocsCertifications ?? []).map(trainingCells)),
-    professionalMembershipsGroup: combineGroup("professionalMembershipsGroup", (p.professionalMemberships ?? []).map(membershipCells)),
-    awardsRecognitionGroup: combineGroup("awardsRecognitionGroup", (p.awardsRecognition ?? []).map(awardCells)),
+    newLabsEstablishedGroup: g("newLabsEstablishedGroup"),
+    academicResponsibilitiesGroup: g("academicResponsibilitiesGroup"),
+    fdpsWorkshopsMoocsCertificationsGroup: g("fdpsWorkshopsMoocsCertificationsGroup"),
+    professionalMembershipsGroup: g("professionalMembershipsGroup"),
+    awardsRecognitionGroup: g("awardsRecognitionGroup"),
 
     // ─── Financial Standing ──────────────────────────────────────────────────
     monthlySalary: s(p.monthlySalary),

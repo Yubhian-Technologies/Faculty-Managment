@@ -1,6 +1,6 @@
 import type { Transaction } from "firebase-admin/firestore";
 import type { ApprovalKind } from "@/lib/approvals";
-import { canHodEditDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
+import { headsRequest } from "./directory";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
 import {
   addOnDutyInTx, applyOnDutyToExistingSessions, releaseOnDutyFromSessions, removeOnDutyInTx,
@@ -49,10 +49,7 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
   async canDecide(ctx, req, stage, actor) {
     let headsRequestDepartment = false;
     if ((stage === "HOD" || stage === "DELEGATED_FACULTY") && ctx.actorRoles.includes("HOD")) {
-      // activeOnly:false - this is an authorisation question about a SPECIFIC
-      // department, not "which department am I working in right now".
-      const scope = await getHodDepartmentScope(ctx.db, ctx.collegeId, actor.uid, { activeOnly: false });
-      headsRequestDepartment = canHodEditDepartment(scope, req.scope);
+      headsRequestDepartment = await headsRequest(ctx.db, ctx.collegeId, actor.uid, ctx.actorRoles, req);
     }
     let isRecordedIncharge = false;
     if (stage === "CLASS_INCHARGE" && req.payload.inchargeUid) {
@@ -72,8 +69,7 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
   async canCancel(ctx, req, actor) {
     if (actor.uid === req.requesterUid) return false;
     if (oversees(ctx.actorRoles)) return true;
-    if (!ctx.actorRoles.includes("HOD")) return false;
-    return canHodEditDepartment(await getHodDepartmentScope(ctx.db, ctx.collegeId, actor.uid, { activeOnly: false }), req.scope);
+    return headsRequest(ctx.db, ctx.collegeId, actor.uid, ctx.actorRoles, req);
   },
 
   // Once the first covered day has passed, attendance has really been taken under this approval: undoing it would rewrite

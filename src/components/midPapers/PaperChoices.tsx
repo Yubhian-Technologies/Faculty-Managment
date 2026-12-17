@@ -15,6 +15,7 @@ import { dayLabel } from "@/lib/midTimetable/rules";
 import { downloadMidPaperFinalPdf } from "@/lib/pdf/downloadMidPaperSet";
 import type { PaperChoiceDay, PaperChoiceRow } from "@/lib/midPapers/clientTypes";
 import type { MidExamPlan, MidPaperFinal, MidTimetable, PaperPrintLayout } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // Exam Cell > Mid Question Paper (a college that prepares question papers): pick a Mid timetable and an exam day;
 // every subject + branch written that day lists the faculty's APPROVED question papers. Choose one (or "Pick at
@@ -130,12 +131,12 @@ export function PaperChoices() {
 
   return (
     <div className="max-w-5xl space-y-6">
-      <PageHeader title="Mid Question Paper" description="For every subject written on an examination day, choose which of the faculty's approved question papers is used, then download it and its answer key. Faculty are not told which paper was chosen." />
+      <PageHeader title="Mid Paper Selection" description="For every subject written on an examination day, choose which of the faculty's approved question papers is used, then download it and its answer key. Faculty are not told which paper was chosen." />
       <Card className="rounded-2xl"><CardContent className="grid gap-3 p-5 sm:grid-cols-3">
         <div className="space-y-1.5"><Label htmlFor="pc-plan">Mid timetable</Label>
           <select id="pc-plan" className={selectClass} value={planId} onChange={(e) => { setPlanId(e.target.value); setDetail(null); setDate(""); setDay(null); }}>
             <option value="">{plans === null ? "Loading..." : plans.length ? "Select a Mid timetable" : "No Mid timetable yet"}</option>
-            {(plans ?? []).map((p) => <option key={p.id} value={p.id}>{p.courseName} · {ordinalYearLabel(p.year)} · Semester {p.semester} · Mid {p.midNumber}</option>)}
+            {(plans ?? []).map((p) => <option key={p.id} value={p.id}>{p.courseName} · {ordinalYearLabel(p.year)} · Semester {semLabel(p.semester, p.year)} · Mid {p.midNumber}</option>)}
           </select>
         </div>
         <div className="space-y-1.5"><Label htmlFor="pc-date">Exam date</Label>

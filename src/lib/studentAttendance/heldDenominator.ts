@@ -1,3 +1,4 @@
+import { crtWindowsFor, isOverlaySlot, type CellSlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import type { DayOfWeek } from "@/types";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -9,6 +10,7 @@ import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { loadTimingLookup, periodInterval, formatInterval } from "@/lib/timetable/facultyOverlap";
 import { loadMidWindows } from "@/lib/timetable/slotScope";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
+import { loadElectiveEnrollments } from "@/lib/openElectives/rosterFilter";
 import {
   buildNotPostedIndex, listExpectedPeriods, notPostedOf, postedKeysOf, type Calendar, type ExpectedSlot, type NotPostedIndex,
 } from "@/lib/studentAttendance/expectedPeriods";
@@ -106,19 +108,25 @@ export async function loadNotPostedIndex(args: {
   const slots: ExpectedSlot[] = [];
   const subjects = new Map<string, { subjectName: string; subjectCode: string }>();
   let midScopedSemester: number | null | undefined;
+  const replacers = slotsSnap.docs.map((d) => d.data() as CellSlot).filter((s) => s.replacesInTimetable);
   for (const d of slotsSnap.docs) {
     const s = d.data() as {
       subjectName?: string;
-      assignmentId: string; subjectId: string; day: DayOfWeek; periodNumber: number; labBatch?: string; midScope?: number;
-      semester?: number | null; academicYear?: string | null; courseId: string; year: number; createdAt?: unknown;
+      assignmentId: string; subjectId: string; day: DayOfWeek; periodNumber: number; labBatch?: string; midScope?: number; counsellorUid?: string;
+      semester?: number | null; academicYear?: string | null; courseId: string; year: number; createdAt?: unknown; kind?: string;
     };
+    // A CRT overlay shares the cell with the subject; its attendance is kept apart and never counts as a held period
+    // of its own (the subject's period is the one that counts - lib/crt/mirror.ts).
+    if (isOverlaySlot(s)) continue;
     if (!isLive(s)) continue;
     if (args.requestedSemester != null && !matchesCurrentSemester(s.semester, args.requestedSemester)) continue;
     if (!subjects.has(s.subjectId)) subjects.set(s.subjectId, { subjectName: s.subjectName ?? "", subjectCode: "" });
     const interval = periodInterval(lookup(s.courseId, s.year), s.periodNumber);
     if (s.midScope != null && midScopedSemester === undefined) midScopedSemester = s.semester ?? null;
+    const offBetween = crtWindowsFor(s, replacers);
     slots.push({
-      assignmentId: s.assignmentId, subjectId: s.subjectId, day: s.day, periodNumber: s.periodNumber, labBatch: s.labBatch,
+      ...(offBetween.length > 0 ? { offBetween } : {}),
+      assignmentId: s.assignmentId, subjectId: s.subjectId, day: s.day, periodNumber: s.periodNumber, labBatch: s.labBatch, counsellorUid: s.counsellorUid,
       activeFromISO: toISTDate(s.createdAt),
       endTime: interval ? formatInterval(interval).split("-")[1] : null,
       ...(s.midScope != null ? { midScope: s.midScope } : {}),
@@ -134,7 +142,11 @@ export async function loadNotPostedIndex(args: {
     : await loadMidWindows(db, collegeId, { courseId: section.courseId, year: section.year, semester: midScopedSemester });
   const expected = listExpectedPeriods({ slots, from, to, calendar, now, midWindows });
   const notPosted = notPostedOf(expected, postedKeysOf(args.submittedSessions));
-  return { index: buildNotPostedIndex(notPosted), subjects, from, to };
+  // Elective periods count only against the students enrolled in them (no reads unless one is not posted).
+  const electives = notPosted.length === 0 ? null : await loadElectiveEnrollments(db, collegeId, {
+    subjectIds: notPosted.map((p) => p.subjectId), academicYear: await resolveCollegeAcademicYear(db, collegeId),
+  });
+  return { index: buildNotPostedIndex(notPosted, electives), subjects, from, to };
 }
 
 /** Held/attended/percentage of one student's per-subject tally with the not-posted periods added to `held`. */

@@ -63,7 +63,7 @@ export default function HrApplicationsPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Applications" description="Screen every application before the interview: shortlist it for the HOD, or set it aside as not suitable with a reason. The Principal still makes the final selection." />
+      <PageHeader title="Applications" description="Screen each application before the interview: shortlist it for the HOD, or mark it not suitable and give a reason.  Principal makes the final selection." />
       <div className="flex flex-wrap items-center gap-2">
         {TABS.map(([k, l]) => (
           <button key={k} type="button" onClick={() => setTab(k)}

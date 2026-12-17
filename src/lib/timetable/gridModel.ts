@@ -10,6 +10,7 @@ import type { DayOfWeek, Subject, TimetableSlot } from "@/types";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import { formatTime12h } from "./facultyTimetablePdf";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { mainDepartmentName } from "./mainDepartment";
 
 /** Every day of the week this app models, in timetable order. */
 export const ALL_DAYS: DayOfWeek[] = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
@@ -465,7 +466,8 @@ export function latestEffectiveDate(slots: { effectiveDate?: string }[]): string
 
 export function getHodSignatureLabel(deptNameOrCode?: string): string {
   if (!deptNameOrCode?.trim()) return "HOD";
-  const str = deptNameOrCode.trim();
+  // A sub-department (CSE [AI&ML]) is signed for by its main department's HOD (HOD-AI).
+  const str = mainDepartmentName(deptNameOrCode.trim());
   if (/^[A-Z]{2,6}$/.test(str)) return `HOD-${str}`;
   // Most specific names first - "computer science and business system" must not
   // fall into the plain "computer science" (CSE) entry, nor "electronics and

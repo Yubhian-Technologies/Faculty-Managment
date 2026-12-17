@@ -22,7 +22,7 @@ function pickRange(body: { from?: string; to?: string; fromTime?: string; toTime
   const fromTime = TIME.test(String(body.fromTime)) ? String(body.fromTime) : window?.fromTime || "10:00";
   const toTime = TIME.test(String(body.toTime)) ? String(body.toTime) : window?.toTime || "11:30";
   if (!from && !to) {
-    if (!window) return { from: "", to: "", fromTime, toTime, error: "Pick the exam dates (from and to) - this Mid has no dates on Mid Timings & Dates" };
+    if (!window) return { from: "", to: "", fromTime, toTime, error: "Pick the exam dates (from and to) - this Mid has no dates on Mid Dates & Timings" };
     return { from: window.from, to: window.to, fromTime, toTime, error: "" };
   }
   if (!DATE.test(from) || !DATE.test(to) || Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return { from, to, fromTime, toTime, error: "Pick both exam dates" };

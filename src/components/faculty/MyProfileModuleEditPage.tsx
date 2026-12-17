@@ -1,5 +1,6 @@
 "use client";
 
+import { queryClient } from "@/lib/queryClient";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -142,6 +143,7 @@ export function MyProfileModuleEditPage({ basePath, patchEndpoint, sectionScoped
         toast({ variant: "destructive", title: "Previous teaching assignments not saved", description: prevError });
         return;
       }
+      void queryClient.invalidateQueries({ queryKey: ["faculty-display-names"] }); // a changed Display Name shows at once
       toast({ variant: "success", title: "Saved" });
       router.push(backHref);
       return;
@@ -163,6 +165,7 @@ export function MyProfileModuleEditPage({ basePath, patchEndpoint, sectionScoped
           const err = (await res.json().catch(() => ({}))) as { error?: string };
           throw new Error(err.error);
         }
+        void queryClient.invalidateQueries({ queryKey: ["faculty-display-names"] }); // a changed Display Name shows at once
         toast({ variant: "success", title: "Saved" });
         router.push(backHref);
       } catch (err) {
@@ -212,6 +215,8 @@ export function MyProfileModuleEditPage({ basePath, patchEndpoint, sectionScoped
         const err = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(err.error);
       }
+
+      void queryClient.invalidateQueries({ queryKey: ["faculty-display-names"] }); // a changed Display Name shows at once
 
       toast({ variant: "success", title: "Saved" });
 

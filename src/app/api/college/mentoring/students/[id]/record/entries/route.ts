@@ -47,6 +47,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     });
     return NextResponse.json({ entry: toEntry(await ref.get()) }, { status: 201 });
   } catch (err) {
-    return mentoringErrorResponse(err, "[college/mentoring/students/[id]/record/entries POST]");
+    return mentoringErrorResponse(err, "[college/counselling/students/[id]/record/entries POST]");
   }
 }

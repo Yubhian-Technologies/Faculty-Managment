@@ -1,6 +1,6 @@
 "use client";
 
-import { DownloadProfileButton } from "@/components/studentProfile/DownloadProfileButton";
+import { DownloadProfileButton, ViewProfileButton } from "@/components/studentProfile/DownloadProfileButton";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Trash2 } from "lucide-react";
@@ -13,6 +13,7 @@ import { toast } from "@/hooks/useToast";
 import { MENTORING_NOTE_MAX_LENGTH } from "@/types/mentoring";
 import { MenteeRecord } from "./record/MenteeRecord";
 import { getJson } from "./record/recordApi";
+import { semLabel } from "@/lib/academic/format";
 
 // One mentee's progress for their mentor / HOD: the mentoring record (which also carries the whole student profile), attendance,
 // semester results, internal marks, and the mentor's own notes. Each tab loads
@@ -20,11 +21,11 @@ import { getJson } from "./record/recordApi";
 
 type Tab = "record" | "attendance" | "results" | "internal" | "notes";
 const TABS: { key: Tab; label: string }[] = [
-  { key: "record", label: "Mentoring Record" },
+  { key: "record", label: "Counselling Record" },
   { key: "attendance", label: "Attendance" },
   { key: "results", label: "Semester Results" },
   { key: "internal", label: "Internal Marks" },
-  { key: "notes", label: "Mentoring Notes" },
+  { key: "notes", label: "Counselling Notes" },
 ];
 
 interface ProfileData {
@@ -109,7 +110,7 @@ export function MenteeProgress({ studentId, backHref }: { studentId: string; bac
               {s.batch ? ` · Batch ${s.batch}` : ""}
             </p>
             {s.status && s.status !== "REGULAR" && <Badge variant="outline" className="mt-1">{s.status}</Badge>}
-            <div className="mt-2"><DownloadProfileButton studentId={studentId} /></div>
+            <div className="mt-2 flex flex-wrap gap-2"><DownloadProfileButton studentId={studentId} /><ViewProfileButton studentId={studentId} /></div>
           </div>
         </div>
       )}
@@ -209,7 +210,7 @@ function ResultsTab({ api }: { api: string }) {
         <Card key={sem.semester}>
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex flex-wrap items-center justify-between gap-2">
-              <span>Semester {sem.semester}{sem.year ? ` · Year ${sem.year}` : ""}{sem.academicYear ? ` · ${sem.academicYear}` : ""}</span>
+              <span>Semester {semLabel(sem.semester, sem.year)}{sem.year ? ` · Year ${sem.year}` : ""}{sem.academicYear ? ` · ${sem.academicYear}` : ""}</span>
               <span className="text-sm font-normal text-muted-foreground">
                 SGPA <strong className="text-foreground">{fmt(sem.sgpa, sem.sgpaWithheld)}</strong> · CGPA <strong className="text-foreground">{fmt(sem.cgpa, sem.cgpaWithheld)}</strong>
               </span>
@@ -300,7 +301,7 @@ function MidMarksCard({ mids }: { mids: NonNullable<InternalData["mids"]> }) {
   const rows = new Map<string, { key: string; code: string; name: string; label: string; faculty: string; by: Record<number, (typeof mids)[number]> }>();
   for (const m of mids) {
     const key = `${m.year ?? ""}|${m.semester ?? ""}|${m.subjectCode || m.subjectName}`;
-    const r = rows.get(key) ?? { key, code: m.subjectCode, name: m.subjectName, label: [m.year ? `Year ${m.year}` : "", m.semester ? `Semester ${m.semester}` : ""].filter(Boolean).join(" · "), faculty: m.facultyName, by: {} };
+    const r = rows.get(key) ?? { key, code: m.subjectCode, name: m.subjectName, label: [m.year ? `Year ${m.year}` : "", m.semester ? `Semester ${semLabel(m.semester, m.year)}` : ""].filter(Boolean).join(" · "), faculty: m.facultyName, by: {} };
     r.by[m.midNumber] = m;
     rows.set(key, r);
   }
@@ -390,7 +391,7 @@ function NotesTab({ api }: { api: string }) {
           placeholder="Write what was discussed, concerns, follow-ups…"
         />
         <div className="flex items-center justify-between">
-          <span className="text-xs text-muted-foreground">Visible only to this student&apos;s mentor and HOD, never to the student.</span>
+          <span className="text-xs text-muted-foreground">Visible only to this student&apos;s counsellor and HOD, never to the student.</span>
           <Button size="sm" onClick={add} disabled={saving || !text.trim()}>{saving ? "Saving…" : "Add note"}</Button>
         </div>
       </div>

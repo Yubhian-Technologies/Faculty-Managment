@@ -14,7 +14,7 @@ export async function actingUser(db: Firestore, session: SessionPayload & { coll
   const name = (snap.data() as { name?: string } | undefined)?.name || session.email || session.uid;
   // A College Admin acts on any pending step on the approver's behalf - recorded with "(College Admin)".
   const admin = session.realRole === "COLLEGE_ADMIN";
-  return { uid: session.uid, name: admin ? `${name} (College Admin)` : name, collegeId: session.collegeId, role: session.role, ...(admin ? { onBehalfAll: true } : {}) };
+  return { uid: session.uid, name: admin ? `${name} (College Admin)` : name, collegeId: session.collegeId, role: session.role, heldRoles: session.roles, ...(admin ? { onBehalfAll: true } : {}) };
 }
 
 export async function authenticate(...roles: string[]) {

@@ -11,12 +11,14 @@ const EXPECTED: Record<string, string[]> = {
     "/vice-principal",
     "/principal/courses",
     "/principal/students",
+    "/principal/hostel-students",
     "/principal/timetable",
     "/principal/mid-timetable",
     "/principal/holiday-calendar",
     "/principal/internal-marks",
     "/principal/results-analysis",
-    "/principal/mentoring",
+    "/principal/subject-feedback",
+    "/principal/counselling",
     "/certificates",
     "/principal/faculty/profile-completion",
     "/principal/faculty",
@@ -55,12 +57,14 @@ const EXPECTED: Record<string, string[]> = {
     "/principal",
     "/principal/courses",
     "/principal/students",
+    "/principal/hostel-students",
     "/principal/timetable",
     "/principal/mid-timetable",
     "/principal/holiday-calendar",
     "/principal/internal-marks",
     "/principal/results-analysis",
-    "/principal/mentoring",
+    "/principal/subject-feedback",
+    "/principal/counselling",
     "/certificates",
     "/principal/faculty/profile-completion",
     "/principal/faculty",
@@ -98,7 +102,8 @@ const EXPECTED: Record<string, string[]> = {
     "/hod",
     "/hod/faculty",
     "/hod/sections",
-    "/hod/mentoring",
+    "/hod/counselling",
+    "/hod/subject-feedback",
     "/hod/meetings",
     "/hod/monthly-report",
     "/hod/whatsapp",
@@ -136,6 +141,7 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/attendance",
     "/hod/leave",
     "/hod/holidays",
+    "/hod/academic-calendar",
     "/payslips",
     "/visitor-passes",
     "/leave/adjustments",
@@ -147,7 +153,6 @@ const EXPECTED: Record<string, string[]> = {
     "/panel/teaching",
     "/panel/timetable-incharge",
     "/panel/assignment-requests",
-    "/panel/faculty-timetable",
     "/panel/internal-exam",
     "/panel/cea",
     "/panel/meetings",
@@ -160,7 +165,7 @@ const EXPECTED: Record<string, string[]> = {
     "/panel/event-requests",
     "/panel/monthly-records",
     "/panel/topics-covered",
-    "/panel/mentoring",
+    "/panel/counselling",
     "/panel/section",
     "/panel/fees",
     "/panel/students",
@@ -172,6 +177,7 @@ const EXPECTED: Record<string, string[]> = {
     "/leave/adjustments",
     "/panel/attendance",
     "/panel/holidays",
+    "/panel/academic-calendar",
     "/panel/profile",
     "/payslips",
     "/visitor-passes"
@@ -182,6 +188,7 @@ const EXPECTED: Record<string, string[]> = {
     "/student/timetable",
     "/student/mid-timetable",
     "/student/holidays",
+    "/student/academic-calendar",
     "/student/attendance",
     "/student/results",
     "/student/cea",
@@ -190,11 +197,13 @@ const EXPECTED: Record<string, string[]> = {
     "/student/payments",
     "/student/assignments",
     "/student/learning-resources",
+    "/student/feedback",
     "/student/fee-notifications",
     "/student/mentor-meetings",
     "/student/peer-learning",
-    "/student/mentoring",
+    "/student/counselling",
     "/student/library",
+    "/student/hostel-rep",
     "/student/shows",
     "/student/documents",
     "/student/permissions",
@@ -260,7 +269,7 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
     const { groupNavItems } = await import("./navGroups");
     const { hiddenItemsFromMovedModules } = await import("./navConfig");
     expect(groupNavItems(getNavItemsForRole("STUDENT")).map((g) => g.title))
-      .toEqual([null, "Academic", "Examinations", "Fees Payment", "Permission Management", "Mentorship", "Campus Life", "Personal"]);
+      .toEqual([null, "Academic", "Examinations", "Fees Payment", "Permission Management", "Counselling", "Hostel", "Campus Life", "Personal"]);
     expect(hiddenItemsFromMovedModules("STUDENT", ["Resources"]).sort())
       .toEqual(["/student/certificates", "/student/documents", "/student/library", "/student/profile", "/student/shows"]);
     expect(migrateHiddenModules("STUDENT", ["Academics"])).toEqual(["Academics"]);
@@ -274,7 +283,7 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
     expect(hod).not.toContain("/hod/students");
     expect(hod).not.toContain("/hod/faculty");
     // HOD hid "Department": Faculty / Students pages moved out of it stay hidden; Department's own setup stays hidden as a group.
-    expect(hiddenItemsFromMovedModules("HOD", ["Department"])).toEqual(expect.arrayContaining(["/hod/students", "/hod/mentoring", "/hod/faculty"]));
+    expect(hiddenItemsFromMovedModules("HOD", ["Department"])).toEqual(expect.arrayContaining(["/hod/students", "/hod/counselling", "/hod/faculty"]));
     expect(migrateHiddenModules("HOD", ["Department"])).toContain("Department");
     // Principal hid "Staff & HR": Faculty, Profile Completion and Circulars stay hidden; Role Assignments does not.
     const pr = hiddenItemsFromMovedModules("PRINCIPAL", ["Staff & HR"]);
@@ -289,7 +298,7 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
     const { hiddenItemsFromMovedModules, isPathHidden } = await import("./navConfig");
     const OLD: Record<string, Record<string, string[]>> = {
       HOD: {
-        Department: ["/hod/faculty", "/hod/faculty/profile-completion", "/hod/sections", "/hod/students", "/hod/mentoring", "/hod/settings/sub-departments", "/hod/settings/designations", "/hod/settings", "/hod/settings/department-office"],
+        Department: ["/hod/faculty", "/hod/faculty/profile-completion", "/hod/sections", "/hod/students", "/hod/counselling", "/hod/settings/sub-departments", "/hod/settings/designations", "/hod/settings", "/hod/settings/department-office"],
         Approvals: ["/hod/leave-approvals", "/hod/leave-history", "/hod/student-permissions", "/hod/certificate-requests", "/hod/incident-record"],
         "Attendance & Leave": ["/hod/faculty-attendance", "/hod/attendance-reports", "/hod/student-attendance-import", "/hod/leave/profiles"],
       },
@@ -310,5 +319,49 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
         }
       }
     }
+  });
+
+  it("Principal / VP: Monthly Report and Meetings sit in Academics before Mid Timetable, and stay hidden for a college that hid Students", async () => {
+    const { groupNavItems } = await import("./navGroups");
+    const { hiddenItemsFromMovedModules } = await import("./navConfig");
+    for (const role of ["PRINCIPAL", "VICE_PRINCIPAL"] as const) {
+      const groups = groupNavItems(getNavItemsForRole(role));
+      const students = groups.find((g) => g.title === "Students")!.items.map((i) => i.href);
+      const academics = groups.find((g) => g.title === "Academics")!.items.map((i) => i.href);
+      expect(students).not.toContain("/principal/monthly-report");
+      expect(students).not.toContain("/principal/meetings");
+      const mid = academics.indexOf("/principal/mid-timetable");
+      expect(academics.slice(mid - 2, mid)).toEqual(["/principal/monthly-report", "/principal/meetings"]);
+      expect(hiddenItemsFromMovedModules(role, ["Students"])).toEqual(
+        expect.arrayContaining(["/principal/monthly-report", "/principal/meetings"]),
+      );
+    }
+    // The Principal's calendar is the item right before them.
+    const principal = groupNavItems(getNavItemsForRole("PRINCIPAL")).find((g) => g.title === "Academics")!.items.map((i) => i.href);
+    expect(principal[principal.indexOf("/principal/monthly-report") - 1]).toBe("/principal/semester-changeover");
+  });
+
+  it("HOD: Monthly Report and Meetings sit in Academics right after Academic Calendar", async () => {
+    const { groupNavItems } = await import("./navGroups");
+    const { hiddenItemsFromMovedModules } = await import("./navConfig");
+    const groups = groupNavItems(getNavItemsForRole("HOD"));
+    const students = groups.find((g) => g.title === "Students")!.items.map((i) => i.href);
+    const academics = groups.find((g) => g.title === "Academics")!.items.map((i) => i.href);
+    expect(students).not.toContain("/hod/monthly-report");
+    expect(students).not.toContain("/hod/meetings");
+    const cal = academics.indexOf("/hod/academic-calendar");
+    expect(academics.slice(cal + 1, cal + 3)).toEqual(["/hod/monthly-report", "/hod/meetings"]);
+    expect(hiddenItemsFromMovedModules("HOD", ["Students"])).toEqual(
+      expect.arrayContaining(["/hod/monthly-report", "/hod/meetings"]),
+    );
+  });
+});
+
+describe("groupNavItems", () => {
+  it("a section that repeats the one just above continues that group (two pages that each carry it because either can be hidden)", async () => {
+    const { groupNavItems } = await import("./navGroups");
+    const item = (href: string, section?: string) => ({ label: href, href, iconName: "Building2", roles: ["STUDENT"], ...(section ? { section } : {}) }) as never;
+    const groups = groupNavItems([item("/a"), item("/b", "Campus Life"), item("/c", "Campus Life"), item("/d", "Personal"), item("/e", "Campus Life")]);
+    expect(groups.map((g) => [g.title, g.items.length])).toEqual([[null, 1], ["Campus Life", 2], ["Personal", 1], ["Campus Life", 1]]);
   });
 });

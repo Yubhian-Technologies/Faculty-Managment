@@ -23,7 +23,7 @@ export async function POST(request: Request) {
 
     const body = (await readJsonBody(request)) as { section?: unknown; values?: unknown };
     const section = typeof body.section === "string" ? entrySection(body.section) : undefined;
-    if (!section || !STUDENT_ENTRY_SECTIONS.has(section.key)) return NextResponse.json({ error: "Only your mentor can add to this part of the record" }, { status: 403 });
+    if (!section || !STUDENT_ENTRY_SECTIONS.has(section.key)) return NextResponse.json({ error: "Only your counsellor can add to this part of the record" }, { status: 403 });
     const clean = cleanEntryValues(studentSectionView(section), body.values);
     if (!clean.ok) return NextResponse.json({ error: clean.error }, { status: 400 });
 
@@ -38,6 +38,6 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ entry: toEntry(await ref.get()) }, { status: 201 });
   } catch (err) {
-    return mentoringErrorResponse(err, "[student/me/mentoring/record/entries POST]");
+    return mentoringErrorResponse(err, "[student/me/counselling/record/entries POST]");
   }
 }

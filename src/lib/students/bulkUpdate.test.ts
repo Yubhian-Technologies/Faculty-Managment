@@ -218,7 +218,7 @@ describe("parity with the student self-edit rules (so the two cannot drift)", ()
   const cases: [string, string][] = [
     ["email", "A@X.CO"], ["email", "bad"], ["ifscCode", "sbin0001234"], ["ifscCode", "bad"], ["bankAccountNo", "1234 5678 9012"], ["bankAccountNo", "12"],
     ["fatherContactNo", "98765 43210"], ["fatherContactNo", "12345"], ["landLineNo", "040-123456"], ["landLineNo", "x"],
-    ["distanceFromResidenceKm", "12"], ["distanceFromResidenceKm", "-4"], ["hosteller", "yes"], ["handicappedType", "v"], ["handicappedType", "z"],
+    ["distanceFromResidenceKm", "12"], ["distanceFromResidenceKm", "-4"], ["physicallyHandicapped", "yes"], ["handicappedType", "v"], ["handicappedType", "z"],
   ];
   for (const [key, value] of cases) {
     it(`${key} = ${JSON.stringify(value)}`, () => {

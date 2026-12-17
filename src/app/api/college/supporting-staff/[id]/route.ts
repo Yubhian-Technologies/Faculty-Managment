@@ -17,12 +17,14 @@ import { parseStaffEdit } from "@/lib/supportingStaff/newStaffSchema";
 import { supportingStaffPersonalUpdate } from "@/lib/supportingStaff/personalUpdate";
 import type { PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { isStaffMobileTaken, releaseStaffMobile, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
+import { normalizeStaffMobile } from "@/lib/supportingStaff/staffLoginIdentity";
 import { normalizeSupportingStaffProfile } from "@/lib/faculty/academicProfileCompat";
 import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
 import { withLegacyPersonalKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { FieldValue } from "firebase-admin/firestore";
-import type { SupportingStaffCategory, SupportingStaffDesignation, EmploymentType, FacultyStatus } from "@/types";
+import type { SupportingStaffCategory, SupportingStaffDesignation, EmploymentType, FacultyStatus, StaffEmployeeCategory } from "@/types";
 
 // HOD may only reach Technical-staff records within their own (or owned
 // child) department, never a managed/grouped branch - mirrors
@@ -106,6 +108,7 @@ export async function PATCH(
       joiningDate: string;
       dateOfBirth: string;
       employmentType: EmploymentType;
+      employeeCategory: StaffEmployeeCategory;
       status: FacultyStatus;
       gender: string;
       legalName: string;
@@ -198,11 +201,17 @@ export async function PATCH(
     }
 
     // College Email is the login username and this route does not change the login, so once a login exists the
-    // record's address is fixed. The form sends it back on every save: the same address is simply not written.
+    // record's address is fixed - and a login made without one (they sign in with their Mobile No) can't gain one
+    // here either, since it would not sign in. The form sends it back on every save: the same address is simply not
+    // written.
     const login = snap.data() as { userUid?: string; collegeEmail?: string };
-    if (body.collegeEmail !== undefined && login.userUid && login.collegeEmail) {
-      if (String(body.collegeEmail).trim().toLowerCase() !== login.collegeEmail.trim().toLowerCase()) {
-        return NextResponse.json({ error: "College Email is the login username and cannot be changed here." }, { status: 409 });
+    if (body.collegeEmail !== undefined && login.userUid) {
+      if (String(body.collegeEmail ?? "").trim().toLowerCase() !== String(login.collegeEmail ?? "").trim().toLowerCase()) {
+        return NextResponse.json({
+          error: login.collegeEmail
+            ? "College Email is the login username and cannot be changed here."
+            : "This staff member's login was made without a College Email (they sign in with their Mobile No), so one can't be added here.",
+        }, { status: 409 });
       }
       delete body.collegeEmail;
     }
@@ -236,7 +245,7 @@ export async function PATCH(
 
     const stringFields = [
       "nameAsPerPan", "apaarFacultyId", "email", "mobileNo", "collegeEmail", "staffCategory", "designation", "otherDesignationTitle",
-      "department", "highestQualification", "employmentType", "status", "gender", "legalName", "nameAsPerAadhar",
+      "department", "highestQualification", "employmentType", "employeeCategory", "status", "gender", "legalName", "nameAsPerAadhar",
       "fatherName", "motherName", "religion", "caste", "subCaste", "aadharNo", "passportNo",
       "bankAccountNumber", "bankName", "bankBranch", "bankOtherDetails",
       "emergencyContactName", "emergencyContactRelation", "emergencyContactMobileNo",
@@ -248,8 +257,9 @@ export async function PATCH(
     // wizard - Edit must not be able to blank one out via a partial PATCH
     // that explicitly sends an empty string for it. Name (as per PAN) and
     // Name (as per Aadhar) are deliberately excluded - both are optional.
+    // College Email and Employee ID are optional for staff (they sign in with their Mobile No).
     const REQUIRED_IF_PRESENT = [
-      "collegeEmail", "mobileNo", "designation", "highestQualification", "employmentType",
+      "mobileNo", "designation", "highestQualification", "employmentType", "employeeCategory",
       "gender", "legalName", "aadharNo", "panNo",
     ] as const;
     for (const key of REQUIRED_IF_PRESENT) {
@@ -331,8 +341,28 @@ export async function PATCH(
       }
     }
 
+    // Mobile No is the sign-in username, unique across all staff of all colleges (staffMobile.ts): a CHANGED number
+    // is claimed before the write (the old claim goes stale by itself) and given back if the write fails. An
+    // unchanged number sent back is never re-judged.
+    const storedMobile = normalizeStaffMobile((snap.data() as { mobileNo?: unknown }).mobileNo);
+    const newMobile = typeof updates.mobileNo === "string" ? normalizeStaffMobile(updates.mobileNo) : "";
+    const mobileChanging = !!newMobile && newMobile !== storedMobile;
+    if (mobileChanging) {
+      try {
+        await reserveStaffMobile(db, session.collegeId, newMobile, id);
+      } catch (e) {
+        if (isStaffMobileTaken(e)) return NextResponse.json({ error: e.userMessage, code: "STAFF_MOBILE_TAKEN" }, { status: 409 });
+        throw e;
+      }
+    }
+
     // Drop the old-named twin of any personal key written above on a not-yet-migrated doc.
-    await ref.update(withLegacyPersonalKeysDeleted(updates, FieldValue.delete()));
+    try {
+      await ref.update(withLegacyPersonalKeysDeleted(updates, FieldValue.delete()));
+    } catch (writeErr) {
+      if (mobileChanging) await releaseStaffMobile(db, session.collegeId, newMobile, id);
+      throw writeErr;
+    }
 
     if (
       body.profilePhotoUrl !== undefined || body.nameAsPerPan !== undefined || body.legalName !== undefined

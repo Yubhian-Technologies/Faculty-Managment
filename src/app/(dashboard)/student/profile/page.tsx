@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { ChangePasswordDialog } from "@/components/shared/ChangePasswordDialog";
-import { ProfilePhotoUpload } from "@/components/shared/ProfilePhotoUpload";
 import { FieldInput } from "@/components/students/RosterFieldInputs";
 import { StudentOwnDocuments } from "@/components/students/StudentOwnDocuments";
 import { ROSTER_FIELDS } from "@/lib/students/rosterFields";
@@ -51,7 +50,7 @@ function Fields({ rows }: { rows: Row[] }) {
 }
 
 // "My Profile" - everything the college holds about the logged-in student, on one page (reached from the avatar in the
-// top bar). The student can edit their own contact, family, address and bank details and their photo; identity and
+// top bar). The student can edit their own contact, family, address and bank details (the photo is set by the College Office); identity and
 // academic data (Regd. No, name, course, department, year, section, admission details...) stays with the College
 // Office. The server sends ready-made rows with staff-only fields removed, and refuses any non-editable field.
 export default function StudentProfilePage() {
@@ -140,7 +139,7 @@ export default function StudentProfilePage() {
         title="My Profile"
         description={editing
           ? "Update your contact, family, address and bank details. Regd. No, name, course, year and admission details are managed by the College Office."
-          : "The details your college holds for you. You can update your own contact details and photo; to correct anything else, contact the College Office."}
+          : "The details your college holds for you. You can update your own contact details; to correct anything else, contact the College Office."}
         actions={
           <div className="flex gap-2">
             {data?.editable && !editing && (
@@ -163,18 +162,10 @@ export default function StudentProfilePage() {
           <Card className="rounded-2xl border-border/60 bg-card/90 shadow-xs">
             <CardContent className="space-y-4 p-4 sm:p-5">
               <div className="flex items-center gap-4">
-                {data.viewOnly ? (
-                  data.header.photoUrl
-                    // eslint-disable-next-line @next/next/no-img-element
-                    ? <img src={data.header.photoUrl} alt={data.header.name} className="h-16 w-16 rounded-full object-cover" />
-                    : <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted text-lg font-semibold">{data.header.name.slice(0, 1)}</div>
-                ) : (
-                  <ProfilePhotoUpload
-                    name={data.header.name}
-                    photoUrl={data.header.photoUrl || undefined}
-                    endpoint="/api/college/student/me/photo"
-                  />
-                )}
+                {data.header.photoUrl
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={data.header.photoUrl} alt={data.header.name} className="h-16 w-16 rounded-full object-cover" />
+                  : <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted text-lg font-semibold">{data.header.name.slice(0, 1)}</div>}
                 <div className="min-w-0">
                   <h2 className="break-words text-lg font-semibold leading-tight">{data.header.name}</h2>
                   <p className="text-sm text-muted-foreground">{data.header.rollNumber}</p>

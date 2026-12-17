@@ -4,7 +4,7 @@ import { cellFacultyLabel, cellPartLabel } from "@/lib/dashboard/hodDashboard";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import type { ClassCell } from "@/lib/dashboard/hodDashboard";
-import { acronym, hhmm12, Legend, SHORT } from "@/components/dashboard/DashboardParts";
+import { acronym, Legend, SHORT } from "@/components/dashboard/DashboardParts";
 
 // Today's class grid (sections x periods) shared by the HOD dashboard and the Principal / VP dashboard: posted cells
 // show present / marked (click for the absentees), running / not posted / later today / substitute are coloured, a
@@ -46,6 +46,40 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
   const many = data.sections.length > 5;
   const chips = (departments ?? []).filter((d) => data.sections.some((s) => s.department === d.name));
   const deptOverdue = dept ? data.overdue.filter((o) => inDept.some((s) => s.label === o.section)) : data.overdue;
+  // One section's period cells, and each period's head-count - the same for both layouts below.
+  const renderCells = (s: { id: string }) => data.periods.map((p) => {
+    const c = data.cells[`${s.id}|${p}`];
+    if (!c) return <td key={p} className={cn("min-w-10 text-center text-muted-foreground/60", roomy ? "h-9" : "h-7")}>–</td>;
+    const look = CELL[c.status];
+    const covered = c.covered && c.status !== "OVERDUE";
+    // Posted: the head-count, present / marked (below 75% shown amber); click for the absentees.
+    const counted = c.status === "POSTED" && !!c.total;
+    const low = counted && (c.present ?? 0) / c.total! < SHORT / 100;
+    const key = `${s.id}|${p}`;
+    if (counted) {
+      return (
+        <td key={p} className="p-0">
+          <button type="button" onClick={() => setPicked(picked === key ? null : key)}
+            className={cn("w-full rounded-md px-1 text-center font-semibold tabular-nums", roomy ? "h-9 min-w-16 text-xs" : "h-7 min-w-12 text-[11px]",
+              low ? "bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-300" : "bg-emerald-500 text-white",
+              covered && "ring-2 ring-inset ring-amber-400", picked === key && "ring-2 ring-inset ring-primary")}>
+            {c.present}/{c.total}
+          </button>
+        </td>
+      );
+    }
+    return (
+      <td key={p}
+        className={cn("rounded-md text-center font-semibold", roomy ? "h-9 min-w-16" : "h-7 min-w-12", covered ? "bg-amber-400 text-amber-950" : look.cls)}>
+        {covered ? "⇄" : look.mark}
+      </td>
+    );
+  });
+  const renderTotals = (cls: string) => data.periods.map((p) => {
+    const cs = inDept.map((sec) => data.cells[`${sec.id}|${p}`]).filter((c) => c?.status === "POSTED" && c.total);
+    const pr = cs.reduce((n, c) => n + (c!.present ?? 0), 0), tot = cs.reduce((n, c) => n + (c!.total ?? 0), 0);
+    return <td key={p} className={cls}>{tot ? `${pr}/${tot}` : "–"}</td>;
+  });
   return (
     <>
       {chips.length > 1 && (
@@ -71,62 +105,55 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
       )}
       {rows.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted-foreground">Every section has posted all its periods so far.</p>
+      ) : !many ? (
+      // A few sections: the section names are a pane of their own and only the periods scroll sideways, so on a phone a period
+      // cell can never be drawn under or beside the names. Rows line up because every row has the same height in both tables.
+      <div className="flex items-start">
+        <table className="shrink-0 border-separate border-spacing-1 text-xs">
+          <thead><tr><th className="h-6" /></tr></thead>
+          <tbody>
+            {rows.map((s) => (
+              <tr key={s.id}>
+                <th scope="row" className={cn("whitespace-nowrap pr-2 text-left font-semibold text-foreground/80", roomy ? "h-9" : "h-7")}>{s.label}</th>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot><tr><th scope="row" className="h-6 pr-2 text-left font-semibold">Total</th></tr></tfoot>
+        </table>
+        <div className="min-w-0 flex-1 overflow-x-auto">
+          <table className="w-full border-separate border-spacing-1 text-xs">
+            <thead><tr>{data.periods.map((p) => <th key={p} className="h-6 font-medium text-muted-foreground">P{p}</th>)}</tr></thead>
+            <tbody>{rows.map((s) => <tr key={s.id}>{renderCells(s)}</tr>)}</tbody>
+            <tfoot><tr>{renderTotals("h-6 text-center text-[11px] font-semibold tabular-nums text-foreground/80")}</tr></tfoot>
+          </table>
+        </div>
+      </div>
       ) : (
       <div className={cn("overflow-auto", many && (roomy ? "max-h-[480px] rounded-lg" : "max-h-[340px] rounded-lg"))}>
         <table className="w-full border-separate border-spacing-1 text-xs">
           <thead className="sticky top-0 z-10 bg-card">
             <tr>
-              <th className="sticky left-0 z-10 bg-card" />
+              <th className="sticky left-0 z-20 bg-card after:pointer-events-none after:absolute after:inset-y-0 after:-right-1 after:w-1 after:bg-card" />
               {data.periods.map((p) => <th key={p} className="py-1 font-medium text-muted-foreground">P{p}</th>)}
             </tr>
           </thead>
           <tbody>
             {rows.map((s) => (
               <tr key={s.id}>
-                <th scope="row" className="sticky left-0 z-[1] whitespace-nowrap bg-card pr-2 text-left font-semibold text-foreground/80">
+                {/* The label column stays put while the periods scroll. Above every cell (z-20), opaque, and its 4px gap to
+                    the next cell is painted too (after:) - otherwise the coloured cells show through beside / over it. */}
+                <th scope="row" className="sticky left-0 z-20 whitespace-nowrap bg-card pr-2 text-left font-semibold text-foreground/80 after:pointer-events-none after:absolute after:inset-y-0 after:-right-1 after:w-1 after:bg-card">
                   {s.label}
                 </th>
-                {data.periods.map((p) => {
-                  const c = data.cells[`${s.id}|${p}`];
-                  if (!c) return <td key={p} className={cn("min-w-10 text-center text-muted-foreground/60", roomy ? "h-9" : "h-7")}>–</td>;
-                  const look = CELL[c.status];
-                  const covered = c.covered && c.status !== "OVERDUE";
-                  // Posted: the head-count, present / marked (below 75% shown amber); click for the absentees.
-                  const counted = c.status === "POSTED" && !!c.total;
-                  const low = counted && (c.present ?? 0) / c.total! < SHORT / 100;
-                  const key = `${s.id}|${p}`;
-                  const title = `${s.label} · P${p}${c.start ? ` (${hhmm12(c.start)})` : ""} · ${c.subject} · ${cellFacultyLabel(c)} · ${covered ? "Substitute / adjusted · " : ""}${counted ? `${c.present} present of ${c.total} · ${c.total! - c.present!} absent` : look.label}${c.parts ? `\n${c.parts.map(cellPartLabel).join("\n")}` : ""}`;
-                  if (counted) {
-                    return (
-                      <td key={p} title={title} className="p-0">
-                        <button type="button" onClick={() => setPicked(picked === key ? null : key)}
-                          className={cn("w-full rounded-md px-1 text-center font-semibold tabular-nums", roomy ? "h-9 min-w-16 text-xs" : "h-7 min-w-12 text-[11px]",
-                            low ? "bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-300" : "bg-emerald-500 text-white",
-                            covered && "ring-2 ring-inset ring-amber-400", picked === key && "outline outline-2 outline-offset-1 outline-primary")}>
-                          {c.present}/{c.total}
-                        </button>
-                      </td>
-                    );
-                  }
-                  return (
-                    <td key={p} title={title}
-                      className={cn("rounded-md text-center font-semibold", roomy ? "h-9 min-w-16" : "h-7 min-w-12", covered ? "bg-amber-400 text-amber-950" : look.cls)}>
-                      {covered ? "⇄" : look.mark}
-                    </td>
-                  );
-                })}
+                {renderCells(s)}
               </tr>
             ))}
           </tbody>
           {/* Each period's head-count over every section posted so far. */}
           <tfoot className="sticky bottom-0 bg-card">
             <tr>
-              <th scope="row" className="sticky left-0 z-[1] bg-card pr-2 pt-1 text-left font-semibold">Total</th>
-              {data.periods.map((p) => {
-                const cs = inDept.map((sec) => data.cells[`${sec.id}|${p}`]).filter((c) => c?.status === "POSTED" && c.total);
-                const pr = cs.reduce((n, c) => n + (c!.present ?? 0), 0), tot = cs.reduce((n, c) => n + (c!.total ?? 0), 0);
-                return <td key={p} className="pt-1 text-center text-[11px] font-semibold tabular-nums text-foreground/80" title={tot ? `${cs.length} section${cs.length === 1 ? "" : "s"} posted` : "Nothing posted yet"}>{tot ? `${pr}/${tot}` : "–"}</td>;
-              })}
+              <th scope="row" className="sticky left-0 z-20 bg-card pr-2 pt-1 text-left font-semibold after:pointer-events-none after:absolute after:inset-y-0 after:-right-1 after:w-1 after:bg-card">Total</th>
+              {renderTotals("pt-1 text-center text-[11px] font-semibold tabular-nums text-foreground/80")}
             </tr>
           </tfoot>
         </table>
@@ -143,7 +170,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
               {hodDetail ? (
                 <div className="space-y-1">
                   <p className="font-semibold">{sec?.label} | P{p} | {c.subject} | {cellFacultyLabel(c)}</p>
-                  <p className="font-medium">Present: {c.present} | Absent: {(c.total ?? 0) - (c.present ?? 0)} | Total: {c.total} students</p>
+                  <p className="font-medium">Present: {c.present} | Absent: {(c.total ?? 0) - (c.present ?? 0)}{c.onDuty ? <> | Permissions: {c.onDuty}</> : null} | Total: {c.total} students</p>
                 </div>
               ) : (
                 <p className="font-semibold">{sec?.label} · P{p} · {c.subject} · {cellFacultyLabel(c)} - {c.present} present of {c.total}, {(c.total ?? 0) - (c.present ?? 0)} absent</p>
@@ -156,7 +183,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
                   <div key={i}>
                     <p className="font-medium">{cellPartLabel(x)}</p>
                     {x.absent.length === 0 ? <p className="text-muted-foreground">Everyone was present.</p> : (
-                      <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3">
+                      <ul className="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3">
                         {x.absent.map(absentee)}
                       </ul>
                     )}
@@ -164,7 +191,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
                 ))}
               </div>
             ) : absent.length === 0 ? <p className="text-muted-foreground">{(c.present ?? 0) >= (c.total ?? 0) ? "Everyone was present." : "The absent students' names are not available here - open Attendance Reports."}</p> : (
-              <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3">
+              <ul className="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3">
                 {absent.map(absentee)}
               </ul>
             )}
@@ -178,7 +205,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
       {deptOverdue.length > 0 && (
         <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-2.5">
           <p className="mb-1.5 text-xs font-semibold text-red-700">Not posted yet</p>
-          <ul className="grid gap-1 text-xs sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
             {deptOverdue.slice(0, 8).map((o, i) => (
               <li key={i} className="truncate"><span className="font-medium">P{o.period} · {o.section}</span> <span className="text-muted-foreground" title={o.subject}>{acronym(o.subject)} · {o.faculty}</span></li>
             ))}
@@ -193,3 +220,4 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
     </>
   );
 }
+

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { hodYearViewer } from "@/lib/departments/hodYear";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { midEntryFor } from "@/lib/exams/midMarksEntryServer";
@@ -10,7 +11,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { countEntered, examConfigId, resolveExamTypeForSubject, loadExamConfig } from "@/lib/exams/internalExamMarks";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
-import { getHodDepartmentScope, editableDepartmentNames } from "@/lib/departments/scope";
+import { canHodManageFacultyDepartment, getHodDepartmentScope, editableDepartmentNames } from "@/lib/departments/scope";
 import type { ExamConfiguration, ExamType, InternalExamMarkEntry, InternalExamMarksBatch, Section, TeachingAssignment } from "@/types";
 
 // HOD/Principal/VP/Super Admin oversight — view-only for everyone here (write
@@ -44,6 +45,8 @@ export async function GET(request: Request) {
     const coll = collegeRef.collection("internalExamMarks");
 
     let query: FirebaseFirestore.Query = coll;
+    let hodSees: ((b: { department?: string; year?: number; courseId?: string }) => boolean) | null = null;
+    let managesBranches = false;
 
     if (session.role === "HOD") {
       query = query.where("status", "==", "SUBMITTED");
@@ -53,9 +56,20 @@ export async function GET(request: Request) {
         return NextResponse.json(searchParams.get("stats") === "1" ? { stats: { totalStudents: 0, submitted: 0, pending: 0 } } : { batches: [] });
       }
       query = query.where("department", "in", departments);
+      hodSees = await hodYearViewer(db, session.collegeId, scope);
+      managesBranches = departments.some((d) => !canHodManageFacultyDepartment(scope, d));
     }
 
     if (searchParams.get("stats") === "1") {
+      // A branch managed for some years only can't be counted by department name: count its batches one by one.
+      if (hodSees && managesBranches) {
+        const rows = (await query.select("department", "year", "courseId", "totalStudents").get()).docs
+          .map((d) => d.data() as InternalExamMarksBatch)
+          .filter(hodSees);
+        return NextResponse.json({
+          stats: { submitted: rows.length, pending: 0, totalStudents: rows.reduce((n, b) => n + (Number(b.totalStudents) || 0), 0) },
+        });
+      }
       // Counts only - nothing but three numbers leaves the server.
       const [submitted, pending, students] = await Promise.all([
         query.where("status", "==", "SUBMITTED").count().get(),
@@ -84,6 +98,7 @@ export async function GET(request: Request) {
 
     const snap = await query.get();
     let rawBatches = snap.docs.map((d) => ({ id: d.id, ...d.data() } as InternalExamMarksBatch));
+    if (hodSees) rawBatches = rawBatches.filter(hodSees);
     if (departmentNames.length > 0 && session.role === "HOD") {
       rawBatches = rawBatches.filter((b) => departmentNames.includes(b.department));
     }
@@ -230,7 +245,7 @@ export async function POST(request: Request) {
     }, config);
 
     // Current roster, ordered for a stable S.No. column (lib/exams/sectionRoster.ts - shared with CEA marks).
-    const students = await sectionRoster(collegeRef, { department: assignment.department, sectionName, courseId: assignment.courseId, year });
+    const students = await sectionRoster(collegeRef, { department: assignment.department, sectionName, courseId: assignment.courseId, year, db, subjectId: assignment.subjectId, semester: assignment.timetableSemester, batch: (assignment as { electiveBatch?: string }).electiveBatch });
 
     // R26 CEA: the component linked to CEA comes from the submitted CEA units (worked out, never typed).
     const cea = await ceaValuesForBatch(db, session.collegeId, { assignmentId, subjectId: assignment.subjectId }, config);

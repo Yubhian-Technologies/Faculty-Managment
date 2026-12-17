@@ -21,6 +21,14 @@ export const VISITOR_OFFICE_ROLES = [
 ] as const;
 export type VisitorOfficeRole = (typeof VISITOR_OFFICE_ROLES)[number];
 
+/** How the visitor arrives; a vehicle number is asked only for a 2- / 4-wheeler. */
+export const VISITOR_COMING_VIA = ["WALK", "TWO_WHEELER", "FOUR_WHEELER", "AUTO_CAB", "BUS"] as const;
+export type VisitorComingVia = (typeof VISITOR_COMING_VIA)[number];
+export const COMING_VIA_LABEL: Record<VisitorComingVia, string> = {
+  WALK: "On Foot", TWO_WHEELER: "2-Wheeler", FOUR_WHEELER: "4-Wheeler", AUTO_CAB: "Auto / Cab", BUS: "Bus",
+};
+export const hasOwnVehicle = (v: VisitorComingVia | undefined | null) => v === "TWO_WHEELER" || v === "FOUR_WHEELER";
+
 export type VisitorHost =
   | { kind: "PERSON"; uid: string; name: string; department?: string | null }
   | { kind: "OFFICE"; role: VisitorOfficeRole; department?: string | null; label: string };
@@ -47,7 +55,8 @@ export interface VisitorPass {
   passNumber: string | null;
   /** The secret in the visitor's link / QR (visitorPassCodes/{code}); given when issued. */
   code: string | null;
-  visitor: { name: string; mobile: string; purpose: string; people: number; vehicle: string | null; photoPath?: string | null };
+  /** people = the visitor + accompanying visitors. about / comingVia: missing on passes made before they existed. */
+  visitor: { name: string; mobile: string; purpose: string; people: number; vehicle: string | null; about?: string | null; comingVia?: VisitorComingVia; photoPath?: string | null };
   applicant: { uid: string; name: string; role: string; department: string | null };
   host: VisitorHost;
   /** Who can scan MET and sees "Visitors to Meet" (a person, or the office's holders when created). */

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { getSupportingStaffProfileModules } from "@/lib/supportingStaff/profileModules";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { supportingStaffCategoryLabel } from "@/lib/supportingStaff/roleCategory";
+import { staffEmployeeCategoryLabel } from "@/lib/supportingStaff/employeeCategory";
 import { totalYearsOfExperience, formatDuration } from "@/lib/faculty/experienceCalc";
 import { formatDate } from "@/lib/utils";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, FACULTY_STATUS_LABELS } from "@/types";
@@ -24,6 +25,7 @@ const STATUS_VARIANTS: Record<FacultyStatus, "default" | "secondary" | "outline"
   ON_LEAVE: "outline",
   RESIGNED: "secondary",
   RETIRED: "secondary",
+  INACTIVE: "secondary",
   RETAINERSHIP: "default",
 };
 
@@ -62,6 +64,7 @@ export function SupportingStaffIdentityFacts({ staff }: { staff: Partial<Support
         <Fact label="College Email" value={staff.collegeEmail} />
         <Fact label="Designation" value={staffDesignationLabel(staff)} />
         <Fact label="Staff Category" value={category} />
+        <Fact label="Employee Category" value={staffEmployeeCategoryLabel(staff.employeeCategory)} />
         <Fact label="Highest Qualification" value={staff.highestQualification} />
         {/* Ticks up day by day from the Date of Joining - same live tenure the faculty summary shows. */}
         <Fact label="Total Years of Experience" value={joining ? formatDuration(totalYearsOfExperience(undefined, joining)) : undefined} />

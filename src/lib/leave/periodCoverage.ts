@@ -1,3 +1,5 @@
+import { usableDocIds } from "@/lib/firestore/reservedIds";
+import { expireSharedPool, readSharedPool, writeSharedPool } from "@/lib/leave/substitutionPool";
 import { isGivenAway, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
 import type { ClassAdjustment } from "@/types/classAdjustment";
 import { leavePartOn, partCovers, type LeaveSpan } from "@/lib/leave/leaveDayParts";
@@ -17,7 +19,9 @@ import type { DayOfWeek, FacultyMember, TimetableSlot, CourseYearTiming } from "
 import type { LeaveRequest, PeriodSubstitution, StaffAdjustment } from "@/types/leave";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { dmy } from "@/lib/utils";
+import { arrangeWithOrders, loadArrangedOrdersSafe } from "@/lib/faculty/facultyOrder";
 import { loadClassCalendar, noClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
+import { isLabSubjectType } from "@/lib/students/labBatchMode";
 
 // Resolves, for a batch of TimetableSlots spanning possibly many course-years,
 // which ones belong to the currently-live semester/session - the same "no
@@ -154,6 +158,11 @@ export interface RequiredPeriod {
   /** A period handed to this person through Work Adjustments (an ACCEPTED class adjustment) - they teach it that
    *  day, so it needs cover too. `subjectName` is then what they teach in it (their own subject). */
   takenFrom?: { facultyId: string; facultyName: string; subjectName: string };
+  /** A lab period of the applicant: the substitute takes that lab and batch, attendance only - never their own
+   *  subject (lib/leave/substituteTeaching.ts). */
+  isLab?: boolean;
+  /** The applicant's counselling period: the substitute takes the applicant's counselling students, attendance only. */
+  isCounselling?: boolean;
 }
 
 /** ACCEPTED class-adjustment legs on each date of [from, to] (one single-field range query). A failed read gives
@@ -181,9 +190,12 @@ export interface SubstituteCandidate {
    *  the whole college, so two colleagues can share a name and the department
    *  is what tells them apart. */
   facultyDepartment: string;
-  /** Set when they teach this period's section: as a leave substitute they teach this (their own) subject there;
-   *  otherwise they mark attendance only (lib/leave/substituteTeaching.ts). */
+  /** Set when they teach this period's section and it is not a lab: as a leave substitute they teach this (their own)
+   *  subject there; otherwise they mark attendance only (lib/leave/substituteTeaching.ts). */
   ownSubject?: string;
+  /** They teach this very class with the requester in this period (a shared lab: same section + subject) - busy in
+   *  the timetable only because they are already there, so they are offered (first). */
+  coTeaching?: boolean;
 }
 
 export interface PeriodCoverageEntry extends RequiredPeriod {
@@ -250,6 +262,7 @@ export async function resolveRequiredPeriods(
         date: dateISO, day, periodNumber: s.periodNumber, timetableSlotId: s.id,
         sectionId: s.sectionId, courseId: s.courseId, year: s.year, semester: s.semester ?? null,
         subjectId: s.subjectId, subjectName: s.subjectName,
+        ...(s.counsellorUid ? { isCounselling: true } : {}),
       });
     }
     for (const l of dayLegs) {
@@ -273,7 +286,7 @@ export async function resolveRequiredPeriods(
   // already have rather than showing a gap.
   const sectionIds = Array.from(new Set(required.map((p) => p.sectionId)));
   const courseIds = Array.from(new Set(required.map((p) => p.courseId).filter((v): v is string => !!v)));
-  const subjectIds = Array.from(new Set(required.map((p) => p.subjectId).filter(Boolean)));
+  const subjectIds = usableDocIds(new Set(required.map((p) => p.subjectId)));
   const [sectionSnaps, courseSnaps, subjectSnaps] = await Promise.all([
     Promise.all(sectionIds.map((id) => collegeRef.collection("sections").doc(id).get())),
     Promise.all(courseIds.map((id) => collegeRef.collection("courses").doc(id).get())),
@@ -292,7 +305,9 @@ export async function resolveRequiredPeriods(
       return [d.id, data?.shortCode || data?.code];
     })
   );
+  const labSubjectIds = new Set(subjectSnaps.filter((d) => d.exists && isLabSubjectType(d.data()?.type)).map((d) => d.id));
   for (const p of required) {
+    if (!p.takenFrom && labSubjectIds.has(p.subjectId)) p.isLab = true;
     p.sectionName = sectionNameById.get(p.sectionId) ?? p.sectionName ?? undefined;
     p.courseCode = (p.courseId ? courseCodeById.get(p.courseId) : undefined) ?? undefined;
     // A taken period's subjectId is the giver's slot subject; its code would name the wrong subject.
@@ -415,12 +430,18 @@ export async function buildPeriodCoverage(
   // Only the LIVE timetable counts as "already teaching then" (filterToCurrentSlots above) - a section's earlier
   // semester/session keeps its slot docs as history, and those used to count too, hiding people who are in fact free.
   const busyByDayPeriod = new Map<string, Set<string>>();
+  // What each busy person teaches then - a co-teacher of the requester's own lab (same section + subject) is not
+  // really "busy elsewhere".
+  const busySlots = new Map<string, { sectionId: string; subjectId: string }[]>();
   for (const s of currentSlots) {
     const key = `${s.day}:${s.periodNumber}`;
     let set = busyByDayPeriod.get(key);
     if (!set) { set = new Set(); busyByDayPeriod.set(key, set); }
     set.add(s.facultyId);
+    const k2 = `${key}:${s.facultyId}`;
+    busySlots.set(k2, [...(busySlots.get(k2) ?? []), { sectionId: s.sectionId, subjectId: s.subjectId }]);
   }
+  const slotById = new Map(currentSlots.map((s) => [s.id, s]));
 
   // Who teaches each affected section (current assignments): they'd teach their own subject there as a substitute.
   const ownBySection = new Map<string, Map<string, { subjectName?: string; subjectType?: string }[]>>();
@@ -436,31 +457,47 @@ export async function buildPeriodCoverage(
     }
   }
 
+  // Each department's arranged faculty order (Arrange Order on Staff Profiles), read once for every period's list.
+  const arrangedOrders = await loadArrangedOrdersSafe(db, collegeId);
   return required.map((period) => {
     const busyFacultyIds = busyByDayPeriod.get(`${period.day}:${period.periodNumber}`) ?? new Set<string>();
+    const mine = slotById.get(period.timetableSlotId);
+    const coTeaches = (fid: string) => {
+      const theirs = busySlots.get(`${period.day}:${period.periodNumber}:${fid}`) ?? [];
+      return !!mine && theirs.length > 0 && theirs.every((x) => x.sectionId === mine.sectionId && x.subjectId === mine.subjectId);
+    };
     const candidates = eligibleFaculty
       .filter((f) => {
         const at = `${period.date}|${period.periodNumber}|${f.id}`;
-        return !(busyFacultyIds.has(f.id) && !gaveAt.has(at)) && !tookAt.has(at);
+        return !(busyFacultyIds.has(f.id) && !gaveAt.has(at) && !coTeaches(f.id)) && !tookAt.has(at);
       })
       .filter((f) =>
         !(f.userUid && unavailability.isUnavailableOn(f.userUid, period.date)) &&
         !unavailability.isCoveringAt(f.id, period.date, period.periodNumber)
       )
       .map((f) => {
-        const own = pickOwnAssignment(ownBySection.get(period.sectionId)?.get(f.id) ?? []);
-        return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", ...(own?.subjectName ? { ownSubject: own.subjectName } : {}) };
+        const own = period.isLab || period.isCounselling ? null : pickOwnAssignment(ownBySection.get(period.sectionId)?.get(f.id) ?? []);
+        // A co-counsellor is offered like a co-teacher, but has their own students - not "already in this class".
+        const co = !period.isCounselling && busyFacultyIds.has(f.id) && coTeaches(f.id);
+        return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", ...(own?.subjectName ? { ownSubject: own.subjectName } : {}), ...(co ? { coTeaching: true } : {}) };
       })
       // People who teach the section first (they teach their own subject), then own department - the usual choice
       // stays at the top of a list that now spans the college - then by name within each group.
       .sort((a, b) => {
         const own = (d: string) => (d === department ? 0 : 1);
-        return Number(!a.ownSubject) - Number(!b.ownSubject)
+        return Number(!a.coTeaching) - Number(!b.coTeaching)
+          || Number(!a.ownSubject) - Number(!b.ownSubject)
           || own(a.facultyDepartment) - own(b.facultyDepartment)
           || a.facultyDepartment.localeCompare(b.facultyDepartment)
           || a.facultyName.localeCompare(b.facultyName);
       });
-    return { ...period, candidates };
+    // Same priority groups as above; inside each, a department's people in its arranged order.
+    const arrangedCandidates = arrangeWithOrders(candidates, arrangedOrders, (c) => ({
+      department: c.facultyDepartment,
+      facultyId: c.facultyId,
+      group: `${!!c.coTeaching}|${!!c.ownSubject}|${c.facultyDepartment === department}`,
+    }));
+    return { ...period, candidates: arrangedCandidates };
   });
 }
 
@@ -608,27 +645,34 @@ function chunk<T>(items: T[], size: number): T[][] {
 // second-largest Firestore read (~3.8K calls, ~620K reads a day). Substitutions change only when a leave / adjustment
 // is decided; the attendance WRITE gate still asks `fresh`.
 const SUBSTITUTION_CACHE_TTL_MS = 2 * 60_000;
-const SUBSTITUTION_CACHE_MAX = 200;
+const SUBSTITUTION_CACHE_MAX = 600;
 const substitutionCache = new Map<string, { at: number; value: Promise<DateSubstitution[]> }>();
 
 export function invalidateSubstitutionCache(collegeId?: string): void {
-  if (!collegeId) { substitutionCache.clear(); return; }
+  // The shared pool (lib/leave/substitutionPool.ts) goes too: for every server instance, not only this one.
+  expireSharedPool(collegeId);
+  if (!collegeId) { substitutionCache.clear(); activeRawCache.clear(); return; }
   for (const key of substitutionCache.keys()) if (key.startsWith(`${collegeId}|`)) substitutionCache.delete(key);
+  activeRawCache.delete(collegeId);
 }
 
 export async function getActiveSubstitutionsForDates(
   db: Firestore,
   collegeId: string,
   dateISOs: string[],
-  opts: { fresh?: boolean } = {}
+  // `sectionIds`: only these sections' substitutions are resolved (a student's own timetable needs its section's and
+  // nobody else's), so the slot read below covers those sections instead of every section with a leave in force.
+  // `substituteFacultyId`: only the periods this faculty member covers (what a faculty member's own day needs).
+  opts: { fresh?: boolean; sectionIds?: string[]; substituteFacultyId?: string } = {}
 ): Promise<DateSubstitution[]> {
-  const key = `${collegeId}|${[...dateISOs].sort().join(",")}`;
+  const only = opts.sectionIds ? Array.from(new Set(opts.sectionIds)).sort() : null;
+  const key = `${collegeId}|${[...dateISOs].sort().join(",")}${only ? `|${only.join(",")}` : ""}${opts.substituteFacultyId ? `|sub:${opts.substituteFacultyId}` : ""}`;
   const now = Date.now();
   if (!opts.fresh) {
     const hit = substitutionCache.get(key);
     if (hit && now - hit.at < SUBSTITUTION_CACHE_TTL_MS) return hit.value;
   }
-  const value = loadActiveSubstitutions(db, collegeId, dateISOs);
+  const value = loadActiveSubstitutions(db, collegeId, dateISOs, { fresh: opts.fresh, sectionIds: only, substituteFacultyId: opts.substituteFacultyId });
   if (substitutionCache.size >= SUBSTITUTION_CACHE_MAX) {
     for (const [k, v] of substitutionCache) if (now - v.at >= SUBSTITUTION_CACHE_TTL_MS) substitutionCache.delete(k);
     if (substitutionCache.size >= SUBSTITUTION_CACHE_MAX) substitutionCache.clear();
@@ -673,15 +717,65 @@ async function loadApprovedLeaves(collegeRef: FirebaseFirestore.DocumentReferenc
   }
 }
 
-async function loadActiveSubstitutions(
-  db: Firestore,
-  collegeId: string,
-  dateISOs: string[]
-): Promise<DateSubstitution[]> {
+type ActiveSubstitution = { req: { uid: string; employeeName: string }; sub: PeriodSubstitution };
+
+// The leaves / adjustments in force are the same for every section and every viewer, so ONE pool per college serves
+// every caller: all substitution entries dated from POOL_LOOKBACK_DAYS ago onward (a week's timetable, or a faculty
+// member's Late Marking days, look back a few days). Callers filter it by date in memory - asking day by day used to
+// re-read every approved leave of the college once per day.
+const POOL_LOOKBACK_DAYS = 10;
+const activeRawCache = new Map<string, { at: number; start: string; value: Promise<ActiveSubstitution[]> }>();
+
+function istDaysAgo(days: number): string {
+  const d = new Date(Date.now() + 330 * 60_000 - days * 86_400_000);
+  return d.toISOString().slice(0, 10);
+}
+
+async function loadActiveRawCached(db: Firestore, collegeId: string, dateISOs: string[], fresh?: boolean): Promise<ActiveSubstitution[]> {
+  if (dateISOs.length === 0) return [];
+  const wantedStart = [...dateISOs].sort()[0] < istDaysAgo(POOL_LOOKBACK_DAYS) ? [...dateISOs].sort()[0] : istDaysAgo(POOL_LOOKBACK_DAYS);
+  const now = Date.now();
+  const hit = activeRawCache.get(collegeId);
+  let pool: Promise<ActiveSubstitution[]>;
+  if (!fresh && hit && now - hit.at < SUBSTITUTION_CACHE_TTL_MS && hit.start <= wantedStart) {
+    pool = hit.value;
+  } else {
+    // Not `fresh`: the pool another server instance built within the last 2 minutes is used (one read of the college's live leaves for
+    // the whole fleet); this instance's copy then expires when THAT one does, so the two 2-minute windows never add up.
+    const loaded = fresh ? loadActiveRaw(db, collegeId, wantedStart).then((entries) => ({ entries, at: Date.now() })) : loadPoolShared(db, collegeId, wantedStart);
+    pool = loaded.then((l) => l.entries);
+    const rec = { at: now, start: wantedStart, value: pool };
+    activeRawCache.set(collegeId, rec);
+    loaded.then((l) => { rec.at = Math.min(l.at, Date.now()); }, () => undefined);
+    pool.catch(() => { if (activeRawCache.get(collegeId)?.value === pool) activeRawCache.delete(collegeId); });
+  }
   const dateSet = new Set(dateISOs);
+  return (await pool).filter((a) => dateSet.has(a.sub.date));
+}
+
+/**
+ * Starts reading the substitution pool NOW, without waiting for it: a route that will ask for substitutions later (the student
+ * timetable views) calls this first, so the pool's lookup runs together with its other cache lookups instead of after them.
+ * The later `getActiveSubstitutionsForDates` finds the read already under way. Never throws.
+ */
+export function prewarmSubstitutions(db: Firestore, collegeId: string, dateISOs: string[]): void {
+  void loadActiveRawCached(db, collegeId, dateISOs).catch(() => undefined);
+}
+
+/** The shared pool when there is a usable one, else built from Firestore (and shared, in the background). */
+async function loadPoolShared(db: Firestore, collegeId: string, wantedStart: string): Promise<{ entries: ActiveSubstitution[]; at: number }> {
+  const shared = await readSharedPool(collegeId, wantedStart);
+  if (shared) return shared;
+  const entries = await loadActiveRaw(db, collegeId, wantedStart);
+  const at = Date.now();
+  writeSharedPool(collegeId, wantedStart, at, entries);
+  return { entries, at };
+}
+
+async function loadActiveRaw(db: Firestore, collegeId: string, startISO: string): Promise<ActiveSubstitution[]> {
   const collegeRef = db.collection("colleges").doc(collegeId);
   const [snap, adjustmentsSnap] = await Promise.all([
-    loadApprovedLeaves(collegeRef, dateISOs),
+    loadApprovedLeaves(collegeRef, [startISO]),
     collegeRef.collection("staffAdjustments").where("status", "==", "ACTIVE").get(),
   ]);
 
@@ -689,20 +783,34 @@ async function loadActiveSubstitutions(
   // decided with the substitute's ACCEPTED period - substitutionInForce) or from an
   // ACTIVE manager-assigned adjustment (the Adjustments module) - either way
   // `requester` is whoever's classes are being covered.
-  const active: { req: { uid: string; employeeName: string }; sub: PeriodSubstitution }[] = [];
+  const active: ActiveSubstitution[] = [];
   for (const doc of snap.docs) {
     const r = doc.data() as LeaveRequest;
     if (!r.periodSubstitutions?.length) continue;
     for (const p of r.periodSubstitutions) {
-      if (dateSet.has(p.date) && substitutionInForce(r, p)) active.push({ req: r, sub: p });
+      if (p.date >= startISO && substitutionInForce(r, p)) active.push({ req: { uid: r.uid, employeeName: r.employeeName }, sub: p });
     }
   }
   for (const doc of adjustmentsSnap.docs) {
     const a = doc.data() as StaffAdjustment;
     for (const p of a.periodSubstitutions ?? []) {
-      if (dateSet.has(p.date)) active.push({ req: { uid: a.subjectUid, employeeName: a.subjectName }, sub: p });
+      if (p.date >= startISO) active.push({ req: { uid: a.subjectUid, employeeName: a.subjectName }, sub: p });
     }
   }
+  return active;
+}
+
+async function loadActiveSubstitutions(
+  db: Firestore,
+  collegeId: string,
+  dateISOs: string[],
+  opts: { fresh?: boolean; sectionIds?: string[] | null; substituteFacultyId?: string } = {}
+): Promise<DateSubstitution[]> {
+  const collegeRef = db.collection("colleges").doc(collegeId);
+  const everyActive = await loadActiveRawCached(db, collegeId, dateISOs, opts.fresh);
+  const wanted = opts.sectionIds ? new Set(opts.sectionIds) : null;
+  const mineOnly = opts.substituteFacultyId;
+  const active = everyActive.filter((a) => (!wanted || wanted.has(a.sub.sectionId)) && (!mineOnly || a.sub.substituteFacultyId === mineOnly));
   if (active.length === 0) return [];
 
   const sectionIds = Array.from(new Set(active.map((a) => a.sub.sectionId)));
@@ -720,9 +828,16 @@ async function loadActiveSubstitutions(
   // sees on the grid instead of the live one. Restrict to current slots only,
   // same as every actual timetable read.
   const currentSlots = await filterToCurrentSlots(db, collegeId, rawSlots);
+  // Several slots can share one placement (every counsellor of a section; two faculty on one lab), so placement alone
+  // can name a colleague's slot: the stored slot is kept while it still sits there, and placement is only the fallback
+  // for a slot that was recreated (a counsellor's is told apart by their login).
+  const placement = (s: { sectionId?: string; day?: string; periodNumber?: number; subjectId?: string }) => `${s.sectionId}|${s.day}|${s.periodNumber}|${s.subjectId}`;
+  const placementById = new Map<string, string>();
   const currentSlotIdByPlacement = new Map<string, string>();
   for (const s of currentSlots) {
-    currentSlotIdByPlacement.set(`${s.sectionId}|${s.day}|${s.periodNumber}|${s.subjectId}`, s.id);
+    placementById.set(s.id, placement(s));
+    currentSlotIdByPlacement.set(placement(s), s.id);
+    if (s.counsellorUid) currentSlotIdByPlacement.set(`${placement(s)}|${s.counsellorUid}`, s.id);
   }
 
   // `dateISOs` now spans several weeks (see currentWeekDateKeys), so the same
@@ -734,7 +849,9 @@ async function loadActiveSubstitutions(
   // only surfaced when this week's slot has no substitution recorded at all.
   const bestByResolvedId = new Map<string, { req: { uid: string; employeeName: string }; sub: PeriodSubstitution; resolvedId: string }>();
   for (const { req, sub } of active) {
-    const resolvedId = currentSlotIdByPlacement.get(`${sub.sectionId}|${sub.day}|${sub.periodNumber}|${sub.subjectId}`) ?? sub.timetableSlotId;
+    const key = placement(sub);
+    const resolvedId = placementById.get(sub.timetableSlotId) === key ? sub.timetableSlotId
+      : currentSlotIdByPlacement.get(`${key}|${req.uid}`) ?? currentSlotIdByPlacement.get(key) ?? sub.timetableSlotId;
     const existing = bestByResolvedId.get(resolvedId);
     if (!existing || sub.date < existing.sub.date) {
       bestByResolvedId.set(resolvedId, { req, sub, resolvedId });
@@ -767,7 +884,7 @@ export async function resolveSubstituteSlotsForDate(
   dateISO: string,
   opts: { fresh?: boolean } = {},
 ): Promise<Map<string, { originalFacultyId: string; originalFacultyName: string }>> {
-  const subs = await getActiveSubstitutionsForDates(db, collegeId, [dateISO], opts);
+  const subs = await getActiveSubstitutionsForDates(db, collegeId, [dateISO], { ...opts, substituteFacultyId });
   const map = new Map<string, { originalFacultyId: string; originalFacultyName: string }>();
   for (const s of subs) {
     if (s.substituteFacultyId !== substituteFacultyId) continue;

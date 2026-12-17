@@ -1,6 +1,5 @@
 "use client";
 
-import { PermissionDialog } from "@/components/attendance/permissions/PermissionDialog";
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useState } from "react";
@@ -293,10 +292,6 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   const [manualReason, setManualReason] = useState("");
   const [isMarking, setIsMarking] = useState(false);
 
-  // "Permission": opens Faculty Attendance > Permissions' form for this person from the picked date
-  // (lib/attendance/attendancePermission.ts). Day-only permissions granted before it still read as before.
-  const [permissionTarget, setPermissionTarget] = useState<RosterEntry | null>(null);
-
   const loadRoster = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -353,10 +348,6 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
     }
   }
 
-  function openPermissionDialog(row: RosterEntry) {
-    setPermissionTarget(row);
-  }
-
   useEffect(() => {
     if (!groupByDepartmentAndCourse) return;
     fetchDepartments()
@@ -405,13 +396,6 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   // `date` is always a full YYYY-MM-DD: the box reports "" while a date is half typed or cleared, and that is not
   // taken (an empty date made an Invalid Date here and crashed the page).
   const canEditSelectedDate = isManualEditWindowOpen(new Date(`${date}T00:00:00`));
-  // Permission is the opposite direction from Mark - a forward-looking
-  // exception granted BEFORE the person checks in themselves, not a
-  // correction of an already-passed day - so it's gated by "today or later"
-  // (matching check-in-permission/route.ts's own rule) instead of Mark's
-  // current-month/25th-cutoff window, which would wrongly block granting one
-  // for today once the month passes the 25th.
-  const canGrantPermission = date >= todayISO() || canEditSelectedDate;
 
   const columns: Column<RosterEntry>[] = [
     { key: "name", header: "Faculty" },
@@ -453,24 +437,10 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
                     <Pencil className="h-3.5 w-3.5 mr-1" /> Mark
                   </Button>
                 )}
-                {/* Faculty (teaching or technical) only - COLLEGE_STAFF has no
-                    late-check-in penalty to excuse in the first place. */}
-                {allowManualMark && canGrantPermission && row.role === "PANEL_MEMBER" && (
-                  // Once granted for this person on this date, the day is
-                  // already excused - there's nothing further to decide, so
-                  // the action is replaced by what was granted rather than
-                  // reopening a dialog that would just re-submit the same
-                  // thing. permittedCheckInTime is set by the grant and comes
-                  // back on the reloaded roster.
-                  row.permittedCheckInTime || row.permissionBy ? (
-                    <span className="inline-flex items-center gap-1 text-xs text-emerald-700">
-                      <Clock3 className="h-3.5 w-3.5" /> Permitted {row.permittedCheckInTime || row.permissionBy}
-                    </span>
-                  ) : (
-                    <Button variant="outline" size="sm" onClick={() => openPermissionDialog(row)}>
-                      <Clock3 className="h-3.5 w-3.5 mr-1" /> Permission
-                    </Button>
-                  )
+                {(row.permittedCheckInTime || row.permissionBy) && (
+                  <span className="inline-flex items-center gap-1 text-xs text-emerald-700">
+                    <Clock3 className="h-3.5 w-3.5" /> Permitted {row.permittedCheckInTime || row.permissionBy}
+                  </span>
                 )}
               </div>
             ) : null,
@@ -858,16 +828,6 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
           </ConfirmDialog>
         );
       })()}
-
-      {allowManualMark && (
-        <PermissionDialog
-          open={!!permissionTarget}
-          onOpenChange={(open) => { if (!open) setPermissionTarget(null); }}
-          people={permissionTarget ? [{ uid: permissionTarget.uid, name: permissionTarget.name, department: permissionTarget.department ?? "", role: permissionTarget.role ?? "" }] : []}
-          preset={permissionTarget ? { uid: permissionTarget.uid, date } : null}
-          onSaved={() => void loadRoster()}
-        />
-      )}
     </div>
   );
 }

@@ -106,14 +106,19 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
     await downloadTableXlsx({
       title: "Attendance Shortage List",
       subtitle: `Below 75% · ${d.from ? dmy(d.from) : ""} to ${dmy(d.to)}`,
-      headers: ["Regd. No", "Name", "Section", "Department", "Classes Held", "Attended", "Attendance %", "Mentor", "Mobile"],
+      headers: ["Regd. No", "Name", "Section", "Department", "Classes Held", "Attended", "Attendance %", "Counsellor", "Mobile"],
       rows: rows.map((r) => [r.rollNumber, r.name, r.section, r.department, r.held, r.attended, r.pct ?? "", r.mentor ?? "", r.mobile ?? ""]),
     }, "attendance-shortage-list.xlsx");
   };
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Student Attendance" description={scope === "hod" ? "Department-wise attendance records with day-wise, section-wise, subject-wise, and student-wise." : "How the college's students are attending - by day, department, section, subject and student."} />
+      <PageHeader
+        title="Student Attendance"
+        description={scope === "hod"
+          ? "Attendance tracking by year, section, subject and student."
+          : "Attendance tracking by day, department, section, subject and student."}
+      />
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-3 shadow-sm">
         {scope === "college" || departments.length > 1 ? (
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">Department
@@ -282,7 +287,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-sm">
             <thead><tr className="text-left text-xs text-muted-foreground">
-              {["Regd. No", "Name", "Section", "Attendance", "Last 2 Weeks", "Absent Continuous Days", "Mentor", "Mobile"].map((h) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}
+              {["Regd. No", "Name", "Section", "Attendance", "Last 2 Weeks", "Absent Continuous Days", "Counsellor", "Mobile"].map((h) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y">
               {watch.slice(0, 200).map((w) => (

@@ -1,6 +1,8 @@
 export const dynamic = "force-dynamic";
 
-import { withCurriculumSerial } from "@/lib/subjects/curriculumOrder";
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
+import { usableDocIds } from "@/lib/firestore/reservedIds";
+import { loadCatalogSubjects, subjectsWithSerials, type SubjectDoc } from "@/lib/timetable/catalogSubjects";
 import { stampTimetableAdminUpdate } from "@/lib/timetable/adminStamp";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -10,7 +12,8 @@ import { openLendDepartment } from "@/lib/teaching/requestAllocations";
 import { loadTimingLookup } from "@/lib/timetable/facultyOverlap";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
 import { resolveSectionCurrentSemester, resolveRequestedSemester, matchesCurrentSemester } from "@/lib/college/semester";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
@@ -67,7 +70,8 @@ export async function GET(request: Request) {
     const subjectCourseIds = ownCatalogId
       ? (await collegeRef.collection("courses").where("catalogId", "==", ownCatalogId).get()).docs.map((d) => d.id)
       : [section.courseId];
-    const currentSemester = semesterResult.semester;
+    // Filter by `matchSemester`: once every semester of the course-year has ended it matches only untagged slots, not all of them.
+    const currentSemester = semesterResult.matchSemester ?? semesterResult.semester;
     const currentAcademicYear = await resolveCollegeAcademicYear(db, session.collegeId);
     const requestedAcademicYear = academicYearParam || currentAcademicYear;
     // Explicitly browsing an OLDER session (Timetable History) needs strict
@@ -78,7 +82,7 @@ export async function GET(request: Request) {
     // specific history year it may not actually belong to.
     const isBrowsingPastYear = requestedAcademicYear !== currentAcademicYear;
 
-    const [snap, assignmentsSnap, subjectDocsForGroup, rulesSnap] = await Promise.all([
+    const [snap, assignmentsSnap, catalog, rulesSnap] = await Promise.all([
       collegeRef.collection("timetableSlots").where("sectionId", "==", sectionId).get(),
       // Only for the HOD's per-subject cell colour (on-screen display).
       collegeRef.collection("teachingAssignments").where("sectionId", "==", sectionId).select("cellColor").get(),
@@ -90,7 +94,10 @@ export async function GET(request: Request) {
       // department's courseId on the same catalog (subjectCourseIds above),
       // not just this section's own. Legacy subjects (which have year) are
       // also matched since they share one of these same courseIds.
-      getInChunks(subjectCourseIds, (chunk) => collegeRef.collection("subjects").where("courseId", "in", chunk)),
+      // The same for every user of the college and rarely changed, so it is kept for 5 minutes and shared by every server
+      // instance (lib/timetable/catalogSubjects.ts): about 530 subjects and 1,200 curriculum rows for a catalog entry, which
+      // used to be read again on every call. The subject and curriculum writers expire it.
+      loadCatalogSubjects(db, session.collegeId, subjectCourseIds),
       // The college's own working days, so a read-only grid lays out over the
       // days this college actually teaches instead of a hardcoded Mon-Sat.
       collegeRef.collection("settings").doc("timetableRules").get(),
@@ -99,7 +106,7 @@ export async function GET(request: Request) {
       ? { ...DEFAULT_TIMETABLE_RULES, ...(rulesSnap.data() as Partial<TimetableRules>) }
       : DEFAULT_TIMETABLE_RULES;
 
-    const subjectsById = new Map(subjectDocsForGroup.map((d) => [d.id, { id: d.id, ...(d.data() as object) }]));
+    const subjectsById = new Map<string, SubjectDoc>(catalog.subjects.map((d) => [d.id, d]));
 
     // A prior semester's or prior session's published slots stay in
     // Firestore as history (see publish/route.ts) but drop out of this
@@ -116,15 +123,18 @@ export async function GET(request: Request) {
     // belong to a feeder Course doc, not section.courseId. Backfill any missing subject IDs so
     // slotShortCode and subjectType can be resolved accurately on the client.
     const missingSubjectIds = Array.from(
-      new Set(filteredSlots.map((s) => s.subjectId).filter((id): id is string => Boolean(id) && !subjectsById.has(id)))
+      new Set(usableDocIds(filteredSlots.map((s) => s.subjectId)).filter((id) => !subjectsById.has(id)))
     );
+    const extraSubjects: SubjectDoc[] = [];
     if (missingSubjectIds.length > 0) {
       const extraSnaps = await Promise.all(
         chunkValues(missingSubjectIds).map((ids) => collegeRef.collection("subjects").where(FieldPath.documentId(), "in", ids).get())
       );
       for (const extraSnap of extraSnaps) {
         for (const d of extraSnap.docs) {
-          subjectsById.set(d.id, { id: d.id, ...(d.data() as object) });
+          const doc = { id: d.id, ...(d.data() as object) };
+          subjectsById.set(d.id, doc);
+          extraSubjects.push(doc);
         }
       }
     }
@@ -135,8 +145,6 @@ export async function GET(request: Request) {
       cellColor: colorByAssignment.get(s.assignmentId),
       subjectType: s.subjectId ? (subjectsById.get(s.subjectId) as { type?: SubjectType } | undefined)?.type : undefined
     }));
-
-    const subjectDocs = Array.from(subjectsById.values());
 
     // Overlay the displayed week's approved-leave substitutions, if any -
     // who's actually taking a period on a given day instead of the regular
@@ -156,7 +164,8 @@ export async function GET(request: Request) {
     });
 
     const sectionDepartment = (section as { department?: string }).department;
-    return NextResponse.json({ slots, subjects: await withCurriculumSerial(collegeRef, subjectDocs as { id: string }[], sectionDepartment), workingDays: rules.workingDays });
+    // The catalog's subjects, then the extra ones a slot names (filed under another course), each with its curriculum position.
+    return NextResponse.json({ slots, subjects: await subjectsWithSerials(db, session.collegeId, catalog, extraSubjects, sectionDepartment), workingDays: rules.workingDays });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
@@ -228,7 +237,7 @@ export async function POST(request: Request) {
     // assignmentId could pin a slot into that department's section.
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, assignment.department)) {
+      if (!(await hodOwnsYear(db, session.collegeId, scope, assignment))) {
         return NextResponse.json({ error: "That teaching assignment is not in your department" }, { status: 403 });
       }
     } else if (session.role === "PANEL_MEMBER" || session.role === "COLLEGE_STAFF") {
@@ -276,32 +285,59 @@ export async function POST(request: Request) {
     // and the faculty member's guard documents (lib/timetable/pinSlot.ts), so
     // two pins landing together can't both pass the checks.
     const deptIndex = await loadDepartmentIndex(db, session.collegeId);
-    const { lookup: timingLookup } = await loadTimingLookup(db, session.collegeId, [{ courseId: assignment.courseId, year: assignment.year }]);
-    const pinned = await pinSlotWithChecks({
-      db,
-      collegeId: session.collegeId,
-      assignmentId,
-      facultyId: assignment.facultyId,
-      facultyName: assignment.facultyName,
-      courseId: assignment.courseId,
-      year: assignment.year,
-      sectionId: assignment.sectionId,
-      subjectId: assignment.subjectId,
-      subjectName: assignment.subjectName,
-      department: assignment.department,
-      day,
-      periodNumber: Number(periodNumber),
-      classroom: body.classroom ?? null,
-      labBatch: body.labBatch,
-      allowSplit: body.allowSplit,
-      semester: assignmentSemester,
-      currentAcademicYear,
-      isLiveSlot: makeLiveSlotPredicate(timingLookup, currentAcademicYear),
-      stamp: (data) => stampDepartmentIds(data, deptIndex),
-      writer: session.uid,
-    });
+    // An elective batch (students of several sections, one faculty) is placed in EVERY section its students sit in, in
+    // one go - and a batch shares its cell with the other batches of the subject (split period).
+    const elective = (assignmentData as { electiveGroupId?: string; electiveBatch?: string });
+    const tag = elective.electiveGroupId && elective.electiveBatch ? { electiveGroupId: elective.electiveGroupId, electiveBatch: elective.electiveBatch } : null;
+    const siblingAssignments = tag
+      ? (await collegeRef.collection("teachingAssignments").where("electiveGroupId", "==", tag.electiveGroupId).get()).docs
+          .filter((d) => d.id !== assignmentId && d.get("electiveBatch") === tag.electiveBatch && !!d.get("sectionId")
+            && (d.get("timetableSemester") ?? null) === (assignmentData.timetableSemester ?? null))
+      : [];
+    const { lookup: timingLookup } = await loadTimingLookup(db, session.collegeId, [
+      { courseId: assignment.courseId, year: assignment.year },
+      ...siblingAssignments.map((d) => ({ courseId: String(d.get("courseId")), year: Number(d.get("year")) })),
+    ]);
+    const pinOne = (a: { id: string; facultyId: string; facultyName: string; courseId: string; year: number; sectionId: string; subjectId: string; subjectName: string; department: string }) =>
+      pinSlotWithChecks({
+        db,
+        collegeId: session.collegeId,
+        assignmentId: a.id,
+        facultyId: a.facultyId,
+        facultyName: a.facultyName,
+        courseId: a.courseId,
+        year: a.year,
+        sectionId: a.sectionId,
+        subjectId: a.subjectId,
+        subjectName: a.subjectName,
+        department: a.department,
+        day,
+        periodNumber: Number(periodNumber),
+        classroom: body.classroom ?? null,
+        labBatch: body.labBatch,
+        allowSplit: tag ? true : body.allowSplit,
+        semester: assignmentSemester,
+        currentAcademicYear,
+        isLiveSlot: makeLiveSlotPredicate(timingLookup, currentAcademicYear),
+        stamp: (data) => (tag ? { ...stampDepartmentIds(data, deptIndex), ...tag } : stampDepartmentIds(data, deptIndex)),
+        writer: session.uid,
+      });
+    const pinned = await pinOne({ id: assignmentId, ...assignment });
     if (!pinned.ok) {
       return NextResponse.json({ error: pinned.error }, { status: 409 });
+    }
+    const placed = [pinned.id];
+    for (const sib of siblingAssignments) {
+      const a = sib.data() as { facultyId: string; facultyName: string; courseId: string; year: number; sectionId: string; subjectId: string; subjectName: string; department: string; sectionName?: string };
+      const res = await pinOne({ id: sib.id, ...a });
+      if (!res.ok) {
+        // All or nothing: take back what was placed so no section is left with half the batch.
+        await Promise.all(placed.map((slotId) => collegeRef.collection("timetableSlots").doc(slotId).delete()));
+        expireFacultySlots(session.collegeId);
+        return NextResponse.json({ error: `${a.department} ${a.sectionName ?? ""}: ${res.error}`.replace("  ", " ") }, { status: 409 });
+      }
+      placed.push(res.id);
+      await stampTimetableAdminUpdate(db, session.collegeId, a.sectionId, session);
     }
 
     await stampTimetableAdminUpdate(db, session.collegeId, assignment.sectionId, session);

@@ -1230,11 +1230,36 @@
         { "fieldPath": "studentId", "order": "ASCENDING" },
         { "fieldPath": "certificateTypeKey", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "certificateRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "studentId", "order": "ASCENDING" },
+        { "fieldPath": "certificateTypeId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "certificateRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "examCellTask.status", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [
     {
       "collectionGroup": "facultyMembers",
+      "fieldPath": "employeeId",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "supportingStaff",
       "fieldPath": "employeeId",
       "ttl": false,
       "indexes": [

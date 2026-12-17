@@ -1,8 +1,12 @@
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
+import { usableDocIds } from "@/lib/firestore/reservedIds";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import { matchesCurrentSemester } from "@/lib/college/semester";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
 import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 import type { SlotIdentity } from "@/lib/timetable/liveSlots";
+import { splitCapLifted } from "@/lib/openElectives/splitCap";
 
 // Pinning one slot straight into a section's published timetable (POST
 // /api/college/timetable-slots). The daily-cap and cell-taken checks were
@@ -44,7 +48,7 @@ export type PinSlotOutcome = { ok: true; id: string } | { ok: false; error: stri
 
 type StoredSlot = SlotIdentity & { facultyId: string; day: string; periodNumber: number; sectionId: string; subjectId: string };
 
-export async function pinSlotWithChecks(input: PinSlotInput): Promise<PinSlotOutcome> {
+async function pinSlotWithChecksUnwrapped(input: PinSlotInput): Promise<PinSlotOutcome> {
   const { db, collegeId, day, sectionId, facultyId } = input;
   const collegeRef = db.collection("colleges").doc(collegeId);
   const slotsCol = collegeRef.collection("timetableSlots");
@@ -74,7 +78,7 @@ export async function pinSlotWithChecks(input: PinSlotInput): Promise<PinSlotOut
     // Same-semester / same-session occupants of this exact cell.
     const cellSlotsNow = cellSnap.docs
       .map((d) => d.data() as StoredSlot)
-      .filter((s) => matchesCurrentSemester(s.semester, input.semester) && matchesCurrentAcademicYear(s.academicYear, input.currentAcademicYear));
+      .filter((s) => !isOverlaySlot(s as { kind?: string }) && matchesCurrentSemester(s.semester, input.semester) && matchesCurrentAcademicYear(s.academicYear, input.currentAcademicYear));
     if (!input.allowSplit) {
       if (cellSlotsNow.length > 0) {
         return { ok: false, error: `Conflict: this section already has a subject scheduled on ${day} period ${periodNumber}` };
@@ -85,14 +89,15 @@ export async function pinSlotWithChecks(input: PinSlotInput): Promise<PinSlotOut
       // (Counselling, Mentoring, NSS, ...) is on either side the cap is lifted:
       // it splits freely with anything.
       const existingSubjectIdSet = new Set(cellSlotsNow.map((s) => s.subjectId));
-      const existingSubjectIds = Array.from(existingSubjectIdSet);
+      const existingSubjectIds = usableDocIds(existingSubjectIdSet);
       const [incomingSubjectDoc, ...existingSubjectDocs] = await tx.getAll(
         collegeRef.collection("subjects").doc(input.subjectId),
         ...existingSubjectIds.map((id) => collegeRef.collection("subjects").doc(id))
       );
-      const incomingType = (incomingSubjectDoc.data() as { type?: string } | undefined)?.type;
-      const existingTypes = existingSubjectDocs.map((d) => (d.data() as { type?: string } | undefined)?.type);
-      const involvesNonTeaching = incomingType === "NON_TEACHING" || existingTypes.includes("NON_TEACHING");
+      const involvesNonTeaching = splitCapLifted(
+        (incomingSubjectDoc.data() as { type?: string; category?: string } | undefined) ?? {},
+        existingSubjectDocs.map((d) => (d.data() as { type?: string; category?: string } | undefined) ?? {}),
+      );
       if (!involvesNonTeaching && existingSubjectIdSet.size >= 2 && !existingSubjectIdSet.has(input.subjectId)) {
         return {
           ok: false,
@@ -135,4 +140,11 @@ export async function pinSlotWithChecks(input: PinSlotInput): Promise<PinSlotOut
     bumpGuards(tx, guards, input.writer);
     return { ok: true, id: ref.id };
   });
+}
+
+/** Places a slot for a faculty member: their cached slot list (lib/timetable/facultySlots.ts) is expired once it has saved. */
+export async function pinSlotWithChecks(...args: Parameters<typeof pinSlotWithChecksUnwrapped>): Promise<Awaited<ReturnType<typeof pinSlotWithChecksUnwrapped>>> {
+  const out = await pinSlotWithChecksUnwrapped(...args);
+  if (out.ok) expireFacultySlots(args[0].collegeId);
+  return out;
 }

@@ -14,6 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FacultySearchSelect } from "@/components/timetable/FacultySearchSelect";
+import { electiveKindOf } from "@/lib/openElectives/groupRules";
+import { OpenElectiveEnrollment, RETURN_TO_ELECTIVES_KEY } from "@/components/openElectives/OpenElectiveEnrollment";
 import { toast } from "@/hooks/useToast";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
@@ -24,7 +26,7 @@ import { matchesCurrentSemester, defaultPrepareSemester } from "@/lib/college/se
 import { departmentPickNames } from "@/lib/departments/subjectCoverage";
 import { assignmentsForFilter } from "@/lib/teaching/assignmentView";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { yearSemesterLabelIn, semesterInYearLabel } from "@/lib/academic/format";
+import { yearSemesterLabelIn, semesterInYearLabel, semLabel } from "@/lib/academic/format";
 import type {
   Course, CourseYearTiming, Department, SectionListItem, Subject, SubjectSemesterAssignment,
   TeachingAssignment, FacultyMember, FacultyAssignmentRequest,
@@ -104,6 +106,8 @@ export default function TeachingAssignmentsPage() {
   // lists apart - see gapRows/availableSubjectsForAssign below, which mirror
   // TeachingAssignmentsEditor.tsx's per-section department narrowing.
   const [semesterAssignmentsCache, setSemesterAssignmentsCache] = useState<Record<string, SubjectSemesterAssignment[]>>({});
+  // The subjects assigned to ONE semester of a course-year (key = course ids + year + semester).
+  const [semesterSubjectsCache, setSemesterSubjectsCache] = useState<Record<string, Subject[]>>({});
   // Mirrors semesterFilteredKeys (the ref below that dedupes the actual
   // fetch) as render-visible state - a ref mutation alone doesn't trigger a
   // re-render, so without this the "Unstaffed Subjects"/"Assign Faculty"
@@ -283,14 +287,43 @@ export default function TeachingAssignmentsPage() {
   // lands after a year was already picked, the id set grows and this key changes
   // rather than leaving the earlier, incomplete result cached forever.
   const key = `${activeCourseIds.join("|")}_${year}`;
-  const semesterAssignments = useMemo(() => semesterAssignmentsCache[key] ?? [], [semesterAssignmentsCache, key]);
+  const timings = useMemo(() => timingsCache[key] ?? [], [timingsCache, key]);
+  // Union across every course-doc id in the group, sorted - a shared
+  // programme's docs are all expected to agree on this, but union rather
+  // than "first doc wins" costs nothing and can't leave a real semester
+  // hidden if they ever briefly disagree mid-edit.
+  const semesterOptions = useMemo(() => {
+    const nums = new Set<number>();
+    for (const t of timings) for (const s of t.semesters ?? []) nums.add(s.semester);
+    return Array.from(nums).sort((a, b) => a - b);
+  }, [timings]);
+  // The semester every filter/action below actually uses - the explicit pick
+  // when it's still one of the current options, otherwise the smallest
+  // configured one, otherwise null (no semester concept for this course-year
+  // - every filter that reads this treats null as "everything matches", so
+  // the page behaves exactly as it did before semesters existed).
+const effectiveSemester = semesterOptions.length === 0
+     ? null
+     : selectedSemester != null && semesterOptions.includes(selectedSemester)
+       ? selectedSemester
+       : (defaultPrepareSemester(timings, semesterOptions) ?? semesterOptions[0]);
+
+  // The semester-filtered caches are keyed WITH the semester. They used to share one key per course-year, so going
+  // Sem 3 -> Sem 4 -> Sem 3 left Sem 4's subjects and assignments on screen (Sem 3 had already loaded once, so its
+  // load was skipped) and subjects of the other semester were listed as unassigned.
+  const semesterKey = `${key}_sem${effectiveSemester ?? ""}`;
+  const semesterAssignments = useMemo(
+    () => semesterAssignmentsCache[semesterKey] ?? [],
+    [semesterAssignmentsCache, semesterKey]
+  );
   // The fetched subject list, plus any subject that is assigned for this semester
   // but missing from it (no courseId, so the course/catalog fetch never returns
   // it - e.g. CSBS's own subjects), rebuilt from the assignment's own snapshot.
   // Derived here rather than written into the cache because two loaders write
   // that cache and whichever lands last used to win, dropping these.
   const subjects = useMemo(() => {
-    const base = subjectsCache[key] ?? [];
+    // This semester's own list once it has landed; until then the interim unfiltered one.
+    const base = semesterSubjectsCache[semesterKey] ?? subjectsCache[key] ?? [];
     const have = new Set(base.map((s) => s.id));
     const extra: Subject[] = [];
     for (const a of semesterAssignments) {
@@ -315,27 +348,7 @@ export default function TeachingAssignmentsPage() {
     // Sorted by name so a rebuilt subject sits beside its same-named siblings
     // instead of landing at the very bottom of every list built from this.
     return extra.length > 0 ? [...base, ...extra].sort((x, y) => x.name.localeCompare(y.name)) : base;
-  }, [subjectsCache, semesterAssignments, key]);
-  const timings = useMemo(() => timingsCache[key] ?? [], [timingsCache, key]);
-  // Union across every course-doc id in the group, sorted - a shared
-  // programme's docs are all expected to agree on this, but union rather
-  // than "first doc wins" costs nothing and can't leave a real semester
-  // hidden if they ever briefly disagree mid-edit.
-  const semesterOptions = useMemo(() => {
-    const nums = new Set<number>();
-    for (const t of timings) for (const s of t.semesters ?? []) nums.add(s.semester);
-    return Array.from(nums).sort((a, b) => a - b);
-  }, [timings]);
-  // The semester every filter/action below actually uses - the explicit pick
-  // when it's still one of the current options, otherwise the smallest
-  // configured one, otherwise null (no semester concept for this course-year
-  // - every filter that reads this treats null as "everything matches", so
-  // the page behaves exactly as it did before semesters existed).
-const effectiveSemester = semesterOptions.length === 0
-     ? null
-     : selectedSemester != null && semesterOptions.includes(selectedSemester)
-       ? selectedSemester
-       : (defaultPrepareSemester(timings, semesterOptions) ?? semesterOptions[0]);
+  }, [subjectsCache, semesterSubjectsCache, semesterAssignments, semesterKey, key]);
 
   // Whether `subjects` above can be trusted as this course-year's FINAL
   // list rather than the interim unfiltered one ensureCourseYearData seeds
@@ -351,9 +364,9 @@ const effectiveSemester = semesterOptions.length === 0
   // paint. Rendering a loading state instead in that window (see the
   // "Unstaffed Subjects" card below) avoids showing data that's about to change.
   const timingsReady = key in timingsCache;
-  const subjectsSemesterReady = timingsReady && (
-    semesterOptions.length === 0 || semesterFilterReadyKeys.has(`${key}_sem${effectiveSemester}`)
-  );
+  // A course-year with no semesters configured is narrowed too (to what this department has assigned, in any semester);
+  // before, it listed every subject of the catalog course - other departments' included - as "unassigned".
+  const subjectsSemesterReady = timingsReady && semesterFilterReadyKeys.has(`${key}_sem${effectiveSemester ?? ""}`);
 
   const fetchKey = `${key}_sem${effectiveSemester ?? ""}`;
   // Timings for the picked course-year have been looked up - Semester is only
@@ -415,8 +428,10 @@ const effectiveSemester = semesterOptions.length === 0
     // skipped filtering forever for any course lacking one (a legacy,
     // pre-catalog-migration course/group), leaving the raw "every subject for
     // this year" list in subjectsCache[key] in place with no way to recover.
-    if (!applied || effectiveSemester == null || activeCourseIds.length === 0 || !year) return;
-    const filterKey = `${key}_sem${effectiveSemester}`;
+    // Wait for the semester options: until the timings are in, "no semester" cannot be told from "not loaded yet".
+    if (!applied || !(key in timingsCache) || activeCourseIds.length === 0 || !year) return;
+    const filterKey = `${key}_sem${effectiveSemester ?? ""}`;
+    const semesterParam = effectiveSemester != null ? `&semester=${effectiveSemester}` : "";
     if (semesterFilteredKeys.current.has(filterKey)) return;
     semesterFilteredKeys.current.add(filterKey);
     void (async () => {
@@ -441,7 +456,7 @@ const effectiveSemester = semesterOptions.length === 0
       // course ids are the surest way to reach that branch's subjects.
       const sectionCourseIds = (await Promise.all(
         activeCourseIds.map((cId) =>
-          fetch(`/api/college/sections?courseId=${encodeURIComponent(cId)}&year=${encodeURIComponent(year)}&semester=${effectiveSemester}`)
+          fetch(`/api/college/sections?courseId=${encodeURIComponent(cId)}&year=${encodeURIComponent(year)}${semesterParam}`)
             .then((r) => r.json() as Promise<{ sections?: { courseId?: string }[] }>)
             .then((d) => (d.sections ?? []).map((s) => s.courseId).filter((x): x is string => !!x))
             .catch(() => [] as string[])
@@ -457,7 +472,7 @@ const effectiveSemester = semesterOptions.length === 0
       const [assignLists, subjectsLists] = await Promise.all([
         Promise.all(
           assignmentCourseIds.map((courseId) =>
-            fetch(`/api/college/subject-semester-assignments?courseId=${encodeURIComponent(courseId)}&year=${encodeURIComponent(year)}&semester=${effectiveSemester}`)
+            fetch(`/api/college/subject-semester-assignments?courseId=${encodeURIComponent(courseId)}&year=${encodeURIComponent(year)}${semesterParam}`)
               .then((r) => r.json() as Promise<{ assignments?: SubjectSemesterAssignment[] }>)
               .then((d) => d.assignments ?? [])
           )
@@ -502,8 +517,8 @@ const effectiveSemester = semesterOptions.length === 0
           updatedAt: a.updatedAt,
         } as Subject);
       }
-      setSubjectsCache((c) => ({ ...c, [key]: filtered }));
-      setSemesterAssignmentsCache((c) => ({ ...c, [key]: flatAssignments }));
+      setSemesterSubjectsCache((c) => ({ ...c, [filterKey]: filtered }));
+      setSemesterAssignmentsCache((c) => ({ ...c, [filterKey]: flatAssignments }));
       setSemesterFilterReadyKeys((prev) => {
         const next = new Set(prev);
         next.add(filterKey);
@@ -515,7 +530,7 @@ const effectiveSemester = semesterOptions.length === 0
         toast({ variant: "destructive", title: "Unable to load subjects for this semester" });
       }
     })();
-  }, [applied, key, year, activeCourseIds, effectiveSemester, course, courses]);
+  }, [applied, key, year, activeCourseIds, effectiveSemester, course, courses, timingsCache]);
 
   // Queried once per course-doc id and merged, since the sections/timings
   // APIs take a single courseId and one programme spans several docs.
@@ -699,13 +714,16 @@ const effectiveSemester = semesterOptions.length === 0
   // department - that's precisely a subject nobody has assigned to this
   // department's semester yet, and offering it would let faculty get staffed
   // onto a subject the HOD never confirmed applies to their own students.
-  // The one legitimate "unrestricted" case is a course-year with no semester
-  // concept configured at all (effectiveSemester == null) - subjects never
-  // went through per-department semester mapping there, so nothing here can
-  // narrow them and the page behaves exactly as it did before that mapping
-  // existed.
+  // That holds for a course-year with no semester configured too: its subjects are
+  // narrowed to what this department has assigned (in any semester), never the
+  // whole catalog course.
   function sectionMatchesSubjectDepartment(section: SectionListItem, subjectId: string) {
-    if (effectiveSemester == null) return true;
+    // An Open / Professional Elective is taken by students of every section (the elective group decides who), so it is
+    // never tied to the section's department: it is listed and assignable for any section of the year.
+    // Only one assigned to this course-year-semester though: before, any elective of the course (another year, another
+    // semester, never assigned here) passed for every section and was listed as unassigned.
+    const picked = subjects.find((s) => s.id === subjectId);
+    if (picked && electiveKindOf(picked.category) !== null) return semesterAssignments.some((a) => a.subjectId === subjectId);
     const { deptIds, deptNames } = subjectDepartmentSets(subjectId);
     // EXACT match only - deliberately no fallback to "this subject's own
     // department manages the section's branch" (subjectCoversSection's
@@ -718,19 +736,6 @@ const effectiveSemester = semesterOptions.length === 0
     // implicit "covers everything the sub-department manages" default.
     const doc = departments.find((d) => (d.name ?? "").trim() === section.department.trim());
     return !!(doc?.id && deptIds.has(doc.id)) || deptNames.has(section.department);
-  }
-
-  // A subject from a different curriculum regulation than the section's own
-  // (e.g. an R26 subject semester-mapped alongside an R23 one for the same
-  // course+year, ahead of that regulation's own sections existing yet) can
-  // never actually be assigned to this section - Assign Faculty already
-  // excludes it (see availableSubjectsForAssign below), so Unstaffed
-  // Subjects must agree, or it lists a "gap" nothing can ever fill. Lenient
-  // when either side has no regulation set at all.
-  function sectionMatchesSubjectRegulation(section: SectionListItem, subjectId: string) {
-    const subject = subjects.find((s) => s.id === subjectId);
-    if (!subject?.regulation || !section.regulation) return true;
-    return subject.regulation === section.regulation;
   }
 
   // Which subject/section combos for the selected course+year (and, once
@@ -748,9 +753,12 @@ const effectiveSemester = semesterOptions.length === 0
     // Matched against every course-doc id in the group: an assignment stores
     // whichever department's doc its section belongs to.
     const courseIdSet = new Set(activeCourseIds);
+    // A subject of another curriculum regulation than the section's own can never be assigned to that section, so it is
+    // never listed for it (lenient only when either side has no regulation set).
+    const regulationOk = (section: SectionListItem, subject: Subject) => !section.regulation || !subject.regulation || subject.regulation === section.regulation;
     return subjects
       .map((subject) => {
-        const matchedSections = sections.filter((s) => sectionMatchesSubjectDepartment(s, subject.id) && sectionMatchesSubjectRegulation(s, subject.id));
+        const matchedSections = sections.filter((s) => sectionMatchesSubjectDepartment(s, subject.id) && regulationOk(s, subject));
         const staffedSectionIds = new Set(
           assignments
             .filter((a) =>
@@ -777,6 +785,25 @@ const effectiveSemester = semesterOptions.length === 0
       .filter(({ matchedSections }) => matchedSections.length > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjects, sections, assignments, courseKey, activeCourseIds, year, pendingRequestKeys, effectiveSemester, semesterAssignments, departments]);
+
+  // Why Unassigned Subjects is empty although subjects and sections exist: says which departments the subjects are
+  // assigned to and which the sections belong to, so the mismatch can be fixed instead of guessed at.
+  const emptyGapReason = useMemo(() => {
+    if (gapRows.length > 0 || subjects.length === 0 || sections.length === 0) return "";
+    const assignedTo = new Set<string>();
+    for (const sub of subjects) for (const n of subjectDepartmentSets(sub.id).deptNames) assignedTo.add(n);
+    const sectionDepts = [...new Set(sections.map((sec) => sec.department))];
+    const list = (xs: string[]) => (xs.length ? xs.slice(0, 4).join(", ") + (xs.length > 4 ? " ..." : "") : "no department");
+    // Subjects of the right department but another regulation: say so instead of blaming the department.
+    const inDepartment = subjects.filter((sub) => sections.some((sec) => sectionMatchesSubjectDepartment(sec, sub.id)));
+    if (inDepartment.length > 0) {
+      const subjectRegs = [...new Set(inDepartment.map((x) => x.regulation).filter(Boolean) as string[])];
+      const sectionRegs = [...new Set(sections.map((x) => x.regulation).filter(Boolean) as string[])];
+      return `The subjects offered this semester are of regulation ${list(subjectRegs)}, but the sections here follow regulation ${list(sectionRegs)}. Only subjects of a section's own regulation are listed - assign the ${list(sectionRegs)} subjects to this semester (Curriculum > Assign).`;
+    }
+    return `${subjects.length} subject${subjects.length === 1 ? " is" : "s are"} offered this semester, but none is assigned to a department that has a section here. Subjects are assigned to: ${list([...assignedTo])}. The sections here belong to: ${list(sectionDepts)}. Assign the subjects to those departments (Curriculum > Assign) or target the core departments.`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gapRows, subjects, sections, semesterAssignments]);
 
   // Subjects already staffed for the section picked in the assign-faculty form shouldn't be
   // offered again there - pick a different subject or remove the existing assignment first.
@@ -847,8 +874,73 @@ const effectiveSemester = semesterOptions.length === 0
     [departments, directlyStaffableNames]
   );
 
+  // An Open / Professional Elective subject is given to a BATCH (students of several sections), not to one section: the
+  // batches come from the Electives tab. Picking such a subject shows a Batch dropdown; Assign then gives that batch its faculty.
+  const [electiveInfo, setElectiveInfo] = useState<{ subjectId: string; batches: { batch: string; students: number; faculty: { facultyId: string; facultyName: string } | null }[]; unbatched: number } | null>(null);
+  const [batchPick, setBatchPick] = useState("");
+  const [electiveVersion, setElectiveVersion] = useState(0);
+  useEffect(() => {
+    const subjectId = assignForm.subjectId;
+    if (!subjectId || effectiveSemester == null) return;
+    let live = true;
+    void fetch(`/api/college/open-elective-batches?${new URLSearchParams({ subjectId, semester: String(effectiveSemester) })}`)
+      .then((r) => r.json() as Promise<{ isElective?: boolean; batches?: { batch: string; students: number; faculty: { facultyId: string; facultyName: string } | null }[]; unbatched?: number }>)
+      .then((j) => { if (live) setElectiveInfo(j.isElective ? { subjectId, batches: j.batches ?? [], unbatched: j.unbatched ?? 0 } : null); })
+      .catch(() => { if (live) setElectiveInfo(null); });
+    return () => { live = false; };
+  }, [assignForm.subjectId, effectiveSemester, electiveVersion]);
+  // Only meaningful for the subject it was loaded for (a stale answer for the previous subject is ignored).
+  // An elective with no batches made yet is assigned like any other subject; the Batch step appears only once it has batches.
+  const elective = electiveInfo && electiveInfo.subjectId === assignForm.subjectId && electiveInfo.batches.length > 0 ? electiveInfo : null;
+
+  // Batch status of every elective subject in the Unassigned Subjects list, so an elective reads like any other subject
+  // there: its batches and who teaches each, instead of a row of sections. Keyed "semester:subject".
+  type BatchStatus = { batches: { batch: string; students: number; faculty: { facultyId: string; facultyName: string } | null }[]; unbatched: number };
+  const [batchStatus, setBatchStatus] = useState<Record<string, BatchStatus>>({});
+  const electiveIdList = useMemo(() => gapRows.filter((g) => electiveKindOf(g.subject.category) !== null).map((g) => g.subject.id).join(","), [gapRows]);
+  useEffect(() => {
+    if (!electiveIdList || effectiveSemester == null) return;
+    let live = true;
+    for (const subjectId of electiveIdList.split(",")) {
+      void fetch(`/api/college/open-elective-batches?${new URLSearchParams({ subjectId, semester: String(effectiveSemester) })}`)
+        .then((r) => r.json() as Promise<{ isElective?: boolean; batches?: BatchStatus["batches"]; unbatched?: number }>)
+        .then((j) => { if (live && j.isElective) setBatchStatus((m) => ({ ...m, [`${effectiveSemester}:${subjectId}`]: { batches: j.batches ?? [], unbatched: j.unbatched ?? 0 } })); })
+        .catch(() => undefined);
+    }
+    return () => { live = false; };
+  }, [electiveIdList, effectiveSemester, electiveVersion]);
+  // A batch chip fills the Assign Faculty form for that batch (any section of the subject will do - the batch decides who is taught).
+  function pickElectiveBatch(subjectId: string, batch: string, sectionId: string) {
+    setAssignForm({ sectionId, subjectId, facultyId: "" });
+    setExtraFacultyIds([]); setRequestTargetIds([]); setBatchPick(batch);
+    document.getElementById("assign-faculty-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  async function handleAssignElective() {
+    if (!assignForm.subjectId || !batchPick || !assignForm.facultyId || effectiveSemester == null) return;
+    setSavingAssignment(true);
+    try {
+      const res = await fetch("/api/college/open-elective-batches", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subjectId: assignForm.subjectId, batch: batchPick, facultyId: assignForm.facultyId, semester: effectiveSemester }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string; assigned?: number; students?: number };
+      if (!res.ok) { toast({ variant: "destructive", title: "Unable to assign faculty to the batch", description: json.error }); return; }
+      toast({ variant: "success", title: `Batch ${batchPick} assigned`, description: `${json.students ?? 0} students in ${json.assigned ?? 0} section${json.assigned === 1 ? "" : "s"}.` });
+      setAssignForm((f) => ({ ...f, facultyId: "" }));
+      setBatchPick("");
+      setElectiveVersion((v) => v + 1);
+      load();
+    } catch {
+      toast({ variant: "destructive", title: "Network error" });
+    } finally {
+      setSavingAssignment(false);
+    }
+  }
+
   async function handleAssign(e: React.FormEvent) {
     e.preventDefault();
+    if (elective) { await handleAssignElective(); return; }
     if (!courseKey || !year || !assignForm.sectionId || !assignForm.subjectId || !assignForm.facultyId) return;
     setSavingAssignment(true);
     try {
@@ -981,7 +1073,11 @@ const effectiveSemester = semesterOptions.length === 0
   async function handleRemove(id: string) {
     setRemoving(true);
     try {
-      const res = await fetch(`/api/college/teaching-assignments?id=${id}`, { method: "DELETE" });
+      // An elective assignment belongs to a batch: removing it removes the batch's faculty from every section.
+      const target = assignments.find((a) => a.id === id) as (AssignmentRow & { electiveBatch?: string; timetableSemester?: number }) | undefined;
+      const res = target?.electiveBatch
+        ? await fetch(`/api/college/open-elective-batches?${new URLSearchParams({ subjectId: target.subjectId, batch: target.electiveBatch, semester: String(target.timetableSemester ?? target.semester ?? effectiveSemester ?? "") })}`, { method: "DELETE" })
+        : await fetch(`/api/college/teaching-assignments?id=${id}`, { method: "DELETE" });
       if (!res.ok) {
         const json = await res.json().catch(() => ({})) as { error?: string };
         toast({ variant: "destructive", title: "Unable to remove assignment", description: json.error ?? `Server answered ${res.status}` });
@@ -1011,8 +1107,9 @@ const effectiveSemester = semesterOptions.length === 0
       year: Number(year),
       semester: effectiveSemester,
       departmentNames: filterDepartmentNames,
+      semesterSubjectIds: new Set(semesterAssignments.map((x) => x.subjectId)),
     });
-  }, [assignments, applied, showAllAssignments, course, year, activeCourseIds, effectiveSemester, filterDepartmentNames]);
+  }, [assignments, applied, showAllAssignments, course, year, activeCourseIds, effectiveSemester, filterDepartmentNames, semesterAssignments]);
   const hiddenAssignmentCount = assignments.length - assignmentsInView.length;
 
   // Group current assignments by course → year → section for display. Any assignment
@@ -1051,6 +1148,14 @@ const effectiveSemester = semesterOptions.length === 0
 
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingXlsx, setIsExportingXlsx] = useState(false);
+  // Sub pill tabs under Subject Allocation: the allocation page itself, or the Open / Professional Electives enrolment.
+  const [allocationTab, setAllocationTab] = useState<"allocation" | "electives">("allocation");
+  // Coming back from a subject's student page on the Electives tab reopens that tab (the filters are restored by the tab itself).
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(RETURN_TO_ELECTIVES_KEY)) { sessionStorage.removeItem(RETURN_TO_ELECTIVES_KEY); setAllocationTab("electives"); }
+    } catch { /* storage unavailable */ }
+  }, []);
 
   async function handleExportPdf() {
     setIsExportingPdf(true);
@@ -1099,7 +1204,7 @@ const effectiveSemester = semesterOptions.length === 0
           departmentName: topDepartment || "Department",
           courseName: course?.name,
           yearLabel: year ? ordinalYear(Number(year)) : undefined,
-          semesterLabel: effectiveSemester != null ? `Sem ${effectiveSemester}` : undefined,
+          semesterLabel: effectiveSemester != null ? `Sem ${semLabel(effectiveSemester, Number(year))}` : undefined,
           assignments: exportAssignments,
           facultyWorkload: Array.from(wlMap.values()),
           unstaffedGaps: gaps,
@@ -1162,7 +1267,7 @@ const effectiveSemester = semesterOptions.length === 0
           departmentName: topDepartment || "Department",
           courseName: course?.name,
           yearLabel: year ? ordinalYear(Number(year)) : undefined,
-          semesterLabel: effectiveSemester != null ? `Sem ${effectiveSemester}` : undefined,
+          semesterLabel: effectiveSemester != null ? `Sem ${semLabel(effectiveSemester, Number(year))}` : undefined,
           assignments: exportAssignments,
           facultyWorkload: Array.from(wlMap.values()),
           unstaffedGaps: gaps,
@@ -1176,6 +1281,35 @@ const effectiveSemester = semesterOptions.length === 0
     } finally {
       setIsExportingXlsx(false);
     }
+  }
+
+  const subTabs = (
+    <div role="tablist" className="flex flex-wrap gap-2">
+      {(["allocation", "electives"] as const).map((t) => (
+        <button
+          key={t}
+          type="button"
+          role="tab"
+          aria-selected={allocationTab === t}
+          onClick={() => setAllocationTab(t)}
+          className={`rounded-full border px-4 py-1.5 text-sm transition-colors ${
+            allocationTab === t ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
+          }`}
+        >
+          {t === "allocation" ? "Subject Allocation" : "Electives"}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (allocationTab === "electives") {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Faculty Subject Allocation" description="Enroll students in Open and Professional Elective subjects." />
+        {subTabs}
+        <OpenElectiveEnrollment />
+      </div>
+    );
   }
 
   return (
@@ -1199,6 +1333,8 @@ const effectiveSemester = semesterOptions.length === 0
           </div>
         }
       />
+
+      {subTabs}
 
       <Card>
         <CardHeader className="pb-3"><CardTitle className="text-base">Course, Year &amp; Department</CardTitle></CardHeader>
@@ -1307,9 +1443,31 @@ const effectiveSemester = semesterOptions.length === 0
               <p className="text-sm text-muted-foreground text-center py-6">No subjects defined yet for {course?.name} · {ordinalYear(Number(year))}.</p>
             ) : sections.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-6">No sections created yet for {course?.name} · {ordinalYear(Number(year))}.</p>
+            ) : gapRows.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-6">
+                {emptyGapReason || `No subject is waiting for a faculty here. Subjects appear once Academics has assigned them to this department for Semester ${effectiveSemester != null ? semLabel(effectiveSemester, Number(year)) : ""} (Curriculum > Assign).`}
+              </p>
             ) : (
               <div className="space-y-3">
-                {gapRows.map(({ subject, unstaffedSections }) => (
+                {gapRows.map(({ subject, matchedSections, unstaffedSections }) => {
+                  const batched = electiveKindOf(subject.category) !== null ? batchStatus[`${effectiveSemester}:${subject.id}`] : undefined;
+                  const status = batched && batched.batches.length > 0 ? batched : undefined;
+                  if (status) {
+                    return (
+                      <div key={subject.id} className="rounded-md border p-2.5">
+                        <p className="text-sm font-medium">{subject.name} <span className="text-muted-foreground">({subject.code})</span> <Badge variant="outline" className="ml-1">Elective</Badge></p>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {status.batches.map((b) => (
+                            <button key={b.batch} type="button" disabled={!!b.faculty || matchedSections.length === 0} onClick={() => pickElectiveBatch(subject.id, b.batch, matchedSections[0].id)} title={b.faculty ? undefined : "Assign a faculty to this batch"}>
+                              <Badge variant={b.faculty ? "approved" : "rejected"}>{b.batch} · {b.students} students · {b.faculty ? b.faculty.facultyName : "unstaffed"}</Badge>
+                            </button>
+                          ))}
+                        </div>
+                        {status.unbatched > 0 && <p className="mt-1.5 text-xs text-muted-foreground">{status.unbatched} enrolled student{status.unbatched === 1 ? " has" : "s have"} no batch yet.</p>}
+                      </div>
+                    );
+                  }
+                  return (
                   <div key={subject.id} className="rounded-md border p-2.5">
                     <p className="text-sm font-medium">{subject.name} <span className="text-muted-foreground">({subject.code})</span></p>
                     {unstaffedSections.length === 0 ? (
@@ -1335,13 +1493,14 @@ const effectiveSemester = semesterOptions.length === 0
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id="assign-faculty-card">
           <CardHeader className="pb-3"><CardTitle className="text-base">Assign Faculty</CardTitle></CardHeader>
           <CardContent>
             {!applied ? (
@@ -1401,6 +1560,24 @@ const effectiveSemester = semesterOptions.length === 0
                     </SelectContent>
                   </Select>
                 </div>
+                {elective && (
+                  <div className="space-y-2">
+                    <Label>Batch</Label>
+                    <Select value={batchPick} onValueChange={(v) => { setBatchPick(v); setAssignForm((f) => ({ ...f, facultyId: "" })); }}>
+                      <SelectTrigger><SelectValue placeholder="Select batch" /></SelectTrigger>
+                      <SelectContent>
+                        {elective.batches.map((b) => (
+                          <SelectItem key={b.batch} value={b.batch}>
+                            {b.batch} · {b.students} students{b.faculty ? ` · ${b.faculty.facultyName}` : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      Batches are made on the subject page of the Electives tab.{elective.unbatched > 0 ? ` ${elective.unbatched} enrolled student${elective.unbatched === 1 ? " has" : "s have"} no batch yet.` : ""}
+                    </p>
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label>Faculty</Label>
                   <FacultySearchSelect
@@ -1408,7 +1585,7 @@ const effectiveSemester = semesterOptions.length === 0
                     showLoad
                     value={assignForm.facultyId}
                     onValueChange={(v) => { setAssignForm((f) => ({ ...f, facultyId: v })); setExtraFacultyIds((ids) => ids.filter((id) => id !== v)); }}
-                    disabled={!assignForm.subjectId}
+                    disabled={!assignForm.subjectId || (!!elective && !batchPick)}
                     placeholder={availableFacultyForAssign.length ? "Select faculty" : "No faculty in your department"}
                     className="w-full"
                   />
@@ -1433,7 +1610,8 @@ const effectiveSemester = semesterOptions.length === 0
                       </div>
                     );
                   })}
-                  <Button
+                  {/* One faculty per elective batch - a second batch gets its own assignment. */}
+                  {!elective && <Button
                     type="button"
                     size="sm"
                     variant="outline"
@@ -1446,18 +1624,22 @@ const effectiveSemester = semesterOptions.length === 0
                     onClick={() => setExtraFacultyIds((ids) => [...ids, ""])}
                   >
                     <Plus className="mr-1.5 h-4 w-4" />Add another faculty
-                  </Button>
+                  </Button>}
                 </div>
                 <Button
                   type="submit"
                   loading={savingAssignment}
-                  disabled={!assignForm.sectionId || !assignForm.subjectId || !assignForm.facultyId || extraFacultyIds.some((id) => !id)}
+                  disabled={!assignForm.sectionId || !assignForm.subjectId || !assignForm.facultyId || extraFacultyIds.some((id) => !id) || (!!elective && !batchPick)}
                 >
-                  {extraFacultyIds.length > 0 ? `Assign ${1 + extraFacultyIds.length} faculty` : "Assign"}
+                  {elective ? "Assign to Batch" : extraFacultyIds.length > 0 ? `Assign ${1 + extraFacultyIds.length} faculty` : "Assign"}
                 </Button>
-                <p className="text-xs text-muted-foreground">Periods for this subject are selected afterwards on the faculty member&apos;s Edit page.</p>
+                <p className="text-xs text-muted-foreground">
+                  {elective
+                    ? "The batch's students are in several sections: the faculty is assigned in each of them, and the period is added once in the timetable for all of them."
+                    : "Periods for this subject are selected afterwards on the faculty member's Edit page."}
+                </p>
 
-                {assignForm.sectionId && assignForm.subjectId && (
+                {assignForm.sectionId && assignForm.subjectId && !elective && (
                   <div className="pt-3 mt-3 border-t space-y-2">
                     <Label>Or ask other departments to lend a faculty member</Label>
                     {/* Tick as many departments as you like - each gets its own request, and the subject can
@@ -1515,7 +1697,7 @@ const effectiveSemester = semesterOptions.length === 0
                 <span>
                   {showAllAssignments
                     ? `Showing all ${assignments.length} assignments`
-                    : `Showing ${course.name} · ${ordinalYear(Number(year))}${effectiveSemester != null ? ` · Sem ${effectiveSemester}` : ""}${departmentFilter ? ` · ${departmentFilter}` : ""}${hiddenAssignmentCount > 0 ? ` - ${hiddenAssignmentCount} other${hiddenAssignmentCount === 1 ? "" : "s"} hidden` : ""}`}
+                    : `Showing ${course.name} · ${ordinalYear(Number(year))}${effectiveSemester != null ? ` · Sem ${semLabel(effectiveSemester, Number(year))}` : ""}${departmentFilter ? ` · ${departmentFilter}` : ""}${hiddenAssignmentCount > 0 ? ` - ${hiddenAssignmentCount} other${hiddenAssignmentCount === 1 ? "" : "s"} hidden` : ""}`}
                 </span>
                 {(showAllAssignments || hiddenAssignmentCount > 0) && (
                   <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setShowAllAssignments((v) => !v)}>
@@ -1566,7 +1748,11 @@ const effectiveSemester = semesterOptions.length === 0
                         <div>
                           <p className="text-sm font-medium flex items-center gap-1.5">
                             {a.subjectName} <span className="text-muted-foreground">({a.shortCode || a.subjectCode})</span>
-                            {a.timetableSemester != null && <Badge variant="outline" className="text-xs">Sem {a.timetableSemester}</Badge>}
+                            {(() => {
+                              // An assignment with no semester stamped is listed here because its subject is assigned to the picked semester.
+                              const shownSem = a.timetableSemester ?? (applied && !showAllAssignments ? effectiveSemester : null);
+                              return shownSem != null ? <Badge variant="outline" className="text-xs">Sem {semLabel(shownSem, Number(year))}</Badge> : null;
+                            })()}
                             {a.accessLevel === "secondary" && <Badge variant="secondary" className="text-xs">View only</Badge>}
                           </p>
                           <p className="text-xs text-muted-foreground">{nameFor("teachingLoad", { facultyId: a.facultyId }, a.facultyName)} · {a.hoursPerWeek} hrs/wk</p>
@@ -1596,7 +1782,7 @@ const effectiveSemester = semesterOptions.length === 0
                           <p className="text-xs text-muted-foreground">
                             {nameFor("teachingLoad", { facultyId: a.facultyId }, a.facultyName)}
                             {a.academicYear ? ` · ${a.academicYear}` : ""}
-                            {a.semester ? ` · Sem ${a.semester}` : ""}
+                            {a.semester ? ` · Sem ${semLabel(a.semester, Number(year))}` : ""}
                             {a.section ? ` · Sec ${a.section}` : ""}
                             {" "}· {a.hoursPerWeek} hrs/wk
                           </p>
@@ -1625,7 +1811,7 @@ const effectiveSemester = semesterOptions.length === 0
           const assignmentCount = assignments.filter((a) => a.sectionId === resetTarget.sectionId && !a.isPast).length;
           const requestCount = assignmentRequests.filter((r) => r.sectionId === resetTarget.sectionId && (r.status === "PENDING" || r.status === "ALLOCATED")).length;
           const counts = `${assignmentCount} teaching assignment${assignmentCount === 1 ? "" : "s"} and ${requestCount} faculty request${requestCount === 1 ? "" : "s"}`;
-          return `${resetTarget.label}${effectiveSemester != null ? ` (Semester ${effectiveSemester})` : ""}: this will permanently delete ${counts}, plus the whole timetable booked for them (published and draft), so every subject shows fresh and unstaffed. This cannot be undone. Do you want to delete?`;
+          return `${resetTarget.label}${effectiveSemester != null ? ` (Semester ${semLabel(effectiveSemester, Number(year))})` : ""}: this will permanently delete ${counts}, plus the whole timetable booked for them (published and draft), so every subject shows fresh and unstaffed. This cannot be undone. Do you want to delete?`;
         })()}
         confirmLabel="Yes, delete"
         cancelLabel="No, keep"

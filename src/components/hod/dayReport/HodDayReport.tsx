@@ -39,12 +39,16 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
   const tab = params.get("tab") === "history" ? "history" : "day";
   // Whole-college report: the dashboard's Course / Year / Branch filter (the older ?department= reads as the branch).
   const pickedCourse = collegeWide ? (params.get("course") ?? "") : "";
-  const pickedYear = collegeWide && /^[1-6]$/.test(params.get("year") ?? "") ? (params.get("year") as string) : "";
+  const pickedYear = /^[1-6]$/.test(params.get("year") ?? "") ? (params.get("year") as string) : "";
   const pickedDept = collegeWide ? (params.get("branch") ?? params.get("department") ?? "") : "";
   const filterQs = [pickedCourse && `course=${encodeURIComponent(pickedCourse)}`, pickedYear && `year=${pickedYear}`, pickedDept && `branch=${encodeURIComponent(pickedDept)}`].filter(Boolean).join("&");
   const choices = useQuery({
     queryKey: ["dayreport", "filters"], enabled: collegeWide, staleTime: 10 * 60_000,
     queryFn: () => getJson<{ combos: { course: string; year: number; branch: string }[]; codes: Record<string, string> }>("/api/college/principal/dashboard?part=filters"),
+  });
+  const ownYears = useQuery({
+    queryKey: ["dayreport", "years"], enabled: !collegeWide, staleTime: 10 * 60_000,
+    queryFn: () => getJson<{ years: number[] }>(`${api}?years=1`),
   });
   const [busy, setBusy] = useState(false);
   const queryClient = useQueryClient();
@@ -53,7 +57,7 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
   const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
   const department = collegeWide
     ? ([pickedCourse, pickedYear && `${ROMAN[Number(pickedYear)]} Year`, pickedDept].filter(Boolean).join(" · ") || "Whole College")
-    : ownDepartment;
+    : [ownDepartment, pickedYear && `${ROMAN[Number(pickedYear)]} Year`].filter(Boolean).join(" · ");
 
   const go = (next: { date?: string; tab?: string; course?: string; year?: string; branch?: string }) => {
     const sp = new URLSearchParams(params.toString());
@@ -114,8 +118,8 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
   return (
     <div className="max-w-7xl space-y-5">
       <PageHeader title="Day Report" description={collegeWide
-        ? "Everything that happened in the college on a day, or over a range of days - the whole college, or narrowed by course, year and branch."
-        : "Everything that happened in your department on a day, or over a range of days."} />
+        ? "Daily/periodic college activity log, filterable by course, year, and branch."
+        : "Daily/periodic department activity log."} />
       {collegeWide && (
         <section aria-label="Filter" className="sticky top-16 z-10 rounded-2xl border bg-card/95 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/85">
           <div className="flex flex-wrap items-end gap-3">
@@ -138,19 +142,25 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
               </select>
             </label>
             <div className="flex min-h-10 flex-1 flex-wrap items-center justify-between gap-2">
-              <span className="text-sm text-muted-foreground">Showing: <b className="font-semibold text-foreground">{department}</b>{!filterQs && " · the whole college takes longer the first time a day is opened"}</span>
+              <span className="text-sm text-muted-foreground">Showing: <b className="font-semibold text-foreground">{department}</b></span>
               {filterQs && <Button variant="outline" size="sm" onClick={() => go({ course: "", year: "", branch: "" })}>Clear</Button>}
             </div>
           </div>
         </section>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-sm" role="tablist" aria-label="Day or history">
-          {([["day", "Day"], ["history", "History"]] as const).map(([k, l]) => (
+        <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-sm" role="tablist" aria-label="Day or period">
+          {([["day", "Day"], ["history", "Period"]] as const).map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => go({ tab: k })}
               className={cn("rounded-md px-4 py-1.5 font-medium", tab === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{l}</button>
           ))}
         </div>
+        {!collegeWide && (ownYears.data?.years.length ?? 0) > 1 && (
+          <select aria-label="Year" className={selectCls} value={pickedYear} onChange={(e) => go({ year: e.target.value })}>
+            <option value="">All Years</option>
+            {ownYears.data!.years.map((y) => <option key={y} value={String(y)}>{ROMAN[y] ?? y} Year</option>)}
+          </select>
+        )}
         {tab === "day" && (
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="icon" aria-label="Previous day" onClick={() => go({ date: addDays(date, -1) })}><ChevronLeft className="h-4 w-4" /></Button>

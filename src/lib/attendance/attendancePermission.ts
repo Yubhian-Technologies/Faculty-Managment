@@ -17,14 +17,22 @@ export const MAX_PERMISSION_REASON = 500;
 export const WEEKDAYS = [1, 2, 3, 4, 5, 6] as const; // Mon..Sat (Sunday is never a working day here)
 export const WEEKDAY_LABELS: Record<number, string> = { 1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat" };
 
-export type PermissionStatus = "ACTIVE" | "REVOKED";
+export type PermissionStatus = "PENDING" | "ACTIVE" | "REJECTED" | "REVOKED" | "CANCELLED";
 
 export interface PermissionHistoryEntry {
   at: string;
   byUid: string;
   byName: string;
-  action: "GRANTED" | "EDITED" | "ENDED";
+  action: "GRANTED" | "EDITED" | "ENDED" | "REQUESTED" | "APPROVED" | "MODIFIED_AND_APPROVED" | "REJECTED" | "CANCELLED";
   note?: string;
+}
+
+export interface PermissionRangeValues {
+  from: string;
+  to: string;
+  weekdays: number[];
+  checkInBy: string | null;
+  checkOutFrom: string | null;
 }
 
 export interface AttendancePermission {
@@ -41,6 +49,12 @@ export interface AttendancePermission {
   checkOutFrom: string | null;
   reason: string;
   status: PermissionStatus;
+  /** Original values submitted by the requester, preserved if the approver modifies them before accepting. */
+  requestedRange?: PermissionRangeValues;
+  decisionNote?: string;
+  decidedBy?: string;
+  decidedByName?: string;
+  decidedAt?: string;
   grantedBy: string;
   grantedByName: string;
   grantedByRole: string;
@@ -117,7 +131,10 @@ export function lateAfterWith(base: string, checkInBy: string | null | undefined
   return checkInBy ? laterTime(base, checkInBy) : base;
 }
 
-export function permissionPhase(p: Pick<AttendancePermission, "status" | "from" | "to">, today: string): "ACTIVE" | "UPCOMING" | "ENDED" | "REVOKED" {
+export function permissionPhase(p: Pick<AttendancePermission, "status" | "from" | "to">, today: string): "PENDING" | "ACTIVE" | "UPCOMING" | "ENDED" | "REVOKED" | "REJECTED" | "CANCELLED" {
+  if (p.status === "PENDING") return "PENDING";
+  if (p.status === "REJECTED") return "REJECTED";
+  if (p.status === "CANCELLED") return "CANCELLED";
   if (p.status === "REVOKED") return "REVOKED";
   if (p.to < today) return "ENDED";
   if (p.from > today) return "UPCOMING";
@@ -134,12 +151,13 @@ export interface PermissionInput {
 }
 
 /**
- * A grant / edit, checked. `lateAfter` = the college's cut-off, `endTime` = its End Time (null = not set).
- * `keepFrom` = an edit that leaves an existing (possibly older) From date as it was.
+ * A request / grant / edit, checked. `lateAfter` = the college's cut-off, `endTime` = its End Time (null = not set).
+ * `keepFrom` = an edit/approval that leaves an existing (possibly older) From date as it was.
+ * `noBackdate` = requester mode: no dates before `ctx.today` are allowed.
  */
 export function cleanPermissionInput(
   raw: unknown,
-  ctx: { today: string; lateAfter: string; endTime: string | null; keepFrom?: string },
+  ctx: { today: string; lateAfter: string; endTime: string | null; keepFrom?: string; noBackdate?: boolean },
 ): { ok: true; value: PermissionInput } | { ok: false; error: string } {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const str = (k: string) => (typeof r[k] === "string" ? (r[k] as string).trim() : "");
@@ -148,6 +166,9 @@ export function cleanPermissionInput(
   if (!DATE_RE.test(from) || !DATE_RE.test(to)) return { ok: false, error: "Select the From and To dates." };
   if (to < from) return { ok: false, error: "The To date must be on or after the From date." };
   if (spanDays(from, to) > MAX_PERMISSION_SPAN_DAYS) return { ok: false, error: "A permission can run for at most 6 months. Give a new one for the next semester." };
+  if (ctx.noBackdate && from < ctx.today) {
+    return { ok: false, error: "Backdates are not allowed. Select today or a future date." };
+  }
   const windowStart = correctionWindowStart(ctx.today);
   if (from < windowStart && from !== ctx.keepFrom) {
     return { ok: false, error: `The From date can't be before ${dmyOf(windowStart)} - earlier days can no longer be corrected.` };

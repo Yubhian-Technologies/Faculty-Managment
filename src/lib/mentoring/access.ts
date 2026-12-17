@@ -88,7 +88,7 @@ export async function authorizeMentoringStudent(
     const { canManage } = await loadHodStudentScope(db, session.collegeId, session.uid);
     if (await canManage(student)) return { ok: true, via: "HOD", student };
   }
-  return { ok: false, status: 403, error: "You are not this student's mentor" };
+  return { ok: false, status: 403, error: "You are not this student's counsellor" };
 }
 
 /** True when `session` is the HOD who manages this student - the only person who may correct details the student's own record holds. */

@@ -110,6 +110,24 @@ describe("buildNotPostedIndex - split labs only count against their own batch", 
   it("counts the total", () => expect(index.total).toBe(3));
 });
 
+describe("buildNotPostedIndex - a Counselling period is owed only by that counsellor's students", () => {
+  const index = buildNotPostedIndex([
+    { key: "k1", date: "2026-10-05", periodNumber: 1, assignmentId: "a1", subjectId: "maths" },
+    { key: "k2", date: "2026-10-06", periodNumber: 3, assignmentId: "c1", subjectId: "counselling", counsellorUid: "u1" },
+    { key: "k3", date: "2026-10-06", periodNumber: 3, assignmentId: "c2", subjectId: "counselling", counsellorUid: "u2" },
+  ]);
+  it("a student of u1 owes u1's period only", () => {
+    expect(Object.fromEntries(index.forStudent({ mentorUid: "u1" }))).toEqual({ maths: 1, counselling: 1 });
+  });
+  it("a student with no counsellor owes none of them", () => {
+    expect(Object.fromEntries(index.forStudent({}))).toEqual({ maths: 1 });
+    expect(Object.fromEntries(index.forStudent({ mentorUid: "nobody" }))).toEqual({ maths: 1 });
+  });
+  it("a late joiner keeps the counsellor rule", () => {
+    expect(Object.fromEntries(index.forStudent({ mentorUid: "u2", joinedOn: "2026-10-06" }))).toEqual({ counselling: 1 });
+  });
+});
+
 describe("withNotPosted", () => {
   it("adds not-posted periods to held without touching attended", () => {
     expect(withNotPosted({ held: 8, attended: 6 }, 2)).toEqual({ held: 10, attended: 6, percentage: 60 });
@@ -120,5 +138,33 @@ describe("withNotPosted", () => {
   it("a student with no tally at all still gets a held count (and a real 0%) once classes were missed", () => {
     expect(withNotPosted(undefined, 3)).toEqual({ held: 3, attended: 0, percentage: 0 });
     expect(withNotPosted(undefined, 0)).toEqual({ held: 0, attended: 0, percentage: null });
+  });
+
+  it("an elective's not-posted period counts only against students enrolled in that subject", () => {
+    const period = (subjectId: string) => ({ key: `a_${subjectId}`, date: "2026-12-01", periodNumber: 1, assignmentId: "a", subjectId });
+    const periods = [period("core"), period("s1"), period("s2")];
+    const electives = { subjects: new Set(["s1", "s2"]), enrolled: new Map([["st1", new Set(["s1"])], ["st2", new Set(["s2"])]]) };
+    const idx = buildNotPostedIndex(periods, electives);
+    expect([...idx.forStudent({ studentId: "st1" })].sort()).toEqual([["core", 1], ["s1", 1]]);
+    expect([...idx.forStudent({ studentId: "st2" })].sort()).toEqual([["core", 1], ["s2", 1]]);
+    // not enrolled anywhere: only the core period is owed
+    expect([...idx.forStudent({ studentId: "st3" })]).toEqual([["core", 1]]);
+    // no elective info (every other subject, every old caller): unchanged
+    expect(buildNotPostedIndex(periods).forStudent({ studentId: "st1" }).size).toBe(3);
+  });
+});
+
+describe("buildNotPostedIndex - an elective college still charges a counselling period to its counsellor's students only", () => {
+  it("keeps the counsellor rule on the elective path", () => {
+    const index = buildNotPostedIndex(
+      [
+        { key: "e1", date: "2026-10-05", periodNumber: 1, assignmentId: "a1", subjectId: "elec" },
+        { key: "c1", date: "2026-10-06", periodNumber: 3, assignmentId: "c1", subjectId: "counselling", counsellorUid: "u1" },
+        { key: "c2", date: "2026-10-06", periodNumber: 3, assignmentId: "c2", subjectId: "counselling", counsellorUid: "u2" },
+      ],
+      { subjects: new Set(["elec"]), enrolled: new Map([["s1", new Set(["elec"])]]) },
+    );
+    expect(Object.fromEntries(index.forStudent({ studentId: "s1", mentorUid: "u1" }))).toEqual({ elec: 1, counselling: 1 });
+    expect(Object.fromEntries(index.forStudent({ studentId: "s2", mentorUid: "u2" }))).toEqual({ counselling: 1 });
   });
 });

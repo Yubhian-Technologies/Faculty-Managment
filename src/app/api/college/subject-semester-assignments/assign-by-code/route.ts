@@ -5,6 +5,7 @@ import { readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { CURRICULUM_ROLES, subjectErrorResponse } from "@/lib/subjects/http";
 import { parseCodeList, SubjectAssignService } from "@/lib/subjects/services/SubjectAssignService";
+import { expireCatalogSubjects } from "@/lib/timetable/catalogSubjects";
 
 // Assign by code - the only way a subject is put into a department's semester.
 //   { mode: "validate" | "commit", courseId, departmentId, regulation, year, semester, codes | codesText }
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
         actor: { uid: session.uid, name: session.email },
       },
       body.mode,
-    );
+    ).finally(() => { if (body.mode === "commit") expireCatalogSubjects(session.collegeId); });
     const status = !result.ok ? 422 : body.mode === "commit" && result.counts.toAssign > 0 ? 201 : 200;
     return NextResponse.json(result, { status });
   } catch (err) {

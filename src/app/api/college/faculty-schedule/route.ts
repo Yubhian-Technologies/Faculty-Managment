@@ -1,12 +1,17 @@
 export const dynamic = "force-dynamic";
 
+import { withoutCrtReplaced } from "@/lib/timetable/overlay";
+import { loadCrtReplacers } from "@/lib/timetable/crtReplace";
+import { istDateKey } from "@/lib/attendance/istTime";
 import { NextResponse } from "next/server";
 import { FieldPath } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { resolveCurrentSemester, matchesCurrentSemester, loadEffectiveTiming } from "@/lib/college/semester";
+import { semesterState } from "@/lib/college/semesterPhase";
 import { isTimetableInchargeAnywhere } from "@/lib/departments/timetableIncharge";
 import { isFacultyAvailable } from "@/types";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
@@ -61,7 +66,8 @@ export async function GET(request: Request) {
         .map((f) => ({ id: f.id, name: facultyDisplayName(f) }))
         .sort((a, b) => a.name.localeCompare(b.name));
 
-      return NextResponse.json({ faculty });
+      // The department's arranged faculty order (Arrange Order on the HOD / Principal Staff Profiles page).
+      return NextResponse.json({ faculty: await arrangeFacultyRows(db, session.collegeId, faculty, (f) => ({ department: departmentName, facultyId: f.id })) });
     }
 
     if (facultyId) {
@@ -89,7 +95,7 @@ export async function GET(request: Request) {
           collegeRef.collection("facultyAssignmentRequests").where("allocatedFacultyId", "==", facultyId).get(),
         ]).then(([a, b]) => ({ docs: Array.from(new Map([...a.docs, ...b.docs].map((d) => [d.id, d])).values()) })),
       ]);
-      const rawSlots = slotsSnap.docs.map((d) => d.data() as TimetableSlot);
+      const rawSlots = withoutCrtReplaced(slotsSnap.docs.map((d) => d.data() as TimetableSlot), istDateKey(), await loadCrtReplacers(db, session.collegeId));
 
       // Draft periods for this faculty, reshaped to look like published ones.
       // A draft that has already been published is skipped - its slots are in
@@ -162,7 +168,15 @@ export async function GET(request: Request) {
         for (const d of chunkSnap.docs) sectionById.set(d.id, { id: d.id, ...d.data() } as Section);
       }
 
-      const slots = currentSlots.map((s) => {
+      // A course-year past its Class-Work End (POSTING_ONLY: exams / posting until the Semester End) still has
+      // this semester as its working one, but its classes no longer run - left out (the period reads Free).
+      const classWorkEndedOn = new Set<string>();
+      for (const [key, timing] of timingByCourseYear) {
+        const state = semesterState(timing);
+        if (state.phase === "POSTING_ONLY" && state.current) classWorkEndedOn.add(key);
+      }
+
+      const slots = currentSlots.filter((s) => !classWorkEndedOn.has(`${s.courseId}_${s.year}`)).map((s) => {
         const section = sectionById.get(s.sectionId);
         return {
           day: s.day,

@@ -1,3 +1,4 @@
+import { sharedCached, sharedSet } from "@/lib/cache/sharedCache";
 import { bfSubjectRows, loadSectionBroughtForward, mergeBfTallies } from "@/lib/studentAttendance/broughtForward";
 import { compareRollNumbers } from "@/lib/students/listOrder";
 import type { Firestore } from "firebase-admin/firestore";
@@ -9,7 +10,7 @@ import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { whereIn } from "@/lib/firestore/inQuery";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { nowInIndia } from "@/lib/leave/dayCounter";
-import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
+import { approvedLeaveForDay, sessionsOfDay } from "@/lib/dashboard/dashboardReads";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
 import { isWorkingDayForRole } from "@/lib/attendance/workingDays";
@@ -47,11 +48,12 @@ export interface ScopedSection { id: string; name: string; label: string; depart
  *  study, a branch (section department). Narrows the sections - and so every class, attendance and shortage figure. */
 export interface DashFilter { course?: string; year?: number; department?: string }
 /** Whose dashboard: an HOD's department tree, or the whole college (Principal / VP / College Admin), optionally filtered. */
-export type DashScope = { kind: "hod"; uid: string } | { kind: "college"; filter?: DashFilter };
+export type DashScope = { kind: "hod"; uid: string; year?: number } | { kind: "college"; filter?: DashFilter };
 
 const normCourse = (n: string | undefined) => (n ?? "").trim().toUpperCase().replace(/\s+/g, " ");
 const activeFilter = (who: DashScope): DashFilter | null => {
-  if (who.kind !== "college" || !who.filter) return null;
+  if (who.kind === "hod") return who.year ? { year: who.year } : null;
+  if (!who.filter) return null;
   const f = who.filter;
   return f.course || f.year || f.department ? f : null;
 };
@@ -102,14 +104,15 @@ export async function cacheKey(collegeId: string, who: DashScope): Promise<strin
     const { cookies } = await import("next/headers");
     picked = decodeActiveHodDepartment((await cookies()).get(ACTIVE_HOD_DEPT_COOKIE)?.value, who.uid) ?? "";
   } catch { /* outside a request - no pick */ }
-  return `${collegeId}:${who.uid}:${picked}`;
+  return `${collegeId}:${who.uid}:${picked}${who.year ? `:y${who.year}` : ""}`;
 }
 
 export async function loadDashToday(db: Db, collegeId: string, who: DashScope) {
   const key = await cacheKey(collegeId, who);
   const hit = todayCache.get(key);
   if (hit && Date.now() - hit.at < 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
-  const value = await computeDay(db, collegeId, who);
+  // Another server instance may have built it already (shared across instances; a no-op off Vercel).
+  const value = await sharedCached(`dash|today|${key}`, 60_000, () => computeDay(db, collegeId, who), [], { localMs: 0 });
   todayCache.set(key, { at: Date.now(), value });
   return value;
 }
@@ -124,7 +127,7 @@ export async function loadDashDay(db: Db, collegeId: string, who: DashScope, dat
   const key = `${await cacheKey(collegeId, who)}|${date}`;
   const hit = dayCache.get(key);
   if (!fresh && hit && Date.now() - hit.at < 10 * 60_000 && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
-  const value = await computeDay(db, collegeId, who, date);
+  const value = await sharedCached(`dash|day|${key}`, 10 * 60_000, () => computeDay(db, collegeId, who, date), [], { localMs: 0 });
   dayCache.set(key, { at: Date.now(), value });
   if (dayCache.size > 300) dayCache.delete(dayCache.keys().next().value!);
   return value;
@@ -158,8 +161,8 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
       : facultyDepts!.length ? whereIn(collegeRef.collection("facultyMembers"), "department", facultyDepts!).get() : Promise.resolve(null),
     college ? Promise.resolve([] as FirebaseFirestore.QuerySnapshot[])
       : Promise.all(chunk([...sectionIds], 30).map((ids) => collegeRef.collection("teachingAssignments").where("sectionId", "in", ids).select("facultyId", "isPast").get())),
-    collegeRef.collection("studentAttendance").where("date", "==", today).where("status", "==", "SUBMITTED").get(),
-    REQUESTS_COL(collegeId, db).where("status", "==", "APPROVED").get(),
+    sessionsOfDay(db, collegeId, today, college ? null : [...sectionIds]),
+    approvedLeaveForDay(db, collegeId, today, college ? null : (facultyDepts ?? [])),
     college ? collegeRef.collection("departments").select("hodUid", "name", "code").get() : Promise.resolve(null),
   ]);
   const departmentCodes: Record<string, string> = Object.fromEntries((deptSnap?.docs ?? [])
@@ -453,7 +456,11 @@ export async function loadDashSemester(db: Db, collegeId: string, who: DashScope
   const key = await cacheKey(collegeId, who);
   const hit = semesterCache.get(key);
   if (!fresh && hit && Date.now() - hit.at < TEN_MINUTES && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
-  const value = await computeSemester(db, collegeId, who);
+  // A refresh (fresh) recomputes and replaces the shared copy; otherwise another instance's copy is used.
+  const sharedKey = `dash|semester|${key}`;
+  const value = fresh
+    ? await computeSemester(db, collegeId, who).then((v) => { void sharedSet(sharedKey, v, TEN_MINUTES); return v; })
+    : await sharedCached(sharedKey, TEN_MINUTES, () => computeSemester(db, collegeId, who), [], { localMs: 0 });
   semesterCache.set(key, { at: Date.now(), value });
   return value;
 }

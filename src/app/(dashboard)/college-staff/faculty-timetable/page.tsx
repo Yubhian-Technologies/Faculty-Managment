@@ -5,7 +5,7 @@ import { FacultyTimetableLookup } from "@/components/timetable/FacultyTimetableL
 import { EmptyState } from "@/components/shared/EmptyState";
 import { useMyAssignments } from "@/hooks/useMyAssignments";
 
-// Thin wrapper - see hod/faculty-timetable and panel/faculty-timetable's own
+// Thin wrapper - see hod/faculty-timetable.s own
 // copies of this same pattern; all three render FacultyTimetableLookup, the
 // actual shared logic (same convention as hod/assignment-requests etc.).
 //

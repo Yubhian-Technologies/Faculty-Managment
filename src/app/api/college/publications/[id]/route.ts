@@ -13,6 +13,7 @@ import { buildEditTrail, clearEditTrail, summarizeFieldChanges } from "@/lib/res
 import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { finalizePublicationDetails, deriveFlatFields, summarizeChanges } from "@/lib/publications/deriveFlatFields";
 import { checkIsbnForSave } from "@/lib/publications/isbnGuard";
+import { duplicateRefusalForSave, duplicateWarningsForSave } from "@/lib/publications/duplicateWarningServer";
 import type { PublicationDetails, PublicationStatus } from "@/types";
 
 export async function GET(
@@ -166,6 +167,11 @@ export async function PATCH(
       if (body.details) {
         const isbnError = checkIsbnForSave(body.details.type, body.details.isbnNumber, { previousIsbn: pub.details?.isbnNumber });
         if (isbnError) return NextResponse.json({ error: isbnError }, { status: 400 });
+        // Refused when this edit INTRODUCES a pair already recorded elsewhere in the
+        // college; a pair the record already held is never re-judged, so an old
+        // duplicate can still have its other fields corrected.
+        const duplicate = await duplicateRefusalForSave(db, session.collegeId, pub.uid, body.details, pub.details, { excludeId: id });
+        if (duplicate) return NextResponse.json({ error: duplicate }, { status: 409 });
         const { details, internalAuthorUids } = await finalizePublicationDetails(db, session.collegeId, body.details);
         if (wasApproved && pub.details) changes = summarizeChanges(pub.details, details);
         Object.assign(updates, { details, internalAuthorUids }, deriveFlatFields(details));
@@ -204,7 +210,12 @@ export async function PATCH(
           : `${editorName} submitted/corrected "${body.title ?? pub.title}" for verification`,
         rndLink: "/r-and-d/publications",
       });
-      return NextResponse.json({ ok: true });
+      // Told, not refused. Checked against the RECORD OWNER's profile, not the
+      // editor's - a co-author editing it is correcting that person's record.
+      // finalizePublicationDetails leaves the three identifiers untouched, so
+      // the body's own values are what was saved.
+      const warnings = await duplicateWarningsForSave(db, session.collegeId, pub.uid, body.details, { excludeId: id });
+      return NextResponse.json({ ok: true, ...(warnings.length ? { warnings } : {}) });
     }
 
     // R&D editing SOMEONE ELSE's record - any field, any status. An owner's own
@@ -213,6 +224,11 @@ export async function PATCH(
     if (body.details) {
       const isbnError = checkIsbnForSave(body.details.type, body.details.isbnNumber, { previousIsbn: pub.details?.isbnNumber });
       if (isbnError) return NextResponse.json({ error: isbnError }, { status: 400 });
+      // Refused when this edit INTRODUCES a pair already recorded elsewhere in the
+      // college; a pair the record already held is never re-judged, so an old
+      // duplicate can still have its other fields corrected.
+      const duplicate = await duplicateRefusalForSave(db, session.collegeId, pub.uid, body.details, pub.details, { excludeId: id });
+      if (duplicate) return NextResponse.json({ error: duplicate }, { status: 409 });
       const { details, internalAuthorUids } = await finalizePublicationDetails(db, session.collegeId, body.details);
       Object.assign(updates, { details, internalAuthorUids }, deriveFlatFields(details));
     }
@@ -239,7 +255,8 @@ export async function PATCH(
       actorName = (actorSnap.data() as { name?: string } | undefined)?.name ?? "Unknown";
     } catch { /* best-effort */ }
     await writeAuditLogSafe(db, session.collegeId, { action: "RD_PUBLICATION_UPDATED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { title: body.title ?? pub.title } });
-    return NextResponse.json({ ok: true });
+    const warnings = await duplicateWarningsForSave(db, session.collegeId, pub.uid, body.details, { excludeId: id });
+    return NextResponse.json({ ok: true, ...(warnings.length ? { warnings } : {}) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
@@ -256,16 +273,25 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await requireCollegeMember("R_AND_D");
+    const session = await requireCollegeMember(...PUBLICATION_ELIGIBLE_ROLES);
     const { id } = await params;
 
     const db = getAdminDb();
     const ref = db.collection("colleges").doc(session.collegeId).collection("publications").doc(id);
     const snap = await ref.get();
     if (!snap.exists) {
-      return NextResponse.json({ error: "Publication not found" }, { status: 404 });
+      return NextResponse.json({ error: "Publication not found. It may have been deleted." }, { status: 404 });
     }
-    const pub = snap.data() as { title?: string; uid?: string };
+    const pub = snap.data() as { title?: string; uid?: string; status?: PublicationStatus };
+
+    // R&D may delete any record; anyone else only the one they submitted themselves (for
+    // example one of two copies the repeat warning pointed out). A verified co-author's
+    // profile also lists the record, but it belongs to whoever submitted it.
+    const isRnD = holdsRole(session, "R_AND_D");
+    const isSubmitter = !!pub.uid && pub.uid === session.uid;
+    if (!isRnD && !isSubmitter) {
+      return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+    }
 
     await ref.delete();
     let actorName = "Unknown";
@@ -273,7 +299,7 @@ export async function DELETE(
       const actorSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
       actorName = (actorSnap.data() as { name?: string } | undefined)?.name ?? "Unknown";
     } catch { /* best-effort */ }
-    await writeAuditLogSafe(db, session.collegeId, { action: "RD_PUBLICATION_DELETED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { title: pub.title, uid: pub.uid } });
+    await writeAuditLogSafe(db, session.collegeId, { action: "RD_PUBLICATION_DELETED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { title: pub.title, uid: pub.uid, status: pub.status ?? "APPROVED", ...(isSubmitter && !isRnD ? { self: true } : {}) } });
     return NextResponse.json({ ok: true });
   } catch (err) {
     const badBody = badBodyResponse(err);
