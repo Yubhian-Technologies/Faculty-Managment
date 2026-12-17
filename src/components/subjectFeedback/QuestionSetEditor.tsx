@@ -36,6 +36,7 @@ export function QuestionSetEditor() {
         {list.map((item, i) => (
           <li key={item.id || `new-${i}`} className="flex items-center gap-2">
             <span className="w-6 shrink-0 text-right text-sm text-muted-foreground">{i + 1}.</span>
+            <Input value={item.category ?? ""} disabled={!canEdit} maxLength={60} placeholder="Heading" aria-label={`Heading of question ${i + 1}`} className="w-36 shrink-0 sm:w-56" onChange={(e) => setList((l) => l.map((x, k) => (k === i ? { ...x, category: e.target.value } : x)))} />
             <Input value={item.text} disabled={!canEdit} maxLength={200} onChange={(e) => setList((l) => l.map((x, k) => (k === i ? { ...x, text: e.target.value } : x)))} />
             {canEdit && <>
               <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up"><ArrowUp className="h-4 w-4" /></Button>
@@ -47,7 +48,7 @@ export function QuestionSetEditor() {
       </ol>
       {canEdit && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={list.length >= 20} onClick={() => setList((l) => [...l, { id: "", text: "" }])}><Plus className="mr-1.5 h-4 w-4" />Add Question</Button>
+          <Button variant="outline" disabled={list.length >= 20} onClick={() => setList((l) => [...l, { id: "", text: "", category: l[l.length - 1]?.category }])}><Plus className="mr-1.5 h-4 w-4" />Add Question</Button>
           <Button onClick={save} disabled={busy}>Save Questions</Button>
         </div>
       )}

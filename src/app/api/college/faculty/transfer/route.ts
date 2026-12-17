@@ -9,7 +9,7 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { getDepartmentHeadUids, notify } from "@/lib/notify";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { rerouteOwnerRecords } from "@/lib/research/coordinatorReview";
+import { rerouteOwnerRecords } from "@/lib/research/rerouteOwnerRecords";
 import { canMarkStatus } from "@/lib/faculty/officeOnly";
 import { retagPersonRecords, nextDepartmentHistory, transferBlockers, type DepartmentHistoryEntry } from "@/lib/faculty/transfer";
 
