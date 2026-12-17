@@ -6,6 +6,8 @@ import { BookMarked, GraduationCap, UserRound, Users } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
+import { Pagination } from "@/components/shared/Pagination";
+import { usePagination } from "@/hooks/usePagination";
 import { toast } from "@/hooks/useToast";
 import { buildCourseGroups } from "@/lib/departments/hodScope";
 import { sectionIsOfCore, sectionMatchesPick } from "@/lib/departments/sectionDepartmentPick";
@@ -42,6 +44,8 @@ function ordinalYear(year: number) {
   return `${year}${suffix} Year`;
 }
 const STUDENT_FACULTY_RATIO = 15;
+// Section cards per page - the HOD Sections page's own size.
+const SECTIONS_PAGE_SIZE = 12;
 const ALL = "all";
 
 // One section tile - shared by the Sections toggle and the Departments drill-down.
@@ -242,6 +246,18 @@ export function SectionsPanel() {
     return Array.from(map.values()).sort((a, b) => a.courseName.localeCompare(b.courseName) || a.year - b.year);
   }, [visible, courseGroups]);
 
+  // Paged over the flat section list in group order (as on the HOD Sections page), so a page can end
+  // mid-group; a group header keeps its FULL-group counts either way. A new Load starts at page 1.
+  const sectionPager = usePagination(groups.flatMap((g) => g.sections), SECTIONS_PAGE_SIZE);
+  const { setPage: setSectionPage } = sectionPager;
+  useEffect(() => { setSectionPage(1); }, [applied, setSectionPage]);
+  const pageGroups = useMemo(() => {
+    const ids = new Set(sectionPager.pageItems.map((x) => x.id));
+    return groups
+      .map((g) => ({ g, shown: g.sections.filter((x) => ids.has(x.id)) }))
+      .filter(({ shown }) => shown.length > 0);
+  }, [groups, sectionPager.pageItems]);
+
   const totalStudents = visible.reduce((sum, s) => sum + (s.studentCount ?? 0), 0);
   const facultyNeeded = totalStudents > 0 ? Math.ceil(totalStudents / STUDENT_FACULTY_RATIO) : 0;
 
@@ -251,7 +267,7 @@ export function SectionsPanel() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Sections" description="Every section in the college. Open a section to see its students." />
+      <PageHeader title="Sections" description="View all college sections. Click a section to see the students enrolled in it." />
 
       {/* ── Filter bar: nothing is read until Load ── */}
       <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-muted/30 p-3">
@@ -334,7 +350,7 @@ export function SectionsPanel() {
             </div>
           ) : (
             <div className="space-y-8">
-              {groups.map((g) => {
+              {pageGroups.map(({ g, shown }) => {
                 const sts = g.sections.reduce((s, r) => s + (r.studentCount ?? 0), 0);
                 const req = sts > 0 ? Math.ceil(sts / STUDENT_FACULTY_RATIO) : 0;
                 return (
@@ -349,13 +365,20 @@ export function SectionsPanel() {
                       </span>
                     </div>
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                      {g.sections.map((sec) => (
+                      {shown.map((sec) => (
                         <SectionCard key={sec.id} sec={sec} onOpen={() => setOpenSectionId(sec.id)} />
                       ))}
                     </div>
                   </div>
                 );
               })}
+              <Pagination
+                page={sectionPager.page}
+                pageSize={sectionPager.pageSize}
+                total={sectionPager.total}
+                onPageChange={sectionPager.setPage}
+                onPageSizeChange={sectionPager.setPageSize}
+              />
             </div>
           )}
         </>

@@ -251,7 +251,7 @@ export default function StudentsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Students"
+        title="Students Data"
         description="Student details and class lists for all sections assigned to you."
         actions={<StudentsViewTabs tabs={PANEL_VIEWS} value={view} onChange={setView} />}
       />

@@ -5,24 +5,13 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
+import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
+import { leavePartOn, partCovers, type LeaveDayPart } from "@/lib/leave/leaveDayParts";
 import type { LeaveRequest } from "@/types/leave";
 
-function toDate(v: unknown): Date | null {
-  const ts = v as { toDate?: () => Date } | undefined;
-  return ts?.toDate?.() ?? null;
-}
-
-// Calendar-day comparison (not millisecond) - a leave request's fromDate/
-// toDate are stored as midnight timestamps, so this avoids an off-by-one
-// from time-of-day differences.
-function coversToday(today: Date, from: Date, to: Date): boolean {
-  const t = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  const f = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
-  const l = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate());
-  return t >= f && t <= l;
-}
-
 export interface ActiveLeaveEntry {
+  /** Which part of today the leave takes: the whole day, the forenoon (till 1 PM) or the afternoon (from 1 PM). */
+  part?: LeaveDayPart;
   id: string;
   uid: string;
   employeeName: string;
@@ -43,7 +32,10 @@ export async function GET() {
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const db = getAdminDb();
-    const today = new Date();
+    // "Right now" is judged in India time, to the minute: a forenoon half day is over at 1 PM, an afternoon one starts then.
+    const now = new Date();
+    const todayISO = istDateKey(now);
+    const nowHM = istTimeHHMM(now);
 
     let hodDepts: string[] | undefined;
     if (session.role === "HOD") {
@@ -58,10 +50,10 @@ export async function GET() {
       const r = doc.data() as LeaveRequest;
       if (r.isLateAttendancePenalty) continue; // the late check-in CL deduction: not a day away
       if (hodDepts && (!r.department || !hodDepts.includes(r.department))) continue;
-      const from = toDate(r.fromDate);
-      const to = toDate(r.toDate);
-      if (!from || !to || !coversToday(today, from, to)) continue;
+      const part = leavePartOn(r, todayISO);
+      if (!part || !partCovers(part, nowHM)) continue;
       entries.push({
+        part,
         id: doc.id,
         uid: r.uid,
         employeeName: r.employeeName,

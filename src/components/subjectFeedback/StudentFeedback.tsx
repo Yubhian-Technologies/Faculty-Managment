@@ -76,7 +76,9 @@ function SubjectCard({ form, subject }: { form: StudentFormView; subject: Studen
       {!subject.submitted && open && (
         <div className="space-y-3 border-t pt-3">
           {form.questions.map((q, i) => (
-            <div key={q.id} className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+            <div key={q.id} className="space-y-1.5">
+            {q.category && q.category !== form.questions[i - 1]?.category && <p className="pt-2 text-sm font-semibold">{q.category}</p>}
+            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-sm">{i + 1}. {q.text}</p>
               <div className="flex shrink-0 gap-1" role="radiogroup" aria-label={q.text}>
                 {[1, 2, 3, 4, 5].map((n) => (
@@ -86,6 +88,7 @@ function SubjectCard({ form, subject }: { form: StudentFormView; subject: Studen
                   </button>
                 ))}
               </div>
+            </div>
             </div>
           ))}
           <Textarea rows={2} maxLength={500} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Any comment for this subject (optional)" />

@@ -28,6 +28,7 @@ import { isFacultyAvailable } from "@/types";
 import type { CourseYearTiming, Department, SubjectType, TeachingAssignment, TimetableSlot } from "@/types";
 import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
+import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
 import { countStudentsOfDepartment } from "@/lib/students/countStudents";
 import { assignmentSemesterClassifier, loadSemester } from "@/lib/teaching/assignmentSemester";
 import { loadCrtReductions } from "@/lib/crt/server";
@@ -237,12 +238,20 @@ export async function GET(request: Request) {
           .find((x) => x.semester === s.semester && (!ay || !x.academicYear || x.academicYear === ay));
         return e && e.classWorkStart > today ? e.classWorkStart : null;
       };
+      // The running view also drops another academic year's slots, as the section timetable and every write already do: a
+      // published timetable stays on file as history (same section, same semester number, a past cohort), and without this
+      // check it showed beside the current one on the person's own sheet - extra subjects in other cells. A semester the
+      // caller picked on purpose (browsing history) and the upcoming view keep their own rules.
+      const currentAcademicYear = upcomingOnly || (requestedSemester != null && Number.isFinite(requestedSemester))
+        ? null
+        : await resolveCollegeAcademicYear(db, session.collegeId);
       const ownSlots = upcomingOnly
         ? rawOwnSlots.flatMap((s) => { const from = upcomingStart(s); return from ? [{ ...s, upcomingFrom: from }] : []; })
         : rawOwnSlots.filter((s) =>
             requestedSemester != null && Number.isFinite(requestedSemester)
               ? matchesCurrentSemester(s.semester, requestedSemester)
               : matchesCurrentSemester(s.semester, semesterByCourseYear.get(`${s.courseId} ${s.year}`) ?? null)
+                && (currentAcademicYear == null || matchesCurrentAcademicYear((s as { academicYear?: string | null }).academicYear, currentAcademicYear))
           );
 
       // The displayed week's approved-leave substitutions - both directions:
@@ -287,7 +296,12 @@ export async function GET(request: Request) {
         const origAssignById = new Map(origAssignSnaps.filter((s) => s.exists).map((s) => [s.id, s.data() as TeachingAssignment]));
         for (const sub of coveredSubs) {
           const orig = origSlotById.get(sub.timetableSlotId);
-          const origAssign = orig?.assignmentId ? origAssignById.get(orig.assignmentId) : undefined;
+          // The period being covered must still exist where the leave substitution recorded it. A timetable that was
+          // republished since (the slot deleted, or moved to another day / period) leaves a stale substitution behind;
+          // without this check it showed on the covering person's own timetable as a class with no section or time,
+          // "For: <the colleague>", in a period the colleague no longer has either.
+          if (!orig || orig.day !== sub.day || orig.periodNumber !== sub.periodNumber) continue;
+          const origAssign = orig.assignmentId ? origAssignById.get(orig.assignmentId) : undefined;
           timetableSlots.push({
             id: `substitute_${sub.timetableSlotId}`,
             collegeId: session.collegeId,
@@ -475,10 +489,18 @@ export async function GET(request: Request) {
     // are untouched, so teaching load never counts them. Only for periods of a semester still running.
     const electiveSlots: ElectiveSlotDoc[] = [];
     if (isFacultyView && electiveFacultyId) {
+      const today = istDay(new Date());
       for (const s of await facultyElectiveSlots(db, session.collegeId, electiveFacultyId, null, { fresh: freshSlots })) {
         const m = s.memberSections?.[0];
-        const running = m ? loadSemester(await loadEffectiveTiming(db, session.collegeId, m.courseId, m.year)) : null;
-        if (matchesCurrentSemester(s.semester, running)) electiveSlots.push(s);
+        const timing = m ? await loadEffectiveTiming(db, session.collegeId, m.courseId, m.year) : null;
+        if (upcomingOnly) {
+          // The upcoming sheet lists every period of a semester whose class work has not started - the elective periods too
+          // (the sheet used to leave them out, so a person's electives were missing from it).
+          const e = s.semester == null ? undefined : fromStored(timing?.semesters).find((x) => x.semester === s.semester && (!s.academicYear || !x.academicYear || x.academicYear === s.academicYear));
+          if (e && e.classWorkStart > today) electiveSlots.push({ ...s, upcomingFrom: e.classWorkStart } as ElectiveSlotDoc);
+          continue;
+        }
+        if (matchesCurrentSemester(s.semester, loadSemester(timing))) electiveSlots.push(s);
       }
     }
 

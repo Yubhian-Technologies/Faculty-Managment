@@ -122,3 +122,44 @@ describe("flow", () => {
     await expect(resultsFor(db, actor({ facultyId: "f2" }), "mine", anon.id)).rejects.toMatchObject({ status: 404 });
   });
 });
+
+describe("the college's feedback sheet", () => {
+  const form = { id: "F", kind: "HOD", title: "T", anonymous: false, questions: DEFAULT_QUESTIONS, status: "OPEN", opensOn: TODAY, closesOn: "2026-12-20", academicYear: "2026-27" } as unknown as FeedbackForm;
+  const target = { assignmentId: "a1", strength: 80 } as FeedbackForm["targets"][number];
+
+  it("asks the 13 questions under the four headings", () => {
+    expect(DEFAULT_QUESTIONS.map((q) => q.category)).toEqual([
+      ...Array(3).fill("Planning & Organization"), ...Array(4).fill("Presentation / Communication"),
+      ...Array(3).fill("Class Management"), ...Array(3).fill("Media / Methods"),
+    ]);
+    expect(DEFAULT_QUESTIONS[0].text).toBe("Planning and Arranging the Subjects");
+    expect(DEFAULT_QUESTIONS[12].text).toBe("Encouraging use of library");
+  });
+  it("counts stars out of 100: per question, per heading and in total", () => {
+    // 20 students: everyone gives 5 stars, except two give 4 stars to the first question and one to the second.
+    const responses: FeedbackResponse[] = Array.from({ length: 20 }, (_, i) => ({
+      formId: "F", assignmentId: "a1", facultyId: "f", sectionId: "s", comment: null, day: TODAY,
+      ratings: { ...Object.fromEntries(DEFAULT_QUESTIONS.map((q) => [q.id, 5])), q1: i < 2 ? 4 : 5, q2: i < 1 ? 4 : 5 },
+    }));
+    const s = summarize(form, target, responses, TODAY);
+    expect(s.questions.slice(0, 3).map((q) => q.score)).toEqual([98, 99, 100]);
+    expect(s.categories).toEqual([
+      { name: "Planning & Organization", score: 99 }, { name: "Presentation / Communication", score: 100 },
+      { name: "Class Management", score: 100 }, { name: "Media / Methods", score: 100 },
+    ]);
+    expect(s.score).toBe(100);
+    expect(s).toMatchObject({ responses: 20, academicYear: "2026-27" });
+  });
+  it("has no scores without answers, or for a hidden anonymous result", () => {
+    const none = summarize(form, target, [], TODAY);
+    expect(none.score).toBeNull();
+    expect(none.categories).toEqual([]);
+    const hidden = summarize({ ...form, anonymous: true }, target, [{ formId: "F", assignmentId: "a1", facultyId: "f", sectionId: "s", comment: null, day: TODAY, ratings: { q1: 5 } }], TODAY);
+    expect(hidden.score).toBeNull();
+    expect(hidden.questions[0].score).toBeNull();
+  });
+  it("keeps a question's heading when the set is saved", () => {
+    expect(cleanQuestions([{ text: "Uses the board well", category: "  Media / Methods " }, { text: "Comes on time", category: "" }]))
+      .toEqual([{ id: "q1", text: "Uses the board well", category: "Media / Methods" }, { id: "q2", text: "Comes on time" }]);
+  });
+});

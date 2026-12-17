@@ -209,6 +209,8 @@ export async function openForm(db: Db, actor: Actor, raw: Record<string, unknown
     subjectId: a.subjectId, subjectName: a.subjectName ?? "", subjectCode: (a as { subjectCode?: string }).subjectCode ?? "",
     sectionId: section.id, sectionName: section.name, department: section.department, courseId: section.courseId,
     year: Number(section.year), strength: await strengthOf(section),
+    ...(section.courseName ? { courseName: section.courseName } : {}),
+    ...(a.timetableSemester ? { semester: Number(a.timetableSemester) } : {}),
   })));
   const { questions } = await loadQuestionSet(db, actor.collegeId);
   const ref = formsCol(db, actor.collegeId).doc();

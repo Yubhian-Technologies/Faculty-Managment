@@ -67,6 +67,8 @@ export function electiveFacultyView(slots: ElectiveSlotDoc[]): { slots: Timetabl
       outSlots.push({
         ...base, id, collegeId: "", assignmentId: id, day: slot.day, periodNumber: slot.periodNumber,
         displayCode: list[0].subjectCode || undefined, source: "MANUAL", isPinned: true, academicYear: slot.academicYear,
+        // Set by the upcoming view (GET teaching-assignments?upcoming=1): the semester's Class-Work Start.
+        ...((slot as { upcomingFrom?: string }).upcomingFrom ? { upcomingFrom: (slot as { upcomingFrom?: string }).upcomingFrom } : {}),
       } as unknown as TimetableSlot);
       outAssignments.push({
         ...base, id, collegeId: "", sectionName: memberSectionsLabel(slot.memberSections ?? []),

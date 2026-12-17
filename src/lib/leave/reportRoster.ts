@@ -1,5 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { resolveUserDepartment } from "@/lib/budget/departmentScope";
+import { resolveHodDepartments, resolveUserDepartment } from "@/lib/budget/departmentScope";
+import { isCollegeAdminRole } from "@/lib/auth/collegeAdminPaths";
 import { NON_DEPARTMENTAL_STAFF_ROLES } from "@/lib/leave/nonDepartmentalStaffRoles";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
@@ -66,7 +67,7 @@ export async function resolveStaffReportRoster(
 export async function resolveReportRoster(
   db: Firestore,
   collegeId: string,
-  session: { role: string; uid: string },
+  session: { role: string; uid: string; realRole?: string | null },
   searchParams: URLSearchParams
 ): Promise<ReportRoster | { error: string; status: number }> {
   const collegeRef = db.collection("colleges").doc(collegeId);
@@ -81,11 +82,20 @@ export async function resolveReportRoster(
 
   if (session.role === "HOD") {
     includeHod = false;
-    const deptName = await resolveUserDepartment(db, collegeId, session.uid);
+    // The department this HOD HEADS, not the one their own login says they teach in (a College Admin working as
+    // "HOD - <dept>" has no department of their own at all - that left the register empty). resolveHodDepartments is the
+    // same answer every other HOD page uses: the HOD seats / delegated departments, narrowed by the "Working as" pick.
+    // A head of several departments without a pick keeps their own department when it is one of them, as before.
+    const headed = await resolveHodDepartments(db, collegeId, session.uid);
+    const own = (await resolveUserDepartment(db, collegeId, session.uid)).trim();
+    const deptName = headed.includes(own) ? own : headed[0] ?? own;
     if (!deptName) return { error: "No department assigned", status: 400 };
     const deptSnap = await collegeRef.collection("departments").where("name", "==", deptName).limit(1).get();
     if (deptSnap.empty) return { error: "Department not found. It may have been deleted.", status: 404 };
     department = { id: deptSnap.docs[0].id, ...deptSnap.docs[0].data() } as Department;
+    // A real HOD never sees their own row here. A College Admin working as that HOD is not the department's HOD, so
+    // the HOD's own leave belongs in the list (a Principal sees it too).
+    if (isCollegeAdminRole(session.realRole) && department.hodUid && department.hodUid !== session.uid) includeHod = true;
   } else {
     const departmentId = searchParams.get("departmentId");
     if (!departmentId) return { error: "departmentId is required", status: 400 };
