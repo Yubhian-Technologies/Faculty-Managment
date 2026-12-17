@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Wallet, Share2, Mail, Upload, Briefcase } from "lucide-react";
+import { Wallet, Share2, Mail, Upload, Briefcase, ArrowRightLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -118,6 +118,9 @@ export default function CollegeOfficeFacultyPage() {
             <LoadButton dirty={false} loading={isLoading} onClick={() => { setIsLoading(true); setRefreshKey((k) => k + 1); }} />
             <Button variant="outline" asChild>
               <Link href="/college-office/faculty/office-only"><Briefcase className="mr-2 h-4 w-4" />Office-Only Faculty</Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href="/college-office/faculty/transfer"><ArrowRightLeft className="mr-2 h-4 w-4" />Transfer Faculty</Link>
             </Button>
             <Button variant="outline" asChild>
               <Link href="/college-office/faculty/college-email-import"><Upload className="mr-2 h-4 w-4" />Bulk Update College Emails</Link>
