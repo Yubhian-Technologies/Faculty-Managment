@@ -48,26 +48,30 @@ export interface CertificateTemplateData {
   logoUrl?: string;
 }
 
+function esc(v: unknown): string {
+  return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
 function renderHalf(data: CertificateTemplateData, copyTag: string): string {
   const clearanceRows = data.clearances
-    .map((c) => `<tr><td>${c.branchLabel}</td><td class="status-cleared">Cleared</td><td>${formatDate(new Date(c.decidedAt))}</td></tr>`)
+    .map((c) => `<tr><td>${esc(c.branchLabel)}</td><td class="status-cleared">Cleared</td><td>${esc(formatDate(new Date(c.decidedAt)))}</td></tr>`)
     .join("");
 
   return `
   <div class="half">
-    <div class="copy-tag">${copyTag}</div>
+    <div class="copy-tag">${esc(copyTag)}</div>
     <div class="header">
-      <img src="${logoSrc(data.logoUrl)}" alt="College Logo" />
-      <p class="college-name">${data.collegeName}</p>
+      <img src="${esc(logoSrc(data.logoUrl))}" alt="College Logo" />
+      <p class="college-name">${esc(data.collegeName)}</p>
     </div>
-    <div class="title">${data.certificateTypeLabel.toUpperCase()}</div>
-    <div class="meta">Certificate No: ${data.certificateNumber} &nbsp;|&nbsp; Date: ${formatDate(new Date(data.issuedAt))}</div>
+    <div class="title">${esc(data.certificateTypeLabel.toUpperCase())}</div>
+    <div class="meta">Certificate No: ${esc(data.certificateNumber)} &nbsp;|&nbsp; Date: ${esc(formatDate(new Date(data.issuedAt)))}</div>
 
     <table class="facts">
-      <tr><td class="label">Student Name</td><td>${data.studentName}</td></tr>
-      <tr><td class="label">Regd. No</td><td>${data.studentRollNumber}</td></tr>
-      <tr><td class="label">Department</td><td>${data.studentDepartment}</td></tr>
-      <tr><td class="label">Year / Section</td><td>${data.studentYear} / ${data.studentSection}</td></tr>
+      <tr><td class="label">Student Name</td><td>${esc(data.studentName)}</td></tr>
+      <tr><td class="label">Regd. No</td><td>${esc(data.studentRollNumber)}</td></tr>
+      <tr><td class="label">Department</td><td>${esc(data.studentDepartment)}</td></tr>
+      <tr><td class="label">Year / Section</td><td>${esc(data.studentYear)} / ${esc(data.studentSection)}</td></tr>
     </table>
 
     <p class="body-text">This is to certify that the above student has no dues pending with the following departments as of the date above:</p>
@@ -79,8 +83,8 @@ function renderHalf(data: CertificateTemplateData, copyTag: string): string {
 
     <div class="signature">
       <div class="sig-line">
-        <div class="sig-name">${data.issuedByName}</div>
-        <div class="sig-role">College Office, ${data.collegeName}</div>
+        <div class="sig-name">${esc(data.issuedByName)}</div>
+        <div class="sig-role">College Office, ${esc(data.collegeName)}</div>
       </div>
     </div>
   </div>`;

@@ -11,7 +11,7 @@ import { dmy } from "@/lib/utils";
 import { departmentsOfferingCourse, yearOptionsForCourse, yearOptionsForDepartment } from "@/components/students/RosterFieldInputs";
 import { PRIMARY_ROSTER_FIELDS, ROSTER_DETAIL_GROUPS, ROSTER_FIELDS, rosterFieldDisplay, type RosterField } from "@/lib/students/rosterFields";
 import { REDACTED_FOR_DEPARTMENT_ROLES } from "@/lib/students/listProjection";
-import { admissionCategoryLabel, courseYearLabel, studentEntryType } from "@/lib/students/principalView";
+import { admissionDisplay, courseYearLabel, studentEntryType } from "@/lib/students/principalView";
 import type { Course, Department, StudentListItem } from "@/types";
 
 // Students > Export (College Office, Principal / VP, HOD): every student matching the picked Course(s) ->
@@ -148,7 +148,7 @@ export function ExportStudentsDialog({
       const cell = (f: RosterField, s: StudentListItem) => {
         if (f.key === "courseAndYear") return courseYearLabel(s, departments);
         if (f.key === "studentType") return studentEntryType(s);
-        if (f.key === "admissionType") return admissionCategoryLabel(rosterFieldDisplay(f, s));
+        if (f.key === "admissionType") return admissionDisplay(s);
         return f.kind === "date" ? dmy(rosterFieldDisplay(f, s)) : rosterFieldDisplay(f, s);
       };
       sorted.forEach((s, i) => {

@@ -143,6 +143,15 @@ describe("settlePayment", () => {
   it("an unknown order changes nothing", async () => {
     expect(await settlePayment(asFirestore(fake), "c1", resp({ order_id: "NOPE" }))).toBeNull();
   });
+
+  it("payment for a cancelled or rejected request is flagged for refund and does not mark feePaid", async () => {
+    seedPayment("FMS3", "r_cancelled");
+    fake.seed(`${C}/certificateRequests/r_cancelled`, { status: "CANCELLED", feeAmount: 150, requesterUid: "u1" });
+    const res = await settlePayment(asFirestore(fake), "c1", resp({ order_id: "FMS3", tracking_id: "3300" }));
+    expect(res).toMatchObject({ newlyPaid: false, alreadyPaidByOther: true });
+    expect(fake.read(`${C}/payments/FMS3`)).toMatchObject({ status: "SUCCESS", needsRefund: true });
+    expect(fake.read(`${C}/certificateRequests/r_cancelled`)!.feePaid).toBeUndefined();
+  });
 });
 
 describe("secretBox", () => {
