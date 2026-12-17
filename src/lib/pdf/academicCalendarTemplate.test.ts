@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { getAcademicCalendarHTML } from "./academicCalendarTemplate";
 
 const calendar = {
@@ -16,5 +16,10 @@ describe("academic calendar PDF html", () => {
     const html = getAcademicCalendarHTML({ college: { name: "VIT" }, calendar });
     expect(html).toContain("ACADEMIC CALENDAR FOR I B.TECH");
     expect(html).toContain('<tr class="bold"><td class="desc">Dasara Holidays');
+  });
+  it("titles a revised calendar as revised", () => {
+    const html = getAcademicCalendarHTML({ college: { name: "VIT" }, calendar, revised: true });
+    expect(html).toContain("REVISED ACADEMIC CALENDAR FOR I B.TECH");
+    expect(getAcademicCalendarHTML({ college: { name: "VIT" }, calendar })).not.toContain("REVISED");
   });
 });

@@ -17,7 +17,7 @@ vi.mock("@/lib/examResults/studentSittings", () => ({ loadPublishedSittings: asy
 const ROLE_HOLDERS: Record<string, string[]> = { HOD: ["u-hod"], PRINCIPAL: ["u-prin"], COLLEGE_OFFICE: ["u-office"], LIBRARY: ["u-lib"], HOSTEL: ["u-hostel"], PLACEMENT_DEPT: ["u-place"], PD: ["u-pd"], EXAM_CELL: ["u-exam"], COLLEGE_ACCOUNTS: ["u-accounts"] };
 vi.mock("@/lib/roles/findUsersByRoles", () => ({ findUsersByRoles: async (_db: unknown, _c: string, roles: string[]) => roles.flatMap((r) => (ROLE_HOLDERS[r] ?? []).map((id) => ({ id }))) }));
 vi.mock("@/lib/departments/scope", () => ({
-  getHodDepartmentScope: async () => ({ departments: ["CSE"] }),
+  getHodDepartmentScope: async () => ({ departments: ["CSE"], ownDepartmentNames: ["CSE"], childDepartmentNames: [], managedDepartmentNames: [] }),
   canHodEditDepartment: (scope: { departments: string[] }, d: string) => scope.departments.includes(d),
 }));
 

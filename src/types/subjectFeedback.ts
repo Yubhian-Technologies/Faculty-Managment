@@ -8,7 +8,12 @@
 export type FeedbackFormKind = "HOD" | "FACULTY" | "COLLEGE";
 export type FeedbackFormStatus = "OPEN" | "CLOSED";
 
-export interface FeedbackQuestion { id: string; text: string }
+export interface FeedbackQuestion {
+  id: string;
+  text: string;
+  /** The heading it is asked and reported under (e.g. "Class Management"). */
+  category?: string;
+}
 
 /** colleges/{c}/settings/subjectFeedback - the college's question set (each question rated 1-5). */
 export interface FeedbackQuestionSet {
@@ -31,6 +36,9 @@ export interface FeedbackTarget {
   department: string;
   courseId: string;
   year: number;
+  /** Printed on the feedback sheet; absent on forms opened before they were kept. */
+  courseName?: string;
+  semester?: number;
   /** Students in the section when the form was opened. */
   strength: number;
 }
@@ -89,8 +97,12 @@ export interface FeedbackTargetSummary {
   responses: number;
   /** false = anonymous with too few answers to show (see MIN_ANONYMOUS_RESPONSES). */
   visible: boolean;
+  academicYear: string;
   overall: number | null;
-  questions: { id: string; text: string; average: number | null; spread: number[] }[];
+  /** Out of 100 (stars averaged and scaled): in total, per heading and per question. */
+  score: number | null;
+  categories: { name: string; score: number }[];
+  questions: { id: string; text: string; category?: string; average: number | null; score: number | null; spread: number[] }[];
   comments: { text: string; student?: { rollNumber: string; name: string } | null }[];
   /** Named forms: each student's own ratings. */
   rows?: { rollNumber: string; name: string; ratings: Record<string, number>; average: number }[];

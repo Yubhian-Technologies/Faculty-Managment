@@ -1,3 +1,4 @@
+import { withoutCrtReplaced } from "./overlay";
 import type {
   CourseYearTiming,
   DayOfWeek,
@@ -21,6 +22,8 @@ import { resolveSignatureRows } from "./signatureAuthority";
 import { buildTimetableHeaderLines, collegeHeading, groupAllocationByType, departmentHeading, facultyInitials, timetableTitle } from "./timetableHeader";
 
 export interface SectionTimetablePdfOptions {
+  /** Keep subjects a CRT period replaces (default false: they are left out). */
+  showCrtReplaced?: boolean;
   collegeName?: string;
   collegeCode?: string;
   affiliation?: string;
@@ -93,7 +96,7 @@ export function buildSectionTimetablePdfHtml(opts: SectionTimetablePdfOptions): 
     courseName,
     classInchargeName,
     periodTimings,
-    slots,
+    slots: allSlots,
     subjects = [],
     assignments = [],
     lunchBreak,
@@ -103,6 +106,7 @@ export function buildSectionTimetablePdfHtml(opts: SectionTimetablePdfOptions): 
     signatureRows,
     title,
   } = opts;
+  const slots = opts.showCrtReplaced ? allSlots : withoutCrtReplaced(allSlots);
 
   const resolvedCourse = courseName || section?.courseName || "";
   // `Section.department` holds the department NAME string (see the join-key

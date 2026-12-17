@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertCircle, ArrowRight, BookOpen, CalendarClock, CalendarDays, CheckCircle2, ClipboardCheck, Clock, FileText,
-  GraduationCap, LogIn, Receipt, ShieldCheck, Sparkles, UserCheck,
+  ArrowRight, BookOpen, CalendarClock, CalendarDays, CheckCircle2, ClipboardCheck, Clock, FileText,
+  GraduationCap, LogIn, Receipt, ShieldCheck, UserCheck,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { useMidPapers } from "@/hooks/useMidPapers";
 import { isPathHidden } from "@/components/layout/navConfig";
 import { ROLE_DASHBOARD_PATHS, ROLE_LABELS } from "@/types/core";
 import { SEAT_BLURB } from "@/components/dashboard/MyDashboardOverview";
+import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import { deadlineLabel } from "@/lib/midBank/deadline";
 import type { MidBankListItem } from "@/lib/midBank/clientTypes";
 
@@ -90,6 +91,10 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const myAtt = useHomeQuery<AttendanceMonth>(uid, "attendance", `/api/college/attendance?year=${y}&month=${m}`, show.attendance);
   const balances = useHomeQuery<{ leaveTypes?: Balance[] }>(uid, "leave", "/api/leave/balances", show.leave);
   const adjustments = useHomeQuery<{ items?: unknown[] }>(uid, "adjustments", "/api/leave/adjustment-requests", show.adjustments);
+  const assignReq = useHomeQuery<{ requests?: { status?: string; incomingForMe?: boolean }[] }>(uid, "assign-req", "/api/college/faculty-assignment-requests",
+    user?.role === "PANEL_MEMBER" && !hidden("/panel/assignment-requests")); // faculty only: an HOD / Principal in "My Work" has no Incharge duties here
+  // Student permission requests waiting on this person (a mentor / class in-charge / approver); empty for anyone who isn't one.
+  const studentPerms = useHomeQuery<{ requests?: unknown[] }>(uid, "student-perms", "/api/college/student-permissions?view=inbox&limit=100", !hidden("/panel/student-permissions"));
   const mid = useHomeQuery<{ items?: MidBankListItem[] }>(uid, "mid", "/api/college/mid-question-banks", show.mid);
   const cie = useHomeQuery<{ assignments?: CeaAssignment[] }>(uid, "cie", "/api/college/cea/marks", show.cie);
   // Faculty > Mid Marks (only where the Exam Cell turned the page on; elsewhere the call answers 404 and shows nothing).
@@ -103,7 +108,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const todayRec = (myAtt.data?.records ?? []).find((r) => recordDate(r.date) === today);
 
   // Things waiting on the faculty member - only what is actually pending.
-  const attention: { key: string; tone: "red" | "amber" | "blue"; text: ReactNode; href: string; action: string }[] = [];
+  const attention: AttentionItem[] = [];
   const notMarked = todays.filter((p) => p.isOpen && p.sessionStatus !== "SUBMITTED" && !p.unavailableMessage && nowMin >= minutesOf(p.endTime));
   if (notMarked.length) attention.push({ key: "att", tone: "red", href: "/panel/mark-attendance", action: "Mark now",
     text: <>Attendance not marked for {notMarked.map((p) => `P${p.periodNumber} ${p.sectionName}`).join(", ")}</> });
@@ -122,7 +127,14 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   if (cieDraft.length) attention.push({ key: "cie", tone: "amber", href: "/panel/cea", action: "Submit",
     text: <>CIE marks not submitted: {cieDraft.slice(0, 3).join(", ")}{cieDraft.length > 3 ? ` +${cieDraft.length - 3} more` : ""}</> });
   const adj = adjustments.data?.items?.length ?? 0;
-  if (adj) attention.push({ key: "adj", tone: "blue", href: "/leave/adjustments", action: "Review", text: <>{adj} adjustment request{adj === 1 ? "" : "s"} waiting on you</> });
+  if (adj) attention.push({ key: "adj", tone: "blue", href: "/leave/adjustments", action: "Review", title: "Work Adjustments", count: adj, sub: `Class cover / swap request${adj === 1 ? "" : "s"} waiting on you` });
+  const permsWaiting = studentPerms.data?.requests?.length ?? 0;
+  if (permsWaiting) attention.push({ key: "perms", tone: "amber", href: "/panel/student-permissions", action: "Review", title: "Student Permissions", count: permsWaiting,
+    sub: `On-duty request${permsWaiting === 1 ? "" : "s"} waiting for your approval` });
+  // A Timetable Incharge: subject allocation requests addressed to their department (the API returns incoming requests
+  // only for someone who is an Incharge, so anyone else has none and sees nothing here).
+  const allocWaiting = (assignReq.data?.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length;
+  if (allocWaiting) attention.push({ key: "alloc", tone: "blue", href: "/panel/assignment-requests", action: "Review", title: "Assignment Requests", count: allocWaiting, sub: "Subject allocation requests waiting on you" });
   const nextDuties = (duties.data?.duties ?? []).filter((d) => d.date >= today && !["CANCELLED", "REASSIGNED"].includes(d.status));
   const unack = nextDuties.filter((d) => d.status === "PUBLISHED");
   if (unack.length) attention.push({ key: "duty", tone: "blue", href: "/panel/invigilation", action: "Acknowledge",
@@ -195,10 +207,13 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
 
       {extraAttention}
 
-      <div className="grid gap-5 lg:grid-cols-5">
+      {/* Needs your attention: full width, only what is waiting (Work Adjustments, and - for a Timetable Incharge - Assignment Requests) */}
+      <NeedsAttentionCard items={attention} />
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
         {/* Today's classes */}
         {show.classes && (
-          <Card className="rounded-2xl lg:col-span-3"><CardContent className="p-5">
+          <Card className="rounded-2xl lg:col-span-5"><CardContent className="p-5">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="flex items-center gap-2 font-semibold"><CalendarClock className="h-4 w-4 text-primary" />Today&apos;s Classes</h2>
               <Link href="/panel/mark-attendance" className="text-xs text-primary hover:underline">Mark Attendance</Link>
@@ -237,24 +252,6 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
           </CardContent></Card>
         )}
 
-        {/* Needs your attention */}
-        <Card className={`rounded-2xl ${show.classes ? "lg:col-span-2" : "lg:col-span-5"}`}><CardContent className="p-5">
-          <h2 className="mb-3 flex items-center gap-2 font-semibold"><AlertCircle className="h-4 w-4 text-amber-600" />Needs Your Attention</h2>
-          {attention.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted-foreground">
-              <Sparkles className="h-6 w-6 text-emerald-500" />No pending actions. You are all up to date.
-            </div>
-          ) : (
-            <ul className="space-y-2">
-              {attention.map((a) => (
-                <li key={a.key} className={`flex items-start justify-between gap-3 rounded-lg border-l-4 bg-muted/30 p-3 text-sm ${a.tone === "red" ? "border-l-red-500" : a.tone === "amber" ? "border-l-amber-500" : "border-l-blue-500"}`}>
-                  <span>{a.text}</span>
-                  <Link href={a.href} className="shrink-0 text-xs font-medium text-primary hover:underline">{a.action}</Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent></Card>
       </div>
 
       {/* Numbers */}
@@ -279,7 +276,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
         )}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* Coming up */}
         {upcoming.length > 0 && (
           <Card className="rounded-2xl"><CardContent className="p-5">
@@ -314,7 +311,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
       {seatRoles.length > 0 && (
         <Card className="rounded-2xl"><CardContent className="p-5">
           <h2 className="mb-3 flex items-center gap-2 font-semibold"><ShieldCheck className="h-4 w-4 text-primary" />Your Roles</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {seatRoles.map((role) => (
               <Link key={role} href={ROLE_DASHBOARD_PATHS[role] ?? "/"} className="group rounded-lg border p-3 transition-colors hover:border-primary/50">
                 <div className="flex items-center justify-between gap-2">
@@ -345,3 +342,6 @@ function Stat({ href, icon, tone, label, value, sub }: { href: string; icon: Rea
     </Link>
   );
 }
+
+
+

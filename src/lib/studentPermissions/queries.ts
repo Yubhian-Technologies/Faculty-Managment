@@ -2,7 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { ApprovalError } from "@/lib/approvals";
 import type { ListOptions } from "@/lib/approvals";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
-import { allDepartmentNames, editableDepartmentsOf, headsDepartment } from "./directory";
+import { allDepartmentNames, editableDepartmentsOf, filterHodRequests, headsRequest } from "./directory";
 import { FACULTY_RAISER_ROLES, hasAnyRole, oversees, viewsCollege } from "./roles";
 import { PERMISSION_KIND, type ActingUser, type PermissionPayload, type PermissionRequest } from "./types";
 import { store } from "./wiring";
@@ -24,11 +24,16 @@ export async function inboxKeys(db: Firestore, user: ActingUser): Promise<string
 }
 
 /** What waits for this login's decision. The Principal and Vice Principal see (and may decide) every pending request. */
-export const listInbox = async (db: Firestore, user: ActingUser, opts?: ListOptions) =>
-  oversees(user.roles)
-    // Newest 300 of any status, then the pending ones: asking for only `limit` first would hide an old pending request behind newer finished ones.
-    ? (await listForOversight(db, user, { ...opts, limit: 300 })).filter((r) => r.status === "PENDING").slice(0, opts?.limit ?? 50)
-    : store(db).listByPendingKeys<PermissionPayload>(user.collegeId, PERMISSION_KIND, await inboxKeys(db, user), opts);
+export async function listInbox(db: Firestore, user: ActingUser, opts?: ListOptions): Promise<PermissionRequest[]> {
+  // Newest 300 of any status, then the pending ones: asking for only `limit` first would hide an old pending request behind newer finished ones.
+  if (oversees(user.roles)) return (await listForOversight(db, user, { ...opts, limit: 300 })).filter((r) => r.status === "PENDING").slice(0, opts?.limit ?? 50);
+  const keyed = await store(db).listByPendingKeys<PermissionPayload>(user.collegeId, PERMISSION_KIND, await inboxKeys(db, user), opts);
+  if (!user.roles.includes("HOD")) return keyed;
+  // The keys are per department; a shared year of that department belongs to another HOD.
+  const atHod = (r: PermissionRequest) => !!r.pendingKey?.startsWith("HOD|");
+  const mine = new Set((await filterHodRequests(db, user, keyed.filter(atHod))).map((r) => r.id));
+  return keyed.filter((r) => !atHod(r) || mine.has(r.id));
+}
 
 /** Requests this login raised, plus (for a student) those raised for them by faculty. */
 export async function listMine(db: Firestore, user: ActingUser, opts?: ListOptions): Promise<PermissionRequest[]> {
@@ -45,7 +50,7 @@ export async function listMine(db: Firestore, user: ActingUser, opts?: ListOptio
 export async function listForOversight(db: Firestore, user: ActingUser, opts?: ListOptions): Promise<PermissionRequest[]> {
   let scopes: string[] = [];
   if (oversees(user.roles) || viewsCollege(user.roles)) scopes = await allDepartmentNames(db, user.collegeId);
-  else if (user.roles.includes("HOD")) scopes = await editableDepartmentsOf(db, user);
+  else if (user.roles.includes("HOD")) return filterHodRequests(db, user, await store(db).listByScope<PermissionPayload>(user.collegeId, PERMISSION_KIND, await editableDepartmentsOf(db, user), opts));
   return store(db).listByScope<PermissionPayload>(user.collegeId, PERMISSION_KIND, scopes, opts);
 }
 
@@ -61,7 +66,7 @@ export async function listSectionApproved(
 export async function canView(db: Firestore, user: ActingUser, req: PermissionRequest): Promise<boolean> {
   if (req.requesterUid === user.uid || req.payload.studentUids.includes(user.uid)) return true;
   if (oversees(user.roles) || viewsCollege(user.roles)) return true;
-  if (await headsDepartment(db, user, req.scope)) return true;
+  if (await headsRequest(db, user.collegeId, user.uid, user.roles, req)) return true;
   if (req.payload.inchargeUid) return (await getFacultyIdCandidates(db, user.collegeId, user.uid)).includes(req.payload.inchargeUid);
   return false;
 }

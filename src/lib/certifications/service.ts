@@ -2,7 +2,8 @@ import type { Firestore } from "firebase-admin/firestore";
 import type { CertificateRequest, CertificateSectionOverviewRow } from "@/types";
 import { loadStudentByUid } from "@/lib/studentPermissions/service";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import { canHodEditDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { getCertificateTypeDef } from "./certificateTypes";
 import { resolveRecipientUids } from "./configStore";
 import { resolvePurpose } from "./purposes";
@@ -303,7 +304,9 @@ export async function listDepartmentOverview(db: Firestore, user: ActingUser): P
 export async function listDepartmentRequests(db: Firestore, user: ActingUser): Promise<{ rows: CertificateSectionOverviewRow[]; requests: CertificateRequest[] }> {
   const scope = await getHodDepartmentScope(db, user.collegeId, user.uid, { activeOnly: false });
   const snap = await CERTIFICATE_REQUESTS_COL(db, user.collegeId).get();
-  const mine = snap.docs.map(row).filter((r) => canHodEditDepartment(scope, r.studentDepartment));
+  const all = snap.docs.map(row);
+  const owned = await Promise.all(all.map((r) => hodOwnsYear(db, user.collegeId, scope, { department: r.studentDepartment, year: r.studentYear })));
+  const mine = all.filter((_, i) => owned[i]);
 
   const bySection = new Map<string, CertificateSectionOverviewRow>();
   for (const r of mine) {
@@ -331,11 +334,17 @@ export async function listInbox(db: Firestore, user: ActingUser): Promise<(Certi
   const memo = new Map<string, Promise<string[]>>();
   const resolve = (r: CertificateRequest, b: { recipient: import("@/types").RecipientResolver }) => {
     const k = b.recipient.kind === "ROLE" ? `ROLE:${b.recipient.role}` : b.recipient.kind === "USER" ? `USER:${b.recipient.uid}`
-      : b.recipient.kind === "STUDENT_DEPARTMENT_HOD" ? `HOD:${r.studentDepartment}` : `${b.recipient.kind}:${r.studentId}`;
+      : b.recipient.kind === "STUDENT_DEPARTMENT_HOD" ? `HOD:${r.studentDepartment}:${r.studentYear}` : `${b.recipient.kind}:${r.studentId}`;
     if (!memo.has(k)) memo.set(k, resolveRecipientUids(db, user.collegeId, b.recipient, recipientContext(r)));
     return memo.get(k)!;
   };
-  return Promise.all(requests.map(async (r) => {
+  // The approver list is saved when a step starts. An HOD step is re-checked, so a request saved with the wrong
+  // year's HOD leaves that HOD's inbox without rewriting it (deciding already re-resolves).
+  const shown = user.onBehalfAll ? requests : (await Promise.all(requests.map(async (r) => {
+    const step = r.flow[r.currentStepIndex];
+    return step?.type !== "SEQUENTIAL" || step.recipient.kind !== "STUDENT_DEPARTMENT_HOD" || (await resolve(r, step)).includes(user.uid) ? r : null;
+  }))).filter((r): r is CertificateRequest => r !== null);
+  return Promise.all(shown.map(async (r) => {
     const step = r.flow[r.currentStepIndex];
     const state = r.steps[r.currentStepIndex];
     if (step?.type !== "PARALLEL" || state?.type !== "PARALLEL") return r;

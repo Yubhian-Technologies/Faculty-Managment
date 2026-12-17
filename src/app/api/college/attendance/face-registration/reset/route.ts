@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 
 // Sends someone back to "not registered" for facial attendance so their next
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
     const target = targetSnap.data() as { department?: string; userUid?: string };
 
     const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-    if (!canHodEditDepartment(scope, target.department ?? "")) {
+    if (!canHodManageFacultyDepartment(scope, target.department ?? "")) {
       return NextResponse.json(
         { error: "You can only reset face registration for faculty in your department" },
         { status: 403 }

@@ -4,7 +4,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
 import { CHECKIN_PERMISSIONS_COL, checkInPermissionDocId } from "@/lib/attendance/checkInPermission";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { collegeLateAfter } from "@/lib/attendance/attendanceTimingsServer";
@@ -94,7 +94,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Check-in permission can only be granted to Faculty (teaching or technical)" }, { status: 403 });
       }
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, target.department ?? "")) {
+      if (!canHodManageFacultyDepartment(scope, target.department ?? "")) {
         return NextResponse.json({ error: "You can only grant this for faculty in your department" }, { status: 403 });
       }
     } else {

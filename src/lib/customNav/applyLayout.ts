@@ -99,6 +99,11 @@ export function applyNavLayout(
   // -> Academics) put that tab in the middle of another module and split both into two blocks each - "Students",
   // "Academics", "Students" again, "Academics" again.
   const moduleRank = new Map<string, number>();
+  // The headerless first group (the Dashboard) has no heading of its own, so when it sits after another group it reads
+  // as the last tab of THAT group ("Dashboard" under "Administration"). When the saved order doesn't list any of its
+  // tabs - a College Admin sees the Principal's pages under /college-admin, which the order never mentions - it stays
+  // where it is by default: first.
+  if (!listed.some((t) => t.module === "General")) moduleRank.set("General", -1);
   for (const t of resolved) if (!moduleRank.has(t.module)) moduleRank.set(t.module, moduleRank.size);
   const sorted = resolved
     .map((t, i) => ({ t, i }))

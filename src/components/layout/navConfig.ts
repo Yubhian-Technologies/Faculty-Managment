@@ -44,6 +44,9 @@ export interface NavItem {
   // removed when resetting passwords became the Webmaster's alone (see
   // webmaster/users). Leave unset for every ordinary item.
   showOnlyForRealRoles?: UserRole[];
+  // A personal page (see isPersonalNavItem) that is also part of the position's work, so a seat's own
+  // menu keeps it - e.g. Work Adjustments, where an HOD arranges their faculty's classes.
+  keepInSeat?: boolean;
 }
 
 // A nav item is "active" if its href exactly matches the current path, or —
@@ -359,6 +362,7 @@ export const NAV_ITEMS: NavItem[] = [
   // via its own internal link).
   { label: "Faculty Attendance", href: "/hod/faculty-attendance", iconName: "ClipboardCheck", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Leave Approvals", href: "/hod/leave-approvals", iconName: "CalendarClock", roles: ["HOD"], module: "leave-approvals", movedFrom: ["Approvals"] },
+  { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["HOD"], keepInSeat: true, movedFrom: ["My Work"] },
   { label: "Event Requests", href: "/hod/event-requests", iconName: "CalendarCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
   { label: "Leave Register", href: "/hod/leave-history", iconName: "History", roles: ["HOD"], module: "leave-approvals", movedFrom: ["Approvals"] },
   { label: "Leave Balances", href: "/hod/leave/profiles", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Attendance & Leave", "Approvals"] },
@@ -402,7 +406,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Timetable", href: "/hod/teaching", iconName: "BookOpen", roles: ["HOD"], section: "My Work", module: "teaching-load" },
   { label: "My Attendance", href: "/hod/attendance", iconName: "ClipboardCheck", roles: ["HOD"] },
   { label: "My Leave", href: "/hod/leave", iconName: "CalendarClock", roles: ["HOD"] },
-  { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["HOD"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["HOD"] },
   { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["HOD"] },
   { label: "My Profile", href: "/hod/profile", iconName: "UserCircle", roles: ["HOD"], section: "Personal" },
@@ -804,7 +807,7 @@ export function getNavItemsForRoles(primary: UserRole, roles: readonly UserRole[
   for (const role of seatRoles) {
     let first = true;
     for (const item of getNavItemsForRole(role)) {
-      if (isPersonalNavItem(item) || seen.has(item.href)) continue;
+      if ((isPersonalNavItem(item) && !item.keepInSeat) || seen.has(item.href)) continue;
       seen.add(item.href);
       const isDashboard = item.label === "Dashboard";
       out.push({
@@ -913,7 +916,7 @@ export function getNavItemsForContext(primary: UserRole, roles: readonly UserRol
 
   let first = true;
   for (const item of getNavItemsForRole(seatRole)) {
-    if (isPersonalNavItem(item)) continue;
+    if (isPersonalNavItem(item) && !item.keepInSeat) continue;
     push({ ...item, ...(first ? { section: ROLE_LABELS[seatRole] } : {}) });
     first = false;
   }
