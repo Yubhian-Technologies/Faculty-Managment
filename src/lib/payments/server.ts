@@ -12,9 +12,17 @@ import type { CcavenueSettings, CcavenueSettingsView, Payment } from "@/types";
 
 export const PAYMENT_MANAGER_ROLES = ["ACCOUNTS", "SUPER_ADMIN"] as const;
 
+/** A college has two CCAvenue accounts: FEES (tuition, certificates) and EXAM (exam fees, lib/examFees). */
+export type GatewayKind = "FEES" | "EXAM";
+export const gatewayOf = (purpose: Payment["purpose"] | undefined): GatewayKind => (purpose?.kind === "EXAM" ? "EXAM" : "FEES");
+
 export const paymentRefs = (db: Firestore, collegeId: string) => {
   const college = db.collection("colleges").doc(collegeId);
-  return { college, payments: college.collection("payments"), settings: college.collection("paymentSettings").doc("ccavenue") };
+  return {
+    college, payments: college.collection("payments"),
+    settings: college.collection("paymentSettings").doc("ccavenue"),
+    examSettings: college.collection("paymentSettings").doc("examCcavenue"),
+  };
 };
 
 export class PaymentError extends Error {
@@ -35,8 +43,9 @@ export async function requirePaymentsManager(db: Firestore, request: Request) {
   return { ...session, collegeId };
 }
 
-export async function loadCcavenue(db: Firestore, collegeId: string): Promise<CcavenueSettings | null> {
-  const snap = await paymentRefs(db, collegeId).settings.get();
+export async function loadCcavenue(db: Firestore, collegeId: string, kind: GatewayKind = "FEES"): Promise<CcavenueSettings | null> {
+  const refs = paymentRefs(db, collegeId);
+  const snap = await (kind === "EXAM" ? refs.examSettings : refs.settings).get();
   return snap.exists ? (snap.data() as CcavenueSettings) : null;
 }
 
@@ -49,8 +58,8 @@ export function settingsView(s: CcavenueSettings | null): CcavenueSettingsView {
 }
 
 /** The college's account ready to use (with its Working Key), or null when online payment is off / incomplete. */
-export async function activeCcavenue(db: Firestore, collegeId: string): Promise<(CcavenueSettings & { workingKey: string; fallbacks: { accessCode: string; workingKey: string }[] }) | null> {
-  const s = await loadCcavenue(db, collegeId);
+export async function activeCcavenue(db: Firestore, collegeId: string, kind: GatewayKind = "FEES"): Promise<(CcavenueSettings & { workingKey: string; fallbacks: { accessCode: string; workingKey: string }[] }) | null> {
+  const s = await loadCcavenue(db, collegeId, kind);
   if (!s?.enabled || !s.merchantId || !s.accessCode || !s.workingKeyEnc) return null;
   try {
     const fallbacks = (s.apiKeys ?? []).flatMap((k) => { try { return [{ accessCode: k.accessCode, workingKey: openSecret(k.workingKeyEnc) }]; } catch { return []; } });

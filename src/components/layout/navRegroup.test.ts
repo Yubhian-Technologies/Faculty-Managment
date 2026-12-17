@@ -199,6 +199,7 @@ const EXPECTED: Record<string, string[]> = {
     "/student/learning-resources",
     "/student/feedback",
     "/student/fee-notifications",
+    "/student/exam-fees",
     "/student/mentor-meetings",
     "/student/peer-learning",
     "/student/counselling",

@@ -5,6 +5,7 @@ import { verifySession } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveNavVisibility } from "@/lib/navVisibilityDefaults";
 import { findOwnStudent } from "@/lib/students/ownContext";
+import { examFeeEnabled } from "@/lib/examFees/enabled";
 import { loadMidReportConfig, midReportIsOn } from "@/lib/whatsapp/midReportConfig";
 import type { NavVisibilitySettings } from "@/types";
 
@@ -38,6 +39,11 @@ export async function GET() {
     // (menu and page) everywhere else; its API refuses there too.
     if (!midReportIsOn(await loadMidReportConfig(db, session.collegeId).catch(() => ({ enabled: false } as never)))) {
       hiddenItems.HOD = [...new Set([...(hiddenItems.HOD ?? []), "/hod/whatsapp"])];
+    }
+    // Exam fees exist only where the Super Admin switched them on (lib/examFees); the APIs refuse elsewhere.
+    if (!(await examFeeEnabled(db, session.collegeId).catch(() => false))) {
+      hiddenItems.EXAM_CELL = [...new Set([...(hiddenItems.EXAM_CELL ?? []), "/exam-cell/exam-fees"])];
+      hiddenItems.STUDENT = [...new Set([...(hiddenItems.STUDENT ?? []), "/student/exam-fees"])];
     }
     // Student > CIE Marks is for 1st years only (student/me/cea refuses the others).
     if (session.role === "STUDENT") {
