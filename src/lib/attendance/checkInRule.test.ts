@@ -28,10 +28,19 @@ describe("markRefusal", () => {
   it("allows a present faculty member", () => {
     expect(markRefusal(ctx)).toBeNull();
   });
-  it("asks for check-in first today, and refuses a past day not present", () => {
+  it("asks for check-in first today, also for a class of today marked late", () => {
     expect(markRefusal({ ...ctx, presence: absent })?.code).toBe("CHECK_IN_REQUIRED");
-    expect(markRefusal({ ...ctx, presence: absent, mode: "LATE", isToday: false })?.message).toMatch(/had not checked in that day/);
+    expect(markRefusal({ ...ctx, presence: absent, mode: "LATE" })?.code).toBe("CHECK_IN_REQUIRED");
     expect(markRefusal({ ...ctx, presence: absent, mode: "OFFLINE" })?.code).toBe("CHECK_IN_REQUIRED");
+  });
+  it("lets an earlier day be marked late without a check-in, but not live or offline", () => {
+    const past = { ...ctx, presence: absent, isToday: false };
+    expect(markRefusal({ ...past, mode: "LATE" })).toBeNull();
+    expect(markRefusal({ ...past, mode: "OFFLINE" })?.message).toMatch(/had not checked in that day/);
+    expect(markRefusal(past)?.message).toMatch(/had not checked in that day/);
+  });
+  it("still refuses late marking on a whole-day leave", () => {
+    expect(markRefusal({ ...ctx, presence: absent, mode: "LATE", isToday: false, fullLeave: true })?.code).toBe("ON_LEAVE");
   });
   it("says leave on a whole-day leave", () => {
     expect(markRefusal({ ...ctx, presence: absent, fullLeave: true })?.code).toBe("ON_LEAVE");
