@@ -30,7 +30,14 @@ function byCreatedDesc(a: CertificateRequest, b: CertificateRequest): number {
   return toMs(b) - toMs(a);
 }
 
-const actorOf = (user: ActingUser) => ({ uid: user.uid, name: user.name, collegeId: user.collegeId, role: user.role });
+const actorOf = (user: ActingUser): ActingUser => ({
+  uid: user.uid,
+  name: user.name,
+  collegeId: user.collegeId,
+  role: user.role,
+  ...(user.heldRoles ? { heldRoles: user.heldRoles } : {}),
+  ...(user.onBehalfAll ? { onBehalfAll: true } : {}),
+});
 
 export async function submitRequest(
   db: Firestore, user: ActingUser, raw: unknown
@@ -358,8 +365,10 @@ export async function listInbox(db: Firestore, user: ActingUser): Promise<(Certi
 }
 
 export async function listIssuanceQueue(db: Firestore, user: ActingUser): Promise<CertificateRequest[]> {
-  const snap = await CERTIFICATE_REQUESTS_COL(db, user.collegeId)
-    .where("pendingRecipientUids", "array-contains", user.uid).where("status", "==", "PENDING_ISSUANCE").get();
+  const snap = user.onBehalfAll
+    ? await CERTIFICATE_REQUESTS_COL(db, user.collegeId).where("status", "==", "PENDING_ISSUANCE").get()
+    : await CERTIFICATE_REQUESTS_COL(db, user.collegeId)
+        .where("pendingRecipientUids", "array-contains", user.uid).where("status", "==", "PENDING_ISSUANCE").get();
   return snap.docs.map(row).sort(byCreatedDesc);
 }
 
@@ -369,6 +378,7 @@ export async function getRequest(db: Firestore, user: ActingUser, id: string): P
   if (!snap.exists) throw new CertificationError("NOT_FOUND", "Request not found", 404);
   const req = row(snap);
   const canView =
+    user.onBehalfAll ||
     req.requesterUid === user.uid ||
     req.pendingRecipientUids.includes(user.uid) ||
     req.issuedByUid === user.uid ||

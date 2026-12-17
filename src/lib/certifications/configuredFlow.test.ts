@@ -238,4 +238,22 @@ describe("apply -> approve -> return -> correct -> issue -> verify -> revoke", (
     const { request } = await submitConfigured(D, STUDENT, { typeId: "recommendation", purpose: "Employment", values: { addressedTo: "ACME Ltd" } });
     expect(request.pendingRecipientUids).toEqual(["u-mentor"]);
   });
+
+  it("College Admin (onBehalfAll) can view, return, approve, and issue steps assigned to another approver", async () => {
+    await typesCol(D, C).doc("bonafide").update({ isActive: true });
+    const { request } = await submitConfigured(D, STUDENT, { typeId: "bonafide", purpose: "Passport" });
+    const collegeAdmin = { uid: "u-cadmin", name: "Admin (College Admin)", collegeId: C, role: "PRINCIPAL", onBehalfAll: true };
+
+    expect((await getRequest(D, collegeAdmin, request.id)).id).toBe(request.id);
+    const returned = await returnRequest(D, collegeAdmin, request.id, "Attach ID");
+    expect(returned.status).toBe("RETURNED");
+
+    await resubmit(D, STUDENT, request.id, { purpose: "Passport" });
+    await decide(D, collegeAdmin, request.id, "APPROVE");
+    const approved = await decide(D, collegeAdmin, request.id, "APPROVE");
+    expect(approved.status).toBe("PENDING_ISSUANCE");
+
+    const issued = await issueConfigured(D, collegeAdmin, request.id, {}, "https://app.test");
+    expect(issued.status).toBe("ISSUED");
+  });
 });

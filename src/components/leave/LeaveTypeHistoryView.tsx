@@ -57,12 +57,16 @@ interface LeaveTypeHistoryViewProps {
   // (server-side ADJUST_COVERAGE is HOD/Principal-tier only - see
   // applications/[id]/route.ts).
   canAdjustCoverage?: boolean;
+  // The leave register's Overall Leave History (HOD, and the Principal pages
+  // the VP and College Admin share) - offers the Leave Application PDF.
+  canDownloadApplication?: boolean;
 }
 
 // Filtered, single-type leave history - reached by clicking a leave type's
 // balance card (or the grouped "Leave History" section) on LeaveProfileView.
 // Same component drives every leave type across every role's "My Leave" page.
-export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCategory, canAdjustCoverage }: LeaveTypeHistoryViewProps) {
+export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCategory, canAdjustCoverage, canDownloadApplication }: LeaveTypeHistoryViewProps) {
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [categories, setCategories] = useState<Record<string, OtherLeaveCategory>>({});
@@ -120,6 +124,18 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
       .then((d) => setCategories(d.categories ?? {}))
       .catch(() => { /* non-critical - rows just render without the category badge */ });
   }, [uid, showOtherLeaveCategory]);
+
+  async function handleDownloadApplication(target: LeaveRequest) {
+    setDownloadingId(target.id);
+    try {
+      const { downloadLeaveApplication } = await import("@/lib/pdf/leaveApplicationTemplate");
+      await downloadLeaveApplication(target.id);
+    } catch (err) {
+      toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to download the leave application." });
+    } finally {
+      setDownloadingId(null);
+    }
+  }
 
   async function handleCancel() {
     if (!cancelTarget || !cancelReason.trim()) return;
@@ -205,6 +221,8 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
                   applyHref={uid ? undefined : `${backHref}/apply`}
                   cancelling={cancelling && cancelTarget?.id === r.id}
                   onAdjustCoverage={canAdjustCoverage ? (target) => setAdjustTarget(target) : undefined}
+                  onDownloadApplication={canDownloadApplication && type === "ALL" ? (target) => void handleDownloadApplication(target) : undefined}
+                  downloadingApplication={downloadingId === r.id}
                   // Same ownership test as onCancel above - uploading proof of
                   // duty is the requester's own obligation, and the server only
                   // accepts SUBMIT_OD_PROOF from them.

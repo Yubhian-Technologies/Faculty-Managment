@@ -159,8 +159,8 @@ export function MidExamFormatCard() {
       <CardHeader>
         <CardTitle className="text-base">Mid Exam Format</CardTitle>
         <CardDescription>
-          What a Mid exam is made of: written questions (entered question by question, each with a CO), items added up such as a quiz, and single marks such as an activity.
-          Subjects of a course with a format are entered or uploaded in it on Mid Marks; the others follow the printed paper.
+          Mid exam is made of written questions (entered question by question, each with a CO), items added up such as a quiz, and an activity.
+          Subjects of a course with a format are entered or uploaded in it on Mid Marks.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

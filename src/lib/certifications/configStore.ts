@@ -17,6 +17,18 @@ export interface RecipientContext {
 // through - the abstraction that keeps transitions.ts/service.ts ignorant of
 // WHERE a resolver's answer comes from (a code constant today; a Firestore
 // config doc in a later phase would change only this function).
+async function isActiveCollegeUser(db: Firestore, collegeId: string, uid: string): Promise<boolean> {
+  if (!uid) return false;
+  const u = await db.collection("colleges").doc(collegeId).collection("users").doc(uid).get();
+  if (!u.exists || u.data()?.isActive === false) return false;
+  const facSnap = await db.collection("colleges").doc(collegeId).collection("facultyMembers").where("userUid", "==", uid).limit(1).get();
+  if (!facSnap.empty) {
+    const status = (facSnap.docs[0].data() as { status?: string }).status;
+    if (status === "RESIGNED" || status === "RETIRED" || status === "INACTIVE") return false;
+  }
+  return true;
+}
+
 export async function resolveRecipientUids(
   db: Firestore,
   collegeId: string,
@@ -28,20 +40,21 @@ export async function resolveRecipientUids(
     return docs.map((d) => d.id);
   }
   if (resolver.kind === "USER") {
-    // A named person - only while their login is still active.
-    const u = await db.collection("colleges").doc(collegeId).collection("users").doc(resolver.uid).get();
-    return u.exists && u.data()?.isActive !== false ? [resolver.uid] : [];
+    return (await isActiveCollegeUser(db, collegeId, resolver.uid)) ? [resolver.uid] : [];
   }
   if (resolver.kind === "STUDENT_MENTOR" || resolver.kind === "CLASS_INCHARGE") {
     if (!context.studentId) return [];
     const snap = await db.collection("colleges").doc(collegeId).collection("students").doc(context.studentId).get();
     const student = snap.data() as StudentRecord | undefined;
     if (!student) return [];
-    if (resolver.kind === "STUDENT_MENTOR") return student.mentorUid ? [student.mentorUid] : [];
+    if (resolver.kind === "STUDENT_MENTOR") {
+      return student.mentorUid && (await isActiveCollegeUser(db, collegeId, student.mentorUid)) ? [student.mentorUid] : [];
+    }
     const section = await findCurrentSectionDoc(db, collegeId, student);
     const incharge = (section?.data() as { facultyInchargeUid?: string } | undefined)?.facultyInchargeUid;
     // Stored as the login uid, or (older data) the faculty record id - resolve either to the login.
-    return incharge ? [await resolveLoginUidForFacultyMember(db, collegeId, incharge)] : [];
+    const uid = incharge ? await resolveLoginUidForFacultyMember(db, collegeId, incharge) : "";
+    return uid && (await isActiveCollegeUser(db, collegeId, uid)) ? [uid] : [];
   }
   // STUDENT_DEPARTMENT_HOD: the HOD of THIS request's own student department -
   // never every HOD in the college. Resolved via the same department-scoping
