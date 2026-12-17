@@ -190,3 +190,21 @@ describe("holdsRole", () => {
     expect(holdsRole({ role: "PANEL_MEMBER", roles: ["DEPARTMENT_OFFICE", "PANEL_MEMBER"] }, "HOD")).toBe(true);
   });
 });
+
+describe("Work Adjustments in the HOD menu", () => {
+  const hrefs = (items: { href: string }[]) => items.map((i) => i.href);
+
+  it("is shown to a faculty member working as HOD, right after Leave Approvals", () => {
+    const menu = hrefs(getNavItemsForContext("PANEL_MEMBER", ["HOD", "PANEL_MEMBER"], "HOD:CSE" as never));
+    expect(menu.indexOf("/leave/adjustments")).toBe(menu.indexOf("/hod/leave-approvals") + 1);
+  });
+
+  it("stays in the faculty member's own My Work menu", () => {
+    expect(hrefs(getNavItemsForContext("PANEL_MEMBER", ["HOD", "PANEL_MEMBER"], "ME"))).toContain("/leave/adjustments");
+  });
+
+  it("does not let the other personal pages into the seat's menu", () => {
+    const menu = hrefs(getNavItemsForContext("PANEL_MEMBER", ["HOD", "PANEL_MEMBER"], "HOD:CSE" as never));
+    for (const h of ["/hod/leave", "/hod/attendance", "/hod/teaching", "/hod/profile"]) expect(menu).not.toContain(h);
+  });
+});
