@@ -123,11 +123,18 @@ export async function resolveReportRoster(
   for (const d of facultySnap.docs) {
     const f = d.data() as FacultyMember;
     if (!f.userUid) continue; // no login -> no leave account to report on
+    // One row per login: the HOD above usually has a faculty record too.
+    const listed = people.find((p) => p.uid === f.userUid);
+    if (listed) {
+      if (listed.employeeId === "-" && f.employeeId) listed.employeeId = f.employeeId;
+      continue;
+    }
     people.push({ uid: f.userUid, employeeId: f.employeeId, name: facultyDisplayName(f), role: "PANEL_MEMBER" });
   }
   for (const d of supportingStaffSnap.docs) {
     const s = d.data() as SupportingStaffMember;
     if (!s.userUid) continue; // no login -> no leave account to report on
+    if (people.some((p) => p.uid === s.userUid)) continue;
     people.push({ uid: s.userUid, employeeId: s.employeeId, name: supportingStaffDisplayName(s), role: "COLLEGE_STAFF" });
   }
 
