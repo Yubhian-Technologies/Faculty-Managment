@@ -44,7 +44,8 @@ export async function GET() {
       const own = await findOwnStudent(db, session.collegeId, session.uid);
       if (own.ok && own.student.year !== 1) hiddenItems.STUDENT = [...new Set([...(hiddenItems.STUDENT ?? []), "/student/cea"])];
     }
-    return NextResponse.json({ hiddenModules, hiddenItems }, { headers: { "Cache-Control": "no-store" } });
+    const noDuesCertificate = snap.data()?.noDuesCertificate === true;
+    return NextResponse.json({ hiddenModules, hiddenItems, noDuesCertificate }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("[college/settings/nav-visibility GET]", err);
     return NextResponse.json(empty);

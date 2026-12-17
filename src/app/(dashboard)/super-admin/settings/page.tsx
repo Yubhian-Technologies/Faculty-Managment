@@ -507,6 +507,7 @@ function NavVisibilitySection() {
   const [role, setRole] = useState<UserRole>("HOD");
   const [hiddenModules, setHiddenModules] = useState<string[]>([]);
   const [hiddenItems, setHiddenItems] = useState<string[]>([]);
+  const [noDuesCertificate, setNoDuesCertificate] = useState(false);
   const [updatedMeta, setUpdatedMeta] = useState<Pick<NavVisibilitySettings, "updatedAt" | "updatedByName"> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -544,6 +545,7 @@ function NavVisibilitySection() {
       .then(({ settings }) => {
         setHiddenModules(settings.hiddenModules?.[role] ?? []);
         setHiddenItems(settings.hiddenItems?.[role] ?? []);
+        setNoDuesCertificate(settings.noDuesCertificate === true);
         setUpdatedMeta({ updatedAt: settings.updatedAt, updatedByName: settings.updatedByName });
       })
       .catch((err) => {
@@ -578,7 +580,7 @@ function NavVisibilitySection() {
       const res = await fetch("/api/admin/settings/nav-visibility", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ collegeId, role, hiddenModules, hiddenItems }),
+        body: JSON.stringify({ collegeId, role, hiddenModules, hiddenItems, ...(role === "PANEL_MEMBER" ? { noDuesCertificate } : {}) }),
       });
       if (!res.ok) throw new Error();
       toast({ variant: "success", title: "Navigation visibility saved", description: `Applied to ${ROLE_LABELS[role]} at the selected college.` });
@@ -671,6 +673,16 @@ function NavVisibilitySection() {
                         <code className="text-[10px] text-muted-foreground ml-auto">{item.href}</code>
                       </label>
                     ))}
+                    {role === "PANEL_MEMBER" && mod.name === "Personal" && (
+                      // Not a menu page: the download button on a faculty member's profile. Ticked = hidden, as above.
+                      <label className="flex items-center gap-2 text-sm px-2 py-1.5 rounded-md cursor-pointer hover:bg-muted/50">
+                        <Checkbox
+                          checked={!noDuesCertificate}
+                          onCheckedChange={(checked) => setNoDuesCertificate(checked !== true)}
+                        />
+                        No Dues Certificate
+                      </label>
+                    )}
                   </div>
                 </div>
               );

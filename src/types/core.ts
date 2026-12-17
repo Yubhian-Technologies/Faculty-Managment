@@ -1103,6 +1103,8 @@ export interface FacultyNorms {
 // Work" submodules use to be hidden individually rather than as a whole group.
 // See computeItemModule / filterVisibleNavItems in components/layout/navConfig.ts.
 export interface NavVisibilitySettings {
+  /** True = the "No Dues Certificate" button shows on a faculty member's profile. Missing = hidden. */
+  noDuesCertificate?: boolean;
   hiddenModules: Partial<Record<UserRole, string[]>>;
   hiddenItems: Partial<Record<UserRole, string[]>>;
   updatedAt?: Timestamp;
