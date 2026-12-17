@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -15,6 +15,31 @@ import { updateReportStatus } from "./api";
 import { ReportStatusBadge } from "./ReportStatusBadge";
 
 const roleLabel = (role: string) => ROLE_LABELS[role as UserRole] ?? role;
+
+const ZOOM_MIN = 1;
+const ZOOM_MAX = 5;
+const ZOOM_STEP = 0.5;
+
+// The screenshot with zoom in / out. At 100% the whole image fits; zoomed in, the box scrolls to move around it.
+function ZoomableScreenshot({ url }: { url: string }) {
+  const [zoom, setZoom] = useState(ZOOM_MIN);
+  return (
+    <div className="space-y-2">
+      <div className="flex h-[60vh] overflow-auto rounded-md border bg-muted/30">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={url} alt="Screenshot of the problem" className="m-auto max-w-none object-contain"
+          style={{ height: `${zoom * 100}%`, width: `${zoom * 100}%` }} />
+      </div>
+      <div className="flex items-center justify-center gap-2">
+        <Button type="button" variant="outline" size="sm" aria-label="Zoom out" disabled={zoom <= ZOOM_MIN} onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - ZOOM_STEP))}><ZoomOut className="h-4 w-4" /></Button>
+        <span className="w-12 text-center text-xs tabular-nums text-muted-foreground">{Math.round(zoom * 100)}%</span>
+        <Button type="button" variant="outline" size="sm" aria-label="Zoom in" disabled={zoom >= ZOOM_MAX} onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z + ZOOM_STEP))}><ZoomIn className="h-4 w-4" /></Button>
+        <Button type="button" variant="outline" size="sm" disabled={zoom === ZOOM_MIN} onClick={() => setZoom(ZOOM_MIN)}>Reset</Button>
+        <Button variant="outline" size="sm" asChild><a href={url} target="_blank" rel="noreferrer">Open Full Screenshot<ExternalLink className="ml-1 h-3.5 w-3.5" /></a></Button>
+      </div>
+    </div>
+  );
+}
 
 // One report in full: screenshot, the details, who raised it, its history. The Super Admin also moves it along here.
 export function ReportDetailDialog({ report, canManage, onClose, onChanged }: { report: BugReport | null; canManage: boolean; onClose: () => void; onChanged: (updated: BugReport) => void }) {
@@ -42,7 +67,7 @@ export function ReportDetailDialog({ report, canManage, onClose, onChanged }: { 
 
   return (
     <Dialog open={!!report} onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
         {report && (
           <>
             <DialogHeader>
@@ -50,10 +75,7 @@ export function ReportDetailDialog({ report, canManage, onClose, onChanged }: { 
               <DialogDescription asChild><div className="flex items-center gap-2"><ReportStatusBadge status={report.status} /><span>{formatDateTime(new Date(report.createdAt))}</span></div></DialogDescription>
             </DialogHeader>
 
-            <a href={report.screenshotUrl} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-md border bg-muted/30" title="Open the full screenshot">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={report.screenshotUrl} alt="Screenshot of the problem" className="max-h-72 w-full object-contain" />
-            </a>
+            <ZoomableScreenshot key={report.id} url={report.screenshotUrl} />
 
             <dl className="grid gap-3 sm:grid-cols-2">
               <div className="min-w-0 sm:col-span-2">
