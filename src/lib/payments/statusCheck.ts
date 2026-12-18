@@ -4,7 +4,7 @@ import { notify } from "@/lib/notify";
 import { CcavApiRefused, CcavOrderNotFound, orderStatus } from "./ccavenueApi";
 import type { CcavResponse } from "./ccavenue";
 import { paymentProxyConfigured } from "./proxyPost";
-import { activeCcavenue, PaymentError, paymentOf, paymentRefs } from "./server";
+import { activeCcavenue, gatewayOf, PaymentError, paymentOf, paymentRefs } from "./server";
 import { settlePayment } from "./settle";
 import type { Payment } from "@/types";
 
@@ -21,12 +21,12 @@ export const checkable = (p: Pick<Payment, "status">) => p.status === "INITIATED
 
 export async function checkPaymentStatus(db: Firestore, collegeId: string, paymentId: string, by: { uid: string; name: string }): Promise<{ payment: Payment; changed: boolean }> {
   if (!paymentProxyConfigured()) throw new PaymentError("Status checks need the static IP proxy - check this order in the CCAvenue dashboard", 409);
-  const account = await activeCcavenue(db, collegeId);
-  if (!account) throw new PaymentError("Online payment is off for this college", 409);
   const ref = paymentRefs(db, collegeId).payments.doc(paymentId);
   const snap = await ref.get();
   if (!snap.exists) throw new PaymentError("Payment not found", 404);
   const before = paymentOf(snap.id, snap.data());
+  const account = await activeCcavenue(db, collegeId, gatewayOf(before.purpose));
+  if (!account) throw new PaymentError("Online payment is off for this college", 409);
   if (!checkable(before)) return { payment: before, changed: false };
 
   const now = new Date().toISOString();

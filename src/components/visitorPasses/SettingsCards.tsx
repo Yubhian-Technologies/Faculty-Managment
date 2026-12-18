@@ -67,14 +67,16 @@ export function VisitorPassSettingsCard() {
 interface WaConfig { enabled: boolean; templateName: string; templateId: string; channelId: string; languageCode: string; body: string; updatedByName?: string }
 const EMPTY: WaConfig = { enabled: false, templateName: "", templateId: "", channelId: "", languageCode: "en", body: "" };
 
-export function VisitorPassWhatsappCard() {
+// fixedCollegeId: the college page's college - no picker. Without it, pick a college here.
+export function VisitorPassWhatsappCard({ fixedCollegeId }: { fixedCollegeId?: string } = {}) {
   const [colleges, setColleges] = useState<{ id: string; name: string }[]>([]);
-  const [collegeId, setCollegeId] = useState("");
+  const [pickedId, setCollegeId] = useState("");
+  const collegeId = fixedCollegeId ?? pickedId;
   const [form, setForm] = useState<WaConfig>(EMPTY);
   const [vars, setVars] = useState<string[]>([]);
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { vpApi<{ colleges: { id: string; name: string }[] }>("/api/admin/colleges").then((d) => setColleges(d.colleges ?? [])).catch(() => undefined); }, []);
+  useEffect(() => { if (fixedCollegeId) return; vpApi<{ colleges: { id: string; name: string }[] }>("/api/admin/colleges").then((d) => setColleges(d.colleges ?? [])).catch(() => undefined); }, [fixedCollegeId]);
   useEffect(() => {
     if (!collegeId) return;
     vpApi<{ config: WaConfig | null; variables: string[] }>(`/api/admin/settings/whatsapp-visitor-pass/${collegeId}`).then((d) => { setForm(d.config ?? EMPTY); setVars(d.variables); }).catch((e) => toast({ variant: "destructive", title: (e as Error).message }));
@@ -99,10 +101,12 @@ export function VisitorPassWhatsappCard() {
         <CardDescription>The approved template that sends a visitor their pass link, set college by college. Its values are always in this order: {vars.length ? vars.map((v, i) => `{{${i + 1}}} ${v}`).join(", ") : "{{1}} Visitor name, {{2}} Meeting, {{3}} College, {{4}} Date, {{5}} Time, {{6}} Pass number, {{7}} Pass link"}.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <select aria-label="College" className="h-10 w-full rounded-md border bg-background px-3 text-sm sm:max-w-sm" value={collegeId} onChange={(e) => setCollegeId(e.target.value)}>
-          <option value="">Select a college</option>
-          {colleges.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        {!fixedCollegeId && (
+          <select aria-label="College" className="h-10 w-full rounded-md border bg-background px-3 text-sm sm:max-w-sm" value={collegeId} onChange={(e) => setCollegeId(e.target.value)}>
+            <option value="">Select a college</option>
+            {colleges.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        )}
         {collegeId && (
           <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

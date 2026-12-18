@@ -489,3 +489,58 @@ export async function saveWorkbook(build: (Excel: ExcelModule) => Workbook, file
 
 /** A safe file name piece. */
 export const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "report";
+
+// ── One day of a class's register (the class in-charge's "Class day register") ──
+
+export interface DayRegisterExport {
+  sectionName: string;
+  date: string;
+  periods: { n: number; label: string; subjectName: string; facultyName: string }[];
+  students: { rollNumber: string; name: string; marks: Record<string, "P" | "A" | "OD" | null> }[];
+  totals: { total: number; present: number; absent: number; fullyAbsent: number };
+}
+
+const dayMarkCell = (m: "P" | "A" | "OD" | null | undefined) => m ?? "-";
+
+/** A one-sheet workbook: letterhead, class block, tiles' numbers, then Regd. No / Name / one column per period. */
+export function buildDayRegisterWorkbook(Excel: ExcelModule, meta: ExportMeta, day: DayRegisterExport): Workbook {
+  const wb = new Excel.Workbook();
+  const ws = wb.addWorksheet(sheetName(day.sectionName, new Set<string>()));
+  const width = 3 + day.periods.length;
+  sheetHeading(ws, width, meta, "DAY-WISE ATTENDANCE REGISTER", day.sectionName);
+  const sum = ws.addRow([`Present (no period missed): ${day.totals.present}    Absent (missed a period): ${day.totals.absent}    Total students: ${day.totals.total}`]);
+  ws.mergeCells(sum.number, 1, sum.number, Math.max(width, 1));
+  sum.getCell(1).font = { bold: true };
+  ws.addRow([]);
+  const head = ws.addRow(["S.No", "Regd. No", "Name", ...day.periods.map((p) => `P${p.n}${p.label ? ` ${p.label}` : ""}`)]);
+  styleHeader(head);
+  day.students.forEach((s, i) => {
+    const row = ws.addRow([i + 1, s.rollNumber, s.name, ...day.periods.map((p) => dayMarkCell(s.marks[String(p.n)]))]);
+    row.eachCell((c, col) => {
+      c.border = BORDER;
+      if (col > 3) c.alignment = { horizontal: "center" };
+    });
+    day.periods.forEach((p, j) => { if (s.marks[String(p.n)] === "A") row.getCell(4 + j).font = RED; });
+  });
+  ws.getColumn(1).width = 6;
+  ws.getColumn(2).width = 16;
+  ws.getColumn(3).width = 30;
+  for (let c = 4; c <= width; c++) ws.getColumn(c).width = 10;
+  ws.addRow([]);
+  ws.addRow(["P = present, A = absent, OD = on duty / permission, - = not on that period's list"]);
+  signatureRows(ws, width);
+  return wb;
+}
+
+export function dayRegisterPrintHtml(meta: ExportMeta, day: DayRegisterExport, logoSrc: string): string {
+  const body = day.students.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(s.rollNumber)}</td><td class="l">${esc(s.name)}</td>${day.periods.map((p) => {
+    const m = s.marks[String(p.n)];
+    return `<td${m === "A" ? ' class="low"' : ""}>${esc(dayMarkCell(m))}</td>`;
+  }).join("")}</tr>`).join("");
+  const page = `<div class="page">${printHeading(meta, logoSrc, "DAY-WISE ATTENDANCE REGISTER", day.sectionName)}
+    <p class="note" style="text-align:center;font-weight:bold">Present (no period missed): ${day.totals.present} &nbsp; | &nbsp; Absent (missed a period): ${day.totals.absent} &nbsp; | &nbsp; Total students: ${day.totals.total}</p>
+    <table class="rep"><thead><tr><th>S.No</th><th>Regd. No</th><th>Name</th>${day.periods.map((p) => `<th title="${esc(p.subjectName)}">P${p.n}${p.label ? `<br>${esc(p.label)}` : ""}</th>`).join("")}</tr></thead>
+    <tbody>${body}</tbody></table>
+    <p class="note">P = present, A = absent (in red), OD = on duty / permission, - = not on that period's list.</p>${signLine()}</div>`;
+  return doc("Day-wise Attendance Register", page);
+}
