@@ -8,6 +8,7 @@ import { canAccessLeaveProfile } from "@/lib/leave/access";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { categoriesByUid } from "@/lib/leave/requesterCategory";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
+import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { resolveApproverStage, approverStageToStatus } from "@/lib/leave/approvalRouting";
 import { notifyPermissionRequested } from "@/lib/leave/permissionNotify";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequest, type PermissionRequestStatus } from "@/types/permission";
@@ -54,10 +55,10 @@ export async function GET(request: Request) {
       // routing exists to prevent.
       rows = rows.filter((r) => r.uid !== session.uid);
       if (session.role === "HOD") {
-        // An HOD decides their own department's, and only the ones actually
-        // routed to the HOD tier.
-        const mine = await resolveEmployeeIdentity(db, session.collegeId, session.uid);
-        rows = rows.filter((r) => r.status === "PENDING_HOD" && !!r.department && r.department === mine?.department);
+        // An HOD decides the department they are working in (the "Working as" pick - an HOD of several departments, or of a
+        // department and its sub-department, sees one at a time), and only the ones actually routed to the HOD tier.
+        const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
+        rows = rows.filter((r) => r.status === "PENDING_HOD" && !!r.department && depts.includes(r.department));
       } else if (session.role === "PRINCIPAL") {
         // Principal sees both - senior override on VP-routed requests too.
         rows = rows.filter((r) => r.status === "PENDING_PRINCIPAL" || r.status === "PENDING_VICE_PRINCIPAL");
