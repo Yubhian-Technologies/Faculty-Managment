@@ -82,7 +82,10 @@ function groupConsecutive(rows: PeriodRow[], mergeElectives = false): PeriodRow[
           (p.periodNumber === prev.periodNumber || p.periodNumber === prev.periodNumber + 1)
         );
       }
-      return prev.assignmentId === p.assignmentId && prev.facultyId === p.facultyId && p.periodNumber === prev.periodNumber + 1;
+      return prev.assignmentId === p.assignmentId
+        && prev.facultyId === p.facultyId
+        && p.periodNumber === prev.periodNumber + 1
+        && (!prev.endTime || !p.startTime || prev.endTime === p.startTime);
     });
     if (last) last.push(p);
     else groups.push([p]);
