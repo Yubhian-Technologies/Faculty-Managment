@@ -62,8 +62,8 @@ describe("Late Marking", () => {
 
     const grouped = groupMissedPeriods([
       slot(2, "09:50", "10:40", { draft: true }),
-      slot(3, "11:00", "11:50"),
-      slot(4, "11:50", "12:40"),
+      slot(3, "10:40", "11:30"),
+      slot(4, "11:30", "12:20"),
       slot(5, "13:30", "14:20", { assignmentId: "a-th", subjectName: "DBMS", subjectType: "THEORY" }),
       slot(6, "14:20", "15:10", { assignmentId: "a-th", subjectName: "DBMS", subjectType: "THEORY" }),
     ]);
@@ -73,11 +73,26 @@ describe("Late Marking", () => {
       assignmentId: "a-lab",
       periodNumbers: [2, 3, 4],
       startTime: "09:50",
-      endTime: "12:40",
+      endTime: "12:20",
       draft: true,
     });
     expect(grouped[1].periodNumbers).toEqual([5]);
     expect(grouped[2].periodNumbers).toEqual([6]);
+  });
+
+  it("never joins two periods across a Lunch or Short Break, however consecutive their numbers", () => {
+    const slot = (p: number, startTime: string, endTime: string) => ({
+      date: "2026-12-18", assignmentId: "ravi-cse-a", periodNumber: p, startTime, endTime, subjectName: "DAA",
+      sectionId: "cse-a", sectionName: "CSE-A", department: "CSE", year: 2, draft: false, subjectType: "PRACTICAL",
+    });
+    // Period 4 ends 12:40, Lunch, Period 5 starts 13:30 - two classes.
+    const lunch = groupMissedPeriods([slot(4, "11:50", "12:40"), slot(5, "13:30", "14:20")]);
+    expect(lunch.map((g) => g.periodNumbers)).toEqual([[4], [5]]);
+    expect(lunch[0]).toMatchObject({ startTime: "11:50", endTime: "12:40" });
+    expect(lunch[1]).toMatchObject({ startTime: "13:30", endTime: "14:20" });
+    // A short break between P2 and P3 splits them too; P3 -> P4 touch, so they stay one block.
+    const short = groupMissedPeriods([slot(2, "09:50", "10:40"), slot(3, "11:00", "11:50"), slot(4, "11:50", "12:40")]);
+    expect(short.map((g) => g.periodNumbers)).toEqual([[2], [3, 4]]);
   });
 
   it("does not merge blocked periods with unblocked ones, or separate batches/dates", () => {
@@ -86,7 +101,7 @@ describe("Late Marking", () => {
       assignmentId: "a-lab",
       periodNumber: p,
       startTime: `0${p}:00`,
-      endTime: `0${p}:50`,
+      endTime: `0${p + 1}:00`,
       subjectName: "Workshop",
       sectionId: "sec1",
       sectionName: "IT-B",
