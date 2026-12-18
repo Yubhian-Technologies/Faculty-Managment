@@ -1,14 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckCircle2, Search, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, FileSpreadsheet, FileText, Search, XCircle } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
+import { useCollegeInfo } from "@/hooks/useCollegeInfo";
+import { useAuth } from "@/hooks/useAuth";
+import { downloadMultiTableDocx, downloadMultiTableXlsx, type MultiTableExport } from "@/lib/attendance/tableExport";
+import { fileSafe } from "@/lib/studentAttendance/sectionReportExport";
 import {
   SubjectRangeSummaryTables, type SubjectColumn, type SubjectRangeStudentRow,
 } from "@/components/attendance/SubjectRangeSummaryTables";
@@ -91,9 +96,12 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
   const [semesters, setSemesters] = useState<number[]>([]);
 
   const [isLoading, setIsLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [loaded, setLoaded] = useState<{ view: View; label: string } | null>(null);
   const [dayData, setDayData] = useState<DayData | null>(null);
   const [rangeData, setRangeData] = useState<RangeData | null>(null);
+  const { collegeInfo } = useCollegeInfo();
+  const { user } = useAuth();
 
   const sectionLabel = sections.find((s) => s.sectionId === sectionId)?.label ?? "";
   const yearOptions = [now.getFullYear(), now.getFullYear() - 1, now.getFullYear() - 2, now.getFullYear() - 3];
@@ -216,6 +224,121 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
     { key: "tillnow", label: "Till now" },
   ];
 
+  const hasExportableData = Boolean(
+    loaded && (
+      (loaded.view === "day" && dayData && dayData.periods.length > 0 && dayData.students.length > 0)
+      || (loaded.view !== "day" && rangeData && rangeData.subjects.length > 0 && rangeData.students.length > 0)
+    ),
+  );
+
+  function buildExportDoc(): MultiTableExport | null {
+    if (!loaded || !hasExportableData) return null;
+    const viewTitle = views.find((v) => v.key === loaded.view)?.label ?? loaded.view;
+    const college = collegeInfo
+      ? { name: collegeInfo.name, address: collegeInfo.address, phone: collegeInfo.phone, logoUrl: collegeInfo.logoUrl }
+      : undefined;
+    const metaLines: [string, string][] = [
+      ["Department", branch || "-"],
+      ["Year / Section", `${classYear ? `${toRoman(Number(classYear))} Year ` : ""}${sectionLabel || "-"}`],
+      ["View", `${viewTitle} (${loaded.label})`],
+      ["Generated", `${new Date().toLocaleString("en-IN")}${user?.name ? ` by ${user.name}` : ""}`],
+    ];
+
+    if (loaded.view === "day" && dayData) {
+      const headers = [
+        "S.No",
+        "Registration Number",
+        "Name",
+        ...dayColumns.map((c) => c.type === "percent"
+          ? `Attendance %${dayData.subjects.length > 1 ? ` (${c.subject.subjectName})` : ""}`
+          : `Period ${c.period}`),
+      ];
+      const pctCols = new Set<number>();
+      const periodCols = new Set<number>();
+      dayColumns.forEach((c, idx) => {
+        if (c.type === "percent") pctCols.add(3 + idx);
+        else periodCols.add(3 + idx);
+      });
+      const markText = (status: StudentAttendanceMark | null | undefined) =>
+        status === "PRESENT" ? "P" : status === "ABSENT" ? "A" : "-";
+      const rows = dayData.students.map((s, idx) => [
+        idx + 1,
+        s.rollNumber,
+        s.name,
+        ...dayColumns.map((c) => c.type === "percent"
+          ? `${c.subject.percentageByStudent[s.studentId] ?? 0}%`
+          : markText(s.statusByPeriod[c.period])),
+      ]);
+      const notes: string[] = [];
+      if (dayData.classWork.length > 0) {
+        notes.push(
+          `Class Work Record: ${dayData.classWork.map((c) => `${dayData.periods.length > 1 ? `P${c.periodNumber} (${c.subjectName}): ` : ""}${c.classNotes || "—"}`).join(" | ")}`,
+        );
+      }
+      if (dayData.subjects.length > 0) {
+        notes.push(
+          dayData.subjects.map((subj) => `Overall Attendance${dayData.subjects.length > 1 ? ` (${subj.subjectName})` : ""}: ${subj.overallPercentage}%`).join("   |   "),
+        );
+      }
+      notes.push("P = Present, A = Absent, - = Not Marked");
+      return {
+        title: "ATTENDANCE REGISTER — DAY VIEW",
+        college,
+        metaLines,
+        sections: [{
+          headers,
+          rows,
+          leftCols: [2],
+          notes,
+          isRedCell: (v, col) => (periodCols.has(col) && v === "A") || (pctCols.has(col) && Number(String(v).replace("%", "")) < 75),
+        }],
+        signatures: ["Faculty", "HOD", "Principal"],
+      };
+    }
+
+    if (rangeData) {
+      return {
+        title: `ATTENDANCE REGISTER — ${viewTitle.toUpperCase()} VIEW`,
+        college,
+        metaLines,
+        sections: rangeData.subjects.map((sub) => ({
+          heading: sub.subjectName,
+          headers: ["S.No", "Registration No.", "Name", "Held", "Attend", "%"],
+          rows: rangeData.students.map((s, idx) => {
+            const stat = s.bySubject[sub.assignmentId];
+            return [
+              idx + 1,
+              s.rollNumber,
+              s.name,
+              stat?.held ?? 0,
+              stat?.attend ?? 0,
+              stat?.percent != null ? Number(stat.percent.toFixed(2)) : "-",
+            ];
+          }),
+          leftCols: [2],
+          isRedCell: (v, col) => col === 5 && v !== "-" && Number(v) < 75,
+        })),
+        signatures: ["Faculty", "HOD", "Principal"],
+      };
+    }
+    return null;
+  }
+
+  async function handleExport(kind: "xlsx" | "docx") {
+    const doc = buildExportDoc();
+    if (!doc || !loaded) return;
+    setExporting(true);
+    try {
+      const base = fileSafe(`Attendance_Register_${sectionLabel}_${loaded.view}_${loaded.label}`);
+      if (kind === "xlsx") await downloadMultiTableXlsx(doc, `${base}.xlsx`);
+      else await downloadMultiTableDocx(doc, `${base}.docx`);
+    } catch (e) {
+      toast({ variant: "destructive", title: e instanceof Error ? `Unable to export: ${e.message}` : "Unable to export attendance register." });
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -319,9 +442,26 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
               </div>
             )}
           </div>
-          <Button onClick={() => void load()} disabled={!sectionId || isLoading}>
-            <Search className="mr-2 h-4 w-4" />{isLoading ? "Loading…" : "Load Report"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => void load()} disabled={!sectionId || isLoading}>
+              <Search className="mr-2 h-4 w-4" />{isLoading ? "Loading…" : "Load Report"}
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="outline" disabled={!hasExportableData || exporting}>
+                  {exporting ? "Preparing…" : "Export"}<ChevronDown className="ml-1.5 h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void handleExport("xlsx")}>
+                  <FileSpreadsheet className="mr-2 h-4 w-4" />Excel (.xlsx)
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void handleExport("docx")}>
+                  <FileText className="mr-2 h-4 w-4" />Document (.docx)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </CardContent>
       </Card>
 

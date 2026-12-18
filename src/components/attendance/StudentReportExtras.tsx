@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Download, FileSpreadsheet, Printer } from "lucide-react";
+import { ChevronDown, Download, FileSpreadsheet, FileText, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,12 +16,12 @@ import { classesNeeded, pct2, subjectLabel, type ExportRow, type ExportSubject }
 // register dialog and the student detail panel.
 
 export type ExportKind =
-  | "detailed-xlsx" | "detailed-print" | "shortage-xlsx" | "shortage-print" | "subjects-xlsx" | "register" | "csv";
+  | "detailed-xlsx" | "detailed-docx" | "detailed-print" | "shortage-xlsx" | "shortage-docx" | "shortage-print" | "subjects-xlsx" | "register" | "csv";
 
 export function ExportMenu({ onPick, busy, threshold }: { onPick: (k: ExportKind) => void; busy: boolean; threshold: number }) {
-  const item = (k: ExportKind, label: string, icon: "xlsx" | "print" | "csv") => (
+  const item = (k: ExportKind, label: string, icon: "xlsx" | "docx" | "print" | "csv") => (
     <DropdownMenuItem onSelect={() => onPick(k)}>
-      {icon === "print" ? <Printer className="mr-2 h-4 w-4" /> : icon === "xlsx" ? <FileSpreadsheet className="mr-2 h-4 w-4" /> : <Download className="mr-2 h-4 w-4" />}
+      {icon === "print" ? <Printer className="mr-2 h-4 w-4" /> : icon === "xlsx" ? <FileSpreadsheet className="mr-2 h-4 w-4" /> : icon === "docx" ? <FileText className="mr-2 h-4 w-4" /> : <Download className="mr-2 h-4 w-4" />}
       {label}
     </DropdownMenuItem>
   );
@@ -33,10 +33,12 @@ export function ExportMenu({ onPick, busy, threshold }: { onPick: (k: ExportKind
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel>Detailed Report</DropdownMenuLabel>
         {item("detailed-xlsx", "Excel (Subject-wise)", "xlsx")}
+        {item("detailed-docx", "Document (.docx)", "docx")}
         {item("detailed-print", "Print / PDF", "print")}
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Shortage List (Below {threshold}%)</DropdownMenuLabel>
         {item("shortage-xlsx", "Excel", "xlsx")}
+        {item("shortage-docx", "Document (.docx)", "docx")}
         {item("shortage-print", "Print / PDF", "print")}
         <DropdownMenuSeparator />
         {item("subjects-xlsx", "Subject-wise Sheets (Excel)", "xlsx")}
@@ -54,7 +56,7 @@ export function RegisterDialog({ open, onOpenChange, defaultFrom, defaultTo, bus
   defaultFrom: string;
   defaultTo: string;
   busy: boolean;
-  onRun: (from: string, to: string, format: "xlsx" | "print") => void;
+  onRun: (from: string, to: string, format: "xlsx" | "docx" | "print") => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -65,7 +67,7 @@ export function RegisterDialog({ open, onOpenChange, defaultFrom, defaultTo, bus
 }
 
 function RegisterForm({ defaultFrom, defaultTo, busy, onRun }: {
-  defaultFrom: string; defaultTo: string; busy: boolean; onRun: (from: string, to: string, format: "xlsx" | "print") => void;
+  defaultFrom: string; defaultTo: string; busy: boolean; onRun: (from: string, to: string, format: "xlsx" | "docx" | "print") => void;
 }) {
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
@@ -86,8 +88,9 @@ function RegisterForm({ defaultFrom, defaultTo, busy, onRun }: {
           <div className="space-y-1.5"><Label htmlFor="reg-to">To</Label><Input id="reg-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
         </div>
         {problem && <p className="text-sm text-destructive">{problem}</p>}
-        <DialogFooter className="gap-2">
+        <DialogFooter className="flex-wrap gap-2">
           <Button variant="outline" disabled={!!problem || busy} onClick={() => onRun(from, to, "print")}><Printer className="mr-1.5 h-4 w-4" />Print / PDF</Button>
+          <Button variant="outline" disabled={!!problem || busy} onClick={() => onRun(from, to, "docx")}><FileText className="mr-1.5 h-4 w-4" />Document</Button>
           <Button disabled={!!problem || busy} onClick={() => onRun(from, to, "xlsx")}><FileSpreadsheet className="mr-1.5 h-4 w-4" />{busy ? "Preparing…" : "Excel"}</Button>
         </DialogFooter>
       </DialogContent>
