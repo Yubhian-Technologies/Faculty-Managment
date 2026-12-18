@@ -9,14 +9,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CcavenueCard, PaymentsList } from "@/components/payments/AccountsPayments";
+import { WhatsappTemplatesCard } from "@/components/whatsapp/WhatsappTemplatesCard";
+import { MidReportSettingsCard } from "@/components/whatsapp/MidReportSettingsCard";
+import { VisitorPassWhatsappCard } from "@/components/visitorPasses/SettingsCards";
+import { FacultyNormsCard } from "@/components/colleges/FacultyNormsCard";
+import { NavVisibilityCard } from "@/components/colleges/NavVisibilityCard";
 import { toast } from "@/hooks/useToast";
 import { COLLEGE_CATEGORY_LABELS, COLLEGE_TYPE_LABELS } from "@/types";
 import type { CcavenueSettingsView, College } from "@/types";
 
-// Super Admin > Colleges > <college>: everything about one college in one place. Step 1 holds Overview and Payments
-// (the college fees account and the exam fee account, each with its payments); the other settings cards still live on
-// Settings until they move here.
-type Tab = "overview" | "payments";
+// Super Admin > Colleges > <college>: everything about one college in one place - Overview, Payments (the college fees
+// account and the exam fee account, each with its payments), Messaging (WhatsApp), Academic Rules (faculty norms) and
+// Menus & Dashboards. The college is fixed by the page, so no card asks for it again.
+type Tab = "overview" | "payments" | "messaging" | "academic" | "menus";
+const TABS: [Tab, string][] = [["overview", "Overview"], ["payments", "Payments"], ["messaging", "Messaging"], ["academic", "Academic Rules"], ["menus", "Menus & Dashboards"]];
 type Account = "fees" | "exam";
 type Status = { fees: CcavenueSettingsView | null; exam: CcavenueSettingsView | null; examModule: boolean | null };
 
@@ -31,7 +37,8 @@ export function CollegeHub() {
   const pathname = usePathname();
   const search = useSearchParams();
   // ?tab=payments&account=exam opens that view (also used by links from other pages).
-  const tab: Tab = search.get("tab") === "payments" ? "payments" : "overview";
+  const asked = search.get("tab");
+  const tab: Tab = TABS.some(([k]) => k === asked) ? (asked as Tab) : "overview";
   const account: Account = search.get("account") === "exam" ? "exam" : "fees";
   const [proxyConfigured, setProxyConfigured] = useState(false);
   const [status, setStatus] = useState<Status>({ fees: null, exam: null, examModule: null });
@@ -84,8 +91,8 @@ export function CollegeHub() {
         }
       />
 
-      <div className="flex gap-1 border-b" role="tablist" aria-label="College sections">
-        {([["overview", "Overview"], ["payments", "Payments"]] as [Tab, string][]).map(([key, label]) => (
+      <div className="flex flex-wrap gap-1 border-b" role="tablist" aria-label="College sections">
+        {TABS.map(([key, label]) => (
           <button
             key={key} role="tab" aria-selected={tab === key} type="button" onClick={() => show(key)}
             className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${tab === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
@@ -129,10 +136,13 @@ export function CollegeHub() {
             </CardContent>
           </Card>
           <Card className="lg:col-span-2">
-            <CardHeader><CardTitle className="text-base">Other Settings</CardTitle></CardHeader>
-            <CardContent className="text-sm text-muted-foreground">
-              Faculty norms, WhatsApp templates, navigation visibility and dashboards are still on{" "}
-              <Link href="/super-admin/settings" className="font-medium text-primary underline-offset-2 hover:underline">Settings</Link>; they move to this page in the next step.
+            <CardHeader><CardTitle className="text-base">Settings for this college</CardTitle></CardHeader>
+            <CardContent className="grid gap-2 text-sm sm:grid-cols-3">
+              {([["messaging", "Messaging", "WhatsApp templates, HOD WhatsApp, visitor pass WhatsApp"], ["academic", "Academic Rules", "Faculty norms and regulatory authority"], ["menus", "Menus & Dashboards", "Navigation visibility and dashboard layout"]] as [Tab, string, string][]).map(([key, label, note]) => (
+                <button key={key} type="button" onClick={() => show(key)} className="rounded-lg border p-3 text-left hover:bg-muted/50">
+                  <p className="font-medium">{label}</p><p className="text-xs text-muted-foreground">{note}</p>
+                </button>
+              ))}
             </CardContent>
           </Card>
         </div>
@@ -157,6 +167,29 @@ export function CollegeHub() {
               <PaymentsList key={`ep-${collegeId}`} collegeId={collegeId} proxyConfigured={proxyConfigured} kind="EXAM" />
             </>
           )}
+        </div>
+      )}
+
+      {tab === "messaging" && (
+        <div className="space-y-4">
+          <WhatsappTemplatesCard key={`wt-${collegeId}`} collegeId={collegeId} />
+          <MidReportSettingsCard key={`wm-${collegeId}`} collegeId={collegeId} />
+          <VisitorPassWhatsappCard key={`wv-${collegeId}`} fixedCollegeId={collegeId} />
+        </div>
+      )}
+
+      {tab === "academic" && <FacultyNormsCard key={`fn-${collegeId}`} collegeId={collegeId} />}
+
+      {tab === "menus" && (
+        <div className="space-y-4">
+          <NavVisibilityCard key={`nv-${collegeId}`} collegeId={collegeId} />
+          <Card>
+            <CardHeader><CardTitle className="text-base">Customise Dashboards</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">Number and reorder the sidebar tabs for a college and role, and add tabs with custom pages. This opens its own page, where you pick {college.name} again.</p>
+              <Button asChild><Link href="/super-admin/customize">Open dashboard customiser</Link></Button>
+            </CardContent>
+          </Card>
         </div>
       )}
     </div>
