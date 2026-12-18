@@ -152,8 +152,8 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/profile"
   ],
   "PANEL_MEMBER": [
-    "/panel/gate-passes",
     "/panel",
+    "/panel/gate-passes",
     "/panel/teaching",
     "/panel/timetable-incharge",
     "/panel/assignment-requests",
