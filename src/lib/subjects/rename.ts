@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { FieldPath, type DocumentSnapshot, type Firestore, type Query } from "firebase-admin/firestore";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
+import { getInChunks } from "@/lib/firestore/inQuery";
 
 // Renaming a subject that is already in use (new Code and / or Name): every record that keeps its own copy of the
 // subject's name / code is brought to the new one - curriculum, teaching, timetable, attendance (past included),
@@ -70,9 +72,11 @@ async function arrayScanStep(ctx: RenameCtx, col: string, field: string, idKey: 
 /** Published / draft results: the result sheets of the subject's course, then each sheet's student records. */
 async function resultsStep(ctx: RenameCtx, cursor: string | null): Promise<StepResult> {
   const c = college(ctx.db, ctx.collegeId);
-  const ids = ctx.groupCourseIds.slice(0, 30);
-  if (ids.length === 0) return { updated: 0, scanned: 0, cursor: null };
-  const batches = (await c.collection("semesterResultBatches").where("courseIds", "array-contains-any", ids).get()).docs.map((d) => d.id).sort();
+  if (ctx.groupCourseIds.length === 0) return { updated: 0, scanned: 0, cursor: null };
+  const batchSnaps = await getInChunks(ctx.groupCourseIds, (chunk) =>
+    c.collection("semesterResultBatches").where("courseIds", "array-contains-any", chunk),
+  );
+  const batches = Array.from(new Set(batchSnaps.map((d) => d.id))).sort();
   // cursor = "<sheet index>|<last record id in that sheet>"
   const [bs, ds] = (cursor ?? "0|").split("|");
   let bi = Number(bs) || 0;
@@ -92,18 +96,25 @@ async function resultsStep(ctx: RenameCtx, cursor: string | null): Promise<StepR
 /** Mentoring records: each student of the subject's course keeps per-semester subject copies. */
 async function mentoringStep(ctx: RenameCtx, cursor: string | null): Promise<StepResult> {
   const c = college(ctx.db, ctx.collegeId);
-  const ids = ctx.groupCourseIds.slice(0, 30);
-  if (ids.length === 0) return { updated: 0, scanned: 0, cursor: null };
-  const students = await after(c.collection("students").where("courseId", "in", ids).orderBy(FieldPath.documentId()), cursor).limit(60).get();
+  if (ctx.groupCourseIds.length === 0) return { updated: 0, scanned: 0, cursor: null };
+  // Chunk courseIds (Firestore `in` cap is 30) and merge pages deterministically by student doc id.
+  const perChunk = await Promise.all(
+    Array.from({ length: Math.ceil(ctx.groupCourseIds.length / 30) }, (_, idx) => {
+      const chunk = ctx.groupCourseIds.slice(idx * 30, idx * 30 + 30);
+      return after(c.collection("students").where("courseId", "in", chunk).orderBy(FieldPath.documentId()), cursor).limit(60).get();
+    }),
+  );
+  const merged = perChunk.flatMap((s) => s.docs).sort((a, b) => a.id.localeCompare(b.id)).slice(0, 60);
   const batch = new ChunkedBatch(ctx.db);
   let updated = 0;
-  const sems = await Promise.all(students.docs.map((s) => s.ref.collection("mentoringSemesters").get()));
+  const sems = await Promise.all(merged.map((s) => s.ref.collection("mentoringSemesters").get()));
   for (const snap of sems) for (const d of snap.docs) {
     const next = patchItems(d.get("subjects"), "subjectId", ctx.subjectId, ctx.to, "name", "code");
     if (next) { batch.update(d.ref, { subjects: next }); updated++; }
   }
   await batch.commit();
-  return { updated, scanned: students.size, cursor: students.size < 60 ? null : students.docs[students.docs.length - 1].id };
+  const hasMore = perChunk.some((s) => s.size === 60) || perChunk.flatMap((s) => s.docs).length > 60;
+  return { updated, scanned: merged.length, cursor: hasMore && merged.length > 0 ? merged[merged.length - 1].id : null };
 }
 
 async function singleDocStep(ctx: RenameCtx, col: string): Promise<StepResult> {
@@ -170,32 +181,54 @@ export interface RenameJob {
   startedByName: string;
   startedAt: string;
   finishedAt?: string;
+  lockOwner?: string | null;
+  lockedUntil?: number | null;
 }
 
 export const renameJobsCol = (db: Db, c: string) => college(db, c).collection("subjectRenameJobs");
 
-/** Works on a job for up to `budgetMs`, saving where it stopped. Repeat until DONE (each call is safe to repeat). */
+/** Works on a job for up to `budgetMs`, saving where it stopped. Repeat until DONE (lease-protected against concurrent calls). */
 export async function runRenameJob(db: Db, collegeId: string, jobId: string, budgetMs = 20_000): Promise<RenameJob> {
   const ref = renameJobsCol(db, collegeId).doc(jobId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new Error("RENAME_JOB_NOT_FOUND");
-  const job = { ...(snap.data() as Omit<RenameJob, "id">), id: snap.id } as RenameJob;
-  if (job.status === "DONE") return job;
+  const owner = randomUUID();
+  const leaseMs = Math.max(budgetMs + 25_000, 45_000);
+  const acquired = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new Error("RENAME_JOB_NOT_FOUND");
+    const cur = { ...(snap.data() as Omit<RenameJob, "id">), id: snap.id } as RenameJob;
+    if (cur.status === "DONE") return { job: cur, mine: false } as const;
+    const nowMs = Date.now();
+    if (cur.lockOwner && cur.lockedUntil && cur.lockedUntil > nowMs) {
+      return { job: cur, mine: false } as const;
+    }
+    tx.update(ref, { lockOwner: owner, lockedUntil: nowMs + leaseMs });
+    return { job: cur, mine: true } as const;
+  });
+  if (!acquired.mine) return acquired.job;
+
+  const job = acquired.job;
   const ctx: RenameCtx = { db, collegeId, subjectId: job.subjectId, to: job.to, groupCourseIds: job.groupCourseIds };
   const started = Date.now();
-  // At least one step per call (so every call moves it on), then more while time is left.
-  for (let first = true; job.stepIndex < RENAME_STEPS.length && (first || Date.now() - started < budgetMs); first = false) {
-    const step = RENAME_STEPS[job.stepIndex];
-    const r = await step.run(ctx, job.cursor);
-    job.updated = { ...job.updated, [step.key]: (job.updated[step.key] ?? 0) + r.updated };
-    if (r.cursor) job.cursor = r.cursor;
-    else { job.stepIndex += 1; job.cursor = null; }
-    await ref.update({ stepIndex: job.stepIndex, cursor: job.cursor, updated: job.updated });
-  }
-  if (job.stepIndex >= RENAME_STEPS.length) {
-    job.status = "DONE";
-    job.finishedAt = new Date().toISOString();
-    await ref.update({ status: "DONE", finishedAt: job.finishedAt });
+  try {
+    // At least one step per call (so every call moves it on), then more while time is left.
+    for (let first = true; job.stepIndex < RENAME_STEPS.length && (first || Date.now() - started < budgetMs); first = false) {
+      const step = RENAME_STEPS[job.stepIndex];
+      const r = await step.run(ctx, job.cursor);
+      job.updated = { ...job.updated, [step.key]: (job.updated[step.key] ?? 0) + r.updated };
+      if (r.cursor) job.cursor = r.cursor;
+      else { job.stepIndex += 1; job.cursor = null; }
+      await ref.update({ stepIndex: job.stepIndex, cursor: job.cursor, updated: job.updated, lockedUntil: Date.now() + leaseMs });
+    }
+    if (job.stepIndex >= RENAME_STEPS.length) {
+      job.status = "DONE";
+      job.finishedAt = new Date().toISOString();
+      await ref.update({ status: "DONE", finishedAt: job.finishedAt, lockOwner: null, lockedUntil: null });
+    } else {
+      await ref.update({ lockOwner: null, lockedUntil: null });
+    }
+  } catch (err) {
+    await ref.update({ lockOwner: null, lockedUntil: null }).catch(() => {});
+    throw err;
   }
   return job;
 }

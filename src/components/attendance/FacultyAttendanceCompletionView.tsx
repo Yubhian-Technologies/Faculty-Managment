@@ -37,7 +37,7 @@ interface FacultyOption {
 /** One of the HOD's classes (Edit Attendance > By Class). */
 interface SectionOption { id: string; label: string; department: string; year: number }
 
-type PeriodStatus = "ON_TIME" | "LATE" | "NOT_MARKED" | "PENDING";
+type PeriodStatus = "ON_TIME" | "LATE" | "NOT_MARKED" | "PENDING" | "BY_COLLEAGUE";
 
 interface PeriodRow {
   assignmentId: string;
@@ -49,6 +49,8 @@ interface PeriodRow {
   sectionName: string | null;
   subjectName: string;
   status: PeriodStatus;
+  /** A class several faculty teach together, marked by this colleague. */
+  markedByName?: string | null;
   submittedAtDisplay: string | null;
   /** Marked on the phone with no internet and sent later - the phone's time at Submit (ISO). */
   markedOfflineAt?: string | null;
@@ -58,16 +60,27 @@ interface PeriodRow {
   /** By Class: who teaches this period (each row carries its own teacher). */
   facultyId?: string;
   facultyName?: string;
+  /** Open elective batch metadata so all sections of one elective batch appear as one card. */
+  electiveGroupId?: string | null;
+  electiveBatch?: string | null;
 }
 
 // Back-to-back periods of one class (same assignment, same teacher, next period number) are one card.
-function groupConsecutive(rows: PeriodRow[]): PeriodRow[][] {
+// In By Faculty mode, all sections of the same open-elective batch in the same/consecutive period(s) also merge into one card.
+function groupConsecutive(rows: PeriodRow[], mergeElectives = false): PeriodRow[][] {
   const groups: PeriodRow[][] = [];
   for (const p of [...rows].sort((a, b) => a.periodNumber - b.periodNumber)) {
-    // The group this period continues - searched among all groups, since By Class lists several teachers' rows for
-    // the same periods (a lab several teach) side by side.
+    const isElective = mergeElectives && !!p.electiveGroupId && !!p.electiveBatch;
     const last = groups.find((g) => {
       const prev = g[g.length - 1];
+      if (isElective) {
+        return (
+          prev.electiveGroupId === p.electiveGroupId &&
+          prev.electiveBatch === p.electiveBatch &&
+          prev.facultyId === p.facultyId &&
+          (p.periodNumber === prev.periodNumber || p.periodNumber === prev.periodNumber + 1)
+        );
+      }
       return prev.assignmentId === p.assignmentId && prev.facultyId === p.facultyId && p.periodNumber === prev.periodNumber + 1;
     });
     if (last) last.push(p);
@@ -81,6 +94,7 @@ function statusBadgeClass(status: PeriodStatus): string {
     case "ON_TIME":    return "bg-green-100 text-green-800 border-green-200";
     case "LATE":       return "bg-orange-100 text-orange-800 border-orange-200";
     case "NOT_MARKED": return "bg-red-100 text-red-800 border-red-200";
+    case "BY_COLLEAGUE": return "bg-sky-100 text-sky-800 border-sky-200";
     case "PENDING":    return "bg-gray-100 text-gray-600 border-gray-200";
   }
 }
@@ -90,7 +104,10 @@ const STATUS_LABELS: Record<PeriodStatus, string> = {
   LATE: "Late",
   NOT_MARKED: "Not Marked",
   PENDING: "Pending",
+  BY_COLLEAGUE: "Marked by Colleague",
 };
+
+const statusText = (p: PeriodRow) => (p.status === "BY_COLLEAGUE" && p.markedByName ? `Marked by ${p.markedByName}` : STATUS_LABELS[p.status]);
 
 interface FacultyAttendanceCompletionViewProps {
   title: string;
@@ -233,6 +250,7 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
 
   const selectedFaculty = faculty.find((f) => f.facultyId === selectedFacultyId) ?? null;
   const markedOnTimeCount = periods.filter((p) => p.status === "ON_TIME").length;
+  const ownPeriodCount = periods.filter((p) => p.status !== "BY_COLLEAGUE").length;
 
   return (
     <div className="space-y-6">
@@ -315,7 +333,11 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
           facultyId={editingGroup[0].facultyId ?? selectedFaculty!.facultyId}
           date={date}
           subjectName={editingGroup[0].subjectName}
-          sectionLabel={`Year ${editingGroup[0].year}${editingGroup[0].sectionName ? ` / ${editingGroup[0].sectionName}` : ""}`}
+          sectionLabel={(() => {
+            const secs = [...new Set(editingGroup.map((p) => p.sectionName).filter(Boolean))];
+            const batch = editingGroup[0].electiveBatch ? ` · Batch ${editingGroup[0].electiveBatch}` : "";
+            return `Year ${editingGroup[0].year}${secs.length ? ` / ${secs.join(", ")}` : ""}${batch}`;
+          })()}
           periods={editingGroup.map((p) => ({ assignmentId: p.assignmentId, periodNumber: p.periodNumber, startTime: p.startTime, endTime: p.endTime }))}
           onDone={() => { setEditingGroup(null); void refetchPeriods(); }}
           onCancel={() => setEditingGroup(null)}
@@ -347,32 +369,39 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
         <div className="space-y-3">
           <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <CheckCircle2 className="h-4 w-4 text-green-600" />
-            {markedOnTimeCount} of {periods.length} periods marked on time
+            {markedOnTimeCount} of {ownPeriodCount} periods marked on time{periods.length > ownPeriodCount ? ` · ${periods.length - ownPeriodCount} marked by a colleague` : ""}
           </div>
           {hodScoped ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {groupConsecutive(periods).map((group) => {
+              {groupConsecutive(periods, !byClass).map((group) => {
                 const first = group[0];
                 const last = group[group.length - 1];
+                const distinctPeriods = [...new Set(group.map((p) => p.periodNumber))].sort((a, b) => a - b);
+                const distinctSections = [...new Set(group.map((p) => p.sectionName).filter(Boolean))];
                 const pending = group.some((p) => p.status === "PENDING");
-                const sameStatus = group.every((p) => p.status === first.status);
+                const sameStatus = group.every((p) => statusText(p) === statusText(first));
                 const badge = (status: PeriodStatus, text: string) => (
                   <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(status)}`}>{text}</span>
                 );
                 return (
-                  <Card key={`${first.facultyId ?? ""}-${first.assignmentId}-${first.periodNumber}`}>
+                  <Card key={`${first.facultyId ?? ""}-${first.electiveGroupId ?? first.assignmentId}-${first.electiveBatch ?? ""}-${first.periodNumber}`}>
                     <CardContent className="space-y-2 p-4 text-sm">
                       <div className="flex items-start justify-between gap-2">
-                        <p className="font-medium">{group.length > 1 ? `Periods ${first.periodNumber}-${last.periodNumber}` : `Period ${first.periodNumber}`}</p>
+                        <p className="font-medium">{distinctPeriods.length > 1 ? `Periods ${distinctPeriods[0]}-${distinctPeriods[distinctPeriods.length - 1]}` : `Period ${first.periodNumber}`}</p>
                         <span className="whitespace-nowrap text-xs text-muted-foreground">{first.startTime}–{last.endTime}</span>
                       </div>
                       <p>{first.subjectName}</p>
                       {first.facultyName && <p className="text-xs font-medium">{nameFor("attendanceLeave", { facultyId: first.facultyId }, first.facultyName)}</p>}
-                      <p className="text-xs text-muted-foreground">Year {first.year}{first.sectionName ? ` / ${first.sectionName}` : ""}</p>
+                      <p className="text-xs text-muted-foreground">
+                        Year {first.year}{distinctSections.length ? ` / ${distinctSections.join(", ")}` : ""}{first.electiveBatch ? ` · Batch ${first.electiveBatch}` : ""}
+                      </p>
                       <div className="flex flex-wrap gap-1.5">
                         {sameStatus
-                          ? badge(first.status, STATUS_LABELS[first.status])
-                          : group.map((p) => <span key={p.periodNumber}>{badge(p.status, `P${p.periodNumber}: ${STATUS_LABELS[p.status]}`)}</span>)}
+                          ? badge(first.status, statusText(first))
+                          : distinctPeriods.map((pn) => {
+                              const p = group.find((x) => x.periodNumber === pn)!;
+                              return <span key={pn}>{badge(p.status, `P${pn}: ${statusText(p)}`)}</span>;
+                            })}
                       </div>
                       {group.find((p) => p.adminUpdated)?.adminUpdated && (
                         <p className="text-xs text-violet-700">Updated by {group.find((p) => p.adminUpdated)!.adminUpdated!.byName || "Admin"} (Admin)</p>
@@ -415,7 +444,7 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
                       <td className="px-4 py-3 whitespace-nowrap">Year {p.year}{p.sectionName ? ` / ${p.sectionName}` : ""}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(p.status)}`}>
-                          {STATUS_LABELS[p.status]}
+                          {statusText(p)}
                         </span>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">

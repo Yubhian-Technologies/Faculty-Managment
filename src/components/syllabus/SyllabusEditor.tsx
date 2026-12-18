@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { CountInput, MappingChips } from "@/components/midBank/PrepareBank";
+import { CountInput, MappingChips } from "@/components/shared/outcomes/OutcomeControls";
 import { toast } from "@/hooks/useToast";
 import { cn, formatDateTime } from "@/lib/utils";
 import { LIMITS } from "@/lib/midBank/constants";
