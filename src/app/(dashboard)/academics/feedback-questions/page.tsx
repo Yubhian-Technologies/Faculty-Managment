@@ -7,7 +7,7 @@ import { QuestionSetEditor } from "@/components/subjectFeedback/QuestionSetEdito
 export default function AcademicsFeedbackQuestionsPage() {
   return (
     <div className="space-y-6">
-      <PageHeader title="Feedback Questions" description="The questions students rate (1 to 5) for every subject and faculty member." />
+      <PageHeader title="Feedback Questions" description="Students rate every question from 1 to 5 for each subject, and may add a comment." />
       <QuestionSetEditor />
     </div>
   );

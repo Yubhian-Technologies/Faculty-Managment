@@ -59,6 +59,7 @@ import { TextInput } from "@/components/shared/ProfileFieldPrimitives";
 import { syncTeachingAssignments } from "@/lib/teaching/syncTeachingAssignments";
 import type { PreviousTeachingAssignment } from "@/types";
 import { previousTeachingProblem } from "@/lib/faculty/previousTeaching";
+import { findBlankEntry } from "@/lib/faculty/blankEntries";
 import {
   experienceBreakdown,
   totalYearsOfExperience,
@@ -373,6 +374,11 @@ export default function NewFacultyPage() {
         };
       }
       return null;
+    }
+
+    if (key === "mentorship") {
+      const blank = findBlankEntry("mentorship", academicProfile);
+      if (blank) return { title: "An empty entry can't be saved", description: blank.message };
     }
 
     return null;

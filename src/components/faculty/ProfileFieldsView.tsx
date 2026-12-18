@@ -7,32 +7,19 @@ import {
 import { designationLabel } from "@/lib/designations/config";
 import { normalizeAcademicProfile } from "@/lib/faculty/academicProfileCompat";
 import { PublicationsSection } from "@/components/faculty/PublicationsModuleView";
-import { normalizeResourcePersonsDetails, trainingEntryHidesBeneficiaries, trainingEntryUsesWeeks } from "@/components/faculty/TrainingEntryFields";
 import { awardYear } from "@/lib/faculty/awardYear";
+import { sortLatestFirst, dateSortKey } from "@/lib/faculty/latestFirst";
 import { totalYearsOfExperience, formatDuration, durationBetween, allPreviousExperienceEntries, sortExperienceLatestFirst } from "@/lib/faculty/experienceCalc";
 import { toDate, formatDate } from "@/lib/utils";
 import {
-  TRAINING_ENTRY_TYPE_LABELS, TRAINING_PARTICIPATION_ROLE_LABELS, CERTIFICATION_TYPE_LABELS, PROFESSIONAL_BODY_LABELS, MEMBERSHIP_VALIDITY_LABELS,
+  PROFESSIONAL_BODY_LABELS, MEMBERSHIP_VALIDITY_LABELS,
   ADMIN_RESPONSIBILITY_CATEGORY_LABELS, AWARD_CATEGORY_LABELS, QUALIFYING_EXAM_LABELS,
-  TRAINING_PROGRAM_LEVEL_LABELS, TRAINING_PROGRAM_MODE_LABELS, AWARD_LEVEL_LABELS,
+  AWARD_LEVEL_LABELS,
 } from "@/types";
-import type { FacultyProfileFields, CollegeType, ResearchPublication, TrainingEntry, PreviousInstitution } from "@/types";
+import type { FacultyProfileFields, CollegeType, ResearchPublication, PreviousInstitution } from "@/types";
 import { FACT_GRID_COLS_2, FACT_GRID_COLS_3, FACT_GRID_COLS_4 } from "@/components/shared/factGrid";
 import { PROFILE_MODULES } from "@/lib/faculty/profileModules";
-
-// "Beneficiaries" value for the read-only view: who this program served (the
-// edit form, TrainingEntryFields, captures the detailed breakdown). The counts
-// are shown as their own Total Count / Internal Count / External Count fields.
-function beneficiarySummary(t: TrainingEntry): string | undefined {
-  if (t.beneficiaries === "STUDENTS") {
-    const parts = (t.beneficiaryDepartments ?? []).map(
-      (d) => `${d.courseName} - ${d.department} Yr ${d.year} (${d.sections.map((s) => `${s.sectionName}: ${s.count}`).join(", ")})`
-    );
-    return parts.length > 0 ? `Students - ${parts.join("; ")}` : "Students";
-  }
-  if (t.beneficiaries === "FACULTY") return "Faculty";
-  return undefined;
-}
+import { TrainingEntriesSection } from "@/components/faculty/TrainingEntriesView";
 
 // Prefers the real date; falls back to the legacy year-only value for a
 // record that hasn't been re-saved under the new shape yet (see
@@ -252,6 +239,35 @@ export function ResearchProfilesModule({ profile }: { profile: Partial<FacultyPr
   );
 }
 
+// Counts of everything on this page, each a button that scrolls to its list - the page is long and the lists sit one
+// under another. Only groups that have entries are shown.
+function MentorshipJumpBar({ profile: p }: { profile: Partial<FacultyProfileFields> }) {
+  const groups = [
+    { id: "pd-programs", label: "FDPs, Workshops, MOOCs & Certifications", n: p.fdpsWorkshopsMoocsCertifications?.length ?? 0 },
+    { id: "pd-memberships", label: "Professional Memberships", n: p.professionalMemberships?.length ?? 0 },
+    { id: "pd-awards", label: "Awards & Recognition", n: p.awardsRecognition?.length ?? 0 },
+    { id: "pd-responsibilities", label: "Academic Responsibilities", n: p.academicResponsibilities?.length ?? 0 },
+    { id: "pd-labs", label: "New Labs Established", n: p.newLabsEstablished?.length ?? 0 },
+  ].filter((g) => g.n > 0);
+  // One group needs no index.
+  if (groups.length < 2) return null;
+  return (
+    <nav aria-label="Jump to a list" className="flex flex-wrap gap-2">
+      {groups.map((g) => (
+        <button
+          key={g.id}
+          type="button"
+          onClick={() => document.getElementById(g.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs font-medium hover:border-primary/40 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          {g.label}
+          <span className="rounded-full bg-primary/10 px-1.5 text-primary tabular-nums">{g.n}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 export function MentorshipModule({
   profile, ownerName, hideHeader = false,
 }: {
@@ -266,11 +282,16 @@ export function MentorshipModule({
 }) {
   // Lift legacy key names on un-migrated docs (see academicProfileCompat.ts).
   const p = normalizeAcademicProfile(profile) ?? {};
+  // Every list below shows the most recent first (rows with no date last).
+  const responsibilities = sortLatestFirst(p.academicResponsibilities, (r) => dateSortKey(r.fromDate, r.fromYear));
+  const memberships = sortLatestFirst(p.professionalMemberships, (m) => dateSortKey(m.validFrom ?? m.memberSince ?? m.sinceMonthYear, m.sinceYear));
+  const awards = sortLatestFirst(p.awardsRecognition, (a) => dateSortKey(a.dateOfAward, awardYear(a)));
   return (
     <Section number={5} title={PROFILE_MODULES.mentorship.label} hideHeader={hideHeader}>
+      <MentorshipJumpBar profile={p} />
       {(p.newLabsEstablished ?? []).length > 0 && (
-        <div className="space-y-2">
-          <SubLabel>New Labs Established</SubLabel>
+        <div className="space-y-2 scroll-mt-24" id="pd-labs">
+          <SubLabel>New Labs Established ({p.newLabsEstablished?.length})</SubLabel>
           {p.newLabsEstablished?.map((lab, i) => (
             <div key={i} className="@container">
               <div className={`rounded-md border bg-muted/20 shadow-sm p-2 grid gap-2 ${FACT_GRID_COLS_2}`}>
@@ -283,9 +304,9 @@ export function MentorshipModule({
       )}
 
       {(p.academicResponsibilities ?? []).length > 0 && (
-        <div className="space-y-2">
-          <SubLabel>Academic Responsibilities</SubLabel>
-          {p.academicResponsibilities?.map((r, i) => (
+        <div className="space-y-2 scroll-mt-24" id="pd-responsibilities">
+          <SubLabel>Academic Responsibilities ({p.academicResponsibilities?.length})</SubLabel>
+          {responsibilities.map((r, i) => (
             <div key={i} className="@container">
               <div className={`rounded-md border bg-muted/20 shadow-sm p-2 grid gap-2 ${FACT_GRID_COLS_4}`}>
                 <OptionalField label="Category" value={ADMIN_RESPONSIBILITY_CATEGORY_LABELS[r.category]} />
@@ -300,80 +321,13 @@ export function MentorshipModule({
       )}
 
       {(p.fdpsWorkshopsMoocsCertifications ?? []).length > 0 && (
-        <div className="space-y-2">
-          <SubLabel>FDPs, Workshops, MOOCs &amp; Certifications</SubLabel>
-          {p.fdpsWorkshopsMoocsCertifications?.map((t, i) => {
-            // Same rules TrainingEntryFields.tsx (the edit form) uses to decide
-            // what applies to this entry's Type/Participated-or-Conducted -
-            // reused rather than re-decided here, so the view can never
-            // disagree with what the form itself would show for this record.
-            const hideBeneficiaries = trainingEntryHidesBeneficiaries(t);
-            const usesWeeks = trainingEntryUsesWeeks(t);
-            const conducted = t.participatedOrConducted === "CONDUCTED";
-            return (
-              <div key={i} className="@container">
-                <div className={`rounded-md border bg-muted/20 shadow-sm p-2 grid gap-2 ${FACT_GRID_COLS_4}`}>
-                  <OptionalField label="Type" value={TRAINING_ENTRY_TYPE_LABELS[t.type]} />
-                  {t.type === "OTHER" && <OptionalField label="Specify type" value={t.pleaseSpecifyType} />}
-                  {t.type === "CERTIFICATION" && <OptionalField label="Certification Type" value={t.certificationType ? CERTIFICATION_TYPE_LABELS[t.certificationType] : undefined} />}
-                  {t.type !== "MOOC" && <OptionalField label="Participated or Conducted" value={t.participatedOrConducted ? TRAINING_PARTICIPATION_ROLE_LABELS[t.participatedOrConducted] : undefined} />}
-                  <OptionalField label="Title of the Program" value={t.titleOfTheProgram} />
-                  {conducted && (
-                    <OptionalField label="Name of the Faculty / Coordinator" value={t.nameOfTheFacultyCoordinator || (t.isCoConductedCopy ? t.ownerFacultyName : ownerName)} />
-                  )}
-                  {usesWeeks ? (
-                    <OptionalField label="Number of Weeks" value={t.numberOfWeeks} />
-                  ) : (
-                    <>
-                      <OptionalField label="From Date" value={t.fromDate} />
-                      <OptionalField label="To Date" value={t.toDate} />
-                      <OptionalField label="Duration" value={t.duration ? `${t.duration} day${t.duration === 1 ? "" : "s"}` : undefined} />
-                      {!t.fromDate && t.year && <OptionalField label="Year (legacy)" value={t.year} />}
-                    </>
-                  )}
-                  <OptionalField label="National / International" value={t.nationalInternational ? TRAINING_PROGRAM_LEVEL_LABELS[t.nationalInternational] : undefined} />
-                  <OptionalField label="Place" value={t.place} />
-                  <OptionalField label="Mode of the Program" value={t.modeOfTheProgram ? TRAINING_PROGRAM_MODE_LABELS[t.modeOfTheProgram] : undefined} />
-                  {!hideBeneficiaries && (
-                    <>
-                      <OptionalField label="Beneficiaries" value={beneficiarySummary(t)} />
-                      {t.beneficiaries && <OptionalField label="Total Count" value={t.totalCount} />}
-                      {t.beneficiaries === "FACULTY" && <OptionalField label="Internal Count" value={t.internalCount} />}
-                      {t.beneficiaries === "FACULTY" && <OptionalField label="External Count" value={t.externalCount} />}
-                      <OptionalField label="Number of Resource Persons" value={t.numberOfResourcePersons} />
-                      <OptionalField
-                        label="Resource Persons - Details"
-                        value={(() => {
-                          const list = normalizeResourcePersonsDetails(t.resourcePersonsDetails);
-                          return list.length > 0 ? list.map((d, i) => `${i + 1}. ${d}`).join(", ") : undefined;
-                        })()}
-                      />
-                    </>
-                  )}
-                  {/* The coordinator is entry #1 (shown above as the Name of the
-                      Faculty / Coordinator); the co-conducting faculty follow as
-                      #2, #3, ... - same numbering as the edit form. */}
-                  {conducted && (t.coConductingFaculty ?? []).length > 0 && (
-                    <OptionalField
-                      label="Co-Conducting Faculty"
-                      value={t.coConductingFaculty!.map((c) => `${c.order}. ${c.name} (${c.department})`).join(", ")}
-                    />
-                  )}
-                  {t.participatedOrConducted === "PARTICIPATED" && <OptionalField label="Remark" value={t.remark} />}
-                  <OptionalField label="Other Details" value={t.otherDetails} />
-                  <DocField label="Certificate" url={t.certificateUrl} />
-                  <DocField label="Brochure" url={t.brochureUrl} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <TrainingEntriesSection entries={p.fdpsWorkshopsMoocsCertifications ?? []} ownerName={ownerName} />
       )}
 
       {(p.professionalMemberships ?? []).length > 0 && (
-        <div className="space-y-2">
-          <SubLabel>Professional Memberships</SubLabel>
-          {p.professionalMemberships?.map((m, i) => (
+        <div className="space-y-2 scroll-mt-24" id="pd-memberships">
+          <SubLabel>Professional Memberships ({p.professionalMemberships?.length})</SubLabel>
+          {memberships.map((m, i) => (
             <div key={i} className="@container">
               <div className={`rounded-md border bg-muted/20 shadow-sm p-2 grid gap-2 ${FACT_GRID_COLS_3}`}>
                 <OptionalField label="Body" value={PROFESSIONAL_BODY_LABELS[m.body]} />
@@ -396,9 +350,9 @@ export function MentorshipModule({
       )}
 
       {(p.awardsRecognition ?? []).length > 0 && (
-        <div className="space-y-2">
-          <SubLabel>Awards &amp; Recognition</SubLabel>
-          {p.awardsRecognition?.map((a, i) => (
+        <div className="space-y-2 scroll-mt-24" id="pd-awards">
+          <SubLabel>Awards &amp; Recognition ({p.awardsRecognition?.length})</SubLabel>
+          {awards.map((a, i) => (
             <div key={i} className="@container">
               <div className={`rounded-md border bg-muted/20 shadow-sm p-2 grid gap-2 ${FACT_GRID_COLS_4}`}>
                 <OptionalField label="Category" value={AWARD_CATEGORY_LABELS[a.category]} />

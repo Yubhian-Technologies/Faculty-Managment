@@ -1094,7 +1094,9 @@ export function getCollegeAdminNavItems(): NavItem[] {
   const have = new Set(principal.map((i) => i.label));
   const office = keepWithHeadings(
     NAV_ITEMS.filter((i) => i.roles.includes("COLLEGE_OFFICE")),
-    (i) => i.href !== "/college-office" && !isPersonalNavItem(i) && !isProfileNavItem(i) && !have.has(i.label),
+    // Items hidden for a College Admin are dropped here, not later: dropped later, their heading had already been handed
+    // to them (or to the item after them) and the menu showed a second, one-item "Administration" group.
+    (i) => i.href !== "/college-office" && !isPersonalNavItem(i) && !isProfileNavItem(i) && !have.has(i.label) && !i.hideForRealRoles?.includes("COLLEGE_ADMIN"),
     // The Office's own "Students" group (Semester Timings, Holidays) sits below the Principal's "Students" group
     // here, so it gets a name of its own.
     (s) => (s === "My Work" || s === "Personal" ? "Administration" : s === "Students" ? "College Office" : s)
@@ -1109,7 +1111,13 @@ export function getCollegeAdminNavItems(): NavItem[] {
     }));
   // Leave cover waiting on a named substitute: the College Admin answers it on their behalf (a stalled leave).
   const cover: NavItem[] = [{ label: "Leave Cover Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PRINCIPAL" as UserRole] }];
-  return [...principal, ...office, ...cover, ...rnd];
+  // It belongs with the other administration pages (Circulars, Incident Report, Role Assignments, Audit Logs): put it
+  // at the end of that group. Appended after the College Office items it would have no heading of its own and be
+  // listed under whichever group came before it.
+  let lastAdministration = -1;
+  principal.forEach((_, i) => { if (computeItemModule(principal, i) === "Administration") lastAdministration = i; });
+  if (lastAdministration === -1) return [...principal, ...office, ...cover, ...rnd];
+  return [...principal.slice(0, lastAdministration + 1), ...cover, ...principal.slice(lastAdministration + 1), ...office, ...rnd];
 }
 
 // A College Admin's menu: the same items under its own /college-admin URLs (the Principal's and the R&D

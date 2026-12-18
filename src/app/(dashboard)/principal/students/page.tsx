@@ -469,7 +469,7 @@ function PrincipalStudentsContent() {
       ) : activeTab === "promotion" ? (
         <PromotionTab mode={promotionMode} onModeChange={setPromotionMode} />
       ) : activeTab === "detained" ? (
-        <DetainedRegister showTotal />
+        <DetainedRegister />
       ) : activeTab === "graduates" ? (
         <GraduatedStudentsView showHeader={false} studentDetailHref={(id) => withListBack(`/principal/students/${id}`, listUrl, LIST_PATH)} />
       ) : (

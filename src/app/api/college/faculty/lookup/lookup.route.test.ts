@@ -25,6 +25,21 @@ beforeEach(() => {
   });
 });
 
+describe("faculty/lookup whole-college list (search box)", () => {
+  it("returns every available person with their Employee ID, by department then name, and leaves out exited people", async () => {
+    h.db.docs.set(`${C}/facultyMembers/f1`, { ...person("Amy"), department: "ECE", employeeId: "E1" });
+    h.db.docs.set(`${C}/facultyMembers/f2`, { ...person("Bob"), employeeId: "E2" });
+    h.db.docs.set(`${C}/facultyMembers/f3`, { ...person("Cat"), status: "RESIGNED", employeeId: "E3" });
+    const res = await GET(new Request("http://localhost/x?scope=college"));
+    const { faculty } = (await res.json()) as { faculty: { id: string; name: string; employeeId: string; department: string }[] };
+    expect(faculty.map((f) => [f.name, f.employeeId, f.department])).toEqual([["Bob", "E2", "CSE"], ["Amy", "E1", "ECE"]]);
+  });
+
+  it("still asks for a department when neither a department nor the whole college is requested", async () => {
+    expect((await GET(new Request("http://localhost/x"))).status).toBe(400);
+  });
+});
+
 describe("faculty/lookup picker order", () => {
   it("is by name until the department is arranged", async () => {
     expect(await names()).toEqual(["Amy", "Bob", "Cat"]);

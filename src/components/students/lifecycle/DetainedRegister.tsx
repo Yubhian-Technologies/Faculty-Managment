@@ -23,9 +23,9 @@ import { semLabel } from "@/lib/academic/format";
 // Take Out of Section and Reinstate. Every action goes through api/college/students/lifecycle (bulk) / [id]/lifecycle.
 
 const TABS: { key: RegisterTab; label: string; hint: string }[] = [
-  { key: "TO_PLACE", label: "Detained - To Be Placed", hint: "Detained students stay in their section until the Class-Work End of the semester they were detained in, then leave its class list until placed in a junior batch." },
+  { key: "TO_PLACE", label: "Detained", hint: "A detained student remains in their current section until the Class-Work End date of the semester in which they were detained. After that, they are removed from the section's class list until they are placed in a junior batch." },
   { key: "REPEATING", label: "Repeating", hint: "Detained students placed in a junior batch, repeating the semester they missed." },
-  { key: "DISCONTINUED", label: "Discontinued", hint: "Students who left the college. Their records are kept; they are in no class and their login is off." },
+  { key: "DISCONTINUED", label: "Discontinued", hint: "When a student leaves the college, their records are preserved, they are removed from all classes, and their login is deactivated." },
   { key: "REINSTATED", label: "Reinstated", hint: "Discontinued students taken back by the Principal." },
 ];
 
@@ -45,10 +45,7 @@ function standing(r: RegisterRow): string {
   return r.inSectionUntil ? `In section until ${dmy(r.inSectionUntil)}` : "In section (Class-Work End not set)";
 }
 
-export function DetainedRegister({ showTotal = false }: {
-  /** A one-line total above the cards, like the Graduated tab's, for when the register is a Students tab. */
-  showTotal?: boolean;
-} = {}) {
+export function DetainedRegister() {
   const qc = useQueryClient();
   const { collegeInfo } = useCollegeInfo();
   const q = useQuery({ queryKey: ["lifecycle-register"], queryFn: getRegister });
@@ -188,13 +185,6 @@ export function DetainedRegister({ showTotal = false }: {
 
   return (
     <div className="space-y-4">
-      {showTotal && (
-        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          <UserMinus className="h-4 w-4" />
-          <span><strong className="text-foreground">{q.isLoading ? "-" : counts.TO_PLACE + counts.REPEATING + counts.DISCONTINUED}</strong> detained &amp; discontinued total</span>
-        </div>
-      )}
-
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {TABS.map((t) => (
           <button key={t.key} type="button" onClick={() => switchTab(t.key)}
