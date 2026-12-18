@@ -100,8 +100,13 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
     .filter(
       (item) =>
         isHosteller ||
-        (item.href !== "/student/shows" && item.href !== "/student/hostel-attendance"),
-    ) // day scholars never see Movie Shows or Hostel Attendance
+        (item.href !== "/student/shows" &&
+          item.href !== "/student/hostel" &&
+          item.href !== "/student/hostel-attendance" &&
+          item.href !== "/student/hostel-notices" &&
+          item.href !== "/student/hostel-rules" &&
+          item.href !== "/student/hostel-issues"),
+    ) // day scholars never see Movie Shows or Hostel pages
     .filter((item) => hostelRep || item.href !== "/student/hostel-rep")
     .filter((item) => hostelEnabled || !isHostelNavHref(item.href)) // hostel is on only for the colleges that have it;
   let navItems = baseNavItems;

@@ -2,6 +2,7 @@ import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import type { SubjectType, TimetableSlot } from "@/types";
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
+import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 
 // Two labs of one section in the same period (Physics lab + Chemistry lab, or one lab shared by two faculty) are
 // a batch-wise class: each faculty must mark only their own batch. When the period has no batch (the students were
@@ -100,6 +101,7 @@ export interface SharedSessionInfo {
   sectionId?: string;
   periodNumber: number;
   labBatch?: string | null;
+  electiveBatch?: string | null;
   status?: string;
   facultyName?: string;
 }
@@ -126,8 +128,9 @@ export function findSharedSubmittedSession(
   slot: { assignmentId: string; subjectId: string; sectionId?: string; periodNumber: number; labBatch?: string | null; electiveBatch?: string | null },
   submittedForSectionDate: SharedSessionInfo[],
 ): SharedSessionInfo | undefined {
-  if (!slot.sectionId || slot.electiveBatch) return undefined;
-  const wantBatch = String(slot.labBatch ?? "");
+  if (!slot.sectionId) return undefined;
+  const wantBatch = String(slot.labBatch ?? "").trim().toLowerCase();
+  const wantElective = String(slot.electiveBatch ?? "").trim().toLowerCase();
   return submittedForSectionDate.find(
     (s) =>
       s.status === "SUBMITTED" &&
@@ -135,7 +138,8 @@ export function findSharedSubmittedSession(
       s.periodNumber === slot.periodNumber &&
       s.assignmentId !== slot.assignmentId &&
       s.subjectId === slot.subjectId &&
-      String(s.labBatch ?? "") === wantBatch,
+      String(s.labBatch ?? "").trim().toLowerCase() === wantBatch &&
+      String(s.electiveBatch ?? "").trim().toLowerCase() === wantElective,
   );
 }
 
@@ -155,9 +159,47 @@ export async function loadSubmittedForSectionsOnDate(
         .where("sectionId", "==", sectionId)
         .where("date", "==", date)
         .where("status", "==", "SUBMITTED")
-        .select("assignmentId", "sectionId", "periodNumber", "subjectId", "labBatch", "status", "facultyName")
+        .select("assignmentId", "sectionId", "periodNumber", "subjectId", "labBatch", "electiveBatch", "status", "facultyName")
         .get(),
     ),
   );
   return snaps.flatMap((snap) => snap.docs.map((d) => d.data() as SharedSessionInfo));
+}
+
+type CompletionSlot = Pick<TimetableSlot, "assignmentId" | "subjectId" | "sectionId" | "periodNumber" | "labBatch" | "facultyId" | "batchPinned" | "day"> & {
+  counsellorUid?: string;
+  kind?: TimetableSlot["kind"];
+  electiveBatch?: string | null;
+};
+
+/**
+ * For the "not posted" surfaces (Attendance Completion, Edit Attendance, Faculty Not Posted, the reminder sweep):
+ * per period of one faculty member's day, the colleague's SUBMITTED session that already marked that class, else
+ * undefined. A period they posted themselves, a counselling period (each counsellor marks their own students) and a
+ * CRT period never match. Reads nothing when there is nothing left to look up.
+ * `cache` (section + date) can be shared by several faculty of one request.
+ */
+export async function findColleagueMarks(
+  db: Firestore,
+  collegeId: string,
+  date: string,
+  periods: readonly { slot: CompletionSlot }[],
+  ownSubmitted: readonly boolean[],
+  cache: Map<string, Promise<SharedSessionInfo[]>> = new Map(),
+): Promise<(SharedSessionInfo | undefined)[]> {
+  const open = periods.map(({ slot }, i) => !ownSubmitted[i] && !!slot.sectionId && !slot.counsellorUid && !isOverlaySlot(slot));
+  const slots = periods.filter((_, i) => open[i]).map((p) => p.slot);
+  if (slots.length === 0) return periods.map(() => undefined);
+  const load = (sectionId: string) => {
+    const key = `${sectionId}_${date}`;
+    let hit = cache.get(key);
+    if (!hit) cache.set(key, (hit = loadSubmittedForSectionsOnDate(db, collegeId, [sectionId], date)));
+    return hit;
+  };
+  const submitted = (await Promise.all([...new Set(slots.map((x) => x.sectionId!))].map(load))).flat();
+  if (submitted.length === 0) return periods.map(() => undefined);
+  const modes = await loadLabBatchModes(db, collegeId, slots.map((x) => ({ sectionId: x.sectionId, subjectId: x.subjectId })));
+  return periods.map(({ slot }, i) => open[i]
+    ? findSharedSubmittedSession({ ...slot, labBatch: effectiveLabBatch(slot.labBatch, modes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot) ?? null }, submitted)
+    : undefined);
 }

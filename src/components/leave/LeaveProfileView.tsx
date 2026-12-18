@@ -57,6 +57,7 @@ const STATUS_VARIANT: Record<LeaveRequestStatus, "pending" | "approved" | "rejec
   APPROVED: "approved",
   REJECTED: "rejected",
   CANCELLED: "modified",
+  EXPIRED: "modified",
 };
 
 export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfileViewProps) {
@@ -151,17 +152,10 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
     const fromStart = new Date(from.getFullYear(), from.getMonth(), from.getDate());
     return fromStart <= today;
   })();
-  const pendingRequest = requests.find(
-    (r) => r.status === "PENDING_ACCEPTANCE" || r.status === "PENDING_HOD" ||
-      r.status === "PENDING_PRINCIPAL" || r.status === "PENDING_VICE_PRINCIPAL" || r.status === "PENDING_MANAGEMENT"
-  );
-  const applyBlockedReason = unfinishedApprovedLeave
-    ? isOngoingLeave
-      ? "You're currently on approved leave"
-      : "You have an upcoming approved leave that hasn't been completed yet"
-    : pendingRequest
-      ? "You already have a leave request pending approval"
-      : null;
+  // Several requests may be open at once - the server only refuses one that shares a day with another live request
+  // (approved or waiting), so Apply for Leave stays available; Extend Leave sits beside it while a Sick / Summer leave runs.
+  const canExtend = isOngoingLeave && !!unfinishedApprovedLeave &&
+    (unfinishedApprovedLeave.leaveTypeCode === "SL" || unfinishedApprovedLeave.leaveTypeCode === "SH");
 
   // An unlimited type's (OD, Summer Holidays) count resets every calendar
   // year, same as the tracked balances above (the year comes from the
@@ -217,43 +211,25 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
             where a third child pushed "Apply for Leave" into the middle of
             the header instead of next to its companion. */}
         <div className="flex items-center gap-2">
+        {applyHref && canExtend && unfinishedApprovedLeave && (
+          // Currently on Sick Leave / Summer Vacation (already started, not just approved for a future date): Extend
+          // Leave submits a brand-new request through the normal approval chain, tagged with the request it extends.
+          // The server enforces the same SL/SH-only restriction (and, for SH, the declared range) - see
+          // applications/route.ts POST.
+          <Button asChild size="sm" variant="outline">
+            <Link href={`${applyHref}?extend=${unfinishedApprovedLeave.id}`}>
+              <CalendarPlus className="h-4 w-4 mr-1" />
+              Extend Leave
+            </Link>
+          </Button>
+        )}
         {applyHref && (
-          // Currently on leave (already started, not just approved for a
-          // future date) - offer "Extend Leave" instead of a dead-end
-          // disabled button. Sick Leave (you often don't know your return
-          // date until you're already out) and Summer Holidays (the
-          // requester may have only taken part of College Office's declared
-          // range and want more of what's left, e.g. 10 of 20 available
-          // days) - every other leave type has a planned return date decided
-          // up front, so it stays a dead-end disabled button instead (the
-          // applyBlockedReason branch below). It submits as a brand-new
-          // request through the same HOD/Principal/Management approval chain
-          // as any other request - see applications/route.ts POST - just
-          // tagged with which request it extends for the approver's context.
-          // Server enforces the same SL/SH-only restriction, and for SH also
-          // that the extended dates still fall within the declared range -
-          // see applications/route.ts POST.
-          isOngoingLeave && unfinishedApprovedLeave &&
-          (unfinishedApprovedLeave.leaveTypeCode === "SL" || unfinishedApprovedLeave.leaveTypeCode === "SH") ? (
-            <Button asChild size="sm" variant="outline">
-              <Link href={`${applyHref}?extend=${unfinishedApprovedLeave.id}`}>
-                <CalendarPlus className="h-4 w-4 mr-1" />
-                Extend Leave
-              </Link>
-            </Button>
-          ) : applyBlockedReason ? (
-            <Button size="sm" disabled title={applyBlockedReason}>
+          <Button asChild size="sm">
+            <Link href={applyHref}>
               <Plus className="h-4 w-4 mr-1" />
-              {unfinishedApprovedLeave ? "Leave Scheduled" : "Request Pending"}
-            </Button>
-          ) : (
-            <Button asChild size="sm">
-              <Link href={applyHref}>
-                <Plus className="h-4 w-4 mr-1" />
-                Apply for Leave
-              </Link>
-            </Button>
-          )
+              Apply for Leave
+            </Link>
+          </Button>
         )}
         {/* Permission for a late arrival (or a short absence inside one day).
             Deliberately not a leave type - it carries no balance and never

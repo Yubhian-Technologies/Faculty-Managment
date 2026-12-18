@@ -50,13 +50,20 @@ export async function planTeachingHoursSync(
   // A past semester's assignments are history: their hours (and so that semester's teaching load) never change.
   // Past = a recorded past assignment, or one tagged for a semester other than the one its course-year is in (or
   // about to start). Untagged assignments can't be told apart and keep following, as before.
-  const displaySemester = new Map<string, number | null>();
+  const timingTargets = new Map<string, { courseId: string; year: number }>();
   for (const d of taSnap.docs) {
     const ta = d.data() as TeachingAssignment;
     const key = `${ta.courseId}_${ta.year}`;
-    if (ta.timetableSemester == null || !ta.courseId || ta.year == null || displaySemester.has(key)) continue;
-    displaySemester.set(key, resolveDisplaySemester(await loadEffectiveTiming(db, collegeId, ta.courseId, ta.year)));
+    if (ta.timetableSemester == null || !ta.courseId || ta.year == null || timingTargets.has(key)) continue;
+    timingTargets.set(key, { courseId: ta.courseId, year: ta.year });
   }
+  const timingEntries = await Promise.all(
+    Array.from(timingTargets.entries()).map(async ([key, t]) => [
+      key,
+      resolveDisplaySemester(await loadEffectiveTiming(db, collegeId, t.courseId, t.year)),
+    ] as const),
+  );
+  const displaySemester = new Map<string, number | null>(timingEntries);
   const isHistory = (ta: TeachingAssignment) =>
     ta.isPast === true || (ta.timetableSemester != null && !matchesCurrentSemester(ta.timetableSemester, displaySemester.get(`${ta.courseId}_${ta.year}`) ?? null));
 

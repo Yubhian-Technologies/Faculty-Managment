@@ -4,6 +4,8 @@
 // approval); the session carries `lateMark` and the HOD of the CLASS's (section's) department is told. Pure rules
 // here; the server checks are lib/studentAttendance/lateMarkServer.ts.
 
+import { periodsTouch } from "@/lib/timetable/periodAdjacency";
+
 export const DEFAULT_LATE_MARK_DAYS = 3;
 export const MAX_LATE_MARK_DAYS = 30;
 export const MAX_LATE_REASON = 500;
@@ -136,7 +138,9 @@ export function groupMissedPeriods<T extends MissedPeriodLike>(periods: readonly
         && last.sectionId === p.sectionId
         && (last.labBatch ?? null) === (p.labBatch ?? null)
         && (last.blocked ?? "") === (p.blocked ?? "")
-        && p.periodNumber === last.periodNumber + 1;
+        && p.periodNumber === last.periodNumber + 1
+        // A Lunch or Short Break between two periods keeps them two classes.
+        && periodsTouch(last.endTime, p.startTime);
     });
     if (match) match.push(p);
     else runs.push([p]);

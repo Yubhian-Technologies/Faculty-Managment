@@ -12,6 +12,9 @@ import {
 import { fromCollegeAdminPath, isCollegeAdminRole } from "@/lib/auth/collegeAdminPaths";
 import type { UserRole } from "@/types/core";
 import { ACTIVE_HOD_DEPT_COOKIE, departmentOfContext, encodeActiveHodDepartment } from "@/lib/roles/activeHodDepartment";
+import { fetchDepartments } from "@/lib/client/departmentsFetch";
+import { decorateContextLabels } from "@/lib/departments/subDepartmentLabel";
+import type { Department } from "@/types";
 
 // Tells the server which department a multi-department HOD is working in (see
 // lib/roles/activeHodDepartment.ts). Cleared in every other context.
@@ -66,6 +69,14 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
     staleTime: 5 * 60_000,
   });
   const roles = user?.roles ?? user?.seatRoles ?? [];
+  // The college's departments, only to word a sub-department's "Working as" entry as "Parent (Child)" (display only).
+  const { data: deptTree } = useQuery({
+    queryKey: ["departments", "work-context-labels", user?.collegeId],
+    queryFn: () => fetchDepartments().then((r) => (r.ok ? r.json() : { departments: [] })).then((d: { departments?: Department[] }) => d.departments ?? []),
+    enabled: !!user?.collegeId && (isCollegeAdminRole(user?.realRole) || roles.includes("HOD" as UserRole)),
+    staleTime: 10 * 60_000,
+  });
+  const label = <C extends { key: string; label: string }>(list: C[]): C[] => decorateContextLabels(list, departmentOfContext, deptTree ?? []);
   const hodDepartments = user?.departments ?? (user?.department ? [user.department] : []);
   // A College Admin is one role-login with one dashboard: no "My Work", no seat dropdown (no contexts at
   // all, so the switcher is not drawn). The menu is always the admin's own (no HOD department, no seat
@@ -108,13 +119,13 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
       items: current === "ME" ? getCollegeAdminNavItems()
         : current === "PRINCIPAL" || current === "VICE_PRINCIPAL" ? officerItems(current)
         : getNavItemsForContext(user.role, takenOver, current),
-      contexts: [{ key: "ME" as WorkContextKey, label: "College Admin" }, ...ADMIN_OFFICER_CONTEXTS, ...seats],
+      contexts: [{ key: "ME" as WorkContextKey, label: "College Admin" }, ...ADMIN_OFFICER_CONTEXTS, ...label(seats)],
       active: current,
     };
   }
   return {
     items: getNavItemsForContext(user.role, roles, active ?? "ME"),
-    contexts: getWorkContexts(user.role, roles, hodDepartments),
+    contexts: label(getWorkContexts(user.role, roles, hodDepartments)),
     active,
   };
 }
