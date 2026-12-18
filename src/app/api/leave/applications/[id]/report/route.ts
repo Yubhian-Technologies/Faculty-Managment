@@ -17,6 +17,7 @@ const millis = (t: unknown) => (t as Stamp | undefined)?.toMillis?.() ?? 0;
 const decidedAt = (r: LeaveRequest) =>
   Math.max(millis(r.hodAction?.at), millis(r.principalAction?.at), millis(r.managementAction?.at)) || millis(r.updatedAt);
 const yearOf = (r: LeaveRequest) => (r.fromDate as unknown as Stamp).toDate().getFullYear();
+const STATUS_LABELS = { ACCEPTED: "Approved", PENDING: "Pending", DECLINED: "Rejected" };
 const deducted = (r: LeaveRequest) => Math.max(0, r.totalDays - (r.lopDays ?? 0));
 
 // Data for the printed Leave Application form of ONE approved leave (the leave register's download). Read only.
@@ -82,8 +83,15 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         name: p.substituteFacultyName,
         date: dmy(p.date),
         period: [`P${p.periodNumber}`, p.sectionName].filter(Boolean).join(" - "),
+        // The substitute's own answer; a period nobody was asked about (set by the HOD) stands with the approved leave.
+        status: STATUS_LABELS[
+          req.adjustmentRequests
+            ?.filter((a) => a.kind === "SUBSTITUTE" && a.assigneeFacultyId === p.substituteFacultyId)
+            .flatMap((a) => a.periods ?? [])
+            .find((x) => x.date === p.date && x.timetableSlotId === p.timetableSlotId)?.status ?? "ACCEPTED"
+        ],
       }));
-    const approver = (a: LeaveRequest["hodAction"]) => (a?.action === "APPROVED" ? a.byName : "");
+    const approver = (a: LeaveRequest["principalAction"]) => (a?.action === "APPROVED" ? a.byName : "");
 
     const report: LeaveApplicationReport = {
       collegeName: college?.name ?? "",
@@ -100,7 +108,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       adjustments,
       credit,
       balance,
-      hodName: approver(req.hodAction),
       principalName: approver(req.principalAction),
     };
     return NextResponse.json({ report });

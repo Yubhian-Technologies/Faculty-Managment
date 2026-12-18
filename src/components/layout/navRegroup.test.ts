@@ -9,6 +9,7 @@ import type { UserRole } from "@/types";
 const EXPECTED: Record<string, string[]> = {
   "VICE_PRINCIPAL": [
     "/vice-principal",
+    "/vice-principal/sports-approvals",
     "/principal/courses",
     "/principal/students",
     "/principal/hostel-students",
@@ -96,6 +97,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/semester-changeover",
     "/principal/role-assignments",
     "/principal/incident-record",
+    "/principal/special-faculty",
     "/principal/settings"
   ],
   "HOD": [
@@ -167,6 +169,7 @@ const EXPECTED: Record<string, string[]> = {
     "/panel/topics-covered",
     "/panel/counselling",
     "/panel/section",
+    "/panel/sports-approvals",
     "/panel/fees",
     "/panel/students",
     "/panel/students/batches",
@@ -199,10 +202,14 @@ const EXPECTED: Record<string, string[]> = {
     "/student/learning-resources",
     "/student/feedback",
     "/student/fee-notifications",
+    "/student/exam-fees",
     "/student/mentor-meetings",
     "/student/peer-learning",
     "/student/counselling",
     "/student/library",
+    "/student/hostel",
+    "/student/hostel-notices",
+    "/student/hostel-issues",
     "/student/hostel-rep",
     "/student/shows",
     "/student/documents",
@@ -261,7 +268,9 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
     const { groupNavItems } = await import("./navGroups");
     for (const role of ["PRINCIPAL", "VICE_PRINCIPAL"] as const) {
       expect(groupNavItems(getNavItemsForRole(role)).map((g) => g.title))
-        .toEqual([null, "Students", "Faculty & Staff", "Academics", "Recruitment", "Finance", "Administration", "My Work"]);
+        .toEqual(role === "VICE_PRINCIPAL"
+          ? [null, "Approvals", "Students", "Faculty & Staff", "Academics", "Recruitment", "Finance", "Administration", "My Work"]
+          : [null, "Students", "Faculty & Staff", "Academics", "Recruitment", "Finance", "Administration", "My Work"]);
     }
   });
 

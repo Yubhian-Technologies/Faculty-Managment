@@ -17,6 +17,7 @@ import { PROFILE_MODULES, SELF_EDIT_DISABLED_MODULES, type ProfileModuleKey } fr
 import { useCollegeType } from "@/hooks/useCollegeType";
 import { toast } from "@/hooks/useToast";
 import { FacultyProfileRedirect } from "@/components/faculty/FacultyProfileRedirect";
+import { blockOnBlankEntry } from "@/components/faculty/blankEntryGuard";
 
 // Principal/VP have no FacultyMember record - seeds directly from useAuth()'s
 // user (same source their View side already uses), PATCHes /api/college/users/me.
@@ -75,6 +76,7 @@ function PrincipalProfileModuleEditPageContent() {
   }
 
   async function handleSave() {
+    if (blockOnBlankEntry(moduleKey, record.academicProfile)) return;
     setSaving(true);
     try {
       const body: Record<string, unknown> =

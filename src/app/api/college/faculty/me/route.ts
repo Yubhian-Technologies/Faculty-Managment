@@ -24,7 +24,7 @@ import { normalizeHighestQualification } from "@/lib/faculty/highestQualificatio
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { resolveHonorific, fetchActiveHonorificNames } from "@/lib/honorifics/validate";
 import { honorificForPhd } from "@/lib/faculty/phdHonorific";
-import { isSingleSourceCollege } from "@/lib/faculty/singleSource";
+import { facultySingleSourceOn } from "@/lib/faculty/singleSourceSwitch";
 import { resolvePreviousTeachingUpdate } from "@/lib/faculty/previousTeaching";
 import type { TrainingEntry } from "@/types";
 import { markEndedAssignments } from "@/lib/teaching/assignmentSemester";
@@ -79,7 +79,7 @@ export async function GET() {
       // Additive, switched-on colleges only: `editViaFacultyRecord` tells the shared My Profile edit page it may
       // save through PATCH /api/college/faculty/me (needs the Faculty role this caller already holds) instead of
       // the login-side users/me, so the edit lands on the record being shown. Absent everywhere else.
-      const editViaFacultyRecord = isSingleSourceCollege(session.collegeId) && (session.roles ?? []).includes("PANEL_MEMBER");
+      const editViaFacultyRecord = (session.roles ?? []).includes("PANEL_MEMBER") && (await facultySingleSourceOn(db, session.collegeId));
       return NextResponse.json({
         faculty: { id: facultyDoc.id, ...migrateFacultyDoc(facultyDoc.data()) },
         // Additive: this person's details come from a real facultyMembers record (the shared My Profile pages use it to

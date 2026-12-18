@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { DESIGNATION_LABELS } from "@/types";
 import { publicMonthYear, publicPeriod, publicYear } from "@/lib/faculty/publicProfileDates";
+import { sortTrainingLatestFirst } from "@/lib/faculty/trainingSummary";
 import { durationBetween, formatDuration } from "@/lib/faculty/experienceCalc";
 import type {
   Designation, TrainingEntryType, ProfessionalBody, AdminResponsibilityCategory, TrainingProgramMode,
@@ -524,7 +525,7 @@ export function FacultyPublicProfileView({ profile }: { profile: FacultyPublicPr
                 <div>
                   <p className="text-sm font-semibold text-muted-foreground mb-2 uppercase tracking-wide">FDPs, Workshops, MOOCs and Certifications</p>
                   <EntryList>
-                    {p.recognition.fdpsWorkshopsMoocsCertifications.map((t, i) => {
+                    {sortTrainingLatestFirst(p.recognition.fdpsWorkshopsMoocsCertifications).map((t, i) => {
                       const year = publicYear(t.fromDate, t.year);
                       const duration = t.duration ? `${t.duration} day${t.duration === 1 ? "" : "s"}` : t.numberOfWeeks ? `${t.numberOfWeeks} week${t.numberOfWeeks === 1 ? "" : "s"}` : undefined;
                       const meta = [

@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { requireManagement } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
+import { expireStaleLeaves, isExpiredPending } from "@/lib/leave/expiry";
 import type { LeaveRequest } from "@/types/leave";
 
 function toMillis(value: unknown): number {
@@ -30,8 +31,9 @@ export async function GET() {
 
     const perCollege = await Promise.all(
       collegesSnap.docs.map(async (c) => {
+        await expireStaleLeaves(db, c.id);
         const snap = await REQUESTS_COL(c.id, db).where("status", "==", "PENDING_MANAGEMENT").get();
-        return snap.docs.map((d) => {
+        return snap.docs.filter((d) => !isExpiredPending(d.data() as LeaveRequest)).map((d) => {
           const req = { id: d.id, ...d.data() } as LeaveRequest;
           return { ...req, collegeId: c.id, collegeName: collegeNames.get(c.id) ?? c.id };
         });

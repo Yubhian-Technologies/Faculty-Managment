@@ -10,6 +10,7 @@ import { allAdjustmentsAccepted, deriveSubstituteStatus, notifyPendingApprover }
 import { loadUnavailability, findSubstituteConflicts, describeSubstituteConflict } from "@/lib/leave/availability";
 import { notify } from "@/lib/notify";
 import { invalidateSubstitutionCache } from "@/lib/leave/periodCoverage";
+import { LEAVE_EXPIRED_MESSAGE, expireLeaveRequests, isExpiredPending } from "@/lib/leave/expiry";
 import type { LeaveRequest, PeriodSubstitution } from "@/types/leave";
 
 // The named substitute/handover person's own accept/decline on ONE
@@ -49,6 +50,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!snap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     const req = { id: snap.id, ...snap.data() } as LeaveRequest;
 
+    // Never decided before its first leave day: expired, nothing left to accept.
+    if (isExpiredPending(req)) {
+      await expireLeaveRequests(db, session.collegeId, [req]);
+      return NextResponse.json({ error: LEAVE_EXPIRED_MESSAGE }, { status: 409 });
+    }
     // PENDING_ACCEPTANCE: the requester's own original submission (or a
     // still-pending revise) - see applications/route.ts POST. PENDING_HOD /
     // APPROVED: a HOD/Principal's own later PROPOSE_COVERAGE, which never

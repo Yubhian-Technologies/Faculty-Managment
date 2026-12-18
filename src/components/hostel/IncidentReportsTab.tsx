@@ -46,6 +46,7 @@ export function IncidentReportsTab({
 }) {
   const qc = useQueryClient();
   const isDcw = mode === "dcw";
+  const isAdmin = mode === "admin";
   const [editTarget, setEditTarget] = useState<HostelIncidentReport | undefined>(undefined);
   const [localOpen, setLocalOpen] = useState(false);
 
@@ -65,6 +66,11 @@ export function IncidentReportsTab({
 
   const reload = () => { void qc.invalidateQueries({ queryKey: ["hostel", "incidents"] }); };
 
+  const respondToIncident = async (id: string, payload: { actionTaken: string; status: HostelIncidentStatus }) => {
+    await api(`/api/hostel/incidents/${id}`, "PATCH", { ...payload, mode: "respond" });
+    reload();
+  };
+
   return (
     <div className="space-y-5">
       <IncidentReportList
@@ -77,13 +83,14 @@ export function IncidentReportsTab({
         colleges={colleges}
         studentHref={(r, sid) => `${detailBase}/${r.collegeId}/${sid ?? r.studentId}`}
         onEdit={isDcw ? (r) => setEditTarget(r) : undefined}
+        onRespond={isAdmin ? respondToIncident : undefined}
         hideDownloadButton={Boolean(downloadTriggerRef)}
         downloadTriggerRef={downloadTriggerRef}
         onExportStateChange={onExportStateChange}
         rightAction={
           isDcw ? (
             controlled ? undefined : <Button onClick={() => setLocalOpen(true)}>Write Incident Report</Button>
-          ) : (
+          ) : isAdmin ? undefined : (
             <Badge variant="outline" className="h-9 px-3">View Only</Badge>
           )
         }
@@ -416,8 +423,24 @@ function IncidentFormDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs">Action Taken *</Label>
-            <Textarea rows={3} value={actionTaken} onChange={(e) => setActionTaken(e.target.value)} placeholder="Describe the action taken or follow-up steps." />
+            <div className="flex items-center justify-between">
+              <Label className="text-xs">
+                {status === "RESOLVED" ? "Action Taken *" : "Action Taken"}
+              </Label>
+              {status !== "RESOLVED" && (
+                <span className="text-[10px] text-muted-foreground">Optional while Open</span>
+              )}
+            </div>
+            <Textarea
+              rows={3}
+              value={actionTaken}
+              onChange={(e) => setActionTaken(e.target.value)}
+              placeholder={
+                status === "RESOLVED"
+                  ? "Describe the action taken and final resolution."
+                  : "Optional initial note (can be filled or resolved later)."
+              }
+            />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

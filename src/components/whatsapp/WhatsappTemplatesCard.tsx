@@ -25,7 +25,8 @@ type Choices = Record<MessageKind, { key: string; label: string; sample: string 
 interface CollegeRow { id: string; name: string; templates: TemplateSettings; updatedByName: string | null; updatedAt: string | null }
 const selectClass = "h-9 rounded-md border bg-background px-2 text-sm";
 
-export function WhatsappTemplatesCard() {
+// collegeId: show only that college's row (the college page); without it, every college (older Settings layout).
+export function WhatsappTemplatesCard({ collegeId }: { collegeId?: string } = {}) {
   const [rows, setRows] = useState<CollegeRow[] | null>(null);
   const [group, setGroup] = useState<TemplateSettings>({});
   const [choices, setChoices] = useState<Choices | null>(null);
@@ -39,11 +40,11 @@ export function WhatsappTemplatesCard() {
       .then((r) => (r.ok ? (r.json() as Promise<{ colleges: CollegeRow[]; group: TemplateSettings; variables: Choices; configured: boolean }>) : null))
       .then((d) => {
         if (!d || cancelled) return;
-        setRows(d.colleges); setGroup(d.group); setChoices(d.variables); setConfigured(d.configured);
+        setRows(collegeId ? d.colleges.filter((c) => c.id === collegeId) : d.colleges); setGroup(d.group); setChoices(d.variables); setConfigured(d.configured);
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [reloadKey]);
+  }, [reloadKey, collegeId]);
   if (!rows || !choices) return null;
 
   return (
