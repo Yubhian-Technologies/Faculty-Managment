@@ -3,11 +3,15 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Pencil } from "lucide-react";
+import { ArrowLeft, Check, Circle, Pencil } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { FEATURE_LABELS } from "@/components/colleges/CollegeCompare";
+import type { ChecklistItem, CollegeFeatureRow } from "@/lib/colleges/featureState";
 import { CcavenueCard, PaymentsList } from "@/components/payments/AccountsPayments";
 import { WhatsappTemplatesCard } from "@/components/whatsapp/WhatsappTemplatesCard";
 import { MidReportSettingsCard } from "@/components/whatsapp/MidReportSettingsCard";
@@ -21,8 +25,8 @@ import type { CcavenueSettingsView, College } from "@/types";
 // Super Admin > Colleges > <college>: everything about one college in one place - Overview, Payments (the college fees
 // account and the exam fee account, each with its payments), Messaging (WhatsApp), Academic Rules (faculty norms) and
 // Menus & Dashboards. The college is fixed by the page, so no card asks for it again.
-type Tab = "overview" | "payments" | "messaging" | "academic" | "menus";
-const TABS: [Tab, string][] = [["overview", "Overview"], ["payments", "Payments"], ["messaging", "Messaging"], ["academic", "Academic Rules"], ["menus", "Menus & Dashboards"]];
+type Tab = "overview" | "features" | "payments" | "messaging" | "academic" | "menus";
+const TABS: [Tab, string][] = [["overview", "Overview"], ["features", "Features"], ["payments", "Payments"], ["messaging", "Messaging"], ["academic", "Academic Rules"], ["menus", "Menus & Dashboards"]];
 type Account = "fees" | "exam";
 type Status = { fees: CcavenueSettingsView | null; exam: CcavenueSettingsView | null; examModule: boolean | null };
 
@@ -43,6 +47,9 @@ export function CollegeHub() {
   const [proxyConfigured, setProxyConfigured] = useState(false);
   const [status, setStatus] = useState<Status>({ fees: null, exam: null, examModule: null });
   const [statusKey, setStatusKey] = useState(0);
+  const [row, setRow] = useState<CollegeFeatureRow | null>(null);
+  const [switching, setSwitching] = useState("");
+  const [confirmSource, setConfirmSource] = useState<boolean | null>(null);
   function show(next: Tab, acc: Account = account) {
     router.replace(`${pathname}?tab=${next}&account=${acc}`, { scroll: false });
   }
@@ -73,6 +80,33 @@ export function CollegeHub() {
     ]).then(([f, e]) => { if (!off) setStatus({ fees: f.settings ?? null, exam: e.settings ?? null, examModule: typeof e.enabled === "boolean" ? e.enabled : null }); });
     return () => { off = true; };
   }, [collegeId, tab, statusKey]);
+
+  // Features and the setup checklist (what is on, what is missing), refreshed after a save elsewhere on the page.
+  useEffect(() => {
+    let off = false;
+    fetch("/api/admin/colleges/features", { cache: "no-store" })
+      .then((r) => r.json() as Promise<{ colleges?: CollegeFeatureRow[] }>)
+      .then((d) => { if (!off) setRow((d.colleges ?? []).find((c) => c.id === collegeId) ?? null); })
+      .catch(() => undefined);
+    return () => { off = true; };
+  }, [collegeId, tab, statusKey]);
+
+  async function switchFeature(patch: { counsellingPeriods?: boolean; facultySingleSource?: boolean }, key: string) {
+    setSwitching(key);
+    try {
+      const res = await fetch("/api/admin/colleges/features", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ collegeId, ...patch }) });
+      const d = (await res.json()) as CollegeFeatureRow & { error?: string };
+      if (!res.ok) throw new Error(d.error ?? "Unable to save");
+      setRow(d);
+      toast({ variant: "success", title: "Feature saved." });
+    } catch (e) { toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to save" }); }
+    finally { setSwitching(""); }
+  }
+  function openItem(i: ChecklistItem) {
+    if (i.tab === "users") router.push("/super-admin/users");
+    else if (i.tab === "edit") router.push(`/super-admin/colleges/${collegeId}/edit`);
+    else show(i.tab, i.account ?? "fees");
+  }
 
   if (!loaded) return <div className="h-64 animate-pulse rounded-xl bg-muted" />;
   if (!college) return null;
@@ -136,6 +170,24 @@ export function CollegeHub() {
             </CardContent>
           </Card>
           <Card className="lg:col-span-2">
+            <CardHeader><CardTitle className="text-base">Setup Checklist{row ? ` · ${row.checklist.filter((i) => i.done).length} of ${row.checklist.length} done` : ""}</CardTitle></CardHeader>
+            <CardContent>
+              {!row ? <div className="h-16 animate-pulse rounded-lg bg-muted" /> : (
+                <ul className="divide-y text-sm">
+                  {row.checklist.map((i) => (
+                    <li key={i.key} className="flex items-center justify-between gap-3 py-2">
+                      <span className="flex items-center gap-2">
+                        {i.done ? <Check className="h-4 w-4 text-emerald-600" aria-label="Done" /> : <Circle className="h-4 w-4 text-amber-600" aria-label="Missing" />}
+                        <span className={i.done ? "" : "font-medium"}>{i.label}</span>
+                      </span>
+                      <Button size="sm" variant={i.done ? "ghost" : "outline"} onClick={() => openItem(i)}>{i.done ? "Open" : "Set Up"}</Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+          <Card className="lg:col-span-2">
             <CardHeader><CardTitle className="text-base">Settings for this college</CardTitle></CardHeader>
             <CardContent className="grid gap-2 text-sm sm:grid-cols-3">
               {([["messaging", "Messaging", "WhatsApp templates, HOD WhatsApp, visitor pass WhatsApp"], ["academic", "Academic Rules", "Faculty norms and regulatory authority"], ["menus", "Menus & Dashboards", "Navigation visibility and dashboard layout"]] as [Tab, string, string][]).map(([key, label, note]) => (
@@ -147,6 +199,60 @@ export function CollegeHub() {
           </Card>
         </div>
       )}
+
+      {tab === "features" && (
+        <Card>
+          <CardHeader><CardTitle className="text-base">Features</CardTitle></CardHeader>
+          <CardContent>
+            {!row ? <div className="h-40 animate-pulse rounded-lg bg-muted" /> : (
+              <ul className="divide-y text-sm">
+                {FEATURE_LABELS.map(({ key, label }) => {
+                  const f = row.features[key];
+                  const switchable = key === "counselling" || key === "singleSource";
+                  const byServer = switchable && f.detail === "On by the server setting";
+                  const manage: Partial<Record<typeof key, [Tab, Account?]>> = { feesPayment: ["payments", "fees"], examFees: ["payments", "exam"], autoWhatsapp: ["messaging"], hodWhatsapp: ["messaging"], visitorWhatsapp: ["messaging"] };
+                  return (
+                    <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                      <div>
+                        <p className="font-medium">{label}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {f.on ? "On" : "Off"}{f.detail ? ` · ${f.detail}` : ""}
+                          {key === "singleSource" ? " · A faculty member's details are edited on their Faculty record, not copied onto the login." : ""}
+                          {key === "counselling" ? " · The College Admin can also switch this on their Settings." : ""}
+                        </p>
+                      </div>
+                      {switchable ? (
+                        <div className="flex items-center gap-2">
+                          {byServer && <span className="text-xs text-muted-foreground">Set on the server; can&apos;t be turned off here</span>}
+                          <Switch
+                            aria-label={label}
+                            checked={f.on}
+                            disabled={byServer || switching === key}
+                            onCheckedChange={(on) => (key === "singleSource" ? setConfirmSource(on) : void switchFeature({ counsellingPeriods: on }, key))}
+                          />
+                        </div>
+                      ) : manage[key] ? (
+                        <Button size="sm" variant="outline" onClick={() => show(manage[key]![0], manage[key]![1] ?? account)}>Manage</Button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      <ConfirmDialog
+        open={confirmSource !== null}
+        onOpenChange={(o) => { if (!o) setConfirmSource(null); }}
+        title={confirmSource ? "Switch on Faculty Single Source?" : "Switch off Faculty Single Source?"}
+        description={confirmSource
+          ? `At ${college.name}, a faculty member's profile details will be edited on their Faculty record only. Edits sent from the login side are refused until then. Nothing stored is changed or deleted. It takes up to a minute to apply.`
+          : `At ${college.name}, profile edits go back to working as they did before. Nothing stored is changed or deleted. It takes up to a minute to apply.`}
+        confirmLabel={confirmSource ? "Switch On" : "Switch Off"}
+        onConfirm={() => { const on = confirmSource === true; setConfirmSource(null); void switchFeature({ facultySingleSource: on }, "singleSource"); }}
+      />
 
       {tab === "payments" && (
         <div className="space-y-4">
