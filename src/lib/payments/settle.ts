@@ -108,7 +108,11 @@ export async function settlePayment(db: Firestore, collegeId: string, r: CcavRes
     let alreadyPaidByOther = false;
     if (decision.status === "SUCCESS" && reqRef && reqSnap?.exists) {
       const req = reqSnap.data() as CertificateRequest;
-      if (req.feePaid && req.feePaid.paymentId !== p.id) {
+      if (req.status === "CANCELLED" || req.status === "REJECTED") {
+        alreadyPaidByOther = true;
+        next.needsRefund = true;
+        next.failureMessage = `The certificate request was ${req.status.toLowerCase()} - refund this payment.`;
+      } else if (req.feePaid && req.feePaid.paymentId !== p.id) {
         // Paid twice (two tabs): this one is kept as SUCCESS and flagged for a refund.
         alreadyPaidByOther = true;
         next.needsRefund = true;

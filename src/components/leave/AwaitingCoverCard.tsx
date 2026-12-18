@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatDate, dmy } from "@/lib/utils";
-import { LEAVE_TYPE_LABELS, type LeaveTypeCode } from "@/types/leave";
+import { LEAVE_TYPE_LABELS, type EffectiveLeaveCategory, type LeaveTypeCode } from "@/types/leave";
 import { Hourglass } from "lucide-react";
 
 // HOD > Leave Approvals: the department's leaves still waiting on substitutes / handovers to accept. They reach the
@@ -12,14 +12,16 @@ import { Hourglass } from "lucide-react";
 
 interface CoverLine { kind: string; assigneeName: string; status: string; periods: number; dates: string[] }
 interface AwaitingRow {
-  id: string; employeeName: string; department: string; leaveTypeCode: string;
+  id: string; employeeName: string; department: string; leaveTypeCode: string; category?: EffectiveLeaveCategory;
   fromDate: string | null; toDate: string | null; totalDays?: number; cover: CoverLine[];
 }
 
 const STATUS_LABEL: Record<string, string> = { PENDING: "Waiting", ACCEPTED: "Accepted", DECLINED: "Declined", REJECTED: "Declined" };
 
-export function AwaitingCoverCard() {
-  const [rows, setRows] = useState<AwaitingRow[] | null>(null);
+export function AwaitingCoverCard({ category }: { category?: EffectiveLeaveCategory } = {}) {
+  const [allRows, setRows] = useState<AwaitingRow[] | null>(null);
+  // Under a Leave Approvals tab it lists only that tab's staff.
+  const rows = allRows && category ? allRows.filter((r) => (r.category ?? "vacation") === category) : allRows;
 
   useEffect(() => {
     let live = true;

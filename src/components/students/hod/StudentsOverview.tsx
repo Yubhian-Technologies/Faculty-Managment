@@ -197,7 +197,7 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
 
   const k = data.kpis;
   const adm = Object.entries(k.admission).sort((a, b) => b[1] - a[1]);
-  // The three categories always, in order (spellings merged); every other type is counted as "Others".
+  // The five categories always, in order (spellings merged); every other type (or none) is counted as "Others".
   const catCounts = ADMISSION_CATEGORIES.map((c) => adm.reduce((n, [raw, count]) => n + (admissionCategoryLabel(raw) === c ? count : 0), 0));
   const otherAdm = k.total - catCounts.reduce((a, b) => a + b, 0);
   const admShown: [string, number][] = ADMISSION_CATEGORIES.map((c, i) => [c, catCounts[i]]);
@@ -257,7 +257,7 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
           onClick={data.sections.length ? () => setScrollRequest({ to: "sections" }) : undefined} hint="View sections" />
         <RowsKpi icon={Tags} label="Admission Type" picked={chip} onPick={toggle}
           rows={[...admShown, ...(otherAdm > 0 ? [["Others", otherAdm] as [string, number]] : [])].map(([a, n]) => ({ chip: `adm:${a}` as Chip, label: a, value: n }))}>
-          <Bar parts={admShown.map(([, n], i) => ({ n, className: ["bg-primary", "bg-amber-500", "bg-emerald-500"][i] }))} />
+          <Bar parts={admShown.map(([, n], i) => ({ n, className: ["bg-primary", "bg-amber-500", "bg-emerald-500", "bg-sky-500", "bg-violet-500"][i] }))} />
         </RowsKpi>
         <RowsKpi icon={AlertTriangle} tone="crit" label="Student Attendance" picked={chip} onPick={toggle}
           rows={[

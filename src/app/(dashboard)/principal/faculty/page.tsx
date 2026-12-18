@@ -6,7 +6,7 @@ import { useFacultyListFilters } from "@/components/faculty/FacultyListFilters";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowRightLeft, ArrowUp, Briefcase, Eye, FileDown, ListOrdered, ScanEye, LogIn, Pencil, Search, Trash2, Upload, UserPlus, Users, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowRightLeft, ArrowUp, Briefcase, Eye, FileDown, History, ListOrdered, ScanEye, LogIn, Pencil, Search, Trash2, Upload, UserPlus, Users, RotateCcw } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -612,6 +612,9 @@ function PrincipalFacultyContent() {
                 </Button>
               </>
             )}
+            <Button variant="outline" onClick={() => router.push("/principal/faculty/timeline")}>
+              <History className="h-4 w-4 mr-1.5" />Faculty Timeline
+            </Button>
             {/* Office-Only Faculty (lib/faculty/officeOnly.ts): the College Office's own page, or the Principal's / VP's. */}
             <Button variant="outline" onClick={() => router.push(viewOnly ? "/college-office/faculty/office-only" : "/principal/faculty/office-only")}>
               <Briefcase className="h-4 w-4 mr-1.5" />Office-Only Faculty
