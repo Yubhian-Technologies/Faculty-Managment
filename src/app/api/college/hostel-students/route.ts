@@ -1,14 +1,20 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
+import { buildCollegeHostelView } from "@/lib/hostel/collegeView";
 import { aoContext, hostelError } from "@/lib/hostel/http";
-import { getCollegeHostelOverview } from "@/lib/hostel/server";
 
 // Principal / Vice Principal (and College Admin, whose session role is normalized to PRINCIPAL) view of their college's hostel students.
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const { db, locationId, collegeId } = await aoContext(["PRINCIPAL", "VICE_PRINCIPAL", "HOSTEL", "SUPER_ADMIN"]);
-    return NextResponse.json(await getCollegeHostelOverview(db, locationId, collegeId));
+    const sp = new URL(request.url).searchParams;
+    return NextResponse.json(
+      await buildCollegeHostelView(db, locationId, collegeId, sp, {
+        includeIssues: false,
+        allottedTabName: "allotted",
+      }),
+    );
   } catch (err) {
     return hostelError(err, "college/hostel-students GET");
   }
