@@ -319,6 +319,11 @@ export function HostelOverviewPanel({
                   <p className="text-xs text-muted-foreground">
                     Code: {b.code} · {b.floors} floor{b.floors === 1 ? "" : "s"} · {b.rooms} room{b.rooms === 1 ? "" : "s"}
                   </p>
+                  {(b.collegeIds ?? []).length > 0 && (
+                    <p className="text-[11px] text-primary mt-0.5 truncate">
+                      {(b.collegeIds ?? []).map((id) => collegeName(id)).join(", ")}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                   {b.area && <Badge variant="secondary">{b.area}</Badge>}

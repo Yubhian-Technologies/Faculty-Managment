@@ -15,6 +15,16 @@ export async function GET(request: Request) {
       const mine = new Set((await listBlocks(db, locationId)).filter((b) => b.wardenUids.includes(actor.uid)).map((b) => b.id));
       allotments = allotments.filter((a) => mine.has(a.blockId));
     }
+    const search = (q.get("q") ?? "").trim().toLowerCase();
+    if (search) {
+      allotments = allotments.filter((a) =>
+        `${a.name} ${a.regdNo}`.toLowerCase().includes(search),
+      );
+    }
+    const rawLimit = Number(q.get("limit"));
+    if (Number.isFinite(rawLimit) && rawLimit > 0) {
+      allotments = allotments.slice(0, Math.min(Math.floor(rawLimit), 500));
+    }
     return NextResponse.json({ allotments });
   } catch (err) { return hostelError(err, "hostel/allotments GET"); }
 }

@@ -1,14 +1,20 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
+import { buildCollegeHostelView } from "@/lib/hostel/collegeView";
 import { aoContext, hostelError } from "@/lib/hostel/http";
-import { getCollegeHostelOverview } from "@/lib/hostel/server";
 
-// The college AO (HOSTEL login): this college's students in the hostel, with block and room, and how full each block is.
-export async function GET() {
+// The college AO (HOSTEL login): college-scoped hostel residents, block occupancy, wardens/reps, incidents, issues, and schedule.
+export async function GET(request: Request) {
   try {
     const { db, locationId, collegeId } = await aoContext();
-    return NextResponse.json(await getCollegeHostelOverview(db, locationId, collegeId));
+    const sp = new URL(request.url).searchParams;
+    return NextResponse.json(
+      await buildCollegeHostelView(db, locationId, collegeId, sp, {
+        includeIssues: true,
+        allottedTabName: "students",
+      }),
+    );
   } catch (err) {
     return hostelError(err, "hostel/ao GET");
   }
