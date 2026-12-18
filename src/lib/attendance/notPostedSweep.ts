@@ -93,6 +93,8 @@ export async function sweepCollege(db: Firestore, collegeId: string, now: Date):
           labBatch: p.slot.labBatch,
           periodNumber: p.slot.periodNumber,
           endTime: p.endTime,
+          startTime: p.startTime,
+          periodEndTime: p.endTime,
         }))
       );
       const missed = periods.filter((p, i) => {

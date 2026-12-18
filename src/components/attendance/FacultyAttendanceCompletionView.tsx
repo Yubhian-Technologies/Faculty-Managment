@@ -1,6 +1,7 @@
 "use client";
 
 import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
+import { periodsTouch } from "@/lib/timetable/periodAdjacency";
 import { dmy, formatDateTime } from "@/lib/utils";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
@@ -68,7 +69,7 @@ function groupConsecutive(rows: PeriodRow[]): PeriodRow[][] {
     // the same periods (a lab several teach) side by side.
     const last = groups.find((g) => {
       const prev = g[g.length - 1];
-      return prev.assignmentId === p.assignmentId && prev.facultyId === p.facultyId && p.periodNumber === prev.periodNumber + 1;
+      return prev.assignmentId === p.assignmentId && prev.facultyId === p.facultyId && p.periodNumber === prev.periodNumber + 1 && periodsTouch(prev.endTime, p.startTime);
     });
     if (last) last.push(p);
     else groups.push([p]);
