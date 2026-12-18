@@ -111,6 +111,7 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/whatsapp",
     "/hod/certificate-requests",
     "/hod/incident-record",
+    "/hod/gate-passes",
     "/hod/students",
     "/hod/settings/sub-departments",
     "/hod/settings/designations",
@@ -151,6 +152,7 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/profile"
   ],
   "PANEL_MEMBER": [
+    "/panel/gate-passes",
     "/panel",
     "/panel/teaching",
     "/panel/timetable-incharge",
