@@ -18,7 +18,9 @@ import { enrolledStudentIds } from "@/lib/openElectives/rosterFilter";
 import { electiveSessionId } from "@/lib/openElectives/groupPeriods";
 import { marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
 import type { Firestore } from "firebase-admin/firestore";
-import type { StudentAttendanceSession, StudentRecord } from "@/types";
+import { substituteDay } from "@/lib/leave/substituteTeaching";
+import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import type { FacultyMember, StudentAttendanceSession, StudentRecord } from "@/types";
 import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 
 // Attendance for ONE elective batch of a period, marked once - the batch's students come from several sections and are
@@ -45,9 +47,22 @@ async function load(
   const facultyId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
   if (!facultyId) return { error: "This batch is not yours to mark.", status: 403 as const };
   const mine = await collegeRef.collection("teachingAssignments").where("facultyId", "==", facultyId).where("electiveGroupId", "==", groupId).get();
-  const assignments = mine.docs
+  let assignments = mine.docs
     .filter((d) => d.get("electiveBatch") === batch && !!d.get("sectionId"))
     .map((d) => ({ id: d.id, ...(d.data() as object) }) as SectionAssignment);
+  if (assignments.length === 0) {
+    // A leave substitute for this batch's period marks it under the absent faculty's assignments.
+    const covered = (await substituteDay(db, session.collegeId, facultyId, date, { fresh: true })).attendanceOnly
+      .filter((s) => s.electiveGroupId === groupId && s.electiveBatch === batch && s.periodNumber === periodNumber);
+    const ids = [...new Set(covered.map((s) => s.assignmentId))];
+    if (ids.length) {
+      const [me, ...docs] = await db.getAll(collegeRef.collection("facultyMembers").doc(facultyId), ...ids.map((id) => collegeRef.collection("teachingAssignments").doc(id)));
+      const facultyName = me.exists ? facultyDisplayName(me.data() as FacultyMember) : "";
+      assignments = docs
+        .filter((d) => d.exists && !!d.get("sectionId") && !d.get("isPast"))
+        .map((d) => ({ id: d.id, ...(d.data() as object), ...(facultyName ? { facultyName } : {}) }) as SectionAssignment);
+    }
+  }
   if (assignments.length === 0) return { error: "This batch is not yours to mark.", status: 403 as const };
 
   // The same window check a normal class gets: on the published timetable now, between its start and the posting close.
@@ -147,6 +162,7 @@ export async function POST(request: Request) {
         assignmentId: a.id, sectionId, sectionName: a.sectionName, year: a.year,
         ...(a.timetableSemester != null ? { semester: a.timetableSemester } : {}), academicYear: ctx.academicYear,
         subjectId: a.subjectId, subjectName: a.subjectName, subjectCode: a.subjectCode,
+        electiveBatch: batch, electiveGroupId: groupId,
         facultyId: session.uid, facultyName: a.facultyName,
         date, periodNumber,
         status: "SUBMITTED" as const, entries, totalStudents: entries.length, presentCount: presentCountOf(entries),

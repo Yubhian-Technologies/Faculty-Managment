@@ -354,6 +354,7 @@ export const NAV_ITEMS: NavItem[] = [
   // (by the Super Admin, per college - lib/whatsapp/midReportConfig.ts; college/settings/nav-visibility hides it elsewhere).
   { label: "WhatsApp Notifications", href: "/hod/whatsapp", iconName: "MessageSquare", roles: ["HOD"], module: "students" },
   { label: "Student Permissions", href: "/hod/student-permissions", iconName: "ShieldCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
+  { label: "Student Gate Passes", href: "/hod/gate-passes", iconName: "DoorOpen", roles: ["HOD"] },
   { label: "Fee Dashboard", href: "/hod/fees", iconName: "IndianRupee", roles: ["HOD"] },
   { label: "Fee Permissions", href: "/hod/fee-permissions", iconName: "CalendarClock", roles: ["HOD"] },
   { label: "Certificate Requests", href: "/hod/certificate-requests", iconName: "FileCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
@@ -593,6 +594,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Attendance Register", href: "/panel/monthly-records", iconName: "CalendarRange", roles: ["PANEL_MEMBER"], module: "attendance", legacyModule: ["My Work", "Students & Attendance"] },
   { label: "Topics Covered", href: "/panel/topics-covered", iconName: "BookOpenCheck", roles: ["PANEL_MEMBER"], module: "attendance", legacyModule: "Students & Attendance" },
   { label: "Student Permissions", href: "/panel/student-permissions", iconName: "ShieldCheck", roles: ["PANEL_MEMBER"], legacyModule: ["My Work", "Students & Attendance"] },
+  { label: "Student Gate Passes", href: "/panel/gate-passes", iconName: "DoorOpen", roles: ["PANEL_MEMBER"], legacyModule: "Students & Attendance" },
   { label: "My Section", href: "/panel/section", iconName: "Users", roles: ["PANEL_MEMBER"], module: "students", legacyModule: ["My Work", "Students & Attendance"] },
   // The class in-charge's own sections' fees (read only); an empty state for faculty who are not one.
   { label: "Class Fees", href: "/panel/fees", iconName: "IndianRupee", roles: ["PANEL_MEMBER"], module: "students", legacyModule: ["My Work", "Students & Attendance"] },
@@ -1363,6 +1365,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   ACADEMICS: [
     { label: "Home", href: "/academics", iconName: "LayoutDashboard", roles: ["ACADEMICS"] },
     { label: "Curriculum", href: "/academics/course-structure", iconName: "Library", roles: ["ACADEMICS"] },
+    { label: "Subjects Matrix", href: "/academics/subjects-matrix", iconName: "FileSpreadsheet", roles: ["ACADEMICS"] },
     { label: "Profile", href: "/academics/profile", iconName: "UserCircle", roles: ["ACADEMICS"] },
   ],
   IQAC_COORDINATOR: [

@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "@/hooks/useToast";
+import { checkedMeaningFor, defaultFillFor, type AttendanceMode } from "@/lib/studentAttendance/markMode";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 
 interface Row { id: string; rollNumber: string; name: string; sectionId: string; status: string | null; onDuty?: boolean; lock?: "ON_DUTY" | "PERMISSION" | "GATE_PASS" }
@@ -11,11 +13,14 @@ interface Row { id: string; rollNumber: string; name: string; sectionId: string;
 const PHASE_LABEL = { UPCOMING: "Not started", OPEN: "Open", ENDED: "Ended" } as const;
 
 // Mark Attendance > Elective Classes: today's elective batches (students of several sections), each with its own period
-// window. Marking one batch is ONE list; it is saved per section so every report and student view counts it like any class.
+// window. Reuses the same Check Absentees / Check Presentees Switch UI as normal attendance marking, while saving per
+// section via /api/college/open-elective-attendance so every report and student view counts it like any class.
 export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: ElectivePeriod[]; onSaved?: () => void }) {
   const [openKey, setOpenKey] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [marks, setMarks] = useState<Record<string, "PRESENT" | "ABSENT">>({});
+  const [mode, setMode] = useState<AttendanceMode | null>("ABSENTEES");
+  const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
   // The college's calendar day (IST); the server re-checks it against its own clock.
@@ -28,19 +33,37 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
     if (!active) return;
     let live = true;
     void fetch(`/api/college/open-elective-attendance?${new URLSearchParams({ groupId: active.groupId, batch: active.batch, periodNumber: String(active.periodNumber), date })}`)
-      .then(async (r) => ({ ok: r.ok, j: await r.json() as { students?: Row[]; error?: string } }))
+      .then(async (r) => ({ ok: r.ok, j: await r.json() as { students?: Row[]; submitted?: boolean; error?: string } }))
       .then(({ ok, j }) => {
         if (!live) return;
         if (!ok) { setRows([]); toast({ variant: "destructive", title: j.error ?? "Unable to load the batch" }); return; }
         const list = j.students ?? [];
+        const hasSaved = !!j.submitted || list.some((s) => s.status === "PRESENT" || s.status === "ABSENT");
+        setSubmitted(hasSaved);
         setRows(list);
-        setMarks(Object.fromEntries(list.filter((s) => s.status === "PRESENT" || s.status === "ABSENT").map((s) => [s.id, s.status as "PRESENT" | "ABSENT"])));
+        const fill = defaultFillFor("ABSENTEES") as "PRESENT" | "ABSENT";
+        const nextMarks: Record<string, "PRESENT" | "ABSENT"> = {};
+        for (const s of list) {
+          if (s.onDuty) continue;
+          if (s.status === "PRESENT" || s.status === "ABSENT") nextMarks[s.id] = s.status;
+          else if (!hasSaved) nextMarks[s.id] = fill;
+        }
+        setMarks(nextMarks);
       })
       .catch(() => { if (live) toast({ variant: "destructive", title: "Unable to load the batch" }); });
     return () => { live = false; };
   }, [active, version, date]);
 
   if (periods.length === 0) return null;
+
+  function pickMode(next: AttendanceMode, checked: boolean) {
+    if (!checked) { setMode((prev) => (prev === next ? null : prev)); return; }
+    setMode(next);
+    if (!submitted) {
+      const fill = defaultFillFor(next) as "PRESENT" | "ABSENT";
+      setMarks(Object.fromEntries(rows.filter((r) => !r.onDuty).map((r) => [r.id, fill])));
+    }
+  }
 
   async function submit() {
     if (!active) return;
@@ -60,13 +83,15 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
 
   const needed = rows.filter((r) => !r.onDuty);
   const markedCount = needed.filter((r) => marks[r.id]).length;
-  const canSubmit = !!active?.isOpen && !busy && markedCount === needed.length;
+  const meaning = checkedMeaningFor(mode) as "PRESENT" | "ABSENT";
+  const opposite: "PRESENT" | "ABSENT" = meaning === "PRESENT" ? "ABSENT" : "PRESENT";
+  const canSubmit = !!active?.isOpen && !busy && !!mode && markedCount === needed.length;
 
   return (
     <div className="space-y-3">
       <p className="text-sm font-semibold">Elective Classes Today</p>
       {periods.map((p) => (
-        <Card key={keyOf(p)}>
+        <Card key={keyOf(p)} className="overflow-hidden">
           <CardContent className="space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -77,39 +102,69 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
               </div>
               <div className="flex items-center gap-2">
                 <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium">{p.submitted ? "Submitted" : PHASE_LABEL[p.phase]}</span>
-                <Button size="sm" variant={openKey === keyOf(p) ? "default" : "outline"} onClick={() => { setOpenKey(openKey === keyOf(p) ? "" : keyOf(p)); setRows([]); }}>
+                <Button size="sm" variant={openKey === keyOf(p) ? "default" : "outline"} onClick={() => { setOpenKey(openKey === keyOf(p) ? "" : keyOf(p)); setRows([]); setMode("ABSENTEES"); }}>
                   {openKey === keyOf(p) ? "Close" : p.submitted ? "View" : "Mark"}
                 </Button>
               </div>
             </div>
 
             {openKey === keyOf(p) && rows.length > 0 && (
-              <>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="outline" size="sm" disabled={!p.isOpen}
-                    onClick={() => setMarks(Object.fromEntries(needed.map((r) => [r.id, "PRESENT" as const])))}>All Present</Button>
-                  <span className="text-xs text-muted-foreground">{markedCount} of {needed.length} marked</span>
-                  <Button disabled={!canSubmit} onClick={() => void submit()}>Submit Attendance</Button>
-                  {!p.isOpen && <span className="text-xs text-muted-foreground">Marking is open only during the period.</span>}
+              <div className="rounded-lg border overflow-hidden">
+                <div className="flex flex-wrap items-center gap-6 border-b px-4 py-3">
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <Switch checked={mode === "ABSENTEES"} disabled={!p.isOpen} onCheckedChange={(c) => pickMode("ABSENTEES", c)} aria-label="Check absentees" />
+                    Check Absentees
+                  </label>
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <Switch checked={mode === "PRESENTEES"} disabled={!p.isOpen} onCheckedChange={(c) => pickMode("PRESENTEES", c)} aria-label="Check presentees" />
+                    Check Presentees
+                  </label>
                 </div>
-                <table className="w-full text-sm">
-                  <thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="p-2">Regd. No</th><th className="p-2">Name</th><th className="p-2">Mark</th></tr></thead>
-                  <tbody>
-                    {rows.map((r) => (
-                      <tr key={r.id} className="border-b">
-                        <td className="p-2">{r.rollNumber || "-"}</td><td className="p-2">{r.name}</td>
-                        <td className="space-x-2 p-2">
-                          {r.onDuty ? <span className="text-xs text-muted-foreground">{r.lock === "PERMISSION" ? "Permission - Present" : r.lock === "GATE_PASS" ? "Approved Exit - Absent" : "Permission"}</span> : (["PRESENT", "ABSENT"] as const).map((m) => (
-                            <Button key={m} size="sm" disabled={!p.isOpen} variant={marks[r.id] === m ? "default" : "outline"} onClick={() => setMarks((x) => ({ ...x, [r.id]: m }))}>
-                              {m === "PRESENT" ? "Present" : "Absent"}
-                            </Button>
-                          ))}
-                        </td>
+                <p className="border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+                  {mode === "ABSENTEES" ? "Switch a student on to mark them Absent." : mode === "PRESENTEES" ? "Switch a student on to mark them Present." : "Pick one option above to unlock the switches."}
+                </p>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-3">S.No</th>
+                        <th className="px-4 py-3">Regd. No</th>
+                        <th className="px-4 py-3">Student Name</th>
+                        <th className="px-3 py-3 text-center border-l">Period {p.periodNumber}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
+                    </thead>
+                    <tbody className="divide-y">
+                      {rows.map((r, i) => (
+                        <tr key={r.id}>
+                          <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
+                          <td className="px-4 py-2.5 font-mono text-xs">{r.rollNumber || "-"}</td>
+                          <td className="px-4 py-2.5 font-medium">{r.name}</td>
+                          <td className="px-3 py-2.5 text-center border-l whitespace-nowrap">
+                            {r.onDuty ? (
+                              <span className="inline-flex rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                                {r.lock === "PERMISSION" ? "Permission - Present" : r.lock === "GATE_PASS" ? "Approved Exit - Absent" : "On Duty"}
+                              </span>
+                            ) : (
+                              <Switch
+                                checked={marks[r.id] === meaning}
+                                disabled={!p.isOpen || !mode || busy}
+                                onCheckedChange={(c) => setMarks((x) => ({ ...x, [r.id]: c ? meaning : opposite }))}
+                                aria-label={`Mark ${r.name} ${meaning === "PRESENT" ? "present" : "absent"}`}
+                              />
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3">
+                  <span className="text-xs text-muted-foreground">
+                    {markedCount} of {needed.length} marked{!p.isOpen ? " · Marking is open only during the period." : ""}
+                  </span>
+                  <Button disabled={!canSubmit} onClick={() => void submit()}>Submit Attendance</Button>
+                </div>
+              </div>
             )}
           </CardContent>
         </Card>
