@@ -55,7 +55,7 @@ export function AccountsPayments() {
 
 // mode "EXAM": the college's separate exam fee account, set by the Super Admin (api/admin/settings/exam-fee), with the
 // module's own on / off switch beside "Students can pay online". Default: the college fees account.
-export function CcavenueCard({ collegeId, onProxy, mode = "FEES" }: { collegeId: string; onProxy: (on: boolean) => void; mode?: "FEES" | "EXAM" }) {
+export function CcavenueCard({ collegeId, onProxy, mode = "FEES", onSaved }: { collegeId: string; onProxy: (on: boolean) => void; mode?: "FEES" | "EXAM"; onSaved?: () => void }) {
   const exam = mode === "EXAM";
   const [moduleOn, setModuleOn] = useState(false);
   const [s, setS] = useState<CcavenueSettingsView | null>(null);
@@ -90,6 +90,7 @@ export function CcavenueCard({ collegeId, onProxy, mode = "FEES" }: { collegeId:
       setS(d.settings); setForm((f) => ({ ...f, workingKey: "" }));
       setApiKeys((d.settings.apiKeys ?? []).map((k) => ({ ...k, workingKey: "" })));
       toast({ variant: "success", title: d.settings.enabled ? "Online payment is on" : "Saved - online payment is off" });
+      onSaved?.();
     } catch (e) { toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to save" }); }
     finally { setBusy(false); }
   }
@@ -145,8 +146,9 @@ export function CcavenueCard({ collegeId, onProxy, mode = "FEES" }: { collegeId:
   );
 }
 
-// kind "EXAM": only exam fee payments (the Super Admin's view); otherwise every payment of the college.
-export function PaymentsList({ collegeId, proxyConfigured, kind }: { collegeId: string; proxyConfigured: boolean; kind?: "EXAM" }) {
+// kind "EXAM": only exam fee payments; hideKind "EXAM": everything but them (the college fees view); neither: every
+// payment of the college (Accounts).
+export function PaymentsList({ collegeId, proxyConfigured, kind, hideKind }: { collegeId: string; proxyConfigured: boolean; kind?: "EXAM"; hideKind?: "EXAM" }) {
   const [checking, setChecking] = useState("");
   async function checkStatus(p: Payment) {
     setChecking(p.id);
@@ -170,9 +172,9 @@ export function PaymentsList({ collegeId, proxyConfigured, kind }: { collegeId: 
     let off = false;
     const qs = new URLSearchParams({ collegeId, ...(status ? { status } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) });
     fetch(`/api/college/payments?${qs}`).then((r) => r.json() as Promise<{ payments?: Payment[]; error?: string }>)
-      .then((d) => { if (!off) setRows((d.payments ?? []).filter((p) => !kind || p.purpose.kind === kind)); }).catch(() => { if (!off) setRows([]); });
+      .then((d) => { if (!off) setRows((d.payments ?? []).filter((p) => (!kind || p.purpose.kind === kind) && (!hideKind || p.purpose.kind !== hideKind))); }).catch(() => { if (!off) setRows([]); });
     return () => { off = true; };
-  }, [collegeId, status, from, to, reloadKey, kind]);
+  }, [collegeId, status, from, to, reloadKey, kind, hideKind]);
 
   const q = query.trim().toLowerCase();
   const shown = useMemo(() => (rows ?? []).filter((p) => !q || [p.studentName, p.studentRollNumber, p.id, p.trackingId ?? "", p.purpose.label].some((t) => t.toLowerCase().includes(q))), [rows, q]);

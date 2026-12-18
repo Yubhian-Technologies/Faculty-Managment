@@ -76,7 +76,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if (strayPath) router.replace(strayPath + window.location.search);
   }, [strayPath, router]);
 
-  // Hostel is off unless HOSTEL_COLLEGES switches it on: a direct visit to a hostel page goes to a safe page
+  // Hostel is on for every college unless HOSTEL_COLLEGES restricts it; when it is off for a college: a direct visit to a hostel page goes to a safe page
   // (the person's own home; a Deputy Chief Warden / Warden, whose home IS hostel, to their profile) and the page never shows.
   const { hostelEnabled, settled: hostelSettled } = useHostelEnabled();
   const hostelPage = !!user && isHostelPagePath(collegeAdmin ? fromCollegeAdminPath(pathname) : pathname);

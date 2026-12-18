@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -579,7 +579,7 @@ export function DegreeFieldsList({ label, level, items, onChange }: {
   return (
     <div className="space-y-3">
       {list.map((item, i) => (
-        <div key={i} className="relative">
+        <div key={i} className="relative scroll-mt-24" data-repeat-row={i}>
           <DegreeFields
             label={`${label} ${i + 2}`}
             level={level}
@@ -595,11 +595,41 @@ export function DegreeFieldsList({ label, level, items, onChange }: {
           </Button>
         </div>
       ))}
-      <Button type="button" variant="outline" size="sm" onClick={() => onChange([...list, { ...EMPTY_DEGREE }])}>
+      <Button type="button" variant="outline" size="sm" onClick={(e) => {
+        const group = e?.currentTarget?.parentElement;
+        onChange([...list, { ...EMPTY_DEGREE }]);
+        // The new block lands above this button, possibly off screen: once React has drawn it, bring it into view.
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => {
+            const rows = group?.querySelectorAll<HTMLElement>(":scope > [data-repeat-row]");
+            rows?.[rows.length - 1]?.scrollIntoView({ behavior: "smooth", block: "center" });
+          });
+        }
+      }}>
         Add another {label}
       </Button>
     </div>
   );
+}
+
+// "Add More" lives at the top of a list but the new row lands at its bottom - on a long list that is off screen and the
+// person had to scroll down to find it. After an add (and only then: not on load, not on delete) this brings the new
+// row to the middle of the screen and puts the cursor in its first text box. `rowsSelector` finds the group's own rows
+// (never a nested group's).
+function useRevealNewRow(count: number, rowsSelector: string) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const added = useRef(false);
+  useEffect(() => {
+    if (!added.current) return;
+    added.current = false;
+    const rows = containerRef.current?.querySelectorAll<HTMLElement>(rowsSelector);
+    const row = rows && rows.length > 0 ? rows[rows.length - 1] : null;
+    if (!row) return;
+    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    row.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+    row.querySelector<HTMLElement>("input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([disabled]), textarea:not([disabled])")?.focus({ preventScroll: true });
+  }, [count, rowsSelector]);
+  return { containerRef, markAdded: () => { added.current = true; } };
 }
 
 export function RepeatingGroup<T>({
@@ -620,29 +650,43 @@ export function RepeatingGroup<T>({
   addLabel?: string;
 }) {
   const list = items ?? [];
+  const { containerRef, markAdded } = useRevealNewRow(list.length, ":scope > [data-repeat-row]");
+  function add() {
+    markAdded();
+    onChange([...list, typeof empty === "function" ? (empty as () => T)() : empty]);
+  }
   return (
-    <div className="space-y-3 rounded-lg border p-3">
+    <div className="space-y-3 rounded-lg border p-3" ref={containerRef} data-repeat-group={title}>
       <div className="flex items-center justify-between">
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{title}<RequiredMark required={required} /></p>
-        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...list, typeof empty === "function" ? (empty as () => T)() : empty])}>
+        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+          {title}{list.length > 0 && <span className="ml-1.5 normal-case tracking-normal font-normal">({list.length})</span>}<RequiredMark required={required} />
+        </p>
+        <Button type="button" variant="outline" size="sm" onClick={add}>
           {addLabel}
         </Button>
       </div>
       {list.length === 0 && <p className="text-xs text-muted-foreground">None added yet.</p>}
       {list.map((item, i) => (
-        <div key={i} className="flex items-start gap-2 rounded-md bg-muted/30 p-3">
+        <div key={i} data-repeat-row={i} className="flex items-start gap-2 rounded-md bg-muted/30 p-3 scroll-mt-24">
           <div className="flex-1 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <p className="sm:col-span-2 text-xs font-semibold text-muted-foreground">#{i + 1}</p>
             {renderRow(item, (patch) => {
               const next = [...list];
               next[i] = { ...next[i], ...patch };
               onChange(next);
             })}
           </div>
-          <Button type="button" variant="ghost" size="sm" onClick={() => onChange(list.filter((_, idx) => idx !== i))}>
+          <Button type="button" variant="ghost" size="sm" aria-label={`Remove #${i + 1}`} onClick={() => onChange(list.filter((_, idx) => idx !== i))}>
             <Trash2 className="h-3.5 w-3.5 text-destructive" />
           </Button>
         </div>
       ))}
+      {/* A long list: the Add button is a long way up, so offer it again under the last row. */}
+      {list.length >= 3 && (
+        <Button type="button" variant="outline" size="sm" onClick={add}>
+          {addLabel}
+        </Button>
+      )}
     </div>
   );
 }
@@ -664,11 +708,12 @@ export function TableRepeatingGroup<T>({
   addLabel?: string;
   columns: { header: string; render: (item: T, update: (patch: Partial<T>) => void) => React.ReactNode }[];
 }) {
+  const { containerRef, markAdded } = useRevealNewRow(items.length, "tbody > tr[data-repeat-row]");
   return (
-    <div className="space-y-2 rounded-lg border p-3">
+    <div className="space-y-2 rounded-lg border p-3" ref={containerRef} data-repeat-group={title}>
       <div className="flex items-center justify-between">
         <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{title}<RequiredMark required={required} /></p>
-        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...items, empty])}>
+        <Button type="button" variant="outline" size="sm" onClick={() => { markAdded(); onChange([...items, empty]); }}>
           {addLabel}
         </Button>
       </div>
@@ -688,7 +733,7 @@ export function TableRepeatingGroup<T>({
             </thead>
             <tbody>
               {items.map((item, i) => (
-                <tr key={i} className="border-b last:border-0">
+                <tr key={i} data-repeat-row={i} className="border-b last:border-0 scroll-mt-24">
                   <td className="p-1.5 align-top text-muted-foreground">{i + 1}</td>
                   {columns.map((c) => (
                     <td key={c.header} className="p-1.5 align-top">

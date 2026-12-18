@@ -38,6 +38,9 @@ export interface SubjectSyllabus {
   units: SyllabusUnit[];
   /** Every CO carries its `unit`. */
   cos: CourseOutcome[];
+  /** Denormalized counts so approval lists never need to fetch `units` / `cos` arrays. */
+  unitCount?: number;
+  coCount?: number;
   mapping: OutcomeMapping;
   status: SubjectSyllabusStatus;
   /** Bumped on every save / step; a save names the version it edited (409 otherwise). */

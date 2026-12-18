@@ -24,7 +24,8 @@ type Row = { collegeId: string; name: string; code: string; config: MidReportCon
 type Defaults = Omit<MidReportConfig, "enabled" | "updatedAt" | "updatedByName">;
 const short = (id: string) => (id ? `${id.slice(0, 8)}…` : "-");
 
-export function MidReportSettingsCard() {
+// collegeId: show only that college's row (the college page); without it, every college.
+export function MidReportSettingsCard({ collegeId }: { collegeId?: string } = {}) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [defaults, setDefaults] = useState<Defaults | null>(null);
   const [vitDefaults, setVitDefaults] = useState<Defaults | null>(null);
@@ -37,9 +38,10 @@ export function MidReportSettingsCard() {
 
   const load = () => fetch("/api/admin/settings/whatsapp-mid-report", { cache: "no-store" })
     .then((r) => (r.ok ? (r.json() as Promise<{ colleges: Row[]; configured: boolean; defaults: Defaults; vitDefaults?: Defaults }>) : null))
-    .then((d) => { if (d) { setRows(d.colleges); setConfigured(d.configured); setDefaults(d.defaults); setVitDefaults(d.vitDefaults ?? null); } })
+    .then((d) => { if (d) { setRows(collegeId ? d.colleges.filter((c) => c.collegeId === collegeId) : d.colleges); setConfigured(d.configured); setDefaults(d.defaults); setVitDefaults(d.vitDefaults ?? null); } })
     .catch(() => undefined);
-  useEffect(() => { void load(); }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [collegeId]);
   if (!rows) return null;
 
   const open = (r: Row) => { setEdit(r); setForm({ ...r.config }); setTest({ to: "" }); };

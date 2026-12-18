@@ -17,7 +17,8 @@ import { withLegacyPersonalKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { assignSeat } from "@/lib/roles/seats";
 import { changesFacultyLoginEmail, COLLEGE_EMAIL_CHANGE_REDIRECT_MESSAGE } from "@/lib/faculty/changeCollegeEmail";
 import { setLinkedFacultyPhoto } from "@/lib/faculty/syncFacultyPhoto";
-import { hasLinkedFacultyRecord, isSingleSourceCollege, mergeFacultyWithLogin, singleSourceBlockFor } from "@/lib/faculty/singleSource";
+import { hasLinkedFacultyRecord, mergeFacultyWithLogin, singleSourceBlockFor } from "@/lib/faculty/singleSource";
+import { facultySingleSourceOn } from "@/lib/faculty/singleSourceSwitch";
 import type { UserRole } from "@/types";
 
 async function loadTargetInScope(
@@ -127,7 +128,7 @@ export async function GET(
       if (!linkedSnap.empty) {
         const linkedData = linkedSnap.docs[0].data();
         if (linkedCollection === "facultyMembers") {
-          const singleSource = isSingleSourceCollege(session.collegeId);
+          const singleSource = await facultySingleSourceOn(db, session.collegeId);
           // Additive: tells the staff edit pages (switched-on colleges only) that this person's profile
           // content lives on the Faculty record, so they save there. Absent everywhere else.
           return NextResponse.json({
@@ -196,7 +197,7 @@ export async function PATCH(
     // Single source of truth (switch-gated, no-op elsewhere): a faculty-linked person's profile content and
     // mirrored identity fields are edited on the Faculty record, never copied onto the login. Refused BEFORE
     // any write (password / Auth email / Firestore) so a refusal changes nothing.
-    if (isSingleSourceCollege(session.collegeId) && (target.role === "HOD" || target.role === "PANEL_MEMBER" || target.role === "DEPARTMENT_OFFICE")) {
+    if ((target.role === "HOD" || target.role === "PANEL_MEMBER" || target.role === "DEPARTMENT_OFFICE") && (await facultySingleSourceOn(db, session.collegeId))) {
       const block = singleSourceBlockFor(body, targetSnap.data() ?? {});
       if (block && (await hasLinkedFacultyRecord(db, session.collegeId, uid))) {
         return NextResponse.json({ error: block.message, code: "FACULTY_RECORD_IS_SOURCE", fields: block.fields }, { status: block.status });

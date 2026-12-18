@@ -45,6 +45,9 @@ export async function POST(request: Request) {
     if (buffer.byteLength > MAX_SIZE) {
       return NextResponse.json({ error: "The file is larger than 10 MB. Upload a smaller file." }, { status: 400 });
     }
+    if (ext === "pdf" && buffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
+      return NextResponse.json({ error: "The uploaded file is not a valid PDF." }, { status: 400 });
+    }
 
     const downloadToken = randomUUID();
     const path = `syllabus-documents/${courseId}/${regulation}/${randomUUID()}.${ext}`;
