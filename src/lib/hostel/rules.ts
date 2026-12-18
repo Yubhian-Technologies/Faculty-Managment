@@ -33,12 +33,16 @@ export function blockGenderOf(gender: unknown): HostelGender | null {
   return null;
 }
 
-/** Who may be given a bed in `block`: a hosteller of the block's gender who has not left the college. */
+/** Who may be given a bed in `block`: a hosteller of the block's gender who has not left the college (and whose college is allowed on the block if restricted). */
 export function checkAllotable(
   student: { hosteller?: unknown; gender?: unknown; status?: unknown },
-  block: Pick<HostelBlock, "gender" | "active" | "name">,
+  block: Pick<HostelBlock, "gender" | "active" | "name" | "collegeIds">,
+  collegeId?: string,
 ): { ok: true } | { ok: false; error: string } {
   if (!block.active) return { ok: false, error: `Block ${block.name} is not active.` };
+  if (collegeId && Array.isArray(block.collegeIds) && block.collegeIds.length > 0 && !block.collegeIds.includes(collegeId)) {
+    return { ok: false, error: `Block ${block.name} is not assigned to this student's college.` };
+  }
   if (!(student.hosteller === true || String(student.hosteller).toLowerCase() === "yes")) return { ok: false, error: "Only hostel students can be given a bed. Mark the student as a hosteller first." };
   const g = blockGenderOf(student.gender);
   if (!g) return { ok: false, error: "The student has no gender on record. Ask the College Office to add it." };
@@ -59,9 +63,15 @@ export function canWorkOnBlock(actor: Actor, block: Pick<HostelBlock, "wardenUid
 /** Only Administration builds the hostel (blocks, rooms). */
 export const canBuildHostel = (role: string) => role === "ADMINISTRATION" || role === "SUPER_ADMIN";
 
+export function cleanCollegeIdsInput(raw: unknown): string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map((v) => String(v ?? "").trim()).filter(Boolean))];
+}
+
 export function cleanBlockInput(body: Record<string, unknown>): {
   ok: true;
-  value: { name: string; code: string; gender: HostelGender; floors: number; area?: string };
+  value: { name: string; code: string; gender: HostelGender; floors: number; area?: string; collegeIds?: string[] };
 } | { ok: false; error: string } {
   const name = String(body.name ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
   if (!name) return { ok: false, error: "Enter the block name." };
@@ -72,7 +82,18 @@ export function cleanBlockInput(body: Record<string, unknown>): {
   const floors = Number(body.floors);
   if (!Number.isInteger(floors) || floors < 1 || floors > MAX_FLOORS) return { ok: false, error: `Enter the number of floors (1 to ${MAX_FLOORS}), counting the ground floor.` };
   const area = String(body.area ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
-  return { ok: true, value: { name, code, gender, floors, ...(area ? { area } : {}) } };
+  const collegeIds = cleanCollegeIdsInput(body.collegeIds);
+  return {
+    ok: true,
+    value: {
+      name,
+      code,
+      gender,
+      floors,
+      ...(area ? { area } : {}),
+      ...(collegeIds !== undefined ? { collegeIds } : {}),
+    },
+  };
 }
 
 export function cleanRoomInput(body: Record<string, unknown>, floors: number): { ok: true; value: { floor: number; roomNo: string; ac: boolean; beds: number } } | { ok: false; error: string } {

@@ -72,6 +72,7 @@ const SUB_PAGE_PARENT: Record<string, string> = {
   "/warden/allotments": "/warden",
   "/warden/students": "/warden",
   "/warden/caretakers": "/warden/representatives",
+  "/hostel/incidents": "/hostel/students",
 };
 
 export function isNavItemActive(item: NavItem, pathname: string, allItems: NavItem[]): boolean {
@@ -177,7 +178,6 @@ export const NAV_ITEMS: NavItem[] = [
   // Hostel
   { label: "Dashboard", href: "/hostel", iconName: "LayoutDashboard", roles: ["HOSTEL"] },
   { label: "Hostel Students", href: "/hostel/students", iconName: "Users", roles: ["HOSTEL"], section: "Hostel" },
-  { label: "Incident Reports", href: "/hostel/incidents", iconName: "AlertCircle", roles: ["HOSTEL"] },
   { label: "My Profile", href: "/hostel/profile", iconName: "UserCircle", roles: ["HOSTEL"], section: "Personal" },
   { label: "My Leave", href: "/hostel/leave", iconName: "CalendarClock", roles: ["HOSTEL"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["HOSTEL"] },
@@ -681,8 +681,11 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Counselling", href: "/student/counselling", iconName: "UserCheck", roles: ["STUDENT"], section: "Counselling", movedFrom: ["Academics"] },
   { label: "Counsellor Meeting Requests", href: "/student/mentor-meetings", iconName: "CalendarDays", roles: ["STUDENT"] },
   { label: "Peer Learning Request", href: "/student/peer-learning", iconName: "UserCheck", roles: ["STUDENT"] },
-  { label: "Hostel Representative", href: "/student/hostel-rep", iconName: "Building2", roles: ["STUDENT"], section: "Hostel" },
   { label: "Movie Shows", href: "/student/shows", iconName: "CalendarCheck", roles: ["STUDENT"], section: "Campus Life", movedFrom: ["Resources"] },
+  { label: "My Hostel", href: "/student/hostel", iconName: "Building2", roles: ["STUDENT"] },
+  { label: "Notices & Guidelines", href: "/student/hostel-notices", iconName: "Megaphone", roles: ["STUDENT"] },
+  { label: "Report Issues", href: "/student/hostel-issues", iconName: "AlertCircle", roles: ["STUDENT"] },
+  { label: "Hostel Representative", href: "/student/hostel-rep", iconName: "ShieldCheck", roles: ["STUDENT"] },
   // On hold: { label: "Hostel Attendance", href: "/student/hostel-attendance", iconName: "Fingerprint", roles: ["STUDENT"], movedFrom: ["Resources"] },
   // Reached from the avatar in the top bar (see getProfileHref), not the sidebar.
   { label: "My Profile", href: "/student/profile", iconName: "UserCircle", roles: ["STUDENT"], section: "Personal", movedFrom: ["Resources"] },

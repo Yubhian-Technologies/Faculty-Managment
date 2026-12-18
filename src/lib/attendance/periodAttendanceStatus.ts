@@ -1,5 +1,6 @@
 import type { StudentAttendanceSession, StudentAttendanceEntry, StudentAttendanceSessionStatus } from "@/types/studentAttendance";
 import type { Timestamp } from "firebase/firestore";
+import { periodsTouch } from "@/lib/timetable/periodAdjacency";
 
 // Purely a display-time derivation, same convention as lateStatus.ts's
 // isLateCheckIn - never written to Firestore, never affects the underlying
@@ -79,6 +80,10 @@ export interface BlockPeriodLike {
   assignmentId: string;
   periodNumber: number;
   endTime: string;
+  /** The period's own start / end (not its posting close). With both, two periods join one block only when the first
+   *  ends exactly when the next starts - a Lunch or Short Break between them keeps them separate. */
+  startTime?: string;
+  periodEndTime?: string;
   sectionId?: string | null;
   labBatch?: string | null;
 }
@@ -105,6 +110,7 @@ export function blockEffectiveEndTimes(periods: readonly BlockPeriodLike[]): str
     while (
       end + 1 < indexed.length &&
       indexed[end + 1].p.periodNumber === indexed[end].p.periodNumber + 1 &&
+      periodsTouch(indexed[end].p.periodEndTime, indexed[end + 1].p.startTime) &&
       sameClass(indexed[start].p, indexed[end + 1].p)
     ) {
       end += 1;

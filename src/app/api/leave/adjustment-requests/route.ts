@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
+import { isExpiredPending } from "@/lib/leave/expiry";
 import type { LeaveRequest, PeriodSubstitution } from "@/types/leave";
 
 // Every still-open adjustment request (substitute/handover) addressed to the
@@ -57,6 +58,7 @@ export async function GET() {
 
     const items = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
+      .filter((r) => !isExpiredPending(r))
       .flatMap((r) =>
         (r.adjustmentRequests ?? [])
           // A College Admin sees every pending one - it may answer on the named person's behalf (a stalled leave).

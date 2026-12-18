@@ -1,6 +1,7 @@
 "use client";
 
 import { MissedClassesCard } from "@/components/attendance/MissedClassesCard";
+import { periodsTouch } from "@/lib/timetable/periodAdjacency";
 import { ElectiveAttendanceMarker } from "@/components/openElectives/ElectiveAttendanceMarker";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 import { sortStudentsForList } from "@/lib/students/listOrder";
@@ -188,6 +189,14 @@ function nextPollDelayMs(todayPeriods: TodayPeriod[]): number | null {
   return Math.max(PERIOD_POLL_MS, nextBoundary - nowMs - WAKE_EARLY_MS);
 }
 
+export function isPeriodSubmitted(
+  p: { session?: { status?: string } | null; sessionStatus?: string | null; sharedSubmittedBy?: string | null },
+  existingSession?: { status?: string } | null,
+): boolean {
+  const s = existingSession ?? p.session;
+  return s?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy;
+}
+
 // Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch). CRT periods have one
 // assignment each, so back-to-back CRT periods of a section group by being CRT; each still saves under its own.
 export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
@@ -210,7 +219,9 @@ export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
       return (last.assignmentId === p.assignmentId || (!!last.crt && !!p.crt))
         && (last.labBatch ?? null) === (p.labBatch ?? null)
         && last.sectionId === p.sectionId
-        && p.periodNumber === last.periodNumber + 1;
+        && p.periodNumber === last.periodNumber + 1
+        // Only back-to-back in TIME too: a Lunch or Short Break between two periods keeps them two classes.
+        && periodsTouch(last.endTime, p.startTime);
     });
     const isContinuous = !!lastGroup;
 
@@ -459,7 +470,7 @@ export default function MarkAttendancePage() {
 
   const groups = useMemo(() => groupTodayPeriods(periods), [periods]);
   const isGroupSubmitted = (g: TodayPeriodGroup) =>
-    g.periods.every((p: TodayPeriod) => p.session?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy);
+    g.periods.every((p: TodayPeriod) => isPeriodSubmitted(p));
   const visibleGroups = useMemo(() => groups.filter((g) => !isGroupSubmitted(g)), [groups]);
   const submittedGroups = useMemo(() => groups.filter((g) => isGroupSubmitted(g)), [groups]);
 
