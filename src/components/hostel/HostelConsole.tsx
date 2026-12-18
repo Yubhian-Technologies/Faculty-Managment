@@ -27,9 +27,13 @@ import { CaretakersTab } from "./CaretakersTab";
 import { HostelAttendanceTab } from "./HostelAttendanceTab";
 import { AssetManagementTab } from "./AssetManagementTab";
 import { IncidentReportsTab } from "./IncidentReportsTab";
+import { AcademicYearsTab } from "./AcademicYearsTab";
+import { RepMeetingsTab } from "./RepMeetingsTab";
+import { TempAllocationsTab } from "./TempAllocationsTab";
+import { HostelOverviewPanel, type OverviewPayload } from "./HostelOverviewPanel";
 
 export type HostelMode = "admin" | "dcw" | "warden";
-export type HostelTab = "overview" | "rooms" | "allot" | "caretakers" | "assets" | "incidents" | "attendance" | "wardens" | "reps";
+export type HostelTab = "overview" | "rooms" | "academic" | "allot" | "transit" | "caretakers" | "assets" | "incidents" | "attendance" | "wardens" | "reps" | "rep-meetings";
 type Warden = {
   uid: string;
   name: string;
@@ -52,10 +56,6 @@ const detailBase = (mode: HostelMode) =>
 
 const fail = (e: unknown) => toast({ title: e instanceof Error ? e.message : "Unable to complete the request.", variant: "destructive" });
 
-function Stat({ label, value }: { label: string; value: number | string }) {
-  return <div className="rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="text-2xl font-semibold">{value}</p></div>;
-}
-
 export function HostelConsole({
   title,
   description,
@@ -75,13 +75,16 @@ export function HostelConsole({
   const allTabs: [HostelTab, string][] = [
     ["overview", "Overview"],
     ["rooms", "Blocks & Rooms"],
+    ["academic", "Academic Dates"],
     ["allot", "Allot Students"],
+    ["transit", "Transit & Temp Rooms"],
     ...(HOSTEL_ATTENDANCE_ENABLED ? ([["attendance", "Attendance"]] as [HostelTab, string][]) : []),
     ["assets", "Asset Management"],
     ["incidents", "Incident Reports"],
     ...(mode !== "warden" ? ([["wardens", "Wardens"]] as [HostelTab, string][]) : []),
     ["reps", "Hostel Representatives"],
     ["caretakers", "Caretakers & Ayahs"],
+    ["rep-meetings", "HR Meetings"],
   ];
 
   const allowedKeys = section ? [section] : sections?.length ? sections : null;
@@ -91,22 +94,31 @@ export function HostelConsole({
   const [pickedTab, setTab] = useState<HostelTab>(
     urlTab && tabs.some(([k]) => k === urlTab) ? urlTab : (tabs[0]?.[0] ?? "overview"),
   );
+  const [prevUrlTab, setPrevUrlTab] = useState(urlTab);
+  if (urlTab !== prevUrlTab) {
+    setPrevUrlTab(urlTab);
+    if (urlTab && tabs.some(([k]) => k === urlTab)) setTab(urlTab);
+  }
   const tab = tabs.some(([k]) => k === pickedTab) ? pickedTab : (tabs[0]?.[0] ?? "overview");
   const [importOpen, setImportOpen] = useState(false);
   const [allotImportOpen, setAllotImportOpen] = useState(false);
   const [showAllot, setShowAllot] = useState(false);
   const [assignHrOpen, setAssignHrOpen] = useState(false);
   const [writeIncidentOpen, setWriteIncidentOpen] = useState(false);
+  const [addAssetOpen, setAddAssetOpen] = useState(false);
+  const [assetRequestOpen, setAssetRequestOpen] = useState(false);
   const incidentDownloadRef = useRef<(() => void) | null>(null);
   const [incidentExport, setIncidentExport] = useState<{ count: number; downloading: boolean }>({ count: 0, downloading: false });
   const handleIncidentExportChange = useCallback((next: { count: number; downloading: boolean }) => {
     setIncidentExport((prev) => (prev.count === next.count && prev.downloading === next.downloading ? prev : next));
   }, []);
 
-  const overview = useQuery({ queryKey: ["hostel", "overview"], queryFn: () => api<{ blocks: BlockSummary[]; totals: Record<string, number>; byCollege: Record<string, number> }>("/api/hostel/overview") });
+  const overview = useQuery({ queryKey: ["hostel", "overview"], queryFn: () => api<OverviewPayload>("/api/hostel/overview") });
   const needColleges =
     tab === "allot" ||
     tab === "rooms" ||
+    tab === "academic" ||
+    tab === "transit" ||
     tab === "incidents" ||
     tab === "reps" ||
     showAllot ||
@@ -141,6 +153,16 @@ export function HostelConsole({
                 <Plus className="h-4 w-4 mr-1.5" />
                 Assign HR
               </Button>
+            ) : tab === "assets" && (mode === "warden" || mode === "dcw") ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" disabled={!blocks.length} onClick={() => setAssetRequestOpen(true)}>
+                  Raise Asset Request
+                </Button>
+                <Button size="sm" disabled={!blocks.length} onClick={() => setAddAssetOpen(true)}>
+                  <Plus className="h-4 w-4 mr-1.5" />
+                  Add Asset
+                </Button>
+              </div>
             ) : tab === "incidents" ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -167,7 +189,7 @@ export function HostelConsole({
         {tabs.length > 1 && (
           <div className="flex flex-wrap gap-2">
             {tabs.map(([k, label]) => (
-              <Button key={k} size="sm" variant={tab === k ? "default" : "outline"} onClick={() => { setTab(k); setShowAllot(false); setAssignHrOpen(false); setWriteIncidentOpen(false); }}>{label}</Button>
+              <Button key={k} size="sm" variant={tab === k ? "default" : "outline"} onClick={() => { setTab(k); setShowAllot(false); setAssignHrOpen(false); setWriteIncidentOpen(false); setAddAssetOpen(false); setAssetRequestOpen(false); }}>{label}</Button>
             ))}
           </div>
         )}
@@ -178,33 +200,18 @@ export function HostelConsole({
           </div>
         )}
         {tab === "overview" && (
-          <>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Stat label="Blocks" value={overview.data?.totals.blocks ?? 0} />
-              <Stat label="Rooms" value={overview.data?.totals.rooms ?? 0} />
-              <Stat label="Beds" value={overview.data?.totals.beds ?? 0} />
-              <Stat label="Occupied" value={overview.data?.totals.occupied ?? 0} />
-            </div>
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {blocks.map((b) => (
-                <div key={b.id} className="rounded-xl border bg-card p-4 space-y-1">
-                  <div className="flex items-center justify-between"><p className="font-semibold">{b.name}</p><Badge variant="outline">{b.gender === "BOYS" ? "Boys" : "Girls"}</Badge></div>
-                  <p className="text-sm text-muted-foreground">{b.floors} floors · {b.rooms} rooms · {b.acBeds} AC beds</p>
-                  <p className="text-sm">{b.occupied} of {b.beds} beds filled</p>
-                  <div className="h-2 rounded bg-muted"><div className="h-2 rounded bg-primary" style={{ width: `${b.beds ? Math.round((b.occupied / b.beds) * 100) : 0}%` }} /></div>
-                </div>
-              ))}
-              {!blocks.length && !overview.isError && (
-                <p className="text-sm text-muted-foreground">{overview.isLoading ? "Loading..." : "No blocks yet."}</p>
-              )}
-            </div>
-            {Object.keys(overview.data?.byCollege ?? {}).length > 0 && (
-              <div className="rounded-xl border bg-card p-4">
-                <p className="mb-2 font-semibold">Students by College</p>
-                {Object.entries(overview.data!.byCollege).map(([id, n]) => <p key={id} className="text-sm">{collegeName(id)}: {n}</p>)}
-              </div>
-            )}
-          </>
+          <HostelOverviewPanel
+            mode={mode}
+            data={overview.data}
+            isLoading={overview.isLoading}
+            isError={overview.isError}
+            collegeName={collegeName}
+            onOpenRooms={tabs.some(([k]) => k === "rooms") ? () => setTab("rooms") : undefined}
+            onOpenAcademic={tabs.some(([k]) => k === "academic") ? () => setTab("academic") : undefined}
+          />
+        )}
+        {tab === "academic" && (
+          <AcademicYearsTab mode={mode} colleges={colleges.data?.colleges ?? []} blocks={blocks} />
         )}
         {tab === "rooms" && (
           <RoomsTab
@@ -233,7 +240,16 @@ export function HostelConsole({
         )}
         {HOSTEL_ATTENDANCE_ENABLED && tab === "attendance" && <HostelAttendanceTab mode={mode} blocks={blocks} detailBase={detailBase(mode)} />}
         {tab === "caretakers" && <CaretakersTab mode={mode} blocks={blocks} />}
-        {tab === "assets" && <AssetManagementTab mode={mode} blocks={blocks} />}
+        {tab === "assets" && (
+          <AssetManagementTab
+            mode={mode}
+            blocks={blocks}
+            addOpen={addAssetOpen}
+            onAddOpenChange={setAddAssetOpen}
+            requestOpen={assetRequestOpen}
+            onRequestOpenChange={setAssetRequestOpen}
+          />
+        )}
         {tab === "incidents" && (
           <IncidentReportsTab
             mode={mode}
@@ -256,6 +272,14 @@ export function HostelConsole({
             onChange={refresh}
             assignOpen={assignHrOpen}
             onAssignOpenChange={setAssignHrOpen}
+          />
+        )}
+        {tab === "rep-meetings" && <RepMeetingsTab mode={mode} blocks={blocks} />}
+        {tab === "transit" && (
+          <TempAllocationsTab
+            mode={mode}
+            blocks={blocks}
+            colleges={colleges.data?.colleges ?? []}
           />
         )}
       </div>
@@ -316,11 +340,11 @@ function RoomsTab({
   const rooms = useQuery({ queryKey: ["hostel", "rooms", current?.id], enabled: !!current, queryFn: () => api<{ rooms: HostelRoom[] }>(`/api/hostel/rooms?blockId=${current!.id}`) });
   const allots = useQuery({ queryKey: ["hostel", "allots", current?.id], enabled: !!current, queryFn: () => api<{ allotments: HostelAllotment[] }>(`/api/hostel/allotments?blockId=${current!.id}`) });
   const [showAddBlock, setShowAddBlock] = useState(false);
-  const [nb, setNb] = useState({ name: "", code: "", gender: "BOYS", floors: "4", roomsPerFloor: "10", beds: "4" });
+  const [nb, setNb] = useState({ name: "", code: "", gender: "BOYS", area: "", floors: "4", roomsPerFloor: "10", beds: "4" });
   const [addingBlock, setAddingBlock] = useState(false);
-  const [floorsEdit, setFloorsEdit] = useState<{ blockId: string; value: string } | null>(null);
-  const [editingFloors, setEditingFloors] = useState(false);
-  const [savingFloors, setSavingFloors] = useState(false);
+  const [blockEditOpen, setBlockEditOpen] = useState(false);
+  const [blockEditForm, setBlockEditForm] = useState({ name: "", floors: "1", area: "" });
+  const [savingBlock, setSavingBlock] = useState(false);
   const [fill, setFill] = useState({ target: "AUTO", count: "10", beds: "4" });
   const [addingRooms, setAddingRooms] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -361,10 +385,6 @@ function RoomsTab({
   const hasNonAcRooms = visibleRooms.some((r) => !r.ac);
 
   const filled = (roomId: string) => (allots.data?.allotments ?? []).filter((a) => a.roomId === roomId).length;
-
-  const floorsEditValue = current && floorsEdit?.blockId === current.id ? floorsEdit.value : String(current?.floors ?? 1);
-  const floorNumEdit = Math.trunc(Number(floorsEditValue));
-  const floorsChanged = !!current && Number.isInteger(floorNumEdit) && floorNumEdit >= 1 && floorNumEdit <= MAX_FLOORS && floorNumEdit !== current.floors;
 
   const totalFloors = current?.floors ?? 0;
   const emptyFloors = Array.from({ length: totalFloors }, (_, i) => i).filter((f) => !byFloor.has(f));
@@ -449,6 +469,7 @@ function RoomsTab({
         name: nb.name,
         code: nb.code,
         gender: nb.gender,
+        area: nb.area,
         floors: floorsNum,
       });
       if (roomsPerFloor > 0) {
@@ -465,14 +486,13 @@ function RoomsTab({
       } else {
         toast({ title: "Block added." });
       }
-      setNb({ ...nb, name: "", code: "" });
+      setNb({ ...nb, name: "", code: "", area: "" });
       setBlockId(res.block.id);
       setShowAddBlock(false);
       setSelectedIds([]);
       setBulkEdit(false);
       setEditAction("MODIFY");
-      setEditingFloors(false);
-      setFloorsEdit(null);
+      setBlockEditOpen(false);
       done();
     } catch (e) {
       fail(e);
@@ -481,23 +501,49 @@ function RoomsTab({
     }
   };
 
-  const handleSaveFloors = async () => {
+  const openBlockEdit = () => {
     if (!current) return;
-    if (!Number.isInteger(floorNumEdit) || floorNumEdit < 1 || floorNumEdit > MAX_FLOORS) {
+    setBlockEditForm({
+      name: current.name,
+      floors: String(current.floors),
+      area: current.area ?? "",
+    });
+    setBlockEditOpen(true);
+  };
+
+  const handleSaveBlockEdit = async () => {
+    if (!current) return;
+    const trimmedName = blockEditForm.name.trim().replace(/\s+/g, " ");
+    if (!trimmedName) {
+      toast({ title: "Enter the block name.", variant: "destructive" });
+      return;
+    }
+    const floorsNum = Math.trunc(Number(blockEditForm.floors));
+    if (!Number.isInteger(floorsNum) || floorsNum < 1 || floorsNum > MAX_FLOORS) {
       toast({ title: `Enter floors between 1 and ${MAX_FLOORS}.`, variant: "destructive" });
       return;
     }
-    setSavingFloors(true);
+    const patch: Record<string, unknown> = {};
+    if (trimmedName !== current.name) patch.name = trimmedName;
+    if (floorsNum !== current.floors) patch.floors = floorsNum;
+    const trimmedArea = blockEditForm.area.trim();
+    if (trimmedArea !== (current.area ?? "")) patch.area = trimmedArea;
+
+    if (Object.keys(patch).length === 0) {
+      setBlockEditOpen(false);
+      return;
+    }
+
+    setSavingBlock(true);
     try {
-      await api(`/api/hostel/blocks/${current.id}`, "PATCH", { floors: floorNumEdit });
-      toast({ title: `Updated ${current.name} to ${floorNumEdit} floor${floorNumEdit === 1 ? "" : "s"}.` });
-      setEditingFloors(false);
-      setFloorsEdit(null);
+      await api(`/api/hostel/blocks/${current.id}`, "PATCH", patch);
+      toast({ title: `Updated ${trimmedName}.` });
+      setBlockEditOpen(false);
       onChange();
     } catch (e) {
       fail(e);
     } finally {
-      setSavingFloors(false);
+      setSavingBlock(false);
     }
   };
 
@@ -643,7 +689,7 @@ function RoomsTab({
                   Cancel
                 </Button>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 items-end">
+              <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 items-end">
                 <div className="space-y-1.5">
                   <Label htmlFor="block-name" className="text-xs text-muted-foreground">Block Name</Label>
                   <Input id="block-name" placeholder="e.g. Block A" value={nb.name} onChange={(e) => setNb({ ...nb, name: e.target.value })} />
@@ -665,6 +711,10 @@ function RoomsTab({
                   </Select>
                 </div>
                 <div className="space-y-1.5">
+                  <Label htmlFor="block-area" className="text-xs text-muted-foreground">Area / Campus Zone</Label>
+                  <Input id="block-area" placeholder="e.g. North Campus" value={nb.area} onChange={(e) => setNb({ ...nb, area: e.target.value })} />
+                </div>
+                <div className="space-y-1.5">
                   <Label htmlFor="block-floors" className="text-xs text-muted-foreground">No. of Floors</Label>
                   <Input id="block-floors" type="number" min={1} max={MAX_FLOORS} placeholder="e.g. 4" value={nb.floors} onChange={(e) => setNb({ ...nb, floors: e.target.value })} />
                 </div>
@@ -680,6 +730,20 @@ function RoomsTab({
                   {addingBlock ? "Adding..." : "Add Block"}
                 </Button>
               </div>
+              {(() => {
+                const knownAreas = Array.from(new Set(blocks.map((b) => b.area?.trim()).filter((a): a is string => Boolean(a)))).sort();
+                if (!knownAreas.length) return null;
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="text-muted-foreground">Existing areas:</span>
+                    {knownAreas.map((a) => (
+                      <button key={a} type="button" onClick={() => setNb({ ...nb, area: a })} className="rounded-md border px-2 py-0.5 hover:bg-accent">
+                        {a}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           )}
           <RoomExcelImport
@@ -708,7 +772,7 @@ function RoomsTab({
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="selected-block" className="text-xs text-muted-foreground">Selected Block</Label>
-                <Select value={current.id} onValueChange={(v) => { setBlockId(v); setFloorFilter("0"); setSelectedIds([]); setBulkEdit(false); setEditAction("MODIFY"); setEditingFloors(false); setFloorsEdit(null); }}>
+                <Select value={current.id} onValueChange={(v) => { setBlockId(v); setFloorFilter("0"); setSelectedIds([]); setBulkEdit(false); setEditAction("MODIFY"); setBlockEditOpen(false); }}>
                   <SelectTrigger id="selected-block" className="w-52 bg-background">
                     <SelectValue />
                   </SelectTrigger>
@@ -743,44 +807,22 @@ function RoomsTab({
                   </Select>
                 </div>
               )}
-              {canBuild && editingFloors ? (
-                <div className="flex items-end gap-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="edit-block-floors" className="text-xs text-muted-foreground">No. of Floors</Label>
-                    <Input
-                      id="edit-block-floors"
-                      type="number"
-                      min={1}
-                      max={MAX_FLOORS}
-                      value={floorsEditValue}
-                      onChange={(e) => setFloorsEdit({ blockId: current.id, value: e.target.value })}
-                      className="w-24"
-                    />
-                  </div>
-                  <Button type="button" variant="outline" disabled={!floorsChanged || savingFloors} onClick={handleSaveFloors}>
-                    {savingFloors ? "Saving..." : "Update"}
+              <div className="flex flex-wrap items-center gap-2 pb-1.5 text-sm text-muted-foreground">
+                <span>{current.floors} floor{current.floors === 1 ? "" : "s"} · {current.occupied} of {current.beds} beds filled</span>
+                {current.area && <Badge variant="secondary">Area: {current.area}</Badge>}
+                {canBuild && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 px-2.5 text-xs"
+                    onClick={openBlockEdit}
+                  >
+                    <Pencil className="h-3.5 w-3.5 mr-1.5" />
+                    Edit Block
                   </Button>
-                  <Button type="button" variant="ghost" disabled={savingFloors} onClick={() => { setEditingFloors(false); setFloorsEdit(null); }}>
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 pb-2.5 text-sm text-muted-foreground">
-                  <span>{current.floors} floor{current.floors === 1 ? "" : "s"}</span>
-                  {canBuild && (
-                    <button
-                      type="button"
-                      aria-label="Edit number of floors"
-                      title="Edit number of floors"
-                      onClick={() => { setFloorsEdit({ blockId: current.id, value: String(current.floors) }); setEditingFloors(true); }}
-                      className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                  <span>· {current.occupied} of {current.beds} beds filled</span>
-                </div>
-              )}
+                )}
+              </div>
             </div>
             {HOSTEL_ATTENDANCE_ENABLED && (
               <div className="flex items-center gap-2 pb-1">
@@ -795,6 +837,75 @@ function RoomsTab({
               </div>
             )}
           </div>
+          {blockEditOpen && canBuild && (
+            <Dialog open onOpenChange={(o) => !o && !savingBlock && setBlockEditOpen(false)}>
+              <DialogContent className="w-[calc(100vw-2rem)] rounded-2xl sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle>Edit Hostel Block</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-block-name" className="text-xs">Block Name *</Label>
+                    <Input
+                      id="edit-block-name"
+                      value={blockEditForm.name}
+                      onChange={(e) => setBlockEditForm((prev) => ({ ...prev, name: e.target.value }))}
+                      placeholder="e.g. Block A"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="edit-block-floors" className="text-xs">No. of Floors *</Label>
+                      <Input
+                        id="edit-block-floors"
+                        type="number"
+                        min={1}
+                        max={MAX_FLOORS}
+                        value={blockEditForm.floors}
+                        onChange={(e) => setBlockEditForm((prev) => ({ ...prev, floors: e.target.value }))}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="edit-block-area" className="text-xs">Area / Campus Zone</Label>
+                      <Input
+                        id="edit-block-area"
+                        value={blockEditForm.area}
+                        onChange={(e) => setBlockEditForm((prev) => ({ ...prev, area: e.target.value }))}
+                        placeholder="e.g. North Campus"
+                      />
+                    </div>
+                  </div>
+                  {(() => {
+                    const knownAreas = Array.from(
+                      new Set(blocks.map((b) => b.area?.trim()).filter((a): a is string => Boolean(a))),
+                    );
+                    if (knownAreas.length === 0) return null;
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="text-muted-foreground">Quick area:</span>
+                        {knownAreas.map((a) => (
+                          <button
+                            key={a}
+                            type="button"
+                            onClick={() => setBlockEditForm((prev) => ({ ...prev, area: a }))}
+                            className="rounded-md border px-2 py-0.5 text-xs hover:bg-accent"
+                          >
+                            {a}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                  <div className="flex justify-end gap-2 pt-1">
+                    <Button variant="outline" disabled={savingBlock} onClick={() => setBlockEditOpen(false)}>Cancel</Button>
+                    <Button disabled={savingBlock} onClick={handleSaveBlockEdit}>
+                      {savingBlock ? "Saving..." : "Save Changes"}
+                    </Button>
+                  </div>
+                </div>
+              </DialogContent>
+            </Dialog>
+          )}
           {HOSTEL_ATTENDANCE_ENABLED && geoOpen && canBuild && (
             <BlockGeofenceDialog block={current} onClose={() => setGeoOpen(false)} onSaved={() => { setGeoOpen(false); onChange(); }} />
           )}
@@ -1664,12 +1775,14 @@ function HostelBlockDropdownChecklist({
   onChange,
   placeholder = "Select hostel blocks...",
   hasError = false,
+  insideDialog = false,
 }: {
   blocks: BlockSummary[];
   selectedIds: string[];
   onChange: (nextIds: string[]) => void;
   placeholder?: string;
   hasError?: boolean;
+  insideDialog?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [genderFilter, setGenderFilter] = useState<"ALL" | "BOYS" | "GIRLS">("ALL");
@@ -1705,7 +1818,7 @@ function HostelBlockDropdownChecklist({
             <ChevronDown className={`h-4 w-4 opacity-50 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-[280px] p-2 space-y-2">
+        <PopoverContent align="start" portal={!insideDialog} className="w-[var(--radix-popover-trigger-width)] min-w-[280px] p-2 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-1.5 border-b pb-2">
             <div className="flex flex-wrap items-center gap-1">
               {(["ALL", "BOYS", "GIRLS"] as const).map((g) => (
@@ -1748,7 +1861,7 @@ function HostelBlockDropdownChecklist({
           </div>
 
           {visibleBlocks.length > 0 ? (
-            <div className="max-h-56 overflow-y-auto divide-y divide-border/50">
+            <div className="max-h-44 overflow-y-auto divide-y divide-border/50">
               {visibleBlocks.map((b) => {
                 const checked = selectedSet.has(b.id);
                 return (
@@ -2164,7 +2277,7 @@ function WardensTab({ mode, blocks, onChange }: { mode: HostelMode; blocks: Bloc
   const [blockFilter, setBlockFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
   const [search, setSearch] = useState("");
-  const [editingUid, setEditingUid] = useState<string | null>(null);
+  const [assignWarden, setAssignWarden] = useState<Warden | null>(null);
   const [draftBlocks, setDraftBlocks] = useState<string[]>([]);
   const [savingUid, setSavingUid] = useState<string | null>(null);
   const [detailWarden, setDetailWarden] = useState<Warden | null>(null);
@@ -2184,8 +2297,8 @@ function WardensTab({ mode, blocks, onChange }: { mode: HostelMode; blocks: Bloc
     return true;
   });
 
-  const startEditBlocks = (w: Warden) => {
-    setEditingUid(w.uid);
+  const openAssignPopup = (w: Warden) => {
+    setAssignWarden(w);
     setDraftBlocks(w.blockIds);
   };
 
@@ -2194,7 +2307,7 @@ function WardensTab({ mode, blocks, onChange }: { mode: HostelMode; blocks: Bloc
     try {
       await api(`/api/hostel/wardens/${w.uid}`, "PATCH", { blockIds: draftBlocks });
       toast({ title: "Assigned hostel blocks updated." });
-      setEditingUid(null);
+      setAssignWarden(null);
       wardens.refetch();
       onChange();
     } catch (e) {
@@ -2209,7 +2322,7 @@ function WardensTab({ mode, blocks, onChange }: { mode: HostelMode; blocks: Bloc
     try {
       await api(`/api/hostel/wardens/${w.uid}`, "PATCH", { isActive: !w.isActive });
       toast({ title: w.isActive ? "Warden deactivated." : "Warden activated." });
-      if (editingUid === w.uid) setEditingUid(null);
+      if (assignWarden?.uid === w.uid) setAssignWarden(null);
       wardens.refetch();
       onChange();
     } catch (e) {
@@ -2291,7 +2404,6 @@ function WardensTab({ mode, blocks, onChange }: { mode: HostelMode; blocks: Bloc
         {filteredWardens.length > 0 ? (
           <div className="divide-y divide-border">
             {filteredWardens.map((w) => {
-              const isEditing = editingUid === w.uid;
               const isSaving = savingUid === w.uid;
 
               return (
@@ -2325,12 +2437,12 @@ function WardensTab({ mode, blocks, onChange }: { mode: HostelMode; blocks: Bloc
                       {w.isActive && (
                         <Button
                           size="sm"
-                          variant={isEditing ? "secondary" : "outline"}
+                          variant="outline"
                           disabled={isSaving}
-                          onClick={() => (isEditing ? setEditingUid(null) : startEditBlocks(w))}
+                          onClick={() => openAssignPopup(w)}
                         >
                           <Pencil className="h-3.5 w-3.5 mr-1.5" />
-                          {isEditing ? "Cancel Edit" : "Assign Blocks"}
+                          Assign Blocks
                         </Button>
                       )}
                       <Button
@@ -2344,38 +2456,23 @@ function WardensTab({ mode, blocks, onChange }: { mode: HostelMode; blocks: Bloc
                     </div>
                   </div>
 
-                  {!isEditing ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-medium text-muted-foreground">Assigned Hostels:</span>
-                      {w.blockIds.length > 0 ? (
-                        w.blockIds.map((bid) => {
-                          const blk = blockMap.get(bid);
-                          return (
-                            <Badge key={bid} variant="outline" className="font-normal">
-                              {blk ? `${blk.name} (${blk.gender === "BOYS" ? "Boys" : "Girls"})` : bid}
-                            </Badge>
-                          );
-                        })
-                      ) : (
-                        <span className="text-xs text-muted-foreground">
-                          {w.isActive ? "No hostel blocks assigned" : "Unassigned while inactive"}
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="rounded-lg border bg-muted/20 p-3.5 space-y-3">
-                      <Label className="text-xs font-medium text-muted-foreground">Select Hostel Blocks</Label>
-                      <HostelBlockDropdownChecklist blocks={blocks} selectedIds={draftBlocks} onChange={setDraftBlocks} />
-                      <div className="flex justify-end gap-2 pt-2 border-t">
-                        <Button size="sm" variant="outline" disabled={isSaving} onClick={() => setEditingUid(null)}>
-                          Cancel
-                        </Button>
-                        <Button size="sm" disabled={isSaving} onClick={() => saveBlocks(w)}>
-                          {isSaving ? "Saving..." : "Save Assignment"}
-                        </Button>
-                      </div>
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">Assigned Hostels:</span>
+                    {w.blockIds.length > 0 ? (
+                      w.blockIds.map((bid) => {
+                        const blk = blockMap.get(bid);
+                        return (
+                          <Badge key={bid} variant="outline" className="font-normal">
+                            {blk ? `${blk.name} (${blk.gender === "BOYS" ? "Boys" : "Girls"})` : bid}
+                          </Badge>
+                        );
+                      })
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        {w.isActive ? "No hostel blocks assigned" : "Unassigned while inactive"}
+                      </span>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -2388,6 +2485,45 @@ function WardensTab({ mode, blocks, onChange }: { mode: HostelMode; blocks: Bloc
           <p className="p-4 text-sm text-muted-foreground">Loading wardens...</p>
         )}
       </div>
+
+      <Dialog open={!!assignWarden} onOpenChange={(o) => !o && !savingUid && setAssignWarden(null)}>
+        <DialogContent className="sm:max-w-lg overflow-visible">
+          <DialogHeader>
+            <DialogTitle>Assign Hostel Blocks — {assignWarden?.name ?? ""}</DialogTitle>
+            <DialogDescription>Select one or more hostel blocks for this warden.</DialogDescription>
+          </DialogHeader>
+          {assignWarden && (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium text-muted-foreground">Hostel Blocks</Label>
+                <HostelBlockDropdownChecklist
+                  blocks={blocks}
+                  selectedIds={draftBlocks}
+                  onChange={setDraftBlocks}
+                  insideDialog
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={savingUid === assignWarden.uid}
+                  onClick={() => setAssignWarden(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  disabled={savingUid === assignWarden.uid}
+                  onClick={() => saveBlocks(assignWarden)}
+                >
+                  {savingUid === assignWarden.uid ? "Saving..." : "Save Assignment"}
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!detailWarden} onOpenChange={(o) => !o && setDetailWarden(null)}>
         <DialogContent className="sm:max-w-lg">

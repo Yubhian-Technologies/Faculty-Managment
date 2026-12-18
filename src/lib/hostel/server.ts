@@ -44,7 +44,17 @@ export async function createBlock(db: Firestore, locationId: string, raw: Record
   const clash = await col.where("code", "==", c.value.code).limit(1).get();
   if (!clash.empty) throw new HostelRefused("DUPLICATE", `A block with the code ${c.value.code} already exists.`);
   const ref = col.doc();
-  const block: Omit<HostelBlock, "id"> = { ...c.value, wardenUids: [], active: true, createdAtMs: now, updatedAtMs: now };
+  const block: Omit<HostelBlock, "id"> = {
+    name: c.value.name,
+    code: c.value.code,
+    gender: c.value.gender,
+    floors: c.value.floors,
+    ...(c.value.area ? { area: c.value.area } : {}),
+    wardenUids: [],
+    active: true,
+    createdAtMs: now,
+    updatedAtMs: now,
+  };
   await ref.set(block);
   return { ...block, id: ref.id };
 }
@@ -59,6 +69,9 @@ export async function updateBlock(db: Firestore, locationId: string, id: string,
     const name = String(raw.name).trim().replace(/\s+/g, " ").slice(0, 40);
     if (!name) throw new HostelRefused("BAD_INPUT", "Enter the block name.", 400);
     patch.name = name;
+  }
+  if (raw.area !== undefined) {
+    patch.area = String(raw.area ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
   }
   if (raw.floors !== undefined) {
     const floors = Number(raw.floors);
@@ -487,7 +500,7 @@ export async function revokeRep(db: Firestore, locationId: string, actor: Hostel
 
 // ─── Numbers for the dashboards ────────────────────────────────────────────────
 
-export interface BlockSummary { id: string; name: string; code: string; gender: string; floors: number; active: boolean; wardenUids: string[]; geofence?: CampusLocation | null; rooms: number; beds: number; occupied: number; acBeds: number }
+export interface BlockSummary { id: string; name: string; code: string; gender: string; area?: string; floors: number; active: boolean; wardenUids: string[]; geofence?: CampusLocation | null; rooms: number; beds: number; occupied: number; acBeds: number }
 
 /** Per-block room / bed / occupied counts. `blockIds` narrows to a Warden's blocks, `collegeId` counts only that college's students (AO). */
 export async function summarize(db: Firestore, locationId: string, f: { blockIds?: string[]; collegeId?: string } = {}): Promise<BlockSummary[]> {
@@ -497,7 +510,7 @@ export async function summarize(db: Firestore, locationId: string, f: { blockIds
     const rs = rooms.filter((r) => r.blockId === b.id && r.active);
     const occupiedAll = allAllots.filter((a) => a.blockId === b.id).length;
     return {
-      id: b.id, name: b.name, code: b.code, gender: b.gender, floors: b.floors, active: b.active, wardenUids: b.wardenUids,
+      id: b.id, name: b.name, code: b.code, gender: b.gender, ...(b.area ? { area: b.area } : {}), floors: b.floors, active: b.active, wardenUids: b.wardenUids,
       geofence: b.geofence ?? null,
       rooms: rs.length, beds: rs.reduce((n, r) => n + r.beds, 0), acBeds: rs.filter((r) => r.ac).reduce((n, r) => n + r.beds, 0),
       // Occupancy is the whole block's (a college AO still sees how full the block is), but `mine` below counts only its own students.
