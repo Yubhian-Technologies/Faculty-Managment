@@ -1,12 +1,14 @@
 import type { Firestore } from "firebase-admin/firestore";
 
-// Hostel (campus life management) is OFF everywhere by default: menus hidden, every hostel API refuses.
-// HOSTEL_COLLEGES=<collegeId>[,<collegeId>...] switches it on for those colleges; HOSTEL_COLLEGES=ALL
-// switches it on for every college (use in a local .env.local while working on it).
+// Hostel (campus life management) is ON for every college by default.
+// To restrict it, set HOSTEL_COLLEGES=<collegeId>[,<collegeId>...] (only those colleges), or
+// HOSTEL_COLLEGES=NONE to switch it off everywhere (a one-minute kill switch). Unset, empty or ALL = every college.
 
 export function hostelCollegeAllowed(collegeId: string, _name?: string, raw: string | undefined = process.env.HOSTEL_COLLEGES): boolean {
   const ids = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  return ids.includes("ALL") || ids.includes(collegeId);
+  if (ids.length === 0 || ids.includes("ALL")) return true;
+  if (ids.includes("NONE")) return false;
+  return ids.includes(collegeId);
 }
 
 const cache = new Map<string, { at: number; value: boolean }>();
