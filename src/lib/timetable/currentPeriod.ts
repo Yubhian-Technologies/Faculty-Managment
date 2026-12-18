@@ -15,6 +15,7 @@ async function withoutSectionsOff<T extends { sectionId: string }>(db: Firestore
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import { addMinutesCapped, postingExtraMinutes } from "@/lib/attendance/attendancePosting";
 import { blockEffectiveEndTimes } from "@/lib/attendance/periodAttendanceStatus";
+import { periodsTouch } from "@/lib/timetable/periodAdjacency";
 import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { applyAdjustments, type AdjustedFrom } from "@/lib/classAdjustments/rules";
 
@@ -303,6 +304,8 @@ export async function getFacultyPeriodsForDate(
       labBatch: p.slot.labBatch,
       periodNumber: p.slot.periodNumber,
       endTime: p.closeTime,
+      startTime: p.startTime,
+      periodEndTime: p.endTime,
     }))
   );
   resolved.forEach((p, idx) => {
@@ -427,17 +430,22 @@ export async function checkFacultyPeriodWindow(
       a.slot.sectionId === b.slot.sectionId && (a.slot.labBatch ?? null) === (b.slot.labBatch ?? null);
     const byPeriod = new Map(resolved.map((r) => [r.slot.periodNumber, r]));
     if (nowMinutes < toMinutes(target.startTime)) {
+      let cursor = target;
       for (let p = expectedPeriodNumber - 1; byPeriod.has(p); p -= 1) {
         const prev = byPeriod.get(p)!;
-        if (!sameClass(target, prev)) break;
+        // Across a Lunch / Short Break it is a different class, not part of this block.
+        if (!sameClass(target, prev) || !periodsTouch(prev.endTime, cursor.startTime)) break;
+        cursor = prev;
         if (nowMinutes >= toMinutes(prev.startTime) && nowMinutes < closeOf(prev)) {
           return { ok: true, slot: target.slot, startTime: target.startTime, endTime: target.endTime };
         }
       }
     } else if (nowMinutes >= closeOf(target)) {
+      let cursor = target;
       for (let p = expectedPeriodNumber + 1; byPeriod.has(p); p += 1) {
         const next = byPeriod.get(p)!;
-        if (!sameClass(target, next)) break;
+        if (!sameClass(target, next) || !periodsTouch(cursor.endTime, next.startTime)) break;
+        cursor = next;
         if (nowMinutes >= toMinutes(next.startTime) && nowMinutes < closeOf(next)) {
           return { ok: true, slot: target.slot, startTime: target.startTime, endTime: target.endTime };
         }
