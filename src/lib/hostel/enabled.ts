@@ -48,7 +48,8 @@ export function isHostelNavHref(href: string): boolean {
     href === "/hostel/students" ||
     href === "/hostel/incidents" ||
     href === "/principal/hostel-students" ||
-    href === "/student/hostel-rep"
+    href === "/student/hostel" ||
+    href.startsWith("/student/hostel-")
   );
 }
 
@@ -57,7 +58,7 @@ const startsAt = (path: string, root: string) => path === root || path.startsWit
 /** Hostel PAGES (as opposed to menu items): a direct visit to one of these is sent away where hostel is off. The staff profile pages are not hostel. */
 export function isHostelPagePath(path: string): boolean {
   if (startsAt(path, "/administration/hostel") || startsAt(path, "/principal/hostel-students")) return true;
-  if (startsAt(path, "/student/hostel-rep") || startsAt(path, "/student/hostel-attendance")) return true;
+  if (startsAt(path, "/student/hostel") || path.startsWith("/student/hostel-")) return true;
   if (startsAt(path, "/hostel/students") || startsAt(path, "/hostel/incidents")) return true;
   for (const root of ["/deputy-chief-warden", "/warden"]) {
     if (startsAt(path, root) && !startsAt(path, `${root}/profile`)) return true;

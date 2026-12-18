@@ -58,3 +58,8 @@ https://file+.vscode-resource.vscode-cdn.net/var/folders/fv/5kv2kzf16dl2mn99wdxc
 
 # internal audit fix log (not for the repo history)
 AUDIT_FIX_LOG.md
+
+# Firebase emulator logs
+firestore-debug.log
+firebase-debug.log
+ui-debug.log
