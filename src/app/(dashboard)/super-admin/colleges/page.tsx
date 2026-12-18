@@ -238,6 +238,7 @@ export default function CollegesPage() {
         columns={columns}
         isLoading={isLoading}
         keyExtractor={(r) => r.id}
+        onRowClick={(r) => router.push(`/super-admin/colleges/${r.id}`)}
         searchPlaceholder="Search colleges..."
         searchKeys={["name"] as (keyof CollegeRow)[]}
         filterComponent={
