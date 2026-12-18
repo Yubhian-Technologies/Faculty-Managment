@@ -157,13 +157,13 @@ export function DetainedRegister() {
   function exportTable(): TableExport {
     const t = TABS.find((x) => x.key === tab)!;
     const base = ["Regd. No", "Name", "Department", "Year"];
-    const headers = tab === "TO_PLACE" ? [...base, "From Section", "Batch", "Reason", "Detained On", "Standing"]
+    const headers = tab === "TO_PLACE" ? [...base, "Section", "Batch", "Detained Date", "Detained Semester", "Section Status", "Reason"]
       : tab === "REPEATING" ? [...base, "Section Now", "Batch Now", "Earlier Section", "Earlier Batch", "Reason", "Placed On"]
       : tab === "DISCONTINUED" ? [...base, "Last Section", "Reason", "Discontinued On", "Fee Balance"]
       : [...base, "Section Now", "Reason (Discontinued)", "Reinstated On"];
     const body = rows.map((r) => {
       const b = [r.rollNumber, r.name, r.department, r.year];
-      if (tab === "TO_PLACE") return [...b, r.fromSection, r.batch, r.reason, r.date, standing(r)];
+      if (tab === "TO_PLACE") return [...b, r.fromSection, r.batch, r.date, r.detainedSemester ? `Semester ${semLabel(r.detainedSemester, r.year)}` : "-", standing(r), r.reason];
       if (tab === "REPEATING") return [...b, r.section, r.batch, r.fromSection, r.fromBatch, r.reason, r.placedOn];
       if (tab === "DISCONTINUED") return [...b, r.fromSection, r.reason, r.date, r.feeBalance ? money(r.feeBalance) : "-"];
       return [...b, r.section || "Not placed", r.reason, r.reinstatedOn];
@@ -249,7 +249,7 @@ export function DetainedRegister() {
                       <th className="px-3 py-2 font-medium">Name</th>
                       <th className="px-3 py-2 font-medium">Department</th>
                       <th className="px-3 py-2 font-medium">Year</th>
-                      {tab === "TO_PLACE" && <><th className="px-3 py-2 font-medium">From Section</th><th className="px-3 py-2 font-medium">Batch</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Detained On</th><th className="px-3 py-2 font-medium">Semester Missed</th><th className="px-3 py-2 font-medium">Standing</th><th className="px-3 py-2" /></>}
+                      {tab === "TO_PLACE" && <><th className="px-3 py-2 font-medium">Section</th><th className="px-3 py-2 font-medium">Batch</th><th className="px-3 py-2 font-medium">Detained Date</th><th className="px-3 py-2 font-medium">Detained Semester</th><th className="px-3 py-2 font-medium">Section Status</th><th className="px-3 py-2 font-medium">Reason</th></>}
                       {tab === "REPEATING" && <><th className="px-3 py-2 font-medium">Section Now</th><th className="px-3 py-2 font-medium">Earlier</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Placed On</th></>}
                       {tab === "DISCONTINUED" && <><th className="px-3 py-2 font-medium">Last Section</th><th className="px-3 py-2 font-medium">Reason</th><th className="px-3 py-2 font-medium">Discontinued On</th><th className="px-3 py-2 text-right font-medium">Fee Balance</th>{q.data?.canReinstate && <><th className="px-3 py-2" /><th className="px-3 py-2" /></>}</>}
                       {tab === "REINSTATED" && <><th className="px-3 py-2 font-medium">Section Now</th><th className="px-3 py-2 font-medium">Reason (Discontinued)</th><th className="px-3 py-2 font-medium">Reinstated On</th></>}
@@ -266,11 +266,10 @@ export function DetainedRegister() {
                         {tab === "TO_PLACE" && <>
                           <td className="px-3 py-2">{r.fromSection || "-"}</td>
                           <td className="px-3 py-2">{r.batch || "-"}</td>
-                          <td className="max-w-[16rem] px-3 py-2 text-muted-foreground">{r.reason || "-"}</td>
                           <td className="px-3 py-2">{r.date ? dmy(r.date) : "-"}</td>
                           <td className="px-3 py-2">{r.detainedSemester ? `Semester ${semLabel(r.detainedSemester, r.year)}` : "-"}</td>
                           <td className="px-3 py-2">{r.stillInSection ? <Badge variant="outline">{standing(r)}</Badge> : <Badge variant="secondary">Out of Section</Badge>}</td>
-                          <td className="px-3 py-2 text-right"><Button size="sm" variant="ghost" onClick={() => { setRemoveRow(r); setDialog("REMOVE"); }}>Remove</Button></td>
+                          <td className="max-w-[16rem] px-3 py-2 text-muted-foreground">{r.reason || "-"}</td>
                         </>}
                         {tab === "REPEATING" && <>
                           <td className="px-3 py-2">{r.section}{r.batch ? <span className="text-muted-foreground"> · {r.batch}</span> : null}</td>

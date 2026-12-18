@@ -12,6 +12,7 @@ import { Card, CRIT, GOOD, Panel, Tag, WARN } from "@/components/dashboard/Dashb
 import { RunStatusDetail } from "@/components/whatsapp/hod/RunStatusDetail";
 import { when, type Schedule } from "@/components/whatsapp/hod/AutomaticMessagesPanel";
 import { cn, dmy, formatDateTime } from "@/lib/utils";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { semLabel } from "@/lib/academic/format";
 
 // Principal / VP / College Admin > WhatsApp Notifications: every WhatsApp message to parents from the college, this
@@ -321,10 +322,10 @@ function ByTypeTable({ sum }: { sum: MonthSummary }) {
 function MissingNumbersCard({ sum, month, gap, parentsOnly, loading, error, onRetry }: {
   sum: MonthSummary; month: string; gap: ReturnType<typeof latestStatementGap>; parentsOnly: boolean; loading: boolean; error: boolean; onRetry: () => void;
 }) {
-  const kinds = sum.byKind.filter((k) => k.noNumber > 0);
+  const [listOpen, setListOpen] = useState(false);
   const nothing = !gap?.noNumber && sum.noNumber === 0;
   return (
-    <Panel title="Students Without a Parent Number" sub="Messages for these students were not sent, so they are not in the totals above." loading={loading} error={error} onRetry={onRetry}
+    <Panel title={`Alerts Not Sent in ${monthLabel(month)}`} loading={loading} error={error} onRetry={onRetry}
       className={cn(!nothing && "border-amber-200 bg-amber-50/40")}>
       {nothing ? (
         <p className="flex items-start gap-2 rounded-lg bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
@@ -347,29 +348,96 @@ function MissingNumbersCard({ sum, month, gap, parentsOnly, loading, error, onRe
             </div>
           )}
           {sum.noNumber > 0 && (
-            <div>
-              <p className="flex items-baseline justify-between gap-2 text-sm">
-                <span className="font-medium">Alerts not sent in {monthLabel(month)}</span>
-                <span className="font-semibold tabular-nums text-amber-700">{n(sum.noNumber)}</span>
-              </p>
-              <ul className="mt-1.5 space-y-1 text-xs">
-                {kinds.map((k) => (
-                  <li key={k.kind} className="flex justify-between gap-2"><span className="text-muted-foreground">{k.label}</span><span className="tabular-nums">{n(k.noNumber)}</span></li>
-                ))}
-              </ul>
-              <p className="mt-1.5 text-[11px] text-muted-foreground">A student is counted once for every alert missed, for example when absent on several days.</p>
-            </div>
+            <button type="button" onClick={() => setListOpen(true)}
+              className="flex w-full items-baseline justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-amber-100/60">
+              <span className="font-medium">Students Without a Parent Number</span>
+              <span className="flex items-center gap-1 font-semibold tabular-nums text-amber-700 underline-offset-2 hover:underline">
+                {n(sum.noNumber)}<ChevronRight className="h-3.5 w-3.5 self-center" />
+              </span>
+            </button>
           )}
           <p className="flex items-start gap-2 rounded-lg bg-background px-3 py-2.5 text-xs text-muted-foreground">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
             <span>
-              Add the father&apos;s, mother&apos;s or guardian&apos;s mobile number on the student record (College Office &gt; Students) so future messages reach the parent.
-              {!parentsOnly && " The student's own number is used too, so these students have neither."}
+              Add the parent / guardian mobile number to the student&apos;s record (College Office &gt; Students).
+              {!parentsOnly && " These students have no mobile number of their own either."}
             </span>
           </p>
         </div>
       )}
+      {listOpen && <MissingNumbersDialog month={month} alerts={sum.noNumber} onClose={() => setListOpen(false)} />}
     </Panel>
+  );
+}
+
+interface MissingStudent {
+  id: string; rollNumber: string; name: string; classLine: string; department: string;
+  alerts: number; dates: string[]; hasNumberNow: boolean;
+}
+
+/** The students behind "Alerts not sent": Regd. No, name, class and department (api/college/whatsapp/missing-numbers). */
+function MissingNumbersDialog({ month, alerts, onClose }: { month: string; alerts: number; onClose: () => void }) {
+  const q = useQuery({
+    queryKey: ["college-wa-missing", month], staleTime: 60_000,
+    queryFn: async () => {
+      const r = await fetch(`/api/college/whatsapp/missing-numbers?month=${encodeURIComponent(month)}`);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      return d as { students: MissingStudent[]; unlisted: number };
+    },
+  });
+  const list = q.data?.students ?? [];
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-h-[85vh] max-w-3xl overflow-hidden flex flex-col">
+        <DialogHeader>
+          <DialogTitle>Students Without a Parent Number</DialogTitle>
+          <DialogDescription>
+            {n(alerts)} {alerts === 1 ? "alert" : "alerts"} not sent in {monthLabel(month)}
+            {q.data ? ` · ${n(list.length)} ${list.length === 1 ? "student" : "students"}` : ""}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-auto">
+          {q.isLoading ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">Loading...</p>
+          ) : q.isError ? (
+            <p className="py-8 text-center text-sm text-destructive">Unable to load the students. {(q.error as Error).message}</p>
+          ) : list.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">No students to show.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-background"><tr className="border-b text-left text-xs text-muted-foreground">
+                <th className="px-2 py-2 font-medium">Regd. No</th>
+                <th className="px-2 py-2 font-medium">Name</th>
+                <th className="px-2 py-2 font-medium">Course and Year</th>
+                <th className="px-2 py-2 text-right font-medium">Alerts Not Sent</th>
+              </tr></thead>
+              <tbody className="divide-y">
+                {list.map((s) => (
+                  <tr key={s.id} className="align-top">
+                    <td className="px-2 py-2 font-mono text-xs">{s.rollNumber || "-"}</td>
+                    <td className="px-2 py-2">
+                      {s.name}
+                      {s.hasNumberNow && <span className="ml-1.5"><Tag tone="good">Number Added</Tag></span>}
+                    </td>
+                    <td className="px-2 py-2">
+                      <span className="block">{s.classLine || "-"}</span>
+                      {s.department && <span className="block text-xs text-muted-foreground">{s.department}</span>}
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums" title={s.dates.map(dmy).join(", ")}>{n(s.alerts)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {(q.data?.unlisted ?? 0) > 0 && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              {n(q.data!.unlisted)} {q.data!.unlisted === 1 ? "alert" : "alerts"} from older runs did not record which students they missed.
+            </p>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
