@@ -10,6 +10,8 @@ import { LoadButton } from "@/components/shared/LoadButton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
+import { CollegeCompare } from "@/components/colleges/CollegeCompare";
 import { toast } from "@/hooks/useToast";
 import { COLLEGE_TYPE_LABELS } from "@/types";
 import { COLLEGE_CATEGORY_LABELS } from "@/types";
@@ -37,6 +39,7 @@ export default function CollegesPage() {
   const [locationMap, setLocationMap] = useState<Record<string, string>>({});
   const [typeFilter, setTypeFilter] = useState<CollegeType | "All">("All");
   const [categoryFilter, setCategoryFilter] = useState<CollegeCategory | "All">("All");
+  const [view, setView] = useState<"list" | "compare">("list");
   const [isLoading, setIsLoading] = useState(true);
   const [toggling, setToggling] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -233,49 +236,57 @@ export default function CollegesPage() {
         }
       />
 
-      <DataTable
-        data={colleges.filter((c) => (typeFilter === "All" || c.type === typeFilter) && (categoryFilter === "All" || (c.collegeCategory === "TEST" ? "TEST" : "MAIN") === categoryFilter))}
-        columns={columns}
-        isLoading={isLoading}
-        keyExtractor={(r) => r.id}
-        onRowClick={(r) => router.push(`/super-admin/colleges/${r.id}`)}
-        searchPlaceholder="Search colleges..."
-        searchKeys={["name"] as (keyof CollegeRow)[]}
-        filterComponent={
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v as CollegeCategory | "All")}>
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="Category" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="All">All Categories</SelectItem>
-                <SelectItem value="MAIN">{COLLEGE_CATEGORY_LABELS.MAIN}</SelectItem>
-                <SelectItem value="TEST">{COLLEGE_CATEGORY_LABELS.TEST}</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={typeFilter} onValueChange={(v) => setTypeFilter(v as CollegeType | "All")}>
-              <SelectTrigger className="w-44">
-                <SelectValue placeholder="Type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="All">All Types</SelectItem>
-                {COLLEGE_TYPES.map((t) => (
-                  <SelectItem key={t} value={t}>{COLLEGE_TYPE_LABELS[t]}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        }
-        emptyTitle="No colleges yet"
-        emptyDescription="Add your first institution to get started"
-        emptyAction={
-          <Button onClick={() => router.push("/super-admin/colleges/new")}>
-            <Building2 className="h-4 w-4 mr-2" />
-            Add College
-          </Button>
-        }
-        csvFilename="colleges"
+      <SegmentedTabs
+        options={[{ key: "list", label: "List" }, { key: "compare", label: "Compare" }]}
+        value={view}
+        onChange={(k) => setView(k as "list" | "compare")}
       />
+
+      {view === "compare" ? <CollegeCompare /> : (
+        <DataTable
+          data={colleges.filter((c) => (typeFilter === "All" || c.type === typeFilter) && (categoryFilter === "All" || (c.collegeCategory === "TEST" ? "TEST" : "MAIN") === categoryFilter))}
+          columns={columns}
+          isLoading={isLoading}
+          keyExtractor={(r) => r.id}
+          onRowClick={(r) => router.push(`/super-admin/colleges/${r.id}`)}
+          searchPlaceholder="Search colleges..."
+          searchKeys={["name"] as (keyof CollegeRow)[]}
+          filterComponent={
+            <div className="flex flex-wrap items-center gap-2">
+              <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v as CollegeCategory | "All")}>
+                <SelectTrigger className="w-40">
+                  <SelectValue placeholder="Category" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="All">All Categories</SelectItem>
+                  <SelectItem value="MAIN">{COLLEGE_CATEGORY_LABELS.MAIN}</SelectItem>
+                  <SelectItem value="TEST">{COLLEGE_CATEGORY_LABELS.TEST}</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={typeFilter} onValueChange={(v) => setTypeFilter(v as CollegeType | "All")}>
+                <SelectTrigger className="w-44">
+                  <SelectValue placeholder="Type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="All">All Types</SelectItem>
+                  {COLLEGE_TYPES.map((t) => (
+                    <SelectItem key={t} value={t}>{COLLEGE_TYPE_LABELS[t]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          }
+          emptyTitle="No colleges yet"
+          emptyDescription="Add your first institution to get started"
+          emptyAction={
+            <Button onClick={() => router.push("/super-admin/colleges/new")}>
+              <Building2 className="h-4 w-4 mr-2" />
+              Add College
+            </Button>
+          }
+          csvFilename="colleges"
+        />
+      )}
 
       {/* Toggle Confirm Dialog */}
       <ConfirmDialog
