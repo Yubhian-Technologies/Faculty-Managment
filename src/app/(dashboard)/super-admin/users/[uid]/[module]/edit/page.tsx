@@ -12,6 +12,7 @@ import { PROFILE_MODULES, SELF_EDIT_DISABLED_MODULES, type ProfileModuleKey } fr
 import { toast } from "@/hooks/useToast";
 import { migrateUserDoc } from "@/lib/faculty/fieldRenames";
 import { toDateInputValue } from "@/lib/utils";
+import { blockOnBlankEntry } from "@/components/faculty/blankEntryGuard";
 import type { College, CollegeType } from "@/types";
 
 // research/financial are excluded from the hub entirely for this flow (see
@@ -90,6 +91,7 @@ export default function SuperAdminUserModuleEditPage() {
   }
 
   async function handleSave() {
+    if (blockOnBlankEntry(moduleKey, record.academicProfile)) return;
     setSaving(true);
     try {
       const body: Record<string, unknown> =

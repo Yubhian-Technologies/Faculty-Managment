@@ -23,12 +23,33 @@ export async function GET(request: Request) {
     );
     const { searchParams } = new URL(request.url);
     const departmentId = searchParams.get("departmentId");
-    if (!departmentId) {
-      return NextResponse.json({ error: "departmentId is required" }, { status: 400 });
+    const wholeCollege = searchParams.get("scope") === "college";
+    if (!departmentId && !wholeCollege) {
+      return NextResponse.json({ error: "Select a department." }, { status: 400 });
     }
 
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
+
+    // Whole-college list for a search box (name / Employee ID / department): one read of the available faculty,
+    // filtered in the browser. Same fields as below plus the Employee ID; ordered by department, then name.
+    if (!departmentId) {
+      const all = await collegeRef.collection("facultyMembers").where("status", "in", AVAILABLE_FACULTY_STATUSES).get();
+      const faculty = all.docs
+        .map((d) => {
+          const data = d.data() as { legalName?: string; honorific?: string; employeeId?: string; department?: string; designation?: string };
+          return {
+            id: d.id,
+            name: facultyDisplayName(data),
+            employeeId: data.employeeId ?? "",
+            department: data.department ?? "",
+            designation: data.designation ?? "",
+          };
+        })
+        .filter((f) => f.name)
+        .sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
+      return NextResponse.json({ faculty });
+    }
 
     const deptSnap = await collegeRef.collection("departments").doc(departmentId).get();
     if (!deptSnap.exists) {
@@ -47,10 +68,11 @@ export async function GET(request: Request) {
 
     const faculty = facultySnap.docs
       .map((d) => {
-        const data = d.data() as { legalName?: string; department?: string; designation?: string; status?: string };
+        const data = d.data() as { legalName?: string; honorific?: string; employeeId?: string; department?: string; designation?: string; status?: string };
         return {
           id: d.id,
           name: facultyDisplayName(data),
+          employeeId: data.employeeId ?? "",
           department: data.department ?? departmentName,
           designation: data.designation ?? "",
           status: data.status ?? "",
