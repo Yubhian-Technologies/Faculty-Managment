@@ -41,9 +41,8 @@ export async function syllabusHodUids(db: Db, collegeId: string, owners: string[
 }
 
 export async function notifyHods(db: Db, collegeId: string, owners: string[], type: string, title: string, message: string, subjectId: string) {
-  for (const uid of await syllabusHodUids(db, collegeId, owners)) {
-    await notify(db, collegeId, uid, type, title, message, `/hod/subjects/syllabus/${encodeURIComponent(subjectId)}`);
-  }
+  const uids = await syllabusHodUids(db, collegeId, owners);
+  await Promise.all(uids.map((uid) => notify(db, collegeId, uid, type, title, message, `/hod/subjects/syllabus/${encodeURIComponent(subjectId)}`)));
 }
 
 export async function notifyAcademics(db: Db, collegeId: string, type: string, title: string, message: string, subjectId: string) {

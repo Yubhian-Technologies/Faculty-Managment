@@ -76,6 +76,15 @@ export async function GET(request: Request) {
       query = query.where("courseId", "==", courseId);
     }
 
+    // Push regulation equality into Firestore when scoped to a course/catalog so we don't read all regulations.
+    if (regulation && (courseId || catalogId)) {
+      query = query.where("regulation", "==", regulation);
+    }
+    // Safety cap on unfiltered college-wide reads to prevent unbounded scans.
+    if (!courseId && !catalogId && session.role !== "HOD") {
+      query = (query as unknown as FirebaseFirestore.Query).limit(500) as unknown as QueryLike;
+    }
+
     const snap = await query.get();
     let subjects = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
