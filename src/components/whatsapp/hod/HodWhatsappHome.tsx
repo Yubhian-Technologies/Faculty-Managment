@@ -51,7 +51,7 @@ export function HodWhatsappHome() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="WhatsApp Notifications" description="Send parents their ward's attendance summary and Mid marks on WhatsApp. Nothing is sent until you select students and confirm." />
+      <PageHeader title="WhatsApp Notifications" description="Send attendance summaries and mid marks to parents via WhatsApp only for the students you select, and only after you confirm." />
       <SegmentedTabs value={openId ? "campaigns" : tab} onChange={(k) => { setOpenId(null); setTab(k as typeof tab); }}
         options={[{ key: "dashboard", label: "Dashboard" }, { key: "new", label: "New Notification" }, { key: "campaigns", label: "Campaigns" }]} />
 

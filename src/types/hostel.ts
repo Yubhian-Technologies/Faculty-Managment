@@ -13,6 +13,8 @@ export interface HostelBlock {
   area?: string;
   /** Number of floors including the ground floor (floor numbers 0 .. floors - 1). */
   floors: number;
+  /** Colleges assigned to use this block (empty/omitted = shared across location colleges). */
+  collegeIds?: string[];
   /** Logins (WARDEN) looking after this block. */
   wardenUids: string[];
   /** Optional geofence boundary students must be inside to self-mark hostel attendance. */

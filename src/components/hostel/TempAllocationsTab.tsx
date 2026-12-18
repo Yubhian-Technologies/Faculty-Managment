@@ -538,9 +538,14 @@ function CreateTempAllocationDialog({
     queryFn: () => api<{ allotments: HostelAllotment[] }>(`/api/hostel/allotments?blockId=${blockId}`),
   });
 
+  const trimmedLookup = studentQuery.trim();
   const allAllotsQ = useQuery({
-    queryKey: ["hostel", "allots", "ALL_FOR_LOOKUP"],
-    queryFn: () => api<{ allotments: HostelAllotment[] }>("/api/hostel/allotments"),
+    queryKey: ["hostel", "allots", "lookup", trimmedLookup],
+    enabled: trimmedLookup.length >= 2,
+    queryFn: () =>
+      api<{ allotments: HostelAllotment[] }>(
+        `/api/hostel/allotments?q=${encodeURIComponent(trimmedLookup)}&limit=20`,
+      ),
   });
 
   const rooms = useMemo(() => (roomsQ.data?.rooms ?? []).filter((r) => r.active), [roomsQ.data]);

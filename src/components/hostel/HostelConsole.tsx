@@ -287,6 +287,102 @@ export function HostelConsole({
   );
 }
 
+function CollegeChecklistPicker({
+  colleges,
+  value,
+  onChange,
+  insideDialog = false,
+  id = "block-assigned-colleges",
+}: {
+  colleges: { id: string; name: string }[];
+  value: string[];
+  onChange: (next: string[]) => void;
+  insideDialog?: boolean;
+  id?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const selectedSet = new Set(value);
+  const allSelected = colleges.length > 0 && colleges.every((c) => selectedSet.has(c.id));
+  const toggleOne = (cid: string, checked: boolean) => {
+    onChange(checked ? (selectedSet.has(cid) ? value : [...value, cid]) : value.filter((x) => x !== cid));
+  };
+  const toggleAll = () => {
+    onChange(allSelected ? [] : colleges.map((c) => c.id));
+  };
+
+  const term = search.trim().toLowerCase();
+  const visibleColleges = colleges.filter((c) => !term || c.name.toLowerCase().includes(term));
+
+  const triggerText =
+    value.length === 0
+      ? "Select Colleges"
+      : value.length === 1
+        ? colleges.find((c) => c.id === value[0])?.name ?? "1 college selected"
+        : allSelected
+          ? `All Colleges (${value.length})`
+          : `${value.length} colleges selected`;
+
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-xs text-muted-foreground">Assigned Colleges</Label>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            id={id}
+            type="button"
+            aria-expanded={open}
+            className="flex h-9 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background hover:bg-muted/30 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+          >
+            <span className={value.length === 0 ? "text-muted-foreground truncate" : "text-foreground truncate"}>
+              {triggerText}
+            </span>
+            <ChevronDown className={`h-4 w-4 opacity-50 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          portal={!insideDialog}
+          className="w-[var(--radix-popover-trigger-width)] min-w-[260px] p-2 space-y-2"
+        >
+          {colleges.length > 4 && (
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter colleges..."
+              className="h-8 text-xs"
+            />
+          )}
+          <div className="flex items-center justify-between gap-2 border-b pb-1.5 px-1 text-xs">
+            <span className="text-muted-foreground">{value.length} selected</span>
+            <button type="button" onClick={toggleAll} className="font-medium text-primary hover:underline">
+              {allSelected ? "Clear All" : "Select All"}
+            </button>
+          </div>
+          {visibleColleges.length > 0 ? (
+            <div className="max-h-52 overflow-y-auto space-y-0.5">
+              {visibleColleges.map((c) => {
+                const checked = selectedSet.has(c.id);
+                return (
+                  <label
+                    key={c.id}
+                    className="flex items-center gap-2 rounded px-2 py-1.5 text-xs cursor-pointer hover:bg-accent"
+                  >
+                    <Checkbox checked={checked} onCheckedChange={(ok) => toggleOne(c.id, ok === true)} />
+                    <span className="truncate font-medium">{c.name}</span>
+                  </label>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="px-2 py-3 text-xs text-muted-foreground text-center">No colleges match.</p>
+          )}
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
 async function postRoomsInBatches(
   blockId: string,
   rooms: { floor: number; roomNo: string; ac: boolean; beds: number }[],
@@ -340,10 +436,10 @@ function RoomsTab({
   const rooms = useQuery({ queryKey: ["hostel", "rooms", current?.id], enabled: !!current, queryFn: () => api<{ rooms: HostelRoom[] }>(`/api/hostel/rooms?blockId=${current!.id}`) });
   const allots = useQuery({ queryKey: ["hostel", "allots", current?.id], enabled: !!current, queryFn: () => api<{ allotments: HostelAllotment[] }>(`/api/hostel/allotments?blockId=${current!.id}`) });
   const [showAddBlock, setShowAddBlock] = useState(false);
-  const [nb, setNb] = useState({ name: "", code: "", gender: "BOYS", area: "", floors: "4", roomsPerFloor: "10", beds: "4" });
+  const [nb, setNb] = useState({ name: "", code: "", gender: "BOYS", area: "", floors: "4", roomsPerFloor: "10", beds: "4", collegeIds: [] as string[] });
   const [addingBlock, setAddingBlock] = useState(false);
   const [blockEditOpen, setBlockEditOpen] = useState(false);
-  const [blockEditForm, setBlockEditForm] = useState({ name: "", floors: "1", area: "" });
+  const [blockEditForm, setBlockEditForm] = useState({ name: "", floors: "1", area: "", collegeIds: [] as string[] });
   const [savingBlock, setSavingBlock] = useState(false);
   const [fill, setFill] = useState({ target: "AUTO", count: "10", beds: "4" });
   const [addingRooms, setAddingRooms] = useState(false);
@@ -471,6 +567,7 @@ function RoomsTab({
         gender: nb.gender,
         area: nb.area,
         floors: floorsNum,
+        collegeIds: nb.collegeIds,
       });
       if (roomsPerFloor > 0) {
         const generated = Array.from({ length: floorsNum }, (_, f) =>
@@ -486,7 +583,7 @@ function RoomsTab({
       } else {
         toast({ title: "Block added." });
       }
-      setNb({ ...nb, name: "", code: "", area: "" });
+      setNb({ ...nb, name: "", code: "", area: "", collegeIds: [] });
       setBlockId(res.block.id);
       setShowAddBlock(false);
       setSelectedIds([]);
@@ -507,6 +604,7 @@ function RoomsTab({
       name: current.name,
       floors: String(current.floors),
       area: current.area ?? "",
+      collegeIds: [...(current.collegeIds ?? [])],
     });
     setBlockEditOpen(true);
   };
@@ -528,6 +626,9 @@ function RoomsTab({
     if (floorsNum !== current.floors) patch.floors = floorsNum;
     const trimmedArea = blockEditForm.area.trim();
     if (trimmedArea !== (current.area ?? "")) patch.area = trimmedArea;
+    const curColleges = [...(current.collegeIds ?? [])].sort().join(",");
+    const nextColleges = [...blockEditForm.collegeIds].sort().join(",");
+    if (curColleges !== nextColleges) patch.collegeIds = blockEditForm.collegeIds;
 
     if (Object.keys(patch).length === 0) {
       setBlockEditOpen(false);
@@ -726,24 +827,34 @@ function RoomsTab({
                   <Label htmlFor="block-beds-per-room" className="text-xs text-muted-foreground">Default Beds</Label>
                   <Input id="block-beds-per-room" type="number" min={1} max={MAX_BEDS_PER_ROOM} placeholder="e.g. 4" value={nb.beds} onChange={(e) => setNb({ ...nb, beds: e.target.value })} />
                 </div>
+                {colleges.length > 0 && (
+                  <CollegeChecklistPicker
+                    id="add-block-assigned-colleges"
+                    colleges={colleges}
+                    value={nb.collegeIds}
+                    onChange={(collegeIds) => setNb((prev) => ({ ...prev, collegeIds }))}
+                  />
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {(() => {
+                  const knownAreas = Array.from(new Set(blocks.map((b) => b.area?.trim()).filter((a): a is string => Boolean(a)))).sort();
+                  if (!knownAreas.length) return <span />;
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="text-muted-foreground">Existing areas:</span>
+                      {knownAreas.map((a) => (
+                        <button key={a} type="button" onClick={() => setNb({ ...nb, area: a })} className="rounded-md border px-2 py-0.5 hover:bg-accent">
+                          {a}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
                 <Button disabled={addingBlock} onClick={handleAddBlock}>
                   {addingBlock ? "Adding..." : "Add Block"}
                 </Button>
               </div>
-              {(() => {
-                const knownAreas = Array.from(new Set(blocks.map((b) => b.area?.trim()).filter((a): a is string => Boolean(a)))).sort();
-                if (!knownAreas.length) return null;
-                return (
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-muted-foreground">Existing areas:</span>
-                    {knownAreas.map((a) => (
-                      <button key={a} type="button" onClick={() => setNb({ ...nb, area: a })} className="rounded-md border px-2 py-0.5 hover:bg-accent">
-                        {a}
-                      </button>
-                    ))}
-                  </div>
-                );
-              })()}
             </div>
           )}
           <RoomExcelImport
@@ -810,6 +921,11 @@ function RoomsTab({
               <div className="flex flex-wrap items-center gap-2 pb-1.5 text-sm text-muted-foreground">
                 <span>{current.floors} floor{current.floors === 1 ? "" : "s"} · {current.occupied} of {current.beds} beds filled</span>
                 {current.area && <Badge variant="secondary">Area: {current.area}</Badge>}
+                {(current.collegeIds ?? []).length > 0 && (
+                  <Badge variant="outline">
+                    Colleges: {(current.collegeIds ?? []).map((id) => collegeName(id)).join(", ")}
+                  </Badge>
+                )}
                 {canBuild && (
                   <Button
                     type="button"
@@ -896,6 +1012,15 @@ function RoomsTab({
                       </div>
                     );
                   })()}
+                  {colleges.length > 0 && (
+                    <CollegeChecklistPicker
+                      id="edit-block-assigned-colleges"
+                      insideDialog
+                      colleges={colleges}
+                      value={blockEditForm.collegeIds}
+                      onChange={(collegeIds) => setBlockEditForm((prev) => ({ ...prev, collegeIds }))}
+                    />
+                  )}
                   <div className="flex justify-end gap-2 pt-1">
                     <Button variant="outline" disabled={savingBlock} onClick={() => setBlockEditOpen(false)}>Cancel</Button>
                     <Button disabled={savingBlock} onClick={handleSaveBlockEdit}>
@@ -1438,25 +1563,41 @@ function AllotTab({
   onImportOpenChange: (open: boolean) => void;
 }) {
   const [collegeId, setCollegeId] = useState("");
-  const [genderFilter, setGenderFilter] = useState<"ALL" | "BOYS" | "GIRLS">("ALL");
-  const [allotFilter, setAllotFilter] = useState<"WITHOUT_ROOM" | "WITH_ROOM" | "ALL">("WITHOUT_ROOM");
+  const [genderFilter, setGenderFilter] = useState<"" | "ALL" | "BOYS" | "GIRLS">("");
+  const [allotFilter, setAllotFilter] = useState<"" | "WITHOUT_ROOM" | "WITH_ROOM" | "ALL">("");
   const [q, setQ] = useState("");
   const [target, setTarget] = useState<Pick | null>(null);
-  const cid = collegeId || colleges[0]?.id || "";
+  const cid = collegeId;
   const selectedCollegeName = colleges.find((c) => c.id === cid)?.name;
-  const free = useQuery({ queryKey: ["hostel", "free", cid, q], enabled: !!cid, queryFn: () => api<{ students: Pick[] }>(`/api/hostel/students?collegeId=${cid}&q=${encodeURIComponent(q)}`) });
-  const placed = useQuery({ queryKey: ["hostel", "placed", cid], enabled: !!cid, queryFn: () => api<{ allotments: HostelAllotment[] }>(`/api/hostel/allotments?collegeId=${cid}`) });
+  const qTrim = q.trim();
+  const hasAllotQuery = Boolean(cid) && (Boolean(genderFilter) || Boolean(allotFilter) || qTrim.length >= 2);
+  const effectiveAllotView = allotFilter || (hasAllotQuery ? "ALL" : "");
+  const free = useQuery({
+    queryKey: ["hostel", "free", cid, genderFilter, qTrim],
+    enabled: hasAllotQuery && (effectiveAllotView === "WITHOUT_ROOM" || effectiveAllotView === "ALL"),
+    queryFn: () => {
+      const genderArg = genderFilter === "BOYS" || genderFilter === "GIRLS" ? `&gender=${genderFilter}` : "";
+      return api<{ students: Pick[] }>(`/api/hostel/students?collegeId=${cid}${genderArg}&q=${encodeURIComponent(qTrim)}`);
+    },
+  });
+  const placed = useQuery({
+    queryKey: ["hostel", "placed", cid, qTrim],
+    enabled: hasAllotQuery && (effectiveAllotView === "WITH_ROOM" || effectiveAllotView === "ALL"),
+    queryFn: () => api<{ allotments: HostelAllotment[] }>(`/api/hostel/allotments?collegeId=${cid}&q=${encodeURIComponent(qTrim)}&limit=250`),
+  });
   const blockName = (id: string) => blocks.find((b) => b.id === id)?.name ?? "";
   const [moving, setMoving] = useState<HostelAllotment | null>(null);
   const reload = () => { onChange(); free.refetch(); placed.refetch(); };
   const detailHref = (cId: string, sId: string) => `${detailBase(mode)}/${cId}/${sId}`;
 
-  const qTerm = q.trim().toLowerCase();
-  const matchesGender = (g: string) => genderFilter === "ALL" || blockGenderOf(g) === genderFilter;
-  const freeStudents = (free.data?.students ?? []).filter((s) => matchesGender(s.gender));
-  const placedStudents = (placed.data?.allotments ?? [])
-    .filter((a) => matchesGender(a.gender))
-    .filter((a) => !qTerm || `${a.name} ${a.regdNo} ${blockName(a.blockId)}`.toLowerCase().includes(qTerm));
+  const qTerm = qTrim.toLowerCase();
+  const matchesGender = (g: string) => !genderFilter || genderFilter === "ALL" || blockGenderOf(g) === genderFilter;
+  const freeStudents = hasAllotQuery ? (free.data?.students ?? []).filter((s) => matchesGender(s.gender)) : [];
+  const placedStudents = hasAllotQuery
+    ? (placed.data?.allotments ?? [])
+        .filter((a) => matchesGender(a.gender))
+        .filter((a) => !qTerm || `${a.name} ${a.regdNo} ${blockName(a.blockId)}`.toLowerCase().includes(qTerm))
+    : [];
 
   return (
     <div className="space-y-5">
@@ -1466,7 +1607,7 @@ function AllotTab({
             <Label htmlFor="allot-college" className="text-xs text-muted-foreground">College</Label>
             <Select value={cid} onValueChange={setCollegeId}>
               <SelectTrigger id="allot-college" className="w-full sm:w-64 bg-background">
-                <SelectValue placeholder="Select a college" />
+                <SelectValue placeholder="Select College" />
               </SelectTrigger>
               <SelectContent>
                 {colleges.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
@@ -1476,9 +1617,9 @@ function AllotTab({
         )}
         <div className="space-y-1.5">
           <Label htmlFor="allot-gender" className="text-xs text-muted-foreground">Gender</Label>
-          <Select value={genderFilter} onValueChange={(v) => setGenderFilter(v as "ALL" | "BOYS" | "GIRLS")}>
+          <Select value={genderFilter} onValueChange={(v) => setGenderFilter(v as "" | "ALL" | "BOYS" | "GIRLS")}>
             <SelectTrigger id="allot-gender" className="w-40 bg-background">
-              <SelectValue />
+              <SelectValue placeholder="Select Gender" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">All Students</SelectItem>
@@ -1489,9 +1630,9 @@ function AllotTab({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="allot-status" className="text-xs text-muted-foreground">Room Allotment</Label>
-          <Select value={allotFilter} onValueChange={(v) => setAllotFilter(v as "WITHOUT_ROOM" | "WITH_ROOM" | "ALL")}>
+          <Select value={allotFilter} onValueChange={(v) => setAllotFilter(v as "" | "WITHOUT_ROOM" | "WITH_ROOM" | "ALL")}>
             <SelectTrigger id="allot-status" className="w-full sm:w-60 bg-background">
-              <SelectValue />
+              <SelectValue placeholder="Select Room Status" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="WITHOUT_ROOM">Without Room Allotment</SelectItem>
@@ -1506,13 +1647,18 @@ function AllotTab({
         </div>
       </div>
       <AllotmentExcelImport
-        collegeId={cid}
-        collegeName={selectedCollegeName}
+        collegeId={cid || colleges[0]?.id || ""}
+        collegeName={selectedCollegeName ?? colleges[0]?.name}
         open={importOpen}
         onOpenChange={onImportOpenChange}
         onImported={reload}
       />
-      {(allotFilter === "WITHOUT_ROOM" || allotFilter === "ALL") && (
+      {!hasAllotQuery && (
+        <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
+          Select a College and Gender or Room Allotment filter (or search by name / Regd. No) to load students.
+        </div>
+      )}
+      {hasAllotQuery && (effectiveAllotView === "WITHOUT_ROOM" || effectiveAllotView === "ALL") && (
         <div className="rounded-xl border bg-card p-4">
           <p className="mb-2 font-semibold">Hostel Students Without a Room ({freeStudents.length})</p>
           <div className="divide-y">
@@ -1531,13 +1677,13 @@ function AllotTab({
             ))}
             {!freeStudents.length && (
               <p className="text-sm text-muted-foreground">
-                {free.isLoading ? "Loading..." : genderFilter === "ALL" ? "Every hostel student of this college has a room." : "No unallotted students match this gender filter."}
+                {free.isLoading ? "Loading..." : !genderFilter || genderFilter === "ALL" ? "Every hostel student of this college has a room." : "No unallotted students match this gender filter."}
               </p>
             )}
           </div>
         </div>
       )}
-      {(allotFilter === "WITH_ROOM" || allotFilter === "ALL") && (
+      {hasAllotQuery && (effectiveAllotView === "WITH_ROOM" || effectiveAllotView === "ALL") && (
         <div className="rounded-xl border bg-card p-4">
           <p className="mb-2 font-semibold">Students With a Room ({placedStudents.length})</p>
           <div className="divide-y">
@@ -1557,21 +1703,23 @@ function AllotTab({
             ))}
             {!placedStudents.length && (
               <p className="text-sm text-muted-foreground">
-                {placed.isLoading ? "Loading..." : qTerm || genderFilter !== "ALL" ? "No allotted students match the current filters." : "No students allotted yet."}
+                {placed.isLoading ? "Loading..." : qTerm || (genderFilter && genderFilter !== "ALL") ? "No allotted students match the current filters." : "No students allotted yet."}
               </p>
             )}
           </div>
         </div>
       )}
-      {target && <BedDialog title={`Allot Room to ${target.name}`} blocks={blocks} gender={target.gender} onClose={() => setTarget(null)} onPick={async (roomId, bedNo) => { await api("/api/hostel/allotments", "POST", { action: "ALLOT", collegeId: cid, studentId: target.id, roomId, bedNo }); toast({ title: "Room allotted." }); setTarget(null); reload(); }} />}
-      {moving && <BedDialog title={`Move ${moving.name}`} blocks={blocks} gender={moving.gender} onClose={() => setMoving(null)} onPick={async (roomId, bedNo) => { await api("/api/hostel/allotments", "POST", { action: "MOVE", collegeId: moving.collegeId, studentId: moving.studentId, roomId, bedNo }); toast({ title: "Room changed." }); setMoving(null); reload(); }} />}
+      {target && <BedDialog title={`Allot Room to ${target.name}`} blocks={blocks} collegeId={cid} gender={target.gender} onClose={() => setTarget(null)} onPick={async (roomId, bedNo) => { await api("/api/hostel/allotments", "POST", { action: "ALLOT", collegeId: cid, studentId: target.id, roomId, bedNo }); toast({ title: "Room allotted." }); setTarget(null); reload(); }} />}
+      {moving && <BedDialog title={`Move ${moving.name}`} blocks={blocks} collegeId={moving.collegeId} gender={moving.gender} onClose={() => setMoving(null)} onPick={async (roomId, bedNo) => { await api("/api/hostel/allotments", "POST", { action: "MOVE", collegeId: moving.collegeId, studentId: moving.studentId, roomId, bedNo }); toast({ title: "Room changed." }); setMoving(null); reload(); }} />}
     </div>
   );
 }
 
-function BedDialog({ title, blocks, gender, onClose, onPick }: { title: string; blocks: BlockSummary[]; gender: string; onClose: () => void; onPick: (roomId: string, bedNo: number) => Promise<void> }) {
+function BedDialog({ title, blocks, collegeId, gender, onClose, onPick }: { title: string; blocks: BlockSummary[]; collegeId: string; gender: string; onClose: () => void; onPick: (roomId: string, bedNo: number) => Promise<void> }) {
   const want = blockGenderOf(gender);
-  const usable = want ? blocks.filter((b) => b.active && b.gender === want) : [];
+  const usable = want
+    ? blocks.filter((b) => b.active && b.gender === want && (!b.collegeIds?.length || b.collegeIds.includes(collegeId)))
+    : [];
   const [blockId, setBlockId] = useState(usable[0]?.id ?? "");
   const [floorFilter, setFloorFilter] = useState("");
   const [roomId, setRoomId] = useState("");
@@ -2605,13 +2753,25 @@ function RepsTab({
   onAssignOpenChange: (open: boolean) => void;
 }) {
   const reps = useQuery({ queryKey: ["hostel", "reps"], queryFn: () => api<{ reps: HostelRep[] }>("/api/hostel/reps") });
-  const [blockFilter, setBlockFilter] = useState("ALL");
+  const [blockFilter, setBlockFilter] = useState("");
   const [hrSearch, setHrSearch] = useState("");
   const [collegeId, setCollegeId] = useState("");
-  const [assignBlockId, setAssignBlockId] = useState("ALL");
+  const [assignBlockId, setAssignBlockId] = useState("");
   const [q, setQ] = useState("");
-  const cid = collegeId || colleges[0]?.id || "";
-  const placed = useQuery({ queryKey: ["hostel", "placed", cid], enabled: assignOpen && !!cid, queryFn: () => api<{ allotments: HostelAllotment[] }>(`/api/hostel/allotments?collegeId=${cid}`) });
+  const cid = collegeId;
+  const effectiveAssignBlock = assignBlockId;
+  const qTrim = q.trim();
+  const hasCandidateQuery = assignOpen && Boolean(cid) && (Boolean(effectiveAssignBlock) || qTrim.length >= 2);
+  const placed = useQuery({
+    queryKey: ["hostel", "placed", "hr-candidates", cid, effectiveAssignBlock, qTrim],
+    enabled: hasCandidateQuery,
+    queryFn: () => {
+      const p = new URLSearchParams({ collegeId: cid, limit: "50" });
+      if (effectiveAssignBlock && effectiveAssignBlock !== "ALL") p.set("blockId", effectiveAssignBlock);
+      if (qTrim) p.set("q", qTrim);
+      return api<{ allotments: HostelAllotment[] }>(`/api/hostel/allotments?${p.toString()}`);
+    },
+  });
   const allReps = reps.data?.reps ?? [];
   const repIds = new Set(allReps.map((r) => r.id));
   const blockName = (id: string) => blocks.find((b) => b.id === id)?.name ?? "";
@@ -2620,7 +2780,7 @@ function RepsTab({
 
   const hrTerm = hrSearch.trim().toLowerCase();
   const filteredReps = allReps.filter((r) => {
-    if (blockFilter !== "ALL" && r.blockId !== blockFilter) return false;
+    if (blockFilter && blockFilter !== "ALL" && r.blockId !== blockFilter) return false;
     if (hrTerm) {
       const hay = `${r.name} ${r.regdNo} ${collegeName(r.collegeId)} ${blockName(r.blockId)}`.toLowerCase();
       if (!hay.includes(hrTerm)) return false;
@@ -2628,12 +2788,13 @@ function RepsTab({
     return true;
   });
 
-  const effectiveAssignBlock = assignOpen ? assignBlockId : blockFilter;
-  const term = q.trim().toLowerCase();
-  const candidates = (placed.data?.allotments ?? [])
-    .filter((a) => !repIds.has(a.id))
-    .filter((a) => effectiveAssignBlock === "ALL" || a.blockId === effectiveAssignBlock)
-    .filter((a) => !term || a.name.toLowerCase().includes(term) || a.regdNo.toLowerCase().includes(term));
+  const term = qTrim.toLowerCase();
+  const candidates = hasCandidateQuery
+    ? (placed.data?.allotments ?? [])
+        .filter((a) => !repIds.has(a.id))
+        .filter((a) => !effectiveAssignBlock || effectiveAssignBlock === "ALL" || a.blockId === effectiveAssignBlock)
+        .filter((a) => !term || a.name.toLowerCase().includes(term) || a.regdNo.toLowerCase().includes(term))
+    : [];
 
   return (
     <div className="space-y-5">
@@ -2648,7 +2809,7 @@ function RepsTab({
             }}
           >
             <SelectTrigger id="reps-filter-block" className="w-full sm:w-56 bg-background">
-              <SelectValue placeholder="All Blocks" />
+              <SelectValue placeholder="Select Hostel Block" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">All Blocks</SelectItem>
@@ -2745,7 +2906,7 @@ function RepsTab({
                 <Label htmlFor="reps-assign-block" className="text-xs text-muted-foreground">Hostel Block</Label>
                 <Select value={effectiveAssignBlock} onValueChange={setAssignBlockId}>
                   <SelectTrigger id="reps-assign-block" className="w-full bg-background">
-                    <SelectValue placeholder="All Blocks" />
+                    <SelectValue placeholder="Select Hostel Block" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ALL">All Blocks</SelectItem>
@@ -2785,7 +2946,11 @@ function RepsTab({
               </div>
             ) : (
               <p className="text-sm text-muted-foreground py-4 text-center border rounded-lg">
-                {placed.isLoading ? "Loading..." : "No eligible hostel students match the selected filters."}
+                {!hasCandidateQuery
+                  ? "Select a college and block (or search name / Regd. No) to load eligible hostel students."
+                  : placed.isLoading
+                    ? "Loading..."
+                    : "No eligible hostel students match the selected filters."}
               </p>
             )}
           </div>
