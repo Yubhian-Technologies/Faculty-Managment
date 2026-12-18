@@ -39,7 +39,8 @@ export async function GET(_request: Request, { params }: Params) {
   }
 }
 
-// PUT { enabled, env, merchantId, accessCode, workingKey? } - a blank workingKey keeps the saved one.
+// PUT { enabled (the module for this college), payOnline (students can pay online; default on once the account is
+// complete), env, merchantId, accessCode, workingKey?, apiKeys? } - a blank workingKey keeps the saved one.
 export async function PUT(request: Request, { params }: Params) {
   try {
     const { db, collegeId, session } = await load(params);
@@ -51,7 +52,8 @@ export async function PUT(request: Request, { params }: Params) {
     // refunded after the module is switched off.
     const complete = !!String(body.merchantId ?? "").trim() && !!String(body.accessCode ?? "").trim() && (!!String(body.workingKey ?? "").trim() || !!cur?.workingKeyEnc);
     if (enabled && !complete) throw new PaymentError("Enter the Merchant ID, Access Code and Working Key before switching exam fees on");
-    const { next, workingKeyChanged } = buildCcavenueSettings({ ...body, enabled: complete }, cur, actor);
+    const payOnline = body.payOnline !== false;
+    const { next, workingKeyChanged } = buildCcavenueSettings({ ...body, enabled: complete && payOnline }, cur, actor);
     const batch = db.batch();
     batch.set(paymentRefs(db, collegeId).examSettings, next);
     batch.set(examFeeSettingsRef(db, collegeId), { enabled, updatedAt: next.updatedAt, updatedByName: actor });
@@ -59,7 +61,7 @@ export async function PUT(request: Request, { params }: Params) {
     forgetExamFeeEnabled(collegeId);
     await writeAuditLogSafe(db, collegeId, {
       action: "EXAM_FEE_SETTINGS_CHANGED", performedBy: session.uid, performedByName: actor, targetId: collegeId,
-      details: { enabled, env: next.env, merchantId: next.merchantId, workingKeyChanged },
+      details: { enabled, payOnline: next.enabled, env: next.env, merchantId: next.merchantId, workingKeyChanged, apiKeys: next.apiKeys?.length ?? 0 },
     });
     return view(enabled, next);
   } catch (err) {

@@ -53,7 +53,11 @@ export function AccountsPayments() {
   );
 }
 
-function CcavenueCard({ collegeId, onProxy }: { collegeId: string; onProxy: (on: boolean) => void }) {
+// mode "EXAM": the college's separate exam fee account, set by the Super Admin (api/admin/settings/exam-fee), with the
+// module's own on / off switch beside "Students can pay online". Default: the college fees account.
+export function CcavenueCard({ collegeId, onProxy, mode = "FEES" }: { collegeId: string; onProxy: (on: boolean) => void; mode?: "FEES" | "EXAM" }) {
+  const exam = mode === "EXAM";
+  const [moduleOn, setModuleOn] = useState(false);
   const [s, setS] = useState<CcavenueSettingsView | null>(null);
   const [secretConfigured, setSecretConfigured] = useState(true);
   const [proxy, setProxy] = useState(false);
@@ -61,22 +65,26 @@ function CcavenueCard({ collegeId, onProxy }: { collegeId: string; onProxy: (on:
   const [apiKeys, setApiKeys] = useState<{ label: string; accessCode: string; workingKey: string; hasWorkingKey: boolean }[]>([]);
   const [busy, setBusy] = useState(false);
   const qs = `?collegeId=${encodeURIComponent(collegeId)}`;
+  const url = exam ? `/api/admin/settings/exam-fee/${encodeURIComponent(collegeId)}` : `/api/college/payments/settings${qs}`;
   useEffect(() => {
     let off = false;
-    fetch(`/api/college/payments/settings${qs}`).then((r) => r.json() as Promise<{ settings?: CcavenueSettingsView; secretConfigured?: boolean; proxyConfigured?: boolean; error?: string }>)
+    fetch(url).then((r) => r.json() as Promise<{ enabled?: boolean; settings?: CcavenueSettingsView; secretConfigured?: boolean; proxyConfigured?: boolean; error?: string }>)
       .then((d) => {
         if (off || !d.settings) return;
+        setModuleOn(d.enabled === true);
         setS(d.settings); setSecretConfigured(d.secretConfigured !== false); setProxy(!!d.proxyConfigured); onProxy(!!d.proxyConfigured);
         setForm({ enabled: d.settings.enabled, env: d.settings.env, merchantId: d.settings.merchantId, accessCode: d.settings.accessCode, workingKey: "" });
         setApiKeys((d.settings.apiKeys ?? []).map((k) => ({ ...k, workingKey: "" })));
       }).catch(() => undefined);
     return () => { off = true; };
-  }, [qs, onProxy]);
+  }, [url, onProxy]);
 
   async function save() {
     setBusy(true);
     try {
-      const res = await fetch(`/api/college/payments/settings${qs}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, apiKeys: apiKeys.map((k) => ({ label: k.label, accessCode: k.accessCode, workingKey: k.workingKey })) }) });
+      const keys = apiKeys.map((k) => ({ label: k.label, accessCode: k.accessCode, workingKey: k.workingKey }));
+      const body = exam ? { ...form, enabled: moduleOn, payOnline: form.enabled, apiKeys: keys } : { ...form, apiKeys: keys };
+      const res = await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = (await res.json()) as { settings?: CcavenueSettingsView; error?: string };
       if (!res.ok || !d.settings) throw new Error(d.error ?? "Unable to save");
       setS(d.settings); setForm((f) => ({ ...f, workingKey: "" }));
@@ -90,7 +98,7 @@ function CcavenueCard({ collegeId, onProxy }: { collegeId: string; onProxy: (on:
     <Card className="rounded-2xl"><CardContent className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="flex items-center gap-2 font-semibold"><KeyRound className="h-4 w-4" />CCAvenue account</h2>
+          <h2 className="flex items-center gap-2 font-semibold"><KeyRound className="h-4 w-4" />{exam ? "Exam fee CCAvenue account" : "CCAvenue account"}</h2>
           <p className="text-xs text-muted-foreground">From the CCAvenue dashboard: Settings &gt; API Keys. The Working Key is stored encrypted and never shown again.{s?.updatedAt ? ` Last saved ${new Date(s.updatedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}${s.updatedByName ? ` by ${s.updatedByName}` : ""}.` : ""}</p>
         </div>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${s?.enabled ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" : "bg-muted text-muted-foreground"}`}>{s?.enabled ? `On · ${s.env === "LIVE" ? "Live" : "Test"}` : "Off"}</span>
@@ -129,6 +137,7 @@ function CcavenueCard({ collegeId, onProxy }: { collegeId: string; onProxy: (on:
           : "Static IP: not set up - check unfinished payments and make refunds in the CCAvenue dashboard, then record refunds here."}
       </p>
       <div className="flex flex-wrap items-center gap-3">
+        {exam && <label className="flex items-center gap-2 text-sm"><Checkbox checked={moduleOn} onCheckedChange={(v) => setModuleOn(v === true)} />Exam fees on for this college</label>}
         <label className="flex items-center gap-2 text-sm"><Checkbox checked={form.enabled} onCheckedChange={(v) => setForm({ ...form, enabled: v === true })} />Students can pay online</label>
         <Button size="sm" onClick={() => void save()} loading={busy}>Save</Button>
       </div>
@@ -136,7 +145,8 @@ function CcavenueCard({ collegeId, onProxy }: { collegeId: string; onProxy: (on:
   );
 }
 
-function PaymentsList({ collegeId, proxyConfigured }: { collegeId: string; proxyConfigured: boolean }) {
+// kind "EXAM": only exam fee payments (the Super Admin's view); otherwise every payment of the college.
+export function PaymentsList({ collegeId, proxyConfigured, kind }: { collegeId: string; proxyConfigured: boolean; kind?: "EXAM" }) {
   const [checking, setChecking] = useState("");
   async function checkStatus(p: Payment) {
     setChecking(p.id);
@@ -160,9 +170,9 @@ function PaymentsList({ collegeId, proxyConfigured }: { collegeId: string; proxy
     let off = false;
     const qs = new URLSearchParams({ collegeId, ...(status ? { status } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) });
     fetch(`/api/college/payments?${qs}`).then((r) => r.json() as Promise<{ payments?: Payment[]; error?: string }>)
-      .then((d) => { if (!off) setRows(d.payments ?? []); }).catch(() => { if (!off) setRows([]); });
+      .then((d) => { if (!off) setRows((d.payments ?? []).filter((p) => !kind || p.purpose.kind === kind)); }).catch(() => { if (!off) setRows([]); });
     return () => { off = true; };
-  }, [collegeId, status, from, to, reloadKey]);
+  }, [collegeId, status, from, to, reloadKey, kind]);
 
   const q = query.trim().toLowerCase();
   const shown = useMemo(() => (rows ?? []).filter((p) => !q || [p.studentName, p.studentRollNumber, p.id, p.trackingId ?? "", p.purpose.label].some((t) => t.toLowerCase().includes(q))), [rows, q]);
@@ -173,7 +183,7 @@ function PaymentsList({ collegeId, proxyConfigured }: { collegeId: string; proxy
   function exportCsv() {
     const header = ["Date", "Receipt no.", "Order no.", "Student", "Regd. No", "For", "Amount", "Status", "CCAvenue ref", "Bank ref", "Mode", "Refunded", "Note"];
     const body = shown.map((p) => [new Date(p.createdAt).toLocaleString("en-IN"), p.receiptNo ?? "", p.id, p.studentName, p.studentRollNumber, p.purpose.label, String(p.amount), PAYMENT_STATUS_LABEL[p.status], p.trackingId ?? "", p.bankRefNo ?? "", p.paymentMode ?? "", String(p.refundedAmount ?? 0), p.failureMessage ?? ""]);
-    downloadCSV(toCSV([header, ...body]), `payments_${from || "all"}_${to || "all"}.csv`);
+    downloadCSV(toCSV([header, ...body]), `${kind === "EXAM" ? "exam_fee_payments" : "payments"}_${from || "all"}_${to || "all"}.csv`);
   }
 
   return (
