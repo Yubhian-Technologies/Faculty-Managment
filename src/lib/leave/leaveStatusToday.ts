@@ -26,13 +26,22 @@ export async function approvedLeavePartOn(
   uid: string,
   day: Date = new Date()
 ): Promise<LeaveDayPart | null> {
+  return leavePartFromApproved(await approvedLeavesOf(db, collegeId, uid), istDateKey(day));
+}
+
+/** Every APPROVED leave of one person - read once by a caller that judges several dates (leavePartFromApproved). */
+export async function approvedLeavesOf(db: Firestore, collegeId: string, uid: string): Promise<FirebaseFirestore.QueryDocumentSnapshot[]> {
   const snap = await REQUESTS_COL(collegeId, db)
     .where("uid", "==", uid)
     .where("status", "==", "APPROVED")
     .get();
-  const dateISO = istDateKey(day);
+  return snap.docs;
+}
+
+/** approvedLeavePartOn's rule on leaves already read (approvedLeavesOf). Pure. */
+export function leavePartFromApproved(docs: { data(): unknown }[], dateISO: string): LeaveDayPart | null {
   const parts = new Set<LeaveDayPart>();
-  for (const doc of snap.docs) {
+  for (const doc of docs) {
     const r = doc.data() as LeaveSpan & { isLateAttendancePenalty?: boolean };
     if (r.isLateAttendancePenalty) continue; // the late check-in CL deduction: not a day away
     const part = leavePartOn(r, dateISO);
