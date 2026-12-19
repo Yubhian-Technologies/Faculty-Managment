@@ -1,16 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, FileSpreadsheet, Printer } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Printer } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
-import { cn } from "@/lib/utils";
+import { cn, dmy } from "@/lib/utils";
 import {
-  buildDayRegisterWorkbook, dayRegisterPrintHtml, fileSafe, logoSrcOf, printHtml, saveWorkbook,
+  buildDayRegisterWorkbook, dayRegisterPrintHtml, downloadDayRegisterDocx, fileSafe, logoSrcOf, printHtml, saveWorkbook,
   type DayRegisterExport, type ExportCollege, type ExportMeta,
 } from "@/lib/studentAttendance/sectionReportExport";
 
@@ -37,7 +37,7 @@ const MARK_STYLE: Record<Mark, string> = {
 
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const shiftDay = (iso: string, by: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
-const niceDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const niceDate = (iso: string) => dmy(iso);
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
 
 export function ClassDayRegister() {
@@ -52,8 +52,8 @@ export function ClassDayRegister() {
   const { user } = useAuth();
   const [exporting, setExporting] = useState(false);
 
-  // Excel or Print / PDF of the day on screen (the absentees-only filter applies to it too).
-  async function exportDay(kind: "xlsx" | "print") {
+  // Excel, Document (.docx) or Print / PDF of the day on screen (the absentees-only filter applies to it too).
+  async function exportDay(kind: "xlsx" | "docx" | "print") {
     if (!data || data.periods.length === 0) return;
     setExporting(true);
     try {
@@ -81,6 +81,7 @@ export function ClassDayRegister() {
       };
       const base = fileSafe(`Day_Register_${data.section.department}_Y${data.section.year}_${data.section.name}_${data.date}`);
       if (kind === "xlsx") await saveWorkbook((X) => buildDayRegisterWorkbook(X, meta, day), `${base}.xlsx`);
+      else if (kind === "docx") await downloadDayRegisterDocx(meta, day, `${base}.docx`);
       else if (!printHtml(dayRegisterPrintHtml(meta, day, logoSrcOf(college)))) {
         toast({ variant: "destructive", title: "Unable to open the print window. Allow pop-ups for this site and try again." });
       }
@@ -125,10 +126,7 @@ export function ClassDayRegister() {
     if (sectionId && /^\d{4}-\d{2}-\d{2}$/.test(date)) void load(sectionId, date);
   }, [sectionId, date, load]);
 
-  const rows = useMemo(() => {
-    if (!data) return [];
-    return absentOnly ? data.students.filter((s) => s.absentPeriods > 0) : data.students;
-  }, [data, absentOnly]);
+  const rows = !data ? [] : absentOnly ? data.students.filter((s) => s.absentPeriods > 0) : data.students;
 
   if (sections === null) return <div className="h-40 animate-pulse rounded-lg border bg-muted/30" />;
   if (sections.length === 0) {
@@ -184,6 +182,7 @@ export function ClassDayRegister() {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => void exportDay("xlsx")}><FileSpreadsheet className="mr-2 h-4 w-4" />Excel</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void exportDay("docx")}><FileText className="mr-2 h-4 w-4" />Document (.docx)</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void exportDay("print")}><Printer className="mr-2 h-4 w-4" />PDF (print)</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

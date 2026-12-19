@@ -24,13 +24,13 @@ const names = async (db: never) => {
 
 describe("leave history register order", () => {
   it("is unchanged while the department was never arranged", async () => {
-    expect(await names(seed())).toEqual(["Dr HOD", "Dr HOD", "Amy", "Bob", "Cat"]);
+    expect(await names(seed())).toEqual(["Dr HOD", "Amy", "Bob", "Cat"]);
   });
 
   it("follows the arranged order, the HOD included (found by login), unnamed people last", async () => {
     // Cat first, then Amy; the HOD is not named, Bob neither
-    expect(await names(seed(["f-c", "f-a"]))).toEqual(["Cat", "Amy", "Dr HOD", "Dr HOD", "Bob"]);
+    expect(await names(seed(["f-c", "f-a"]))).toEqual(["Cat", "Amy", "Dr HOD", "Bob"]);
     // the HOD named first moves to the top and the arranged order holds from there
-    expect((await names(seed(["f-hod", "f-b"]))).slice(0, 3)).toEqual(["Dr HOD", "Dr HOD", "Bob"]);
+    expect((await names(seed(["f-hod", "f-b"]))).slice(0, 3)).toEqual(["Dr HOD", "Bob", "Amy"]);
   });
 });

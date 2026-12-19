@@ -3600,6 +3600,7 @@ export type AuditAction =
   | "LEAVE_PRINCIPAL_APPROVED"
   | "LEAVE_REJECTED"
   | "LEAVE_CANCELLED"
+  | "LEAVE_EXPIRED"
   | "LEAVE_COVERAGE_ADJUSTED"
   | "LEAVE_HISTORY_IMPORTED"
   // Permission & On-Duty

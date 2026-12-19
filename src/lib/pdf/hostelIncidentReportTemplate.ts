@@ -106,7 +106,56 @@ function formatStudentDetailsHtml(r: HostelIncidentReport): string {
   return parts.join("");
 }
 
-function inferPeriodLabel(incidents: HostelIncidentReport[], filterDate?: string): string {
+const ROLE_SHORT: Record<string, string> = {
+  ADMINISTRATION: "Administration",
+  DEPUTY_CHIEF_WARDEN: "Dy. Chief Warden",
+  PRINCIPAL: "Principal",
+  VICE_PRINCIPAL: "Vice Principal",
+  HOSTEL: "Hostel AO",
+  SUPER_ADMIN: "Super Admin",
+};
+
+function formatActionTakenHtml(r: HostelIncidentReport): string {
+  const history = Array.isArray(r.actionHistory) && r.actionHistory.length > 0 ? r.actionHistory : null;
+  if (history) {
+    if (history.length === 1 && history[0].byName === r.recordedByName && history[0].status === r.status) {
+      const resolvedNote =
+        r.status === "RESOLVED" && r.resolvedByName
+          ? `<div class="sub">Resolved by ${esc(r.resolvedByName)}${r.resolvedByRole ? ` (${esc(ROLE_SHORT[r.resolvedByRole] ?? r.resolvedByRole)})` : ""}</div>`
+          : "";
+      return `<div class="pre">${esc(history[0].actionTaken)}</div>${resolvedNote}`;
+    }
+    return history
+      .map((entry, idx) => {
+        const byRole = entry.byRole ? ` (${ROLE_SHORT[entry.byRole] ?? entry.byRole})` : "";
+        const tag = entry.status === "RESOLVED" ? " · Resolved" : "";
+        const spacer = idx > 0 ? ' style="margin-top:4px;padding-top:4px;border-top:1px dashed #cbd5e1;"' : "";
+        return `<div${spacer}><div class="pre">${esc(entry.actionTaken)}</div><div class="sub">— ${esc(entry.byName)}${esc(byRole)}${esc(tag)}</div></div>`;
+      })
+      .join("");
+  }
+
+  if (!r.actionTaken) {
+    return `<div class="sub">Open — Pending action</div>`;
+  }
+  const resolvedNote =
+    r.status === "RESOLVED" && r.resolvedByName
+      ? `<div class="sub">Resolved by ${esc(r.resolvedByName)}${r.resolvedByRole ? ` (${esc(ROLE_SHORT[r.resolvedByRole] ?? r.resolvedByRole)})` : ""}</div>`
+      : "";
+  return `<div class="pre">${esc(r.actionTaken)}</div>${resolvedNote}`;
+}
+
+function inferPeriodLabel(
+  incidents: HostelIncidentReport[],
+  filterDate?: string,
+  fromDate?: string,
+  toDate?: string,
+): string {
+  if (fromDate && toDate) {
+    return fromDate === toDate ? dmyDash(fromDate) : `${dmyDash(fromDate)} TO ${dmyDash(toDate)}`;
+  }
+  if (fromDate) return `FROM ${dmyDash(fromDate)}`;
+  if (toDate) return `UP TO ${dmyDash(toDate)}`;
   if (filterDate) return dmyDash(filterDate);
   const months = Array.from(new Set(incidents.map((r) => r.date.slice(0, 7)).filter((m) => /^\d{4}-\d{2}$/.test(m)))).sort();
   if (months.length === 1) return monthYearLabel(months[0]);
@@ -117,14 +166,18 @@ function inferPeriodLabel(incidents: HostelIncidentReport[], filterDate?: string
 export function buildHostelIncidentReportHTML({
   incidents,
   filterDate,
+  fromDate,
+  toDate,
   downloadDateIso = istDateKey(),
 }: {
   incidents: HostelIncidentReport[];
   filterDate?: string;
+  fromDate?: string;
+  toDate?: string;
   downloadDateIso?: string;
 }): string {
   const downloadDot = dmyDot(downloadDateIso);
-  const period = inferPeriodLabel(incidents, filterDate);
+  const period = inferPeriodLabel(incidents, filterDate, fromDate, toDate);
   const subtitle = period
     ? `CONSOLIDATED REPORT ON HOSTEL INCIDENTS – ${period}`
     : "CONSOLIDATED REPORT ON HOSTEL INCIDENTS";
@@ -154,7 +207,7 @@ export function buildHostelIncidentReportHTML({
           <td class="c nowrap">${dateCell}</td>
           <td>${formatStudentDetailsHtml(r)}</td>
           <td>${descCategory}<div class="pre">${esc(r.whatHappened)}</div></td>
-          <td><div class="pre">${esc(r.actionTaken)}</div></td>
+          <td>${formatActionTakenHtml(r)}</td>
         </tr>
       `;
     })
@@ -249,10 +302,19 @@ export function buildHostelIncidentReportHTML({
 export async function downloadHostelIncidentReportPdf(opts: {
   incidents: HostelIncidentReport[];
   filterDate?: string;
+  fromDate?: string;
+  toDate?: string;
 }): Promise<void> {
   const downloadDateIso = istDateKey();
   const html = buildHostelIncidentReportHTML({ ...opts, downloadDateIso });
-  await renderHtmlToPdf(html, `hostel-incidents-${downloadDateIso}.pdf`, {
+  const rangeSlug = opts.fromDate && opts.toDate
+    ? (opts.fromDate === opts.toDate ? opts.fromDate : `${opts.fromDate}-to-${opts.toDate}`)
+    : opts.fromDate
+      ? `from-${opts.fromDate}`
+      : opts.toDate
+        ? `upto-${opts.toDate}`
+        : downloadDateIso;
+  await renderHtmlToPdf(html, `hostel-incidents-${rangeSlug}.pdf`, {
     landscape: true,
     pageNumbers: false,
   });

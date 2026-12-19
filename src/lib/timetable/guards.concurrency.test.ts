@@ -139,7 +139,7 @@ describe("under query-range-blind isolation", () => {
   it("leave submission: two at once -> one request", async () => {
     for (let seed = 1; seed <= 20; seed++) {
       const fake = weak(seed);
-      const req = { collegeId: "c1", uid: "u1", status: "PENDING_HOD" } as never;
+      const req = { collegeId: "c1", uid: "u1", status: "PENDING_HOD", fromDate: "2099-01-10", toDate: "2099-01-10" } as never;
       const results = await Promise.allSettled([
         createLeaveRequestOnce(asFirestore(fake), "c1", "u1", req),
         createLeaveRequestOnce(asFirestore(fake), "c1", "u1", req),

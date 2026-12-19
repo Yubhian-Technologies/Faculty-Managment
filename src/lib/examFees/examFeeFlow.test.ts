@@ -85,6 +85,28 @@ async function switchOn() {
   forgetExamFeeEnabled("c1");
 }
 
+describe("Super Admin exam account: API keys and the pay-online switch", () => {
+  it("saves API keys for the static IPs, never returns a Working Key, and keeps the module switch apart from pay-online", async () => {
+    as("SUPER_ADMIN", "sa");
+    const keys = [{ label: "54.72.6.180", accessCode: "APIACCESS1", workingKey: "A".repeat(32) }];
+    const res = await saveSettings(req("PUT", { enabled: true, payOnline: false, env: "LIVE", merchantId: "123", accessCode: "ACCESS123", workingKey: KEY, apiKeys: keys }), p({ collegeId: "c1" }));
+    expect(res.status).toBe(200);
+    const text = JSON.stringify(await res.clone().json());
+    expect(text).not.toContain(KEY);
+    expect(text).not.toContain("A".repeat(32));
+    const body = await res.json();
+    expect(body.enabled).toBe(true); // the module is on
+    expect(body.settings.enabled).toBe(false); // students can't pay online yet
+    expect(body.settings.env).toBe("LIVE");
+    expect(body.settings.apiKeys).toEqual([{ label: "54.72.6.180", accessCode: "APIACCESS1", hasWorkingKey: true }]);
+    // Saving again with a blank key keeps the saved one; payOnline left out keeps the old behaviour (on when complete).
+    const again = await saveSettings(req("PUT", { enabled: true, env: "LIVE", merchantId: "123", accessCode: "ACCESS123", apiKeys: [{ label: "54.72.6.180", accessCode: "APIACCESS1", workingKey: "" }] }), p({ collegeId: "c1" }));
+    const b2 = await again.json();
+    expect(b2.settings.enabled).toBe(true);
+    expect(b2.settings.apiKeys[0].hasWorkingKey).toBe(true);
+  });
+});
+
 const notice = {
   title: "III Semester Regular", courseKey: "cat1", courseName: "B.Tech", courseIds: ["course1"], year: 2, semester: 3,
   regulation: "R23", examType: "REGULAR", examMonth: "2027-01", lastDate: "2099-01-10", slabs: [],

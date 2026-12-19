@@ -242,6 +242,10 @@ async function publishSectionDraftUnwrapped(input: PublishInput): Promise<Publis
 /** Moves / removes timetable slots of faculty: their cached slot lists (lib/timetable/facultySlots.ts) are expired once it has saved. */
 export async function publishSectionDraft(...args: Parameters<typeof publishSectionDraftUnwrapped>): Promise<Awaited<ReturnType<typeof publishSectionDraftUnwrapped>>> {
   const out = await publishSectionDraftUnwrapped(...args);
-  if ((out as { ok?: boolean }).ok) expireFacultySlots(args[0].collegeId);
+  if ((out as { ok?: boolean }).ok) {
+    expireFacultySlots(args[0].collegeId);
+    const { syncCrtSlots } = await import("@/lib/crt/server");
+    await syncCrtSlots(args[0].db, args[0].collegeId, args[0].section.id, { uid: args[0].writer }).catch(() => undefined);
+  }
   return out;
 }

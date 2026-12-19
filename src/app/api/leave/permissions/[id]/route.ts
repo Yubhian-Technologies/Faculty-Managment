@@ -6,6 +6,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
+import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { notifyPermissionDecision } from "@/lib/leave/permissionNotify";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequest } from "@/types/permission";
 
@@ -62,7 +63,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         return NextResponse.json({ error: "This request is waiting on the department's HOD" }, { status: 403 });
       }
       const mine = await resolveEmployeeIdentity(db, session.collegeId, session.uid);
-      if (!mine?.department || mine.department !== req.department) {
+      const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
+      if (!req.department || (mine?.department !== req.department && !depts.includes(req.department))) {
         return NextResponse.json({ error: "That request belongs to another department" }, { status: 403 });
       }
     } else if (req.status === "PENDING_PRINCIPAL" || req.approverStage === "PRINCIPAL") {

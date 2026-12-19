@@ -5,6 +5,7 @@
 // class block, the table, then the signature line.
 
 import { dayCellText, registerTotals, type DayCell } from "./dayRegister";
+import { downloadMultiTableDocx, type TableSectionExport } from "@/lib/attendance/tableExport";
 
 export interface ExportSubject { subjectId: string; subjectName: string; subjectCode: string; shortCode?: string }
 export interface ExportTally { held: number; attended: number; percentage: number | null }
@@ -543,4 +544,107 @@ export function dayRegisterPrintHtml(meta: ExportMeta, day: DayRegisterExport, l
     <tbody>${body}</tbody></table>
     <p class="note">P = present, A = absent (in red), OD = on duty / permission, - = not on that period's list.</p>${signLine()}</div>`;
   return doc("Day-wise Attendance Register", page);
+}
+
+// ── Word Document (.docx) exports reusing shared tableExport helper ─────────
+
+const docMetaOf = (meta: ExportMeta, sectionNames: string) => metaLines(meta, sectionNames);
+
+export async function downloadDetailedDocx(meta: ExportMeta, sections: ExportSection[], withBatch: boolean, filename: string): Promise<void> {
+  const t = meta.threshold;
+  const docSections: TableSectionExport[] = sections.map((sec) => {
+    const flat = detailedFlatTable(sec, t, withBatch);
+    const nameCol = withBatch ? 3 : 2;
+    const overallCol = (withBatch ? 5 : 4) + sec.subjects.length * 3 + 2;
+    const subjPctCols = new Set(sec.subjects.map((_, idx) => (withBatch ? 5 : 4) + idx * 3 + 2));
+    return {
+      heading: `${sec.name}${sec.batch ? ` (${sec.batch})` : ""}`,
+      headers: flat.headers,
+      rows: flat.rows,
+      leftCols: [1, nameCol],
+      isRedCell: (v, col) => (col === overallCol || subjPctCols.has(col)) && v !== "-" && Number(v) < t,
+      notes: [`Values below ${t}% are highlighted in red. "To ${t}%" = classes needed with none missed.`],
+    };
+  });
+  await downloadMultiTableDocx({
+    title: "STUDENT ATTENDANCE REPORT",
+    college: meta.college,
+    metaLines: docMetaOf(meta, sections.map((s) => s.name).join(", ")),
+    sections: docSections,
+    signatures: SIGNATURES,
+    landscape: true,
+  }, filename);
+}
+
+export async function downloadShortageDocx(meta: ExportMeta, sections: ExportSection[], filename: string): Promise<void> {
+  const t = meta.threshold;
+  const entries = shortageList(sections, t);
+  await downloadMultiTableDocx({
+    title: `ATTENDANCE SHORTAGE LIST (BELOW ${t}%)`,
+    college: meta.college,
+    metaLines: docMetaOf(meta, sections.map((s) => s.name).join(", ")),
+    sections: [{
+      headers: ["S.No", "Section", "Regd. No", "Name", "Held", "Attended", "Overall %", `To Reach ${t}%`, `Subjects Below ${t}%`],
+      rows: entries.length
+        ? entries.map((e, i) => [i + 1, e.section, e.rollNumber, e.name, e.held, e.attended, pct2(e.percentage), e.needed ?? "-", e.shortSubjects])
+        : [[1, "-", "-", `No student is below ${t}%.`, 0, 0, "-", "-", "-"]],
+      leftCols: [3, 8],
+      isRedCell: (_v, col) => entries.length > 0 && col === 6,
+    }],
+    signatures: SIGNATURES,
+    landscape: true,
+  }, filename);
+}
+
+export async function downloadRegisterDocx(meta: ExportMeta, sections: RegisterSection[], filename: string): Promise<void> {
+  const t = meta.threshold;
+  const docSections: TableSectionExport[] = sections.map((sec) => {
+    const headers = ["S.No", "Regd. No", "Name", ...sec.dates.map((d) => shortDate(d)), "Held", "Present", "%", "Days Absent"];
+    const pctCol = 3 + sec.dates.length + 2;
+    const rows = sec.students.map((s, i) => {
+      const tot = registerTotals(s.days);
+      const p = tot.held ? (tot.present * 100) / tot.held : null;
+      return [i + 1, s.rollNumber, s.name, ...sec.dates.map((d) => dayCellText(s.days[d])), tot.held, tot.present, pct2(p), tot.absentDays];
+    });
+    return {
+      heading: sec.name,
+      headers,
+      rows,
+      leftCols: [2],
+      isRedCell: (v, col) => {
+        if (col >= 3 && col < 3 + sec.dates.length) return v === "A";
+        if (col === pctCol) return v !== "-" && Number(v) < t;
+        return false;
+      },
+      notes: ["Each date: periods present / periods held. A = absent all day, OD = on duty (not counted)."],
+    };
+  });
+  await downloadMultiTableDocx({
+    title: "DATE-WISE ATTENDANCE REGISTER",
+    college: meta.college,
+    metaLines: docMetaOf(meta, sections.map((s) => s.name).join(", ")),
+    sections: docSections,
+    signatures: SIGNATURES,
+    landscape: true,
+  }, filename);
+}
+
+export async function downloadDayRegisterDocx(meta: ExportMeta, day: DayRegisterExport, filename: string): Promise<void> {
+  await downloadMultiTableDocx({
+    title: "DAY-WISE ATTENDANCE REGISTER",
+    college: meta.college,
+    metaLines: [
+      ...docMetaOf(meta, day.sectionName),
+      ["Summary", `Present (no period missed): ${day.totals.present} | Absent (missed a period): ${day.totals.absent} | Total students: ${day.totals.total}`],
+    ],
+    sections: [{
+      headers: ["S.No", "Regd. No", "Name", ...day.periods.map((p) => `P${p.n}${p.label ? ` ${p.label}` : ""}`)],
+      rows: day.students.map((s, i) => [i + 1, s.rollNumber, s.name, ...day.periods.map((p) => dayMarkCell(s.marks[String(p.n)]))]),
+      leftCols: [2],
+      isRedCell: (v, col) => col >= 3 && v === "A",
+      notes: ["P = present, A = absent, OD = on duty / permission, - = not on that period's list."],
+    }],
+    signatures: SIGNATURES,
+    landscape: true,
+  }, filename);
 }

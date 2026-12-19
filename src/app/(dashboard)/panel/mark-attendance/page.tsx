@@ -1,6 +1,7 @@
 "use client";
 
 import { MissedClassesCard } from "@/components/attendance/MissedClassesCard";
+import { periodsTouch } from "@/lib/timetable/periodAdjacency";
 import { ElectiveAttendanceMarker } from "@/components/openElectives/ElectiveAttendanceMarker";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 import { sortStudentsForList } from "@/lib/students/listOrder";
@@ -188,6 +189,14 @@ function nextPollDelayMs(todayPeriods: TodayPeriod[]): number | null {
   return Math.max(PERIOD_POLL_MS, nextBoundary - nowMs - WAKE_EARLY_MS);
 }
 
+export function isPeriodSubmitted(
+  p: { session?: { status?: string } | null; sessionStatus?: string | null; sharedSubmittedBy?: string | null },
+  existingSession?: { status?: string } | null,
+): boolean {
+  const s = existingSession ?? p.session;
+  return s?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy;
+}
+
 // Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch). CRT periods have one
 // assignment each, so back-to-back CRT periods of a section group by being CRT; each still saves under its own.
 export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
@@ -210,7 +219,9 @@ export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
       return (last.assignmentId === p.assignmentId || (!!last.crt && !!p.crt))
         && (last.labBatch ?? null) === (p.labBatch ?? null)
         && last.sectionId === p.sectionId
-        && p.periodNumber === last.periodNumber + 1;
+        && p.periodNumber === last.periodNumber + 1
+        // Only back-to-back in TIME too: a Lunch or Short Break between two periods keeps them two classes.
+        && periodsTouch(last.endTime, p.startTime);
     });
     const isContinuous = !!lastGroup;
 
@@ -459,7 +470,7 @@ export default function MarkAttendancePage() {
 
   const groups = useMemo(() => groupTodayPeriods(periods), [periods]);
   const isGroupSubmitted = (g: TodayPeriodGroup) =>
-    g.periods.every((p: TodayPeriod) => p.session?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy);
+    g.periods.every((p: TodayPeriod) => isPeriodSubmitted(p));
   const visibleGroups = useMemo(() => groups.filter((g) => !isGroupSubmitted(g)), [groups]);
   const submittedGroups = useMemo(() => groups.filter((g) => isGroupSubmitted(g)), [groups]);
 
@@ -1111,7 +1122,7 @@ export default function MarkAttendancePage() {
                         return (
                           <div key={mark} className="rounded-md border p-3">
                             <p className={`font-semibold ${tone}`}>{label}: {rows.length}</p>
-                            <p className="mt-1 break-words font-mono text-xs">{rows.map((st) => st.rollNumber || st.name).join(", ") || "None"}</p>
+                            <p className="mt-1 break-words font-mono text-sm sm:text-xs">{rows.map((st) => st.rollNumber || st.name).join(", ") || "None"}</p>
                           </div>
                         );
                       })}
@@ -1124,8 +1135,8 @@ export default function MarkAttendancePage() {
 
           <Card className="overflow-hidden">
             {!isReadOnly && isExpandedOpen && (
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b px-4 py-3">
-                <div className="flex flex-wrap items-center gap-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b px-3 py-2.5 sm:gap-4 sm:px-4 sm:py-3">
+                <div className="flex flex-wrap items-center gap-4 sm:gap-6">
                   <label className="flex items-center gap-2 text-sm font-medium">
                     <Switch checked={mode === "ABSENTEES"} onCheckedChange={(c) => handleModeToggle("ABSENTEES", c)} aria-label="Check absentees" />
                     Check Absentees
@@ -1152,35 +1163,40 @@ export default function MarkAttendancePage() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    <th className="px-4 py-3">S.No</th>
-                    <th className="px-4 py-3">Reg No.</th>
+                    <th className="w-9 px-1.5 py-2.5 text-center sm:w-16 sm:px-4 sm:py-3">S.No</th>
+                    <th className="w-[1%] whitespace-nowrap pl-1.5 pr-3 py-2.5 sm:w-auto sm:px-4 sm:py-3">Reg No.</th>
                     {expandedGroup.periodNumbers.map((pNum: number) => {
                       const periodObj = expandedGroup.periods.find((p: TodayPeriod) => p.periodNumber === pNum);
+                      const isSinglePeriod = expandedGroup.periodNumbers.length === 1;
                       return (
-                        <th key={pNum} className="px-3 py-3 text-center border-l">
+                        <th key={pNum} className={`${isSinglePeriod ? "px-2.5 sm:px-3" : "px-2 sm:px-3"} py-2.5 text-center border-l whitespace-nowrap sm:py-3`}>
                           <div>Period {pNum}</div>
                           {periodObj && <div className="text-[10px] lowercase font-normal text-muted-foreground">{formatTime12h(periodObj.startTime)} - {formatTime12h(periodObj.endTime)}</div>}
                         </th>
                       );
                     })}
-                    {showRowBulk && <th className="px-3 py-3 text-center border-l">All periods</th>}
+                    {showRowBulk && <th className="w-24 px-2 py-2.5 text-center border-l sm:w-auto sm:px-3 sm:py-3">All periods</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {studentRoster.map((st, i) => (
                     <tr key={st.studentId}>
-                      <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
+                      <td className="w-9 px-1.5 py-2.5 text-center text-xs text-muted-foreground tabular-nums sm:w-16 sm:px-4 sm:text-sm">{i + 1}</td>
                       {/* Regd. No only; a student who has none yet is shown by name so the row can be told apart. */}
-                      <td className="px-4 py-2.5 font-mono text-xs">{st.rollNumber || st.name}{st.detained && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800" title="Detained - stays in this section until Class-Work End">Detained</span>}</td>
+                      <td className={`w-[1%] pl-1.5 pr-3 py-2.5 font-mono text-[17px] font-semibold tracking-tight sm:w-auto sm:px-4 sm:text-[15px] sm:font-medium ${st.rollNumber ? "whitespace-nowrap" : "min-w-[120px]"}`}>
+                        <span>{st.rollNumber || st.name}</span>
+                        {st.detained && <span className="mt-0.5 block w-fit rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 sm:mt-0 sm:ml-2 sm:inline" title="Detained - stays in this section until Class-Work End">Detained</span>}
+                      </td>
                       {expandedGroup.periodNumbers.map((pNum: number) => {
                         const status = draft[st.studentId]?.[pNum] ?? null;
                         const meaning = checkedMeaningFor(mode);
                         const isChecked = status === meaning;
                         const isOnDuty = status === "ON_DUTY";
                         const isGatePass = lockedCells.has(`${st.studentId}:${pNum}`);
+                        const isSinglePeriod = expandedGroup.periodNumbers.length === 1;
 
                         return (
-                          <td key={pNum} className="px-3 py-2.5 text-center border-l whitespace-nowrap">
+                          <td key={pNum} className={`${isSinglePeriod ? "px-2.5 sm:px-3" : "px-2 sm:px-3"} py-2.5 text-center border-l whitespace-nowrap`}>
                             {isOnDuty ? (
                               <OnDutyTag studentId={st.studentId} studentName={st.name} date={dateStr} periodNumber={pNum} />
                             ) : isReadOnly ? (
@@ -1197,6 +1213,11 @@ export default function MarkAttendancePage() {
                                   onCheckedChange={(c) => handleCellToggle(st.studentId, pNum, c)}
                                   aria-label={isGatePass ? `${st.name} period ${pNum}: approved exit (locked)` : `Mark ${st.name} period ${pNum} ${meaning === "PRESENT" ? "present" : "absent"}`}
                                 />
+                                {isSinglePeriod && mode && !isGatePass && (status === "PRESENT" || status === "ABSENT") && (
+                                  <span className={`inline-block min-w-[52px] rounded-full px-2 py-0.5 text-[11px] font-semibold ${status === "ABSENT" ? "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-400" : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400"}`}>
+                                    {status === "ABSENT" ? "Absent" : "Present"}
+                                  </span>
+                                )}
                                 {isGatePass && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700" title="An approved exit (gate pass): this period is recorded as absent and can't be changed">Approved Exit</span>}
                               </span>
                             )}
@@ -1204,7 +1225,7 @@ export default function MarkAttendancePage() {
                         );
                       })}
                       {showRowBulk && (
-                        <td className="px-3 py-2.5 text-center border-l whitespace-nowrap">
+                        <td className="w-24 px-2 py-2.5 text-center border-l whitespace-nowrap sm:w-auto sm:px-3">
                           {(() => {
                             // One switch for every period of the card, following the status picked above
                             // (Check Absentees / Check Presentees); On Duty periods are kept as they are.

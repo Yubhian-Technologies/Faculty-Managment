@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/notify", () => ({ batchNotify: vi.fn(async () => undefined), notify: vi.fn(async () => undefined) }));
 vi.mock("@/lib/audit/safeAuditLog", () => ({ writeAuditLogSafe: vi.fn() }));
 
-const { createBlock, addRooms, allotStudent, transferStudent, vacateStudent, updateRoom, bulkUpdateRooms, deleteRooms, listRooms, listAllotments, appointRep, revokeRep, listReps, getHostelStudentDetail, getCollegeHostelOverview } = await import("./server");
+const { createBlock, updateBlock, addRooms, allotStudent, transferStudent, vacateStudent, updateRoom, bulkUpdateRooms, deleteRooms, listRooms, listAllotments, appointRep, revokeRep, listReps, getHostelStudentDetail, getCollegeHostelOverview } = await import("./server");
+const { buildCollegeHostelView } = await import("./collegeView");
 
 // Minimal in-memory Firestore: doc paths, get/set/update/delete, query by == / !=, transactions.
 const store = new Map<string, Record<string, unknown>>();
@@ -203,5 +204,23 @@ describe("student detail & college overview", () => {
     expect(ov.totals).toEqual({ students: 1, unallotted: 2 });
     expect(ov.students[0]).toMatchObject({ studentId: "s1", room: "G01", bedNo: 1, ac: true });
     expect(ov.unallotted.map((u) => u.studentId).sort()).toEqual(["s2", "s3"]);
+  });
+
+  it("shows explicitly assigned blocks (collegeIds) to Principal/VP/AO even with 0 students, and blocks allotment to other colleges", async () => {
+    store.set("colleges/other", { locationId: L, name: "Other College" });
+    const dedicatedC = await createBlock(db, L, { name: "Block B", code: "B", gender: "BOYS", floors: 2, collegeIds: [C] }, 3);
+    const dedicatedOther = await createBlock(db, L, { name: "Block C", code: "C", gender: "BOYS", floors: 2, collegeIds: ["other"] }, 3);
+    await addRooms(db, L, dedicatedOther.id, [{ floor: 0, roomNo: "G01", beds: 2, ac: false }], 3);
+
+    const viewBefore = await buildCollegeHostelView(db, L, C, new URLSearchParams("summaryOnly=true"));
+    expect(viewBefore.blocks.map((b) => b.id)).toEqual([dedicatedC.id]);
+
+    // Student from C cannot be allotted to a block assigned strictly to "other"
+    await expect(allotStudent(db, L, admin, { collegeId: C, studentId: "s1", roomId: `${dedicatedOther.id}__G01`, bedNo: 1 }, 4)).rejects.toThrow();
+
+    // Admin updates Block A via updateBlock to include C -> now both Block A and Block B show up
+    await updateBlock(db, L, boys.id, { collegeIds: [C, "other"] }, 5);
+    const viewAfter = await buildCollegeHostelView(db, L, C, new URLSearchParams("summaryOnly=true"));
+    expect(viewAfter.blocks.map((b) => b.id)).toEqual([boys.id, dedicatedC.id]);
   });
 });

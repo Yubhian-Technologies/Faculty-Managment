@@ -16,7 +16,7 @@ const QUICK_ACTIONS = [
     href: "/academics/course-structure",
     icon: Library,
     title: "Curriculum",
-    description: "One flow: add a course's subjects for a regulation, assign them to a department's semester by typing their codes, and keep the regulation document and syllabus.",
+    description: "Add a course's subjects for a regulation, assign them to a department's semester by entering their codes, and store the regulation document and syllabus, all in one flow.",
   },
 ] as const;
 
