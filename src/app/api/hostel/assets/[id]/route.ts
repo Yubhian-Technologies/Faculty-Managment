@@ -10,7 +10,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { db, locationId, actor } = await hostelContext(request, ["WARDEN"]);
+    const { db, locationId, actor } = await hostelContext(request, ["WARDEN", "DEPUTY_CHIEF_WARDEN"]);
     const { id } = await params;
     const body = ((await readJsonBody(request)) ?? {}) as Record<string, unknown>;
     const asset = await updateAsset(db, locationId, actor, id, body, Date.now());

@@ -11,6 +11,7 @@ import { FacultyProfileHub } from "@/components/faculty/FacultyProfileHub";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { toast } from "@/hooks/useToast";
+import { DESIGNATION_LABELS } from "@/types";
 import type { Department, FacultyMember } from "@/types";
 
 function PrincipalFacultyProfileContent() {
@@ -29,6 +30,16 @@ function PrincipalFacultyProfileContent() {
         .then((d) => d.faculty ?? null),
     // Edited from this page's own Edit routes - the app-wide 2-minute staleTime
     // would otherwise show the pre-edit record on the way back.
+    refetchOnMount: "always",
+  });
+
+  // Hidden unless the Super Admin switched it on for this college (Settings > Navigation Visibility > Faculty > Personal).
+  const { data: showNoDues } = useQuery({
+    queryKey: ["no-dues-certificate-enabled"],
+    queryFn: () =>
+      fetch("/api/college/settings/nav-visibility")
+        .then((r) => r.json() as Promise<{ noDuesCertificate?: boolean }>)
+        .then((d) => d.noDuesCertificate === true),
     refetchOnMount: "always",
   });
 
@@ -69,6 +80,21 @@ function PrincipalFacultyProfileContent() {
     }
   }
 
+  async function handleDownloadNoDues() {
+    if (!faculty) return;
+    try {
+      const { downloadFacultyNoDues } = await import("@/lib/pdf/facultyNoDuesTemplate");
+      await downloadFacultyNoDues({
+        name: facultyDisplayName(faculty) || faculty.legalName || "",
+        department: faculty.department ?? "",
+        designation: faculty.designation ? (DESIGNATION_LABELS[faculty.designation] ?? faculty.designation) : "",
+        email: faculty.collegeEmail || faculty.email || "",
+      });
+    } catch {
+      toast({ variant: "destructive", title: "Unable to download the No Dues certificate." });
+    }
+  }
+
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (!faculty) return <p className="text-sm text-muted-foreground">Faculty record not found.</p>;
 
@@ -83,6 +109,7 @@ function PrincipalFacultyProfileContent() {
         parentDeptName={parentDeptName}
         onReRegisterFace={viewOnly ? undefined : () => setConfirmingReRegister(true)}
         readOnly={viewOnly}
+        onDownloadNoDues={showNoDues ? () => void handleDownloadNoDues() : undefined}
       />
 
       <ConfirmDialog

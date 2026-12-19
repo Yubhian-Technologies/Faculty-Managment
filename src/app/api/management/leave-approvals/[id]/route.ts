@@ -14,6 +14,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { decideFinalStageLeave } from "@/lib/leave/decideFinalStage";
 import { LeaveStateConflictError } from "@/lib/leave/decisionTx";
+import { LEAVE_EXPIRED_MESSAGE, expireLeaveRequests, isExpiredPending } from "@/lib/leave/expiry";
 import { notifyODProofDecision } from "@/lib/leave/odProofNotify";
 import type { LeaveRequest } from "@/types/leave";
 
@@ -80,6 +81,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "action must be APPROVE or REJECT" }, { status: 400 });
     }
 
+    if (isExpiredPending(req)) {
+      await expireLeaveRequests(db, body.collegeId, [req]);
+      return NextResponse.json({ error: LEAVE_EXPIRED_MESSAGE }, { status: 409 });
+    }
     if (req.status !== "PENDING_MANAGEMENT") {
       return NextResponse.json({ error: "This request is no longer pending" }, { status: 400 });
     }
