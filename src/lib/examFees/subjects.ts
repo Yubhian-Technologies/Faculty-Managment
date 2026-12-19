@@ -1,5 +1,6 @@
 // Which subjects an exam fee notification covers, and which of them one student may pay for.
-//   Regular        the semester's curriculum (electives narrowed to what the student takes, where known)
+//   Regular        the semester's curriculum that is also on the section's timetable for that semester
+//                  (timetableSubjects.ts; electives narrowed to what the student takes, where known)
 //   Supplementary  the subjects the student has not passed, from published results
 //   Revaluation    the subjects of the student's published result in the exam being revalued
 import type { Firestore } from "firebase-admin/firestore";
@@ -9,6 +10,7 @@ import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { batchesCol, recordsCol } from "@/lib/examResults/store";
 import type { ExamFeeNotification, ExamFeeSubject, ExamResultRecord, StudentRecord } from "@/types";
 import type { StudentResultSitting } from "@/lib/examResults/studentResults";
+import { sectionTimetableSubjectIds } from "./timetableSubjects";
 
 export type FeeStudent = StudentRecord & { id: string };
 type ClassOf = Pick<ExamFeeNotification, "courseIds" | "courseName" | "branches" | "regulation" | "year" | "semester" | "examType" | "target" | "courseKey">;
@@ -50,6 +52,10 @@ export async function eligibleSubjectIds(db: Firestore, collegeId: string, n: Ex
   if (!takesRegular(n, s)) return new Set();
   const live = await loadLiveSemesterSubjects(db, collegeId, s, n.year, n.semester);
   let mine = live.subjects.map((x) => offered.get(x.subjectId)).filter((x): x is ExamFeeSubject => !!x);
+  // Only what the section was taught: in the curriculum AND on its timetable for that semester (timetableSubjects.ts).
+  // No timetable known for it = the curriculum as before.
+  const onTimetable = await sectionTimetableSubjectIds(db, collegeId, s, n.year, n.semester);
+  if (onTimetable) mine = mine.filter((x) => onTimetable.has(x.subjectId));
   const college = db.collection("colleges").doc(collegeId);
   // Open electives: the ones the student enrolled in, when an enrolment exists.
   if (mine.some((x) => x.elective === "OPEN")) {
