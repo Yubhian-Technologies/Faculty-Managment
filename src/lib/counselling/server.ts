@@ -167,10 +167,14 @@ export async function addCounsellingPeriod(
     };
   }
   const ref = collegeRef(db, collegeId).collection(COUNSELLING_PERIODS).doc(sectionId);
-  const cells = await loadCells(db, collegeId, ctx);
-  await ref.set({
-    collegeId, sectionId, semester: ctx.semester, academicYear: ctx.academicYear, subjectId: ctx.subject!.id,
-    cells: [...cells, cell], updatedBy: opts.actor.uid, updatedAt: new Date(),
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const cur = snap.exists ? ((snap.data() as { cells?: CounsellingCell[] }).cells ?? []) : [];
+    if (cur.some((c) => c.day === cell.day && c.periodNumber === cell.periodNumber)) return;
+    tx.set(ref, {
+      collegeId, sectionId, semester: ctx.semester, academicYear: ctx.academicYear, subjectId: ctx.subject!.id,
+      cells: [...cur, cell], updatedBy: opts.actor.uid, updatedAt: new Date(),
+    });
   });
   const sync = await syncCounsellingSlots(db, collegeId, sectionId, opts.actor);
   await writeAuditLogSafe(db, collegeId, {
@@ -185,11 +189,15 @@ export async function removeCounsellingPeriod(
 ): Promise<{ ok: boolean; removed: number }> {
   const ctx = await loadContext(db, collegeId, sectionId);
   if (!ctx) return { ok: false, removed: 0 };
-  const cells = await loadCells(db, collegeId, ctx);
-  const next = cells.filter((c) => !(c.day === cell.day && c.periodNumber === cell.periodNumber));
-  await collegeRef(db, collegeId).collection(COUNSELLING_PERIODS).doc(sectionId).set({
-    collegeId, sectionId, semester: ctx.semester, academicYear: ctx.academicYear, subjectId: ctx.subject?.id ?? null,
-    cells: next, updatedBy: actor.uid, updatedAt: new Date(),
+  const ref = collegeRef(db, collegeId).collection(COUNSELLING_PERIODS).doc(sectionId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const cur = snap.exists ? ((snap.data() as { cells?: CounsellingCell[] }).cells ?? []) : [];
+    const next = cur.filter((c) => !(c.day === cell.day && c.periodNumber === cell.periodNumber));
+    tx.set(ref, {
+      collegeId, sectionId, semester: ctx.semester, academicYear: ctx.academicYear, subjectId: ctx.subject?.id ?? null,
+      cells: next, updatedBy: actor.uid, updatedAt: new Date(),
+    });
   });
   const sync = await syncCounsellingSlots(db, collegeId, sectionId, actor);
   await writeAuditLogSafe(db, collegeId, {
