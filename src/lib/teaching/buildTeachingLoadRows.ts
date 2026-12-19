@@ -6,7 +6,8 @@
 // (TeachingLoadTable) so the two always agree, and both keep current/past
 // visually separated rather than intermixed.
 import { semLabel } from "@/lib/academic/format";
-import { loadAfterCrt } from "@/lib/crt/rules";
+import { loadAfterCrt, isCrtAssignmentActiveOn } from "@/lib/crt/rules";
+import { istDateKey } from "@/lib/attendance/istTime";
 import { toRoman, formatShortCourseName } from "@/lib/academic/format";
 
 export interface TeachingLoadRow {

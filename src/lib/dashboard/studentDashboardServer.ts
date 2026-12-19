@@ -1,5 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { cachedValue } from "@/lib/firestore/sharedReads";
+import { loadDashSlotData, type DashSlotMeta } from "@/lib/dashboard/studentDashSlots";
+import { loadDashWeekSubs, slimSubs } from "@/lib/dashboard/studentDashWeekSubs";
 import { findOwnStudent, isLiveAcademicYear, slotVisibleToStudent } from "@/lib/students/ownContext";
 import { passwordChangeRequired } from "@/lib/students/passwordGate";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
@@ -258,22 +260,7 @@ async function loadCachedSectionContext(db: Firestore, collegeId: string, studen
   };
 }
 
-interface SectionSlotMeta {
-  id: string;
-  day: DayOfWeek;
-  periodNumber: number;
-  startTime: string;
-  endTime: string;
-  code: string;
-  subjectId: string;
-  subjectName: string;
-  facultyId: string;
-  facultyName: string;
-  room: string;
-  labBatch: string;
-  midScope?: number | null;
-  semester?: number | null;
-}
+type SectionSlotMeta = DashSlotMeta;
 
 type WeekAttEntry = {
   status: string | null;
@@ -317,9 +304,12 @@ async function loadSectionWeekBase(
   const weekDateList = rawWeekDays.map((d) => d.date);
   const collegeRef = db.collection("colleges").doc(collegeId);
 
-  const staticSlotData = await cachedValue(
-    `sec-all-slots/${collegeId}/${section.id}/${academicYear}/${currentSemester ?? "all"}`,
-    SHARED_STATIC_TTL_MS,
+  // Shared by every server instance (lib/dashboard/studentDashSlots.ts); never older than 15 minutes, as before.
+  const staticSlotData = await loadDashSlotData(
+    collegeId,
+    section.id,
+    academicYear,
+    currentSemester ?? null,
     async () => {
       const snap = await collegeRef.collection("timetableSlots").where("sectionId", "==", section.id).get();
       const filtered = snap.docs
@@ -382,8 +372,9 @@ async function loadSectionWeekBase(
 
   const [calendar, subs, weekAtt] = await Promise.all([
     cachedValue(`col-week-cal/${collegeId}/${monDate}`, SHARED_STATIC_TTL_MS, () => loadClassCalendar(db, collegeId, monDate, satDate)),
-    cachedValue(`sec-week-subs/${collegeId}/${section.id}/${monDate}`, SECTION_TODAY_TTL_MS, () =>
-      getActiveSubstitutionsForDates(db, collegeId, weekDateList, { sectionIds: [section.id] })
+    // Shared by every server instance (lib/dashboard/studentDashWeekSubs.ts); never older than 3 minutes, as before.
+    loadDashWeekSubs(collegeId, section.id, monDate, async () =>
+      slimSubs(await getActiveSubstitutionsForDates(db, collegeId, weekDateList, { sectionIds: [section.id] }))
     ),
     // The week's submitted sessions are read in two parts: the days already over (they only change through an
     // office correction / late marking, so they are kept 10 minutes) and today's (kept 3 minutes). A refresh then

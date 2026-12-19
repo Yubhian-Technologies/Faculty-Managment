@@ -241,3 +241,21 @@ describe("per-day periods", () => {
     expect(hasEarlierPendingOverlap(own, [other])).toBe(false);
   });
 });
+
+describe("proof after event (resolveProofLater)", () => {
+  const hack = categoryTypeKeys(findCategory("external-participation.hackathons")!);
+  it("defaults to false and resolves department -> college, item -> group", async () => {
+    const { resolveProofLater } = await import("./rules");
+    expect(resolveProofLater([undefined, undefined], hack)).toBe(false);
+    expect(resolveProofLater([undefined, { proofLaterByType: { "external-participation": true } }], hack)).toBe(true);
+    expect(resolveProofLater([{ proofLaterByType: { "external-participation.hackathons": false } }, { proofLaterByType: { "external-participation": true } }], hack)).toBe(false);
+  });
+  it("clampLimits keeps only known types with boolean values for proofLaterByType", () => {
+    expect(clampLimits({ proofLaterByType: { "external-participation": true, bogus: true, "certifications.nptel": "yes" as unknown as boolean } })).toEqual({ proofLaterByType: { "external-participation": true } });
+  });
+  it("isOwnProofUrl checks uid when provided", () => {
+    const url = (uid: string) => `https://firebasestorage.googleapis.com/v0/b/b/o/${encodeURIComponent(`student-permission-proofs/c1/${uid}/a.pdf`)}?alt=media`;
+    expect(isOwnProofUrl(url("u1"), "c1", "u1")).toBe(true);
+    expect(isOwnProofUrl(url("u2"), "c1", "u1")).toBe(false);
+  });
+});

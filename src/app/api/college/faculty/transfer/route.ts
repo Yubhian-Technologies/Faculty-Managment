@@ -53,10 +53,19 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember(...ROLES);
-    const body = (await readJsonBody(request)) as { facultyId?: unknown; toDepartmentId?: unknown; reason?: unknown; dryRun?: unknown };
+    const body = (await readJsonBody(request)) as { facultyId?: unknown; toDepartmentId?: unknown; reason?: unknown; effectiveDate?: unknown; dryRun?: unknown };
     const facultyId = typeof body.facultyId === "string" ? body.facultyId.trim() : "";
     const toId = typeof body.toDepartmentId === "string" ? body.toDepartmentId.trim() : "";
     const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+    const today = istDateKey(new Date());
+    const rawDate = typeof body.effectiveDate === "string" ? body.effectiveDate.trim() : "";
+    if (rawDate && !/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      return NextResponse.json({ error: "Enter a valid Date of Transfer (YYYY-MM-DD)." }, { status: 400 });
+    }
+    if (rawDate && rawDate > today) {
+      return NextResponse.json({ error: "Date of Transfer cannot be in the future." }, { status: 400 });
+    }
+    const effectiveDate = rawDate || today;
     if (!facultyId) return NextResponse.json({ error: "Select a faculty member." }, { status: 400 });
     if (!toId) return NextResponse.json({ error: "Select the department to move them to." }, { status: 400 });
     const db = getAdminDb();
@@ -79,14 +88,13 @@ export async function POST(request: Request) {
     if (!reason) return NextResponse.json({ error: "Enter a reason." }, { status: 400 });
 
     const actor = ((await college.collection("users").doc(session.uid).get()).data() as { name?: string } | undefined)?.name ?? "";
-    const today = istDateKey(new Date());
     const userRef = uid ? college.collection("users").doc(uid) : null;
     await db.runTransaction(async (tx) => {
       const fresh = await tx.get(ref);
       const userSnap = userRef ? await tx.get(userRef) : null;
       const cur = fresh.data() as Fac;
       if ((cur.department ?? "").trim() !== fromName) throw new Error("CHANGED");
-      const history = nextDepartmentHistory(cur.departmentHistory, { department: fromName, departmentId: cur.departmentId }, { department: toName, departmentId: toId }, today, { byName: actor, reason });
+      const history = nextDepartmentHistory(cur.departmentHistory, { department: fromName, departmentId: cur.departmentId }, { department: toName, departmentId: toId }, effectiveDate, { byName: actor, reason });
       tx.update(ref, { department: toName, departmentId: toId, departmentHistory: history, orderRank: FieldValue.delete(), updatedAt: new Date() });
       if (userRef && userSnap?.exists) tx.update(userRef, { department: toName, ...(userSnap.get("departmentId") !== undefined ? { departmentId: toId } : {}), updatedAt: new Date() });
     });
@@ -95,7 +103,7 @@ export async function POST(request: Request) {
     const retagged = uid ? await retagPersonRecords(db, session.collegeId, uid, fromName, toName).catch((e) => { console.error("[faculty/transfer retag]", e); return 0; }) : 0;
     // Their research records still waiting for review follow them: to the new department's R&D Coordinator.
     const research = uid ? await rerouteOwnerRecords(db, session.collegeId, uid).catch((e) => { console.error("[faculty/transfer research]", e); return 0; }) : 0;
-    const message = `${facultyDisplayName(f) || f.name} moves from ${fromName} to ${toName} from ${today}${reason ? ` (${reason})` : ""}. Their attendance, leave and permissions, earlier ones included, now show under ${toName}; nothing is deleted.${research ? ` ${research} research record${research === 1 ? "" : "s"} waiting for review now go to ${toName}'s R&D Coordinator.` : ""}`;
+    const message = `${facultyDisplayName(f) || f.name} moves from ${fromName} to ${toName} from ${effectiveDate}${reason ? ` (${reason})` : ""}. Their attendance, leave and permissions, earlier ones included, now show under ${toName}; nothing is deleted.${research ? ` ${research} research record${research === 1 ? "" : "s"} waiting for review now go to ${toName}'s R&D Coordinator.` : ""}`;
     if (uid) await notify(db, session.collegeId, uid, "FACULTY_TRANSFERRED", "Department Changed", message, "/panel/profile").catch(() => undefined);
     for (const dept of [fromName, toName]) {
       for (const hod of await getDepartmentHeadUids(db, session.collegeId, dept).catch(() => [] as string[])) {

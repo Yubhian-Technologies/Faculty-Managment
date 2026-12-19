@@ -14,6 +14,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveSlotOwnerId } from "@/lib/faculty/resolveFacultyMemberId";
 import { checkFacultyPeriodWindow, periodWindowMessage } from "@/lib/timetable/currentPeriod";
 import type { AdjustedFrom } from "@/lib/classAdjustments/rules";
+import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
 import { substituteDay, type CoverSlot } from "@/lib/leave/substituteTeaching";
 import { checkAllocatedAccess } from "@/lib/studentAttendance/labAllocation";
@@ -102,6 +103,12 @@ export async function POST(request: Request) {
         // of this assignment's (lib/leave/substituteTeaching.ts).
         substituteFor ??= (await substituteDay(db, session.collegeId, facultyMemberId, date, { fresh: true }))
           .attendanceOnly.find((s) => s.assignmentId === assignmentId && s.coverFor)?.coverFor ?? null;
+      }
+      // A lab a colleague handed over through Adjust a Class is marked under the colleague's lab and batch, attendance only.
+      if (!substituteFor) {
+        const leg = (await classAdjustmentLegsOn(db, session.collegeId, date, { fresh: true }))
+          .find((l) => l.giverLab && l.toFacultyId === facultyMemberId && l.fromAssignmentId === assignmentId);
+        if (leg) substituteFor = { originalFacultyId: leg.fromFacultyId, originalFacultyName: leg.fromFacultyName };
       }
       if (!substituteFor) {
         return NextResponse.json({ error: "You are not assigned to teach this subject" }, { status: 403 });

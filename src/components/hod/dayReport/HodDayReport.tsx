@@ -7,13 +7,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { useAuthStore } from "@/store/authStore";
 import { downloadDayReportPdf } from "./dayReportPdf";
-import { ChevronLeft, ChevronRight, FileDown, Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileDown, FileText } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { Input } from "@/components/ui/input";
 import { getJson } from "@/components/dashboard/DashboardParts";
-import { downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
+import { downloadTableDocx, downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
 import { cn, dmy } from "@/lib/utils";
 import { DayTab, rosterOfDepartment, type DayData, type RosterRow } from "./DayTab";
 import { HistoryTab } from "./HistoryTab";
@@ -89,7 +89,7 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
     .sort((a, b) => (choices.data?.codes[a] ?? a).localeCompare(choices.data?.codes[b] ?? b));
   const selectCls = "h-10 w-full rounded-lg border bg-background px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 sm:w-auto sm:min-w-[170px]";
 
-  function exportDay(kind: "xlsx" | "pdf") {
+  function exportDay(kind: "xlsx" | "docx" | "pdf") {
     const d = q.data;
     if (!d) return;
     const flagText = (f: NonNullable<DayData["classes"]["cells"][string]["flags"]> | undefined) => [
@@ -110,6 +110,13 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
     setBusy(true);
     const done = () => setBusy(false);
     if (kind === "xlsx") { void downloadTableXlsx(table, `Day_Report_${d.date}.xlsx`).finally(done); return; }
+    if (kind === "docx") {
+      void downloadTableDocx({
+        ...table,
+        college: collegeInfo ? { name: collegeInfo.name, address: collegeInfo.address, phone: collegeInfo.phone, logoUrl: collegeInfo.logoUrl } : undefined,
+      }, `Day_Report_${d.date}.docx`, { leftCols: [0, 2, 3, 6, 7, 8], landscape: true }).finally(done);
+      return;
+    }
     const cached = queryClient.getQueryData<RosterRow[]>(["dayreport", "roster", d.date]);
     const roster = cached ? rosterOfDepartment(cached, pickedDept) : undefined;
     void downloadDayReportPdf(d, roster, collegeInfo ?? undefined, department).finally(done);
@@ -172,6 +179,7 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
             <Button variant="outline" size="sm" disabled={date === today} onClick={() => go({ date: today })}>Today</Button>
             <LoadButton dirty={false} loading={q.isFetching} onClick={() => void q.refetch()} className="h-9 px-3 text-xs" />
             <Button variant="outline" size="sm" disabled={!q.data || busy} onClick={() => exportDay("pdf")}><FileDown className="mr-1.5 h-3.5 w-3.5" />Print / PDF</Button>
+            <Button variant="outline" size="sm" disabled={!q.data || busy} onClick={() => exportDay("docx")}><FileText className="mr-1.5 h-3.5 w-3.5" />Document</Button>
             <Button variant="outline" size="sm" disabled={!q.data || busy} onClick={() => exportDay("xlsx")}><Download className="mr-1.5 h-3.5 w-3.5" />Excel</Button>
           </div>
         )}

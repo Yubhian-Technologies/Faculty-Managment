@@ -1,4 +1,4 @@
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { matchesCurrentSemester, resolveSectionCurrentSemester } from "@/lib/college/semester";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
@@ -7,6 +7,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { notify } from "@/lib/notify";
 import { CRT_SLOT_KIND } from "@/lib/timetable/overlay";
 import { forgetCrtReplacers } from "@/lib/timetable/crtReplace";
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 import { CRT_COLLECTION } from "./mirror";
@@ -101,21 +102,33 @@ export async function addCrtItem(db: Firestore, collegeId: string, sectionId: st
   const { periodNumbers, markers, ...one } = raw;
   const people = markers?.length ? markers : [{ markerType: one.markerType!, markerId: one.markerId!, markerUid: one.markerUid!, markerName: one.markerName ?? "" }];
   const periods = [...new Set(periodNumbers?.length ? periodNumbers : [one.periodNumber])].sort((a, b) => Number(a) - Number(b));
-  const [items, slots] = await Promise.all([loadItems(db, collegeId, ctx), liveSectionSlots(db, collegeId, ctx)]);
-  const added: CrtItem[] = [];
-  const warnings: CrtIssue[] = [];
-  for (const person of people) for (const periodNumber of periods) {
-    const id = `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const { item, issues: cleanIssues } = cleanItem({ ...one, ...person, periodNumber, id });
-    if (!item) return { ok: false, code: "INVALID", error: cleanIssues[0]?.message ?? "Check the details and try again.", issues: cleanIssues };
-    const issues = precheckItem(item, cellOf(slots, item.day, item.periodNumber), [...items, ...added]);
-    const blocking = issues.find((i) => i.blocking);
-    const prefix = people.length > 1 ? `${item.markerName || "Selected person"}, ` : "";
-    if (blocking) return { ok: false, code: blocking.code, error: periods.length > 1 || people.length > 1 ? `${prefix}Period ${item.periodNumber}: ${blocking.message}` : blocking.message, issues };
-    added.push(item);
-    warnings.push(...issues);
-  }
-  await saveItems(db, collegeId, ctx, [...items, ...added], actor.uid);
+  const slots = await liveSectionSlots(db, collegeId, ctx);
+  const overlayRef = collegeRef(db, collegeId).collection(CRT_OVERLAYS).doc(ctx.section.id);
+  const { items: added, warnings, blocked } = await db.runTransaction(async (tx) => {
+    const oSnap = await tx.get(overlayRef);
+    const d = oSnap.data() as { semester?: number | null; academicYear?: string; items?: CrtItem[] } | undefined;
+    const curItems = (!d || !matchesCurrentSemester(d.semester ?? null, ctx.semester) || !matchesCurrentAcademicYear(d.academicYear ?? null, ctx.academicYear))
+      ? [] : (d.items ?? []);
+    const nextAdded: CrtItem[] = [];
+    const nextWarnings: CrtIssue[] = [];
+    for (const person of people) for (const periodNumber of periods) {
+      const id = `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const { item, issues: cleanIssues } = cleanItem({ ...one, ...person, periodNumber, id });
+      if (!item) return { items: [], warnings: [], blocked: { code: "INVALID", error: cleanIssues[0]?.message ?? "Check the details and try again.", issues: cleanIssues } };
+      const issues = precheckItem(item, cellOf(slots, item.day, item.periodNumber), [...curItems, ...nextAdded]);
+      const blocking = issues.find((i) => i.blocking);
+      const prefix = people.length > 1 ? `${item.markerName || "Selected person"}, ` : "";
+      if (blocking) return { items: [], warnings: [], blocked: { code: blocking.code, error: periods.length > 1 || people.length > 1 ? `${prefix}Period ${item.periodNumber}: ${blocking.message}` : blocking.message, issues } };
+      nextAdded.push(item);
+      nextWarnings.push(...issues);
+    }
+    tx.set(overlayRef, {
+      collegeId, sectionId: ctx.section.id, semester: ctx.semester, academicYear: ctx.academicYear,
+      items: [...curItems, ...nextAdded], updatedAt: new Date(), updatedBy: actor.uid,
+    });
+    return { items: nextAdded, warnings: nextWarnings, blocked: null };
+  });
+  if (blocked) return { ok: false, ...blocked };
   await syncCrtSlots(db, collegeId, sectionId, actor);
   const [first] = added;
   const list = periods;
@@ -133,10 +146,21 @@ export async function addCrtItem(db: Firestore, collegeId: string, sectionId: st
 export async function removeCrtItem(db: Firestore, collegeId: string, sectionId: string, itemId: string, actor: { uid: string; name?: string }): Promise<{ ok: boolean; error?: string }> {
   const ctx = await loadCrtContext(db, collegeId, sectionId);
   if (!ctx) return { ok: false, error: "Section not found. It may have been deleted." };
-  const items = await loadItems(db, collegeId, ctx);
-  const gone = items.find((i) => i.id === itemId);
+  const overlayRef = collegeRef(db, collegeId).collection(CRT_OVERLAYS).doc(ctx.section.id);
+  const gone = await db.runTransaction(async (tx) => {
+    const oSnap = await tx.get(overlayRef);
+    const d = oSnap.data() as { semester?: number | null; academicYear?: string; items?: CrtItem[] } | undefined;
+    const curItems = (!d || !matchesCurrentSemester(d.semester ?? null, ctx.semester) || !matchesCurrentAcademicYear(d.academicYear ?? null, ctx.academicYear))
+      ? [] : (d.items ?? []);
+    const found = curItems.find((i) => i.id === itemId);
+    if (!found) return null;
+    tx.set(overlayRef, {
+      collegeId, sectionId: ctx.section.id, semester: ctx.semester, academicYear: ctx.academicYear,
+      items: curItems.filter((i) => i.id !== itemId), updatedAt: new Date(), updatedBy: actor.uid,
+    });
+    return found;
+  });
   if (!gone) return { ok: false, error: "CRT period not found. It may have been removed." };
-  await saveItems(db, collegeId, ctx, items.filter((i) => i.id !== itemId), actor.uid);
   await syncCrtSlots(db, collegeId, sectionId, actor);
   await writeAuditLogSafe(db, collegeId, {
     action: "CRT_PERIOD_REMOVED", performedBy: actor.uid, performedByName: actor.name ?? "", targetId: sectionId,
@@ -174,6 +198,7 @@ export async function syncCrtSlots(db: Firestore, collegeId: string, sectionId: 
       else await ref.update({ isPast: true, updatedAt: new Date() }).catch(() => undefined);
     }
   }
+  if (plan.remove.length > 0) expireFacultySlots(collegeId); // the markers' shared timetable lists (lib/timetable/facultySlots.ts)
 
   let added = 0; let updated = 0;
   const now = new Date();
@@ -193,7 +218,7 @@ export async function syncCrtSlots(db: Firestore, collegeId: string, sectionId: 
       isNonTeachingLoad: !item.inTeachingLoad, excludeFromResume: !item.inTeachingLoad,
       crt: true, crtItemId: item.id, hoursPerWeek: 1, inTeachingLoad: item.inTeachingLoad === true,
       countsForSubject: item.countsForSubject, replacesSubjectLoad: item.replacesSubjectLoad,
-      ...(host ? { hostAssignmentId: host.assignmentId } : {}),
+      hostAssignmentId: host ? host.assignmentId : FieldValue.delete(),
       ...(item.fromDate ? { activeFrom: item.fromDate } : {}), ...(item.toDate ? { activeTo: item.toDate } : {}),
       assignedBy: actor.uid, assignedByName: actor.name ?? "CRT", isPast: false, updatedAt: now,
       assignmentAcademicYear: "", assignmentSemester: "", ...(ctx.semester != null ? { timetableSemester: ctx.semester } : {}),
@@ -204,7 +229,7 @@ export async function syncCrtSlots(db: Firestore, collegeId: string, sectionId: 
       courseId: ctx.section.courseId, year: ctx.section.year, sectionId: ctx.section.id, subjectId: CRT_SUBJECT_ID, subjectName: CRT_TOPIC,
       day: item.day, periodNumber: item.periodNumber, classroom: null, source: "MANUAL", isPinned: false,
       kind: CRT_SLOT_KIND, replacesInTimetable: item.replacesInTimetable === true, crtItemId: item.id, markerUid: item.markerUid, markerType: item.markerType,
-      ...(host ? { hostAssignmentId: host.assignmentId } : {}),
+      hostAssignmentId: host ? host.assignmentId : FieldValue.delete(),
       ...(item.fromDate ? { activeFrom: item.fromDate } : {}), ...(item.toDate ? { activeTo: item.toDate } : {}),
       ...(ctx.semester != null ? { semester: ctx.semester } : {}), academicYear: ctx.academicYear, updatedAt: now,
     }, deptIndex);
@@ -212,6 +237,7 @@ export async function syncCrtSlots(db: Firestore, collegeId: string, sectionId: 
     if (exists) updated++; else added++;
   }
   forgetCrtReplacers();
+  if (items.length > 0) expireFacultySlots(collegeId);
   return { added, removed: plan.remove.length, updated };
 }
 

@@ -29,6 +29,8 @@ export interface PermissionLimits extends Record<string, unknown> {
   proofRequired: boolean;
   /** Per permission type (a category id or a group id): is proof required? Beats `proofRequired`; see resolveProofRequired. */
   proofByType?: Record<string, boolean>;
+  /** Per permission type (a category id or a group id): is proof collected after the event? */
+  proofLaterByType?: Record<string, boolean>;
   /** Per permission type: the roles that may raise it (see REQUESTER_ROLES). Absent = anyone who can raise requests. */
   requestersByType?: Record<string, string[]>;
   /** Preferred notice before the first day. Advisory: a shorter one is flagged "late", not refused. */
@@ -64,6 +66,19 @@ export interface PermissionStudentRef {
 
 export interface PermissionProof { url: string; name: string }
 
+export type AfterProofStatus = "PENDING" | "SUBMITTED" | "RETURNED" | "VERIFIED" | "REJECTED";
+
+export interface AfterProofState {
+  status: AfterProofStatus;
+  files: PermissionProof[];
+  submittedAt?: string;
+  decidedBy?: { uid: string; name: string };
+  decidedAt?: string;
+  remark?: string;
+  /** True when an approver closed proof collection by marking documents as received without an upload. */
+  markedReceived?: boolean;
+}
+
 export interface PermissionPayload {
   categoryId: string;
   groupId: string;
@@ -92,6 +107,12 @@ export interface PermissionPayload {
   /** Designated faculty UID for delegated approval stage if configured. */
   delegatedFacultyUid?: string;
   delegatedFacultyName?: string;
+  /** When true, approval does not immediately mark attendance; proof is collected/verified after the event. */
+  proofLater?: boolean;
+  /** State of post-approval proof submission and verification, present once approved with proofLater. */
+  afterProof?: AfterProofState;
+  /** Set when an approved permission is revoked: it ended from this IST date + time; earlier days and started periods keep their On Duty. */
+  revokedFrom?: { date: string; time: string };
 }
 
 /** The login performing an action, with its CURRENT roles (primary + seats). */
@@ -104,4 +125,6 @@ export interface PermissionContext {
   collegeId: string;
   /** Roles the acting login holds (primary + seats). */
   actorRoles: readonly string[];
+  /** Optional per-request override supplied by an approver on APPROVE. */
+  proofLaterOverride?: boolean;
 }
