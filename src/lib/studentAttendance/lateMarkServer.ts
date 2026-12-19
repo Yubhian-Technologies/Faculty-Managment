@@ -3,7 +3,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
 import { getFacultyPeriodsForDate, type FacultyPeriodOnDate, type TimingCache } from "@/lib/timetable/currentPeriod";
-import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
+import { approvedLeavePartOn, approvedLeavesOf, leavePartFromApproved } from "@/lib/leave/leaveStatusToday";
 import { partCovers } from "@/lib/leave/leaveDayParts";
 import { findBranchManager, type DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { getDepartmentHeadUids, notify, notifyRole } from "@/lib/notify";
@@ -42,10 +42,13 @@ interface DayContext {
   checkedIn: boolean;
 }
 
-async function dayContext(db: Firestore, collegeId: string, uid: string, dateISO: string, permissionDocs?: FirebaseFirestore.QueryDocumentSnapshot[]): Promise<DayContext> {
+// `preloaded`: the person's permission requests / approved leaves read ONCE for a list of several days (missedPeriods);
+// without them (one day, the write gate) they are read here as before.
+async function dayContext(db: Firestore, collegeId: string, uid: string, dateISO: string, preloaded: { permissionDocs?: FirebaseFirestore.QueryDocumentSnapshot[]; leaveDocs?: FirebaseFirestore.QueryDocumentSnapshot[] } = {}): Promise<DayContext> {
+  const { permissionDocs, leaveDocs } = preloaded;
   const college = db.collection("colleges").doc(collegeId);
   const [leavePart, perms, record] = await Promise.all([
-    approvedLeavePartOn(db, collegeId, uid, middayOf(dateISO)),
+    leaveDocs ? Promise.resolve(leavePartFromApproved(leaveDocs, istDateKey(middayOf(dateISO)))) : approvedLeavePartOn(db, collegeId, uid, middayOf(dateISO)),
     permissionDocs ? Promise.resolve(permissionDocs) : college.collection("permissionRequests").where("uid", "==", uid).get().then((s) => s.docs),
     college.collection("attendanceRecords").doc(`${uid}_${dateISO}`).get(),
   ]);
@@ -121,7 +124,11 @@ export async function missedPeriods(
   const nowMinutes = toMin(istTimeHHMM(now));
   const college = db.collection("colleges").doc(collegeId);
   const cache: TimingCache = new Map();
-  const permDocs = (await college.collection("permissionRequests").where("uid", "==", who.uid).get()).docs;
+  // Read once for every day of the list (each day used to re-read the person's whole approved-leave history).
+  const [permDocs, leaveDocs] = await Promise.all([
+    college.collection("permissionRequests").where("uid", "==", who.uid).get().then((s) => s.docs),
+    approvedLeavesOf(db, collegeId, who.uid),
+  ]);
   const dates = lateMarkDates(today, days);
   // The college's approved leaves are loaded ONCE for the whole window (each day below would otherwise reload them: 30 days
   // meant 30 reads of every approved leave of the college); the days that follow find them cached.
@@ -134,7 +141,7 @@ export async function missedPeriods(
     if (periods.length === 0) return [];
     const isCrt = (slot: { kind?: string | null; assignmentId: string }) => isOverlaySlot(slot) || isCrtId(slot.assignmentId);
     const [ctx, sessions] = await Promise.all([
-      dayContext(db, collegeId, who.uid, date, permDocs),
+      dayContext(db, collegeId, who.uid, date, { permissionDocs: permDocs, leaveDocs }),
       db.getAll(...periods.map((p) => college.collection(isCrt(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`))),
     ]);
     const ownCrtSlots = periods.filter((p) => isCrt(p.slot) && !p.slot.hostAssignmentId && p.slot.sectionId);
