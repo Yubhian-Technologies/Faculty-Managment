@@ -16,6 +16,7 @@ vi.mock("@/lib/cache/sharedCache", async (importOriginal) => (await import("@/te
 vi.mock("next/server", async (importOriginal) => (await import("@/test-support/fleetCacheMock")).nextServerModule(await importOriginal<typeof import("next/server")>(), cacheMode));
 
 let removeContext: () => void;
+let lastBody: unknown = null;
 beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(WEDNESDAY); removeContext = startRequestScope(cacheMode); });
 afterAll(() => { vi.useRealTimers(); removeContext(); });
 
@@ -28,7 +29,7 @@ async function instance() {
     const before = fake.readCount;
     const res = await GET(new Request("http://x/api/college/student/me/dashboard"));
     expect(res.status).toBe(200);
-    await res.json();
+    lastBody = await res.json();
     const n = fake.readCount - before;
     await settleBackground(cacheMode);
     return n;
@@ -67,5 +68,21 @@ describe("read cost of the student dashboard", () => {
     const firstHundred = costs.slice(0, 100).reduce((a, b) => a + b, 0) / 100;
     console.log("READCOST dashboard 300 students " + JSON.stringify({ first, total, perStudent: +(total / 300).toFixed(1), heavyOpens: heavy, avgFirst100: firstHundred, avgLast100: lastHundred }));
     expect(total).toBeGreaterThan(0);
+  });
+
+  it("a new server instance takes the section timetable from the shared cache: fewer reads, the same answer", async () => {
+    world();
+    const one = await instance();
+    const cold = await one("u1");
+    const coldBody = JSON.stringify(lastBody);
+    const two = await instance();
+    const slotsBefore = fake.readCount;
+    const newInstance = await two("u1");
+    const newBody = JSON.stringify(lastBody);
+    console.log("READCOST dashboard new instance with the shared section timetable " + JSON.stringify({ cold, newInstance }));
+    expect(fake.readCount - slotsBefore).toBe(newInstance);
+    expect(newInstance).toBeLessThan(cold);
+    expect(newBody).toBe(coldBody);
+    expect(cacheMode.sets.some((k) => k.startsWith("studentDashSlots|c1|"))).toBe(true);
   });
 });

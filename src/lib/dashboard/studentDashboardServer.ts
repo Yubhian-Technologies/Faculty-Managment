@@ -1,5 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { cachedValue } from "@/lib/firestore/sharedReads";
+import { loadDashSlotData, type DashSlotMeta } from "@/lib/dashboard/studentDashSlots";
 import { findOwnStudent, isLiveAcademicYear, slotVisibleToStudent } from "@/lib/students/ownContext";
 import { passwordChangeRequired } from "@/lib/students/passwordGate";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
@@ -258,22 +259,7 @@ async function loadCachedSectionContext(db: Firestore, collegeId: string, studen
   };
 }
 
-interface SectionSlotMeta {
-  id: string;
-  day: DayOfWeek;
-  periodNumber: number;
-  startTime: string;
-  endTime: string;
-  code: string;
-  subjectId: string;
-  subjectName: string;
-  facultyId: string;
-  facultyName: string;
-  room: string;
-  labBatch: string;
-  midScope?: number | null;
-  semester?: number | null;
-}
+type SectionSlotMeta = DashSlotMeta;
 
 type WeekAttEntry = {
   status: string | null;
@@ -317,9 +303,12 @@ async function loadSectionWeekBase(
   const weekDateList = rawWeekDays.map((d) => d.date);
   const collegeRef = db.collection("colleges").doc(collegeId);
 
-  const staticSlotData = await cachedValue(
-    `sec-all-slots/${collegeId}/${section.id}/${academicYear}/${currentSemester ?? "all"}`,
-    SHARED_STATIC_TTL_MS,
+  // Shared by every server instance (lib/dashboard/studentDashSlots.ts); never older than 15 minutes, as before.
+  const staticSlotData = await loadDashSlotData(
+    collegeId,
+    section.id,
+    academicYear,
+    currentSemester ?? null,
     async () => {
       const snap = await collegeRef.collection("timetableSlots").where("sectionId", "==", section.id).get();
       const filtered = snap.docs
