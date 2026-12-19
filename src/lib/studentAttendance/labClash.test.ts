@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { clashingSlots, findSharedSubmittedSession, labClashMessage, sharedSessionMessage } from "./labClash";
+import { describe, expect, it, vi } from "vitest";
+import type { Firestore } from "firebase-admin/firestore";
+import { clashingSlots, findColleagueMarks, findSharedSubmittedSession, isUntouchedDraft, labClashMessage, sharedSessionMessage } from "./labClash";
+
+vi.mock("@/lib/students/labBatchMode", async (orig) => ({ ...(await orig<object>()), loadLabBatchModes: async () => new Map() }));
 
 const types: Record<string, "THEORY" | "PRACTICAL"> = { phyLab: "PRACTICAL", chemLab: "PRACTICAL", maths: "THEORY", elective: "THEORY" };
 const typeOf = (id: string) => types[id];
@@ -64,5 +67,55 @@ describe("findSharedSubmittedSession", () => {
     expect(findSharedSubmittedSession({ ...baseSlot, electiveBatch: "E1" }, [
       { assignmentId: "a1", subjectId: "sub1", sectionId: "sec1", periodNumber: 3, labBatch: null, status: "SUBMITTED" },
     ])).toBeUndefined();
+  });
+});
+
+describe("findColleagueMarks", () => {
+  const posted = [{ assignmentId: "a1", subjectId: "seminar", sectionId: "eeeA", periodNumber: 7, status: "SUBMITTED", facultyName: "Vijetha" }];
+  let reads = 0;
+  const query = { where: () => query, select: () => query, get: async () => { reads++; return { docs: posted.map((d) => ({ data: () => d })) }; } };
+  const db = { collection: () => ({ doc: () => ({ collection: () => query }) }) } as unknown as Firestore;
+  const slot = (over: Record<string, unknown>) => ({ slot: { assignmentId: "a2", subjectId: "seminar", sectionId: "eeeA", periodNumber: 7, facultyId: "f2", day: "THU" as const, ...over } });
+  const find = (periods: ReturnType<typeof slot>[], own = periods.map(() => false)) => findColleagueMarks(db, "c1", "2026-12-17", periods, own);
+
+  it("a co-faculty's period is marked by the one who posted", async () => {
+    const [a, b] = await find([slot({}), slot({ assignmentId: "a3", facultyId: "f3" })]);
+    expect(a?.facultyName).toBe("Vijetha");
+    expect(b?.facultyName).toBe("Vijetha");
+  });
+  it("another subject or period is still theirs to post", async () => {
+    expect(await find([slot({ subjectId: "maths" }), slot({ periodNumber: 8 })])).toEqual([undefined, undefined]);
+  });
+  it("another lab batch is still theirs to post", async () => {
+    expect(await find([slot({ labBatch: "Batch 2", batchPinned: true })])).toEqual([undefined]);
+  });
+  it("counselling is never covered by another counsellor, and reads nothing", async () => {
+    reads = 0;
+    expect(await find([slot({ counsellorUid: "u2" })])).toEqual([undefined]);
+    expect(reads).toBe(0);
+  });
+  it("a period they posted themselves reads nothing", async () => {
+    reads = 0;
+    expect(await find([slot({})], [true])).toEqual([undefined]);
+    expect(reads).toBe(0);
+  });
+});
+
+describe("isUntouchedDraft", () => {
+  const now = new Date("2026-12-19T11:00:00Z");
+  const old = new Date("2026-12-19T10:43:00Z");
+  const blank = [{ status: null }, { status: null }];
+  it("an opened sheet with nobody marked, left for a while, can be taken over", () => {
+    expect(isUntouchedDraft({ status: "DRAFT", presentCount: 0, entries: blank, updatedAt: old }, now)).toBe(true);
+  });
+  it("a sheet just opened still belongs to its opener", () => {
+    expect(isUntouchedDraft({ status: "DRAFT", presentCount: 0, entries: blank, updatedAt: new Date("2026-12-19T10:58:00Z") }, now)).toBe(false);
+  });
+  it("any mark keeps it with the faculty who made it", () => {
+    expect(isUntouchedDraft({ status: "DRAFT", presentCount: 0, entries: [{ status: "ABSENT" }, { status: null }], updatedAt: old }, now)).toBe(false);
+    expect(isUntouchedDraft({ status: "DRAFT", presentCount: 3, entries: blank, updatedAt: old }, now)).toBe(false);
+  });
+  it("a submitted sheet is never taken over", () => {
+    expect(isUntouchedDraft({ status: "SUBMITTED", presentCount: 0, entries: blank, updatedAt: old }, now)).toBe(false);
   });
 });

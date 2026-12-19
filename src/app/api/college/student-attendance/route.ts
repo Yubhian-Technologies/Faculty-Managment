@@ -28,7 +28,7 @@ import { joinedBy } from "@/lib/studentAttendance/joiningDate";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { CRT_COLLECTION, crtOwnSessionId } from "@/lib/crt/mirror";
-import { findLabClash, labClashMessage, sharedSessionMessage } from "@/lib/studentAttendance/labClash";
+import { findLabClash, isUntouchedDraft, labClashMessage, sharedSessionMessage } from "@/lib/studentAttendance/labClash";
 import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 import type { FacultyMember, Section, StudentAttendanceEntry, StudentAttendanceSession, TeachingAssignment } from "@/types";
 
@@ -272,7 +272,10 @@ export async function POST(request: Request) {
       // Batches of one elective are separate classes (each has its own students and faculty), never "the same class".
       const other = (assignment as { electiveBatch?: string }).electiveBatch ? undefined : opened.docs.find((d) => d.get("assignmentId") !== assignmentId && d.get("subjectId") === assignment.subjectId
         && String(d.get("labBatch") ?? "") === (labBatch ?? ""));
-      if (other) {
+      // A colleague's sheet nobody has marked (only opened) does not own the class: it is removed so the person meant
+      // to mark can open it (the leave substitute / the other co-teacher). A sheet with any mark stays theirs.
+      const takenOver = other ? await takeOverUntouchedDraft(other.ref, now) : false;
+      if (other && !takenOver) {
         const who = labBatch ? `${sectionName} (${labBatch})` : sectionName;
         return NextResponse.json({ error: sharedSessionMessage(String(other.get("subjectName") ?? ""), who, String(other.get("facultyName") ?? "")), code: "ALREADY_MARKED" }, { status: 409 });
       }
@@ -489,4 +492,15 @@ export async function POST(request: Request) {
     console.error("[college/student-attendance POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   }
+}
+
+/** Deletes `ref` when it is still a colleague's untouched draft (checked again inside the transaction). */
+async function takeOverUntouchedDraft(ref: FirebaseFirestore.DocumentReference, now: Date): Promise<boolean> {
+  return ref.firestore.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return true;
+    if (!isUntouchedDraft(snap.data() as Parameters<typeof isUntouchedDraft>[0], now)) return false;
+    tx.delete(ref);
+    return true;
+  });
 }
