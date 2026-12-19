@@ -1,3 +1,4 @@
+// Client components import REVIEWABLE_MODULES from here, so nothing from firebase-admin may be imported as a value.
 import type { Firestore } from "firebase-admin/firestore";
 import { notify, notifyRole } from "@/lib/notify";
 import type { PublicationStatus } from "@/types";

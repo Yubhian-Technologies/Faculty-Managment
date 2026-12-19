@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -187,16 +188,8 @@ export function LabAttendanceAllocation({ loadAssignments }: { loadAssignments: 
             </div>
             <div className="space-y-2">
               <Label>Faculty</Label>
-              <Select value={assignmentId} onValueChange={pickFaculty} disabled={!labId || onlyOne}>
-                <SelectTrigger>
-                  <SelectValue placeholder={!labId ? "Pick a lab first" : "Select faculty"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {facultyOptions.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>{a.facultyName}{a.sectionName ? ` · Section ${a.sectionName}` : ""}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <PersonSearchSelect value={assignmentId} onValueChange={pickFaculty} disabled={!labId || onlyOne} placeholder={!labId ? "Pick a lab first" : "Select faculty"}
+                options={facultyOptions.map((a) => ({ value: a.id, label: a.facultyName, hint: a.sectionName ? `Section ${a.sectionName}` : undefined }))} />
               {onlyOne && <p className="text-xs text-muted-foreground">Only one faculty member teaches this lab, so they are selected.</p>}
             </div>
           </div>

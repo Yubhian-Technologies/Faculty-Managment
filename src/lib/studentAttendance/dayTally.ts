@@ -170,14 +170,22 @@ function monthsBetween(from: string, to: string): string[] {
   return out;
 }
 
-/** A student's per-subject totals for [from, to] (inclusive dates) from their month docs: one batched read. */
-export async function readStudentTally(
+export interface TallyDailyRow { date: string; held: number; attended: number }
+
+export interface TallyDetailedResult {
+  rows: TallyRow[];
+  byDate: TallyDailyRow[];
+}
+
+/** A student's per-subject totals (plus per-date totals) for [from, to] (inclusive dates) from their month docs: one batched read. */
+export async function readStudentTallyDetailed(
   db: Firestore, collegeId: string, studentId: string, from: string, to: string
-): Promise<TallyRow[]> {
+): Promise<TallyDetailedResult> {
   const refs = monthsBetween(from, to).map((ym) => tallyCol(db, collegeId).doc(`${studentId}_${ym}`));
-  if (refs.length === 0) return [];
+  if (refs.length === 0) return { rows: [], byDate: [] };
   const snaps = await db.getAll(...refs);
   const totals = new Map<string, TallyRow>();
+  const byDateMap = new Map<string, { held: number; attended: number }>();
   for (const snap of snaps) {
     if (!snap.exists) continue;
     const doc = snap.data() as {
@@ -188,22 +196,41 @@ export async function readStudentTally(
       for (const [date, subjects] of Object.entries(days)) {
         if (date < from || date > to) continue;
         for (const [subjectId, v] of Object.entries(subjects)) {
+          const h = v.h ?? 0;
+          const a = v.a ?? 0;
           const row = totals.get(subjectId) ?? {
             subjectId, subjectName: doc.names?.[subjectId]?.name ?? "", subjectCode: doc.names?.[subjectId]?.code ?? "", held: 0, attended: 0,
           };
-          row.held += v.h ?? 0;
-          row.attended += v.a ?? 0;
+          row.held += h;
+          row.attended += a;
           totals.set(subjectId, row);
+          if (h > 0) {
+            const dRow = byDateMap.get(date) ?? { held: 0, attended: 0 };
+            dRow.held += h;
+            dRow.attended += a;
+            byDateMap.set(date, dRow);
+          }
         }
       }
     }
   }
-  return Array.from(totals.values()).filter((r) => r.held > 0);
+  const rows = Array.from(totals.values()).filter((r) => r.held > 0);
+  const byDate = Array.from(byDateMap.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, d]) => ({ date, held: d.held, attended: d.attended }));
+  return { rows, byDate };
+}
+
+/** A student's per-subject totals for [from, to] (inclusive dates) from their month docs: one batched read. */
+export async function readStudentTally(
+  db: Firestore, collegeId: string, studentId: string, from: string, to: string
+): Promise<TallyRow[]> {
+  return (await readStudentTallyDetailed(db, collegeId, studentId, from, to)).rows;
 }
 
 // ── readiness: the tally is only trusted for ranges at/after the backfilled date ──
 
-const READY_TTL_MS = 5 * 60 * 1000;
+const READY_TTL_MS = 15 * 60 * 1000;
 const readyCache = new Map<string, { at: number; value: string | null }>();
 
 export async function tallyReadyFrom(db: Firestore, collegeId: string): Promise<string | null> {

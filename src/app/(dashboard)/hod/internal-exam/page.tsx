@@ -7,6 +7,7 @@ import { SectionMidMarksReport } from "@/components/exams/SectionMidMarksReport"
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { Pagination } from "@/components/shared/Pagination";
@@ -285,13 +286,8 @@ function HodInternalBatches() {
                 </div>
                 <div className="space-y-2">
                   <Label>Faculty</Label>
-                  <Select value={facultyFilter} onValueChange={handleFacultyChange} disabled={yearFilter === ALL}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={ALL}>All Faculty</SelectItem>
-                      {facultyOptions.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                  <PersonSearchSelect value={facultyFilter} onValueChange={handleFacultyChange} disabled={yearFilter === ALL}
+                    leading={[{ value: ALL, label: "All Faculty" }]} options={facultyOptions.map((f) => ({ value: f.id, label: f.name }))} />
                 </div>
                 <div className="space-y-2">
                   <Label>Section</Label>
@@ -408,7 +404,7 @@ export default function HodInternalExamPage() {
       <MarksTabs tab={tab} setTab={setTab} />
       {tab === "mid" ? (
         <div className="space-y-5">
-          <PageHeader title="Mid Marks" description="Mid marks of your department's sections once the Exam Cell freezes them - download in the college template (PDF / Excel)." />
+          <PageHeader title="Mid Marks" description="Once the Exam Cell freezes the mid marks, those of your department's sections can be downloaded in the college template in either PDF or Excel format." />
           <SectionMidMarksReport />
         </div>
       ) : <HodInternalBatches />}
