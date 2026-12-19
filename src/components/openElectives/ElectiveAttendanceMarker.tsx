@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/hooks/useToast";
-import { checkedMeaningFor, defaultFillFor, type AttendanceMode } from "@/lib/studentAttendance/markMode";
+import { checkedMeaningFor, defaultFillFor, markSwitchClass, type AttendanceMode } from "@/lib/studentAttendance/markMode";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 
 interface Row { id: string; rollNumber: string; name: string; sectionId: string; status: string | null; onDuty?: boolean; lock?: "ON_DUTY" | "PERMISSION" | "GATE_PASS" }
@@ -28,8 +28,16 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
 
   const keyOf = (p: ElectivePeriod) => `${p.groupId}|${p.batch}|${p.periodNumber}`;
   const active = periods.find((p) => keyOf(p) === openKey);
+  // The Mark Attendance page re-reads today's periods whenever the tab becomes visible again (and on a timer), which hands
+  // this component brand-new period objects. The batch list must NOT be reloaded for that - it would replace the ticks the
+  // faculty has made but not yet saved with the defaults. So the load below depends on WHICH batch is open (openKey) and on
+  // a save (version), never on the identity of the period object; it reads the current one through this ref.
+  const activeRef = useRef(active);
+  // Declared before the load effect, so it has already run when that one reads the ref.
+  useEffect(() => { activeRef.current = active; });
 
   useEffect(() => {
+    const active = activeRef.current;
     if (!active) return;
     let live = true;
     void fetch(`/api/college/open-elective-attendance?${new URLSearchParams({ groupId: active.groupId, batch: active.batch, periodNumber: String(active.periodNumber), date })}`)
@@ -52,7 +60,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
       })
       .catch(() => { if (live) toast({ variant: "destructive", title: "Unable to load the batch" }); });
     return () => { live = false; };
-  }, [active, version, date]);
+  }, [openKey, version, date]);
 
   if (periods.length === 0) return null;
 
@@ -120,41 +128,55 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
                     Check Presentees
                   </label>
                 </div>
-                <p className="border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-                  {mode === "ABSENTEES" ? "Switch a student on to mark them Absent." : mode === "PRESENTEES" ? "Switch a student on to mark them Present." : "Pick one option above to unlock the switches."}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+                  <span>
+                    {mode === "ABSENTEES" ? "Switch a student on to mark them Absent." : mode === "PRESENTEES" ? "Switch a student on to mark them Present." : "Pick one option above to unlock the switches."}
+                  </span>
+                  <span className="inline-flex items-center gap-3 font-medium">
+                    <span className="inline-flex items-center gap-1.5 text-blue-700 dark:text-blue-400">
+                      <span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> Blue = Present
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-red-700 dark:text-red-400">
+                      <span className="h-2.5 w-2.5 rounded-full bg-red-600" /> Red = Absent
+                    </span>
+                  </span>
+                </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
                       <tr>
-                        <th className="w-9 px-1.5 py-2.5 text-center sm:w-14 sm:px-4 sm:py-3">S.No</th>
-                        <th className="px-2 py-2.5 sm:px-4 sm:py-3">Regd. No</th>
-                        <th className="px-2 py-2.5 sm:px-4 sm:py-3">Student Name</th>
-                        <th className="w-24 px-2 py-2.5 text-center border-l sm:w-auto sm:px-3 sm:py-3">Period {p.periodNumber}</th>
+                        <th className="w-10 px-2 py-2.5 text-center">S.No</th>
+                        <th className="w-[1%] whitespace-nowrap pl-1.5 pr-4 py-2.5">Regd. No</th>
+                        <th className="px-3 py-2.5">Student Name</th>
+                        <th className="w-[1%] px-3 py-2.5 text-center border-l whitespace-nowrap">Period {p.periodNumber}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {rows.map((r, i) => (
-                        <tr key={r.id}>
-                          <td className="w-9 px-1.5 py-2.5 text-center text-xs text-muted-foreground tabular-nums sm:w-14 sm:px-4 sm:text-sm">{i + 1}</td>
-                          <td className="px-2 py-2.5 font-mono text-sm font-semibold sm:px-4 sm:text-sm sm:font-medium whitespace-nowrap">{r.rollNumber || "-"}</td>
-                          <td className="px-2 py-2.5 font-medium sm:px-4">{r.name}</td>
-                          <td className="w-24 px-2 py-2.5 text-center border-l whitespace-nowrap sm:w-auto sm:px-3">
-                            {r.onDuty ? (
-                              <span className="inline-flex rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                                {r.lock === "PERMISSION" ? "Permission - Present" : r.lock === "GATE_PASS" ? "Approved Exit - Absent" : "On Duty"}
-                              </span>
-                            ) : (
-                              <Switch
-                                checked={marks[r.id] === meaning}
-                                disabled={!p.isOpen || !mode || busy}
-                                onCheckedChange={(c) => setMarks((x) => ({ ...x, [r.id]: c ? meaning : opposite }))}
-                                aria-label={`Mark ${r.name} ${meaning === "PRESENT" ? "present" : "absent"}`}
-                              />
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                      {rows.map((r, i) => {
+                        const rowStatus = marks[r.id];
+                        return (
+                          <tr key={r.id}>
+                            <td className="w-10 px-2 py-2.5 text-center text-xs text-muted-foreground tabular-nums">{i + 1}</td>
+                            <td className="w-[1%] pl-1.5 pr-4 py-2.5 font-mono text-[19px] sm:text-xl font-semibold tracking-tight whitespace-nowrap">{r.rollNumber || "-"}</td>
+                            <td className="px-3 py-2.5 font-medium">{r.name}</td>
+                            <td className="w-[1%] px-3 py-2.5 text-center border-l whitespace-nowrap">
+                              {r.onDuty ? (
+                                <span className="inline-flex rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                                  {r.lock === "PERMISSION" ? "Permission - Present" : r.lock === "GATE_PASS" ? "Approved Exit - Absent" : "On Duty"}
+                                </span>
+                              ) : (
+                                <Switch
+                                  checked={rowStatus === meaning}
+                                  disabled={!p.isOpen || !mode || busy}
+                                  onCheckedChange={(c) => setMarks((x) => ({ ...x, [r.id]: c ? meaning : opposite }))}
+                                  className={mode ? markSwitchClass(rowStatus) : undefined}
+                                  aria-label={`Mark ${r.name} ${meaning === "PRESENT" ? "present" : "absent"}`}
+                                />
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
