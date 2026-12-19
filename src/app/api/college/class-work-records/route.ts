@@ -199,14 +199,23 @@ export async function GET(request: Request) {
         courseId: section.courseId,
       });
 
-      const students = roster
+      // A student a period's list does not carry (an ELECTIVE the student did not opt for, a lab batch they are not in)
+      // is not part of that class at all: it must not count as "held, 0 attended". Anyone who appears in none of the
+      // range's lists is left out of the report; with no class posted in range the full roster stays, as before.
+      const listed = new Set<string>();
+      for (const r of inRange) for (const e of r.entries) listed.add(e.studentId);
+      const reportRoster = inRange.length > 0 ? roster.filter((stu) => listed.has(stu.id)) : roster;
+
+      const students = reportRoster
         .map((stu) => {
           const bySubject: Record<string, { held: number; attend: number; percent: number | null }> = {};
           for (const sub of subjects) {
             let held = 0;
             let attend = 0;
             for (const r of sessionsByAssignment.get(sub.assignmentId) ?? []) {
-              const mark = r.entries.find((e) => e.studentId === stu.id)?.status;
+              const entry = r.entries.find((e) => e.studentId === stu.id);
+              if (!entry) continue; // not on this class's list
+              const mark = entry.status;
               if (isOnDutyMark(mark)) continue; // away on approved duty: left out of the percentage
               held += 1;
               if (mark === "PRESENT") attend += 1;

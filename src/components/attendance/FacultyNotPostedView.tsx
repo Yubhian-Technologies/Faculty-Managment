@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { EmptyState } from "@/components/shared/EmptyState";
 import { toast } from "@/hooks/useToast";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
-import { downloadTablePdf, downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
+import { downloadTableDocx, downloadTablePdf, downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
 import type { Department } from "@/types";
 import { classOptions, type ClassRow } from "@/lib/studentAttendance/classFilter";
 import { romanYear } from "@/lib/students/strength/config";
@@ -61,7 +61,7 @@ export function FacultyNotPostedView({
   const [to, setTo] = useState("");
   const [data, setData] = useState<AllResult | null>(null);
   const [onlyNotPosted, setOnlyNotPosted] = useState(true);
-  const [downloading, setDownloading] = useState<"" | "pdf" | "xlsx">("");
+  const [downloading, setDownloading] = useState<"" | "pdf" | "xlsx" | "docx">("");
   const [loading, setLoading] = useState(false);
 
   // For an HOD a level with one option is not a choice: Department is asked only
@@ -173,13 +173,14 @@ export function FacultyNotPostedView({
     };
   }
 
-  async function download(kind: "pdf" | "xlsx") {
+  async function download(kind: "pdf" | "xlsx" | "docx") {
     const table = currentTable();
     if (!table) return;
     setDownloading(kind);
     try {
       const base = `not-posted-${Date.now()}`;
       if (kind === "pdf") await downloadTablePdf(table, base);
+      else if (kind === "docx") await downloadTableDocx(table, base, { leftCols: [0, 1] });
       else await downloadTableXlsx(table, base);
     } catch {
       toast({ variant: "destructive", title: "Download failed" });
@@ -189,9 +190,12 @@ export function FacultyNotPostedView({
   }
 
   const downloadButtons = data != null ? (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
       <Button variant="outline" size="sm" onClick={() => void download("xlsx")} disabled={downloading !== ""}>
         {downloading === "xlsx" ? "Exporting…" : "Download Excel"}
+      </Button>
+      <Button variant="outline" size="sm" onClick={() => void download("docx")} disabled={downloading !== ""}>
+        {downloading === "docx" ? "Generating…" : "Download Document"}
       </Button>
       <Button variant="outline" size="sm" onClick={() => void download("pdf")} disabled={downloading !== ""}>
         {downloading === "pdf" ? "Generating…" : "Download PDF"}
