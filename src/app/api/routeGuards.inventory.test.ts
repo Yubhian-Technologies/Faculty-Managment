@@ -48,6 +48,8 @@ const EXEMPT = new Set([
   // Forgot password: public (signed-out), rate limited, same answer whether or not an account matched.
   "POST auth/forgot-password",
   "POST cron/attendance-not-posted", "POST cron/attendance-tally", "POST cron/od-proof-reminders", "POST cron/permission-escalation", "POST cron/payment-status", "POST cron/semester-close", "POST cron/counselling-sync", "POST cron/sports-reminders", "POST cron/whatsapp",
+  // Status page passcode check (public; passcode + per-address and global attempt limits).
+  "POST status/unlock",
   "POST email/send", "POST pdf/generate",
   "POST location/candidates", "PATCH location/candidates/[id]",
   "POST location/departments", "PATCH location/departments/[id]", "DELETE location/departments/[id]",
