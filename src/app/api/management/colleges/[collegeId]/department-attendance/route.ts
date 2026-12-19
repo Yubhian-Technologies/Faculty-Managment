@@ -6,6 +6,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
+import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
 import { istMidnightUTC, parseISTDateParam } from "@/lib/attendance/istTime";
 import type { AttendanceRecord } from "@/types";
 
@@ -69,17 +70,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
       .get();
 
     const uidToRegisteredAt = new Map<string, Date | null>();
+    // A registered phone counts like a face (phoneRegistrations.ts).
+    const phones = await phoneRegistrations(db, collegeId);
     const roster: RosterEntry[] = usersSnap.docs.map((d) => {
       const u = d.data() as { name?: string; role?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
       const role: "PANEL_MEMBER" | "HOD" = u.role === "HOD" ? "HOD" : "PANEL_MEMBER";
-      if (role === "HOD") uidToRegisteredAt.set(d.id, u.faceRegisteredAt ? u.faceRegisteredAt.toDate() : null);
+      if (role === "HOD") uidToRegisteredAt.set(d.id, earliestRegistration(u.faceRegisteredAt?.toDate(), phones.get(d.id)));
       return {
         uid: d.id, name: u.name ?? "", role,
         status: "NOT_MARKED", checkIn: null, checkOut: null, checkInVerified: false, checkOutVerified: false,
         permittedCheckInTime: null,
         // HOD registers directly on this same users/{uid} doc; PANEL_MEMBER
         // registers on their facultyMembers doc instead (filled in below).
-        registered: role === "HOD" ? Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0 : false,
+        registered: role === "HOD" ? (Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0) || phones.has(d.id) : false,
         remarks: null,
       };
     });
@@ -147,9 +150,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
         const fm = doc.data() as { userUid?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
         if (!fm.userUid) continue;
         uidToFacultyMemberId.set(fm.userUid, doc.id);
-        uidToRegisteredAt.set(fm.userUid, fm.faceRegisteredAt ? fm.faceRegisteredAt.toDate() : null);
+        uidToRegisteredAt.set(fm.userUid, earliestRegistration(fm.faceRegisteredAt?.toDate(), phones.get(fm.userUid)));
         if (rosterByUid.get(fm.userUid)?.role === "PANEL_MEMBER") {
-          rosterByUid.get(fm.userUid)!.registered = Array.isArray(fm.faceEmbedding) && fm.faceEmbedding.length > 0;
+          rosterByUid.get(fm.userUid)!.registered = (Array.isArray(fm.faceEmbedding) && fm.faceEmbedding.length > 0) || phones.has(fm.userUid);
         }
       }
 
