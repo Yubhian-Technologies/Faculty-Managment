@@ -1,4 +1,5 @@
 import { isOverlaySlot } from "@/lib/timetable/overlay";
+import { loadFacultySlots } from "@/lib/timetable/facultySlots";
 import type { Firestore } from "firebase-admin/firestore";
 import type { CourseYearTiming, DayOfWeek, TimetableSlot } from "@/types";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
@@ -265,7 +266,9 @@ export async function getFacultyPeriodsForDate(
   // List periods whose timing/semester can't be resolved too (flagged with unavailableReason).
   // semesterOnDate: judge each slot against the semester that was active ON dateISO, not today
   // (used to correct a past day that belongs to an earlier semester).
-  options: { lenient?: boolean; semesterOnDate?: boolean; now?: Date; includeOverlays?: boolean } = {},
+  // sharedSlots: take the person's slots from the fleet-shared list (lib/timetable/facultySlots.ts, cleared by every slot
+  // writer) instead of the per-day query. For DISPLAY callers only (lists, reports, dashboards); every write gate leaves it off.
+  options: { lenient?: boolean; semesterOnDate?: boolean; now?: Date; includeOverlays?: boolean; sharedSlots?: boolean } = {},
 ): Promise<FacultyPeriodOnDate[]> {
   // Same weekday-from-date convention as class-work-records/route.ts's
   // resolvePeriodNumber - a plain JS Date parsed from "YYYY-MM-DD" components
@@ -281,12 +284,13 @@ export async function getFacultyPeriodsForDate(
   if (await getNoClassReasonCached(db, collegeId, dateISO)) return [];
 
   const collegeRef = db.collection("colleges").doc(collegeId);
-  const slotsSnap = await collegeRef.collection("timetableSlots")
-    .where("facultyId", "==", facultyId)
-    .where("day", "==", day)
-    .get();
-  const ownDaySlots = slotsSnap.docs
-    .map((s) => ({ id: s.id, ...s.data() }) as TimetableSlot & { id: string })
+  const ownSlots: (TimetableSlot & { id: string })[] = options.sharedSlots
+    ? await loadFacultySlots(db, collegeId, facultyId)
+    : (await collegeRef.collection("timetableSlots")
+      .where("facultyId", "==", facultyId)
+      .where("day", "==", day)
+      .get()).docs.map((s) => ({ id: s.id, ...s.data() }) as TimetableSlot & { id: string });
+  const ownDaySlots = ownSlots
     // A CRT overlay (lib/crt) is listed only for callers that ask for it (the marker's own Mark Attendance list); every
     // report, dashboard and not-posted check keeps its old answer because its attendance is kept apart.
     .filter((s) => s.day === day && (options.includeOverlays || !isOverlaySlot(s)));
@@ -309,7 +313,7 @@ export async function getFacultyPeriodsForDate(
   daySlots.forEach((slot, i) => {
     const window = windows[i];
     const adjustedFrom = (slot as { adjustedFrom?: AdjustedFrom }).adjustedFrom;
-    if (window) resolved.push({ slot, ...window, ...(adjustedFrom ? { adjustedFrom } : {}), ...(attendanceOnlyIds.has(slot.id) && slot.facultyId !== facultyId ? { attendanceOnly: true } : {}) });
+    if (window) resolved.push({ slot, ...window, ...(adjustedFrom ? { adjustedFrom } : {}), ...((attendanceOnlyIds.has(slot.id) && slot.facultyId !== facultyId) || adjustedFrom?.lab ? { attendanceOnly: true } : {}) });
   });
   // Periods without a resolvable time go last.
   const minutesOf = (t: string) => (t ? toMinutes(t) : Number.MAX_SAFE_INTEGER);

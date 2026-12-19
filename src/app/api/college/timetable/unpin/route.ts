@@ -14,6 +14,7 @@ import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { matchesCurrentSemester, resolveRequestedSemester } from "@/lib/college/semester";
 import type { DraftSlot, TimetableDraft, TimetableSlot } from "@/types";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 
 // "Unlock" a section's pinned periods: live periods placed directly on the published
 // timetable (source not GENERATED) show in the draft editor locked, because the draft
@@ -97,6 +98,7 @@ export async function POST(request: Request) {
       bumpGuards(tx, guards, session.uid);
       return { unlocked: pinned.length };
     });
+    if (result.unlocked > 0) expireFacultySlots(session.collegeId); // the periods' faculty keep a shared copy of them
 
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {

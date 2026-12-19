@@ -134,7 +134,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   // A Timetable Incharge: subject allocation requests addressed to their department (the API returns incoming requests
   // only for someone who is an Incharge, so anyone else has none and sees nothing here).
   const allocWaiting = (assignReq.data?.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length;
-  if (allocWaiting) attention.push({ key: "alloc", tone: "blue", href: "/panel/assignment-requests", action: "Review", title: "Assignment Requests", count: allocWaiting, sub: "Subject allocation requests waiting on you" });
+  if (allocWaiting) attention.push({ key: "alloc", tone: "blue", href: "/panel/assignment-requests", action: "Review", title: "Faculty Allocation Requests", count: allocWaiting, sub: "Requests waiting on you" });
   const nextDuties = (duties.data?.duties ?? []).filter((d) => d.date >= today && !["CANCELLED", "REASSIGNED"].includes(d.status));
   const unack = nextDuties.filter((d) => d.status === "PUBLISHED");
   if (unack.length) attention.push({ key: "duty", tone: "blue", href: "/panel/invigilation", action: "Acknowledge",

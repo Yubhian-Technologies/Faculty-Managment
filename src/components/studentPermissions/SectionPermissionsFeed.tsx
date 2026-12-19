@@ -65,9 +65,19 @@ export function SectionPermissionsFeed() {
                     {req.payload.title}
                   </CardTitle>
                 </div>
-                <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0 text-[11px] rounded-md">
-                  Attendance Locked
-                </Badge>
+                {req.payload.proofLater && req.payload.afterProof?.status === "REJECTED" ? (
+                  <Badge variant="outline" className="border-red-200 bg-red-50 text-red-800 shrink-0 text-[11px] rounded-md">
+                    Proof Rejected · Absent
+                  </Badge>
+                ) : req.payload.proofLater && req.payload.afterProof?.status !== "VERIFIED" ? (
+                  <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800 shrink-0 text-[11px] rounded-md">
+                    On Duty · Proof Pending
+                  </Badge>
+                ) : (
+                  <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0 text-[11px] rounded-md">
+                    {req.payload.proofLater ? "Verified · Present" : "Attendance Locked"}
+                  </Badge>
+                )}
               </CardHeader>
               <CardContent className="p-3 sm:p-4 pt-1 text-xs text-muted-foreground space-y-2">
                 <p className="line-clamp-2 text-foreground leading-relaxed">{req.payload.description}</p>

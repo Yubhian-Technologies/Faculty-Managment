@@ -62,8 +62,8 @@ describe("Late Marking", () => {
 
     const grouped = groupMissedPeriods([
       slot(2, "09:50", "10:40", { draft: true }),
-      slot(3, "10:40", "11:30"),
-      slot(4, "11:30", "12:20"),
+      slot(3, "11:00", "11:50"),
+      slot(4, "11:50", "12:40"),
       slot(5, "13:30", "14:20", { assignmentId: "a-th", subjectName: "DBMS", subjectType: "THEORY" }),
       slot(6, "14:20", "15:10", { assignmentId: "a-th", subjectName: "DBMS", subjectType: "THEORY" }),
     ]);
@@ -73,7 +73,7 @@ describe("Late Marking", () => {
       assignmentId: "a-lab",
       periodNumbers: [2],
       startTime: "09:50",
-      endTime: "12:20",
+      endTime: "10:40",
       draft: true,
     });
     expect(grouped[1]).toMatchObject({

@@ -108,10 +108,10 @@ export function RequestForm({
   const short =
     hours !== null && limits ? hours < limits.advanceNoticeHours : false;
   const isOtherCategory = categoryId.startsWith("other");
-  const needsProof =
-    options?.proofRequiredByCategory?.[categoryId] ??
-    limits?.proofRequired ??
-    true;
+  const proofLater = !!(categoryId && options?.proofLaterByCategory?.[categoryId]);
+  const needsProof = proofLater
+    ? false
+    : (options?.proofRequiredByCategory?.[categoryId] ?? limits?.proofRequired ?? true);
 
   const days = useMemo(() => {
     if (!fromDate || !toDate || toDate < fromDate) return 0;
@@ -588,6 +588,11 @@ export function RequestForm({
               </span>
             )}
           </Label>
+          {proofLater && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+              Proof is collected after the event for this permission type. You can submit without a document now, then upload your certificate after the event so attendance can be marked Present.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <input
               ref={fileRef}

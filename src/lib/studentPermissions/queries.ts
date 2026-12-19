@@ -23,16 +23,28 @@ export async function inboxKeys(db: Firestore, user: ActingUser): Promise<string
   return Array.from(new Set(keys));
 }
 
-/** What waits for this login's decision. The Principal and Vice Principal see (and may decide) every pending request. */
+const isAwaitingProofReview = (r: PermissionRequest) =>
+  r.status === "APPROVED" && !!r.payload.proofLater && r.payload.afterProof?.status === "SUBMITTED";
+
+/** What waits for this login's decision (pending approvals + submitted post-event proofs). */
 export async function listInbox(db: Firestore, user: ActingUser, opts?: ListOptions): Promise<PermissionRequest[]> {
-  // Newest 300 of any status, then the pending ones: asking for only `limit` first would hide an old pending request behind newer finished ones.
-  if (oversees(user.roles)) return (await listForOversight(db, user, { ...opts, limit: 300 })).filter((r) => r.status === "PENDING").slice(0, opts?.limit ?? 50);
+  if (oversees(user.roles)) {
+    return (await listForOversight(db, user, { ...opts, limit: 300 }))
+      .filter((r) => r.status === "PENDING" || isAwaitingProofReview(r))
+      .slice(0, opts?.limit ?? 50);
+  }
   const keyed = await store(db).listByPendingKeys<PermissionPayload>(user.collegeId, PERMISSION_KIND, await inboxKeys(db, user), opts);
   if (!user.roles.includes("HOD")) return keyed;
   // The keys are per department; a shared year of that department belongs to another HOD.
   const atHod = (r: PermissionRequest) => !!r.pendingKey?.startsWith("HOD|");
-  const mine = new Set((await filterHodRequests(db, user, keyed.filter(atHod))).map((r) => r.id));
-  return keyed.filter((r) => !atHod(r) || mine.has(r.id));
+  const pending = [...keyed.filter((r) => !atHod(r)), ...(await filterHodRequests(db, user, keyed.filter(atHod)))];
+  const depts = await editableDepartmentsOf(db, user);
+  const deptReqs = await store(db).listByScope<PermissionPayload>(user.collegeId, PERMISSION_KIND, depts, { limit: 300 });
+  const proofSubmitted = await filterHodRequests(db, user, deptReqs.filter(isAwaitingProofReview));
+  const seen = new Set(pending.map((r) => r.id));
+  return [...pending, ...proofSubmitted.filter((r) => !seen.has(r.id))]
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    .slice(0, opts?.limit ?? 100);
 }
 
 /** Requests this login raised, plus (for a student) those raised for them by faculty. */

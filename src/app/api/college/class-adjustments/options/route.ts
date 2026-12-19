@@ -24,7 +24,7 @@ export async function GET(request: Request) {
       facultyId = asked;
     }
     // An HOD looking at someone else's day has no limit on how far ahead; a faculty member's own request keeps it.
-    const { requester, periods, noClassReason } = await buildOptions(db, session.collegeId, facultyId, date, { noLimit: facultyId !== caller.facultyId });
+    const { requester, periods, noClassReason } = await buildOptions(db, session.collegeId, facultyId, date, { noLimit: facultyId !== caller.facultyId, shared: true });
     return NextResponse.json({ date, faculty: { id: requester.id, name: requester.name }, periods: facultyId === caller.facultyId ? periods : arrangeable(caller, periods), noClassReason: noClassReason ?? null });
   } catch (err) {
     return errorResponse(err, "class-adjustments/options GET");
