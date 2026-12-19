@@ -25,7 +25,7 @@ import { ExportMenu, RegisterDialog, StudentDetailDialog, type ExportKind } from
 import type { DayCell, PeriodMark } from "@/lib/studentAttendance/dayRegister";
 import {
   buildDetailedWorkbook, buildRegisterWorkbook, buildShortageWorkbook, buildSubjectWorkbook, classesNeeded, detailedFlatTable,
-  detailedPrintHtml, fileSafe, logoSrcOf, printHtml, registerPrintHtml, saveWorkbook, shortagePrintHtml, subjectLabel, subjectStats,
+  detailedPrintHtml, downloadDetailedDocx, downloadRegisterDocx, downloadShortageDocx, fileSafe, logoSrcOf, printHtml, registerPrintHtml, saveWorkbook, shortagePrintHtml, subjectLabel, subjectStats,
   type ExportCollege, type ExportMeta, type ExportSection, type RegisterSection,
 } from "@/lib/studentAttendance/sectionReportExport";
 
@@ -505,7 +505,9 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
     try {
       if (kind === "csv") exportCsv();
       else if (kind === "detailed-xlsx") await saveWorkbook((X) => buildDetailedWorkbook(X, meta, exportSections, withBatch), `${baseName()}.xlsx`);
+      else if (kind === "detailed-docx") await downloadDetailedDocx(meta, exportSections, withBatch, `${baseName()}.docx`);
       else if (kind === "shortage-xlsx") await saveWorkbook((X) => buildShortageWorkbook(X, meta, exportSections), `${baseName()}_Shortage.xlsx`);
+      else if (kind === "shortage-docx") await downloadShortageDocx(meta, exportSections, `${baseName()}_Shortage.docx`);
       else if (kind === "subjects-xlsx") await saveWorkbook((X) => buildSubjectWorkbook(X, meta, exportSections), `${baseName()}_Subjects.xlsx`);
       else {
         const html = kind === "detailed-print"
@@ -530,7 +532,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
     return { from: `${today.slice(0, 7)}-01`, to: today };
   }, [applied.range]);
 
-  async function runRegister(from: string, to: string, format: "xlsx" | "print") {
+  async function runRegister(from: string, to: string, format: "xlsx" | "docx" | "print") {
     setExporting(true);
     try {
       const sections: RegisterSection[] = await Promise.all(shownReports.map(async (r) => {
@@ -546,6 +548,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
       }));
       const meta = { ...exportMeta(), period: from === to ? `Day ${from}` : `${from} to ${to}` };
       if (format === "xlsx") await saveWorkbook((X) => buildRegisterWorkbook(X, meta, sections), `${baseName()}_Register_${from}_${to}.xlsx`);
+      else if (format === "docx") await downloadRegisterDocx(meta, sections, `${baseName()}_Register_${from}_${to}.docx`);
       else if (!printHtml(registerPrintHtml(meta, sections, logoSrcOf(college)))) {
         toast({ variant: "destructive", title: "Unable to open the print window. Allow pop-ups for this site and try again." });
       }
