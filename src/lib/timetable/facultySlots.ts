@@ -10,10 +10,11 @@ import type { TimetableSlot } from "@/types";
 // Nothing here is per caller: the list belongs to the faculty member, so every viewer of that person shares it.
 //
 // Kept for 60 seconds for the whole fleet (Runtime Cache, through `sharedPeek` / `storeInBackground`, as `sectionCore`): a miss, an
-// error, a timeout, an open breaker or a malformed entry reads Firestore as before. Freshness: the writers that move or remove a person's slots
-// (publish, assignment create / delete, replace faculty, slot edits) call `expireFacultySlots`, so a change shows at once on that instance
-// and in the shared cache; a writer that does not (counselling / CRT sync, the semester sweep) shows within the TTL plus this
-// instance's 10-second memo, about 70 seconds - the contract the section caches already have. `fresh: true` never reads or writes the cache.
+// error, a timeout, an open breaker or a malformed entry reads Firestore as before. Freshness: EVERY code path that writes `timetableSlots`
+// calls `expireFacultySlots` after its write (publish, assignment create / delete, replace faculty, slot edits / pin / unpin, reset,
+// counselling and CRT sync, section delete, subject rename, faculty name change, managed-branch migration), so a change shows at once on
+// that instance and in the shared cache; `facultySlotsWriters.inventory.test.ts` fails on a file naming the collection that is not
+// classified. Only scripts run outside the app show within the TTL plus this instance's 10-second memo, about 70 seconds. `fresh: true` never reads or writes the cache.
 
 export const FACULTY_SLOTS_TTL_MS = 60_000;
 export const facultySlotsKey = (collegeId: string, facultyId: string): string => `facultySlots|${collegeId}|${facultyId}`;

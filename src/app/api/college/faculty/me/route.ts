@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { resolveDisplayName } from "@/lib/faculty/displayName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -303,6 +304,7 @@ export async function PATCH(request: Request) {
             await chunkBatch.commit();
           }
         }
+        if (slotsSnap.size > 0) expireFacultySlots(session.collegeId); // the name on the person's shared timetable list
 
         // Section.facultyInchargeUid holds either this faculty's linked login
         // uid or, on some older records, the FacultyMember doc id itself - see
