@@ -7,6 +7,7 @@ import { campaignRow, istRangeToIso, MAX_RANGE_DAYS, parseRange, runRow, type Wh
 import { runsCol, type RunRow } from "@/lib/whatsapp/server";
 import { campaignsCol, type Campaign } from "@/lib/whatsapp/midReportServer";
 import { KIND_LABEL } from "@/lib/whatsapp/rules";
+import { statusCollegeTag } from "@/lib/status/collegeFilter";
 
 // Status page > WhatsApp delivery, for a date range (?from=YYYY-MM-DD&to=YYYY-MM-DD, at most 62 days).
 // Reads only run and Mid-report campaign documents (their stored delivery counts), one read each - not the
@@ -28,8 +29,10 @@ export async function GET(request: Request) {
 
     const db = getAdminDb();
     const { start, end } = istRangeToIso(range);
-    const colleges = await db.collection("colleges").select("name").get();
-    let reads = colleges.size;
+    const allColleges = await db.collection("colleges").select("name").get();
+    // Only VIT and VWU are shown on the status page.
+    const colleges = { size: allColleges.size, docs: allColleges.docs.filter((c) => statusCollegeTag(String(c.get("name") ?? ""), c.id)) };
+    let reads = allColleges.size;
     const rows: WhatsappRow[] = [];
     await Promise.all(colleges.docs.map(async (c) => {
       const college = { id: c.id, name: String(c.get("name") ?? c.id) };
