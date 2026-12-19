@@ -212,16 +212,16 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    <th className="px-4 py-3">S.No</th>
-                    <th className="px-4 py-3">Reg No.</th>
-                    <th className="px-4 py-3">Student Name</th>
+                    <th className="w-9 px-1.5 py-2.5 text-center sm:w-14 sm:px-4 sm:py-3">S.No</th>
+                    <th className="px-2 py-2.5 sm:px-4 sm:py-3">Reg No.</th>
+                    <th className="px-2 py-2.5 sm:px-4 sm:py-3">Student Name</th>
                     {periodColumns.map((p) => (
-                      <th key={p.periodNumber} className="px-3 py-3 text-center border-l">
+                      <th key={p.periodNumber} className="px-2 py-2.5 text-center border-l sm:px-3 sm:py-3">
                         <div>Period {p.periodNumber}</div>
                         <div className="text-[10px] font-normal normal-case text-muted-foreground">{p.startTime} - {p.endTime}</div>
                       </th>
                     ))}
-                    {periodColumns.length > 1 && <th className="px-3 py-3 text-center border-l">All periods</th>}
+                    {periodColumns.length > 1 && <th className="px-2 py-2.5 text-center border-l sm:px-3 sm:py-3">All periods</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -229,11 +229,11 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
                     const open = periodNumbers.filter((n) => draft[s.studentId]?.[n] !== "ON_DUTY" && !lockedCells.has(`${s.studentId}:${n}`));
                     return (
                       <tr key={s.studentId}>
-                        <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
-                        <td className="px-4 py-2.5 font-mono text-xs">{s.rollNumber}</td>
-                        <td className="px-4 py-2.5 font-medium">{s.name}</td>
+                        <td className="w-9 px-1.5 py-2.5 text-center text-xs text-muted-foreground tabular-nums sm:w-14 sm:px-4 sm:text-sm">{i + 1}</td>
+                        <td className="px-2 py-2.5 font-mono text-sm font-semibold sm:px-4 sm:text-sm sm:font-medium whitespace-nowrap">{s.rollNumber}</td>
+                        <td className="px-2 py-2.5 font-medium sm:px-4">{s.name}</td>
                         {periodNumbers.map((n) => (
-                          <td key={n} className="px-3 py-2.5 text-center border-l whitespace-nowrap">
+                          <td key={n} className="px-2 py-2.5 text-center border-l whitespace-nowrap sm:px-3">
                             {draft[s.studentId]?.[n] === "ON_DUTY" ? (
                               <span title="Approved permission (locked)" className="inline-flex rounded-full border px-2 py-0.5 text-xs font-medium">On Duty</span>
                             ) : (
@@ -252,7 +252,7 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
                           </td>
                         ))}
                         {periodColumns.length > 1 && (
-                          <td className="px-3 py-2.5 text-center border-l whitespace-nowrap">
+                          <td className="px-2 py-2.5 text-center border-l whitespace-nowrap sm:px-3">
                             {open.length === 0 ? (
                               <span className="text-xs text-muted-foreground">Permission</span>
                             ) : (

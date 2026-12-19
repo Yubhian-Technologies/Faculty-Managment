@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Download, FileText } from "lucide-react";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
-import { downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
+import { downloadTableDocx, downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
 import { downloadStudentAttendanceReport } from "@/lib/pdf/studentAttendanceReportTemplate";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
@@ -362,6 +362,9 @@ export function StudentAttendanceHistoryReport({
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" onClick={() => void downloadTableXlsx(exportData(), `${fileName}.xlsx`).catch(() => toast({ variant: "destructive", title: "Unable to download the Excel file" }))}>
                   <Download className="mr-1.5 h-3.5 w-3.5" />Excel
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void downloadTableDocx(exportData(), `${fileName}.docx`, { leftCols: [1], isRedCell: (v, col) => col === 4 && Number(v) < DEFAULT_SHORTAGE_THRESHOLD }).catch(() => toast({ variant: "destructive", title: "Unable to download the Document file" }))}>
+                  <FileText className="mr-1.5 h-3.5 w-3.5" />Document
                 </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
