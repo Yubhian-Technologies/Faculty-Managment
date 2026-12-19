@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, ChevronDown, FileSpreadsheet, FileText, Search, XCircle } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
@@ -19,8 +19,9 @@ import {
 } from "@/components/attendance/SubjectRangeSummaryTables";
 import type { StudentAttendanceMark } from "@/types";
 import { toRoman, yearSemesterLabel } from "@/lib/academic/format";
+import { FacultyPeriodRegisterTables, shortDate, type RegisterData } from "@/components/attendance/FacultyPeriodRegisterTables";
 
-type View = "day" | "month" | "period" | "semester" | "tillnow";
+type View = "day" | "month" | "period" | "register" | "semester" | "tillnow";
 
 interface FacultySection {
   sectionId: string;
@@ -100,6 +101,11 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
   const [loaded, setLoaded] = useState<{ view: View; label: string } | null>(null);
   const [dayData, setDayData] = useState<DayData | null>(null);
   const [rangeData, setRangeData] = useState<RangeData | null>(null);
+  const [registerData, setRegisterData] = useState<RegisterData | null>(null);
+  // The Register is for ONE subject: the faculty's subjects in the picked section, and the one chosen before loading.
+  const [registerSubject, setRegisterSubject] = useState("");
+  const [registerOptions, setRegisterOptions] = useState<{ assignmentId: string; subjectName: string; subjectCode: string }[]>([]);
+  const [optionsLoading, setOptionsLoading] = useState(false);
   const { collegeInfo } = useCollegeInfo();
   const { user } = useAuth();
 
@@ -110,6 +116,7 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
     setLoaded(null);
     setDayData(null);
     setRangeData(null);
+    setRegisterData(null);
   }
 
   async function changeSection(id: string) {
@@ -145,6 +152,28 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
     if (!sectionId) { toast({ variant: "destructive", title: "Pick a section" }); return; }
     const params = new URLSearchParams({ sectionId });
     let label = "";
+    // The period-wise register (the printed "Student Record :: Period Wise" sheet) has its own endpoint.
+    if (view === "register") {
+      if (!from || !to) { toast({ variant: "destructive", title: "Pick both a From and To date" }); return; }
+      if (from > to) { toast({ variant: "destructive", title: "From date must be before the To date" }); return; }
+      if (registerOptions.length > 1 && !registerSubject) { toast({ variant: "destructive", title: "Pick the subject" }); return; }
+      setIsLoading(true);
+      try {
+        const subjectQuery = registerSubject ? `&assignmentId=${encodeURIComponent(registerSubject)}` : "";
+        const res = await fetch(`/api/college/class-work-records/register?sectionId=${encodeURIComponent(sectionId)}&from=${from}&to=${to}${subjectQuery}`);
+        const json = (await res.json()) as RegisterData & { error?: string };
+        if (!res.ok) throw new Error(json.error ?? "Unable to load the register");
+        setRegisterData({ subjects: json.subjects ?? [] });
+        setDayData(null);
+        setRangeData(null);
+        setLoaded({ view, label: `${ddmmyyyy(from)} to ${ddmmyyyy(to)}` });
+      } catch (e) {
+        toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to load the register" });
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
     if (view === "day") {
       if (!date) { toast({ variant: "destructive", title: "Pick a date" }); return; }
       params.set("year", String(Number(date.slice(0, 4))));
@@ -216,10 +245,34 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
     return cols;
   }, [dayData]);
 
+  useEffect(() => {
+    if (view !== "register" || !sectionId) { setRegisterOptions([]); return; }
+    let live = true;
+    setOptionsLoading(true);
+    fetch(`/api/college/class-work-records/register?sectionId=${encodeURIComponent(sectionId)}&optionsOnly=true`)
+      .then((r) => (r.ok ? r.json() : { subjects: [] }))
+      .then((d: { subjects?: { assignmentId: string; subjectName: string; subjectCode: string }[] }) => {
+        if (!live) return;
+        const list = d.subjects ?? [];
+        setRegisterOptions(list);
+        // One subject: nothing to choose. Several: the faculty picks (a pick that is no longer offered is dropped).
+        setRegisterSubject((cur) => (list.length === 1 ? list[0].assignmentId : list.some((x) => x.assignmentId === cur) ? cur : ""));
+      })
+      .catch(() => { if (live) setRegisterOptions([]); })
+      .finally(() => { if (live) setOptionsLoading(false); });
+    return () => { live = false; };
+  }, [view, sectionId]);
+
+  const shownRegister = useMemo<RegisterData | null>(
+    () => (registerData ? { subjects: registerSubject ? registerData.subjects.filter((x) => x.assignmentId === registerSubject) : registerData.subjects } : null),
+    [registerData, registerSubject],
+  );
+
   const views: { key: View; label: string }[] = [
     { key: "day", label: "Day" },
     { key: "month", label: "Month" },
     { key: "period", label: "Period" },
+    { key: "register", label: "Register (period-wise)" },
     ...(semesters.length > 0 ? [{ key: "semester" as View, label: "Semester" }] : []),
     { key: "tillnow", label: "Till now" },
   ];
@@ -227,7 +280,8 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
   const hasExportableData = Boolean(
     loaded && (
       (loaded.view === "day" && dayData && dayData.periods.length > 0 && dayData.students.length > 0)
-      || (loaded.view !== "day" && rangeData && rangeData.subjects.length > 0 && rangeData.students.length > 0)
+      || (loaded.view === "register" && shownRegister && shownRegister.subjects.some((x) => x.students.length > 0 && x.columns.length > 0))
+      || (loaded.view !== "day" && loaded.view !== "register" && rangeData && rangeData.subjects.length > 0 && rangeData.students.length > 0)
     ),
   );
 
@@ -243,6 +297,24 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
       ["View", `${viewTitle} (${loaded.label})`],
       ["Generated", `${new Date().toLocaleString("en-IN")}${user?.name ? ` by ${user.name}` : ""}`],
     ];
+
+    if (loaded.view === "register" && shownRegister) {
+      return {
+        title: "STUDENT RECORD :: PERIOD WISE ATTENDANCE REGISTER",
+        college,
+        metaLines,
+        landscape: true,
+        sections: shownRegister.subjects.filter((x) => x.students.length > 0).map((sub) => ({
+          heading: `${sub.subjectName}${sub.subjectCode ? ` (${sub.subjectCode})` : ""}`,
+          headers: ["Sl.No", "Roll.No", "Student Name", ...sub.columns.map((c) => `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`)],
+          rows: sub.students.map((st, idx) => [idx + 1, st.rollNumber, st.name, ...st.cells]),
+          leftCols: [2],
+          notes: ["A = absent, a number = classes attended so far, OD = on duty (not counted), - = not on that class's list"],
+          isRedCell: (v, col) => col >= 3 && v === "A",
+        })),
+        signatures: ["Faculty", "HOD", "Principal"],
+      };
+    }
 
     if (loaded.view === "day" && dayData) {
       const headers = [
@@ -329,7 +401,8 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
     if (!doc || !loaded) return;
     setExporting(true);
     try {
-      const base = fileSafe(`Attendance_Register_${sectionLabel}_${loaded.view}_${loaded.label}`);
+      const subjectPart = loaded.view === "register" && registerSubject ? `_${registerData?.subjects.find((x) => x.assignmentId === registerSubject)?.subjectName ?? ""}` : "";
+      const base = fileSafe(`Attendance_Register_${sectionLabel}${subjectPart}_${loaded.view}_${loaded.label}`);
       if (kind === "xlsx") await downloadMultiTableXlsx(doc, `${base}.xlsx`);
       else await downloadMultiTableDocx(doc, `${base}.docx`);
     } catch (e) {
@@ -418,7 +491,7 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
                 </div>
               </>
             )}
-            {view === "period" && (
+            {(view === "period" || view === "register") && (
               <>
                 <div className="space-y-1.5">
                   <Label>From</Label>
@@ -429,6 +502,25 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
                   <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); reset(); }} />
                 </div>
               </>
+            )}
+            {view === "register" && sectionId && (
+              <div className="space-y-1.5">
+                <Label>Subject</Label>
+                <Select
+                  value={registerSubject}
+                  onValueChange={(v) => { setRegisterSubject(v); reset(); }}
+                  disabled={optionsLoading || registerOptions.length === 0}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder={optionsLoading ? "Loading..." : registerOptions.length === 0 ? "No classes posted yet" : "Select a subject"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {registerOptions.map((x) => (
+                      <SelectItem key={x.assignmentId} value={x.assignmentId}>{x.subjectName}{x.subjectCode ? ` (${x.subjectCode})` : ""}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             )}
             {view === "semester" && (
               <div className="space-y-1.5">
@@ -469,6 +561,14 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
         <div className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
           Pick a section and a view above, then press Load Report.
         </div>
+      ) : loaded.view === "register" && registerData && shownRegister ? (
+        registerData.subjects.length === 0 ? (
+          <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">
+            You have not posted any attendance for {sectionLabel} · {loaded.label}.
+          </CardContent></Card>
+        ) : (
+          <FacultyPeriodRegisterTables data={shownRegister} />
+        )
       ) : loaded.view === "day" && dayData ? (
         dayData.periods.length === 0 || dayData.students.length === 0 ? (
           <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">
