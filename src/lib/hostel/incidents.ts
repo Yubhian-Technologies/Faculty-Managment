@@ -4,16 +4,79 @@ import type { StudentRecord } from "@/types";
 import type {
   HostelAllotment,
   HostelBlock,
+  HostelIncidentActionEntry,
   HostelIncidentReport,
+  HostelIncidentStatus,
   HostelIncidentStudent,
   HostelRoom,
 } from "@/types/hostel";
-import { HostelRefused, allotmentId, canWorkOnBlock, cleanIncidentInput } from "./rules";
+import { HostelRefused, allotmentId, canWorkOnBlock, cleanIncidentInput, cleanIncidentResponseInput } from "./rules";
 import { hostelCol, listBlocks, type HostelActor } from "./server";
+
+export interface IncidentActor {
+  uid: string;
+  name: string;
+  role: string;
+}
+
+const INCIDENT_RESPONDERS = new Set([
+  "DEPUTY_CHIEF_WARDEN",
+  "ADMINISTRATION",
+  "SUPER_ADMIN",
+  "PRINCIPAL",
+  "VICE_PRINCIPAL",
+  "HOSTEL",
+]);
 
 const NOT_FOUND = (what: string) => new HostelRefused("NOT_FOUND", `${what} not found.`, 404);
 const DCW_ONLY = () => new HostelRefused("NO_ACCESS", "Only the Deputy Chief Warden can write or update hostel incident reports.", 403);
+const RESPOND_NO_ACCESS = () => new HostelRefused("NO_ACCESS", "You do not have permission to act on hostel incident reports.", 403);
 const withId = <T>(snap: { id: string; data: () => unknown }) => ({ ...(snap.data() as T), id: snap.id });
+
+function existingHistory(cur: HostelIncidentReport): HostelIncidentActionEntry[] {
+  if (Array.isArray(cur.actionHistory) && cur.actionHistory.length > 0) return cur.actionHistory;
+  if (!cur.actionTaken) return [];
+  return [
+    {
+      atMs: cur.updatedAtMs || cur.createdAtMs,
+      byUid: cur.recordedByUid,
+      byName: cur.recordedByName,
+      byRole: "DEPUTY_CHIEF_WARDEN",
+      actionTaken: cur.actionTaken,
+      status: cur.status,
+    },
+  ];
+}
+
+function resolutionPatch(
+  actor: IncidentActor,
+  nextStatus: HostelIncidentStatus,
+  cur: HostelIncidentReport | null,
+  now: number,
+) {
+  if (nextStatus === "RESOLVED") {
+    if (cur && cur.status === "RESOLVED" && cur.resolvedByName) {
+      return {
+        resolvedAtMs: cur.resolvedAtMs ?? now,
+        resolvedByUid: cur.resolvedByUid ?? actor.uid,
+        resolvedByName: cur.resolvedByName,
+        resolvedByRole: cur.resolvedByRole ?? actor.role,
+      };
+    }
+    return {
+      resolvedAtMs: now,
+      resolvedByUid: actor.uid,
+      resolvedByName: actor.name,
+      resolvedByRole: actor.role,
+    };
+  }
+  return {
+    resolvedAtMs: null,
+    resolvedByUid: null,
+    resolvedByName: null,
+    resolvedByRole: null,
+  };
+}
 
 export interface IncidentFilter {
   date?: string | null;
@@ -161,6 +224,16 @@ export async function createHostelIncident(
   const students = await resolveIncidentStudents(db, locationId, v.collegeId, v.studentIds);
 
   const ref = hostelCol(db, locationId, "hostelIncidents").doc();
+  const actionHistory: HostelIncidentActionEntry[] = v.actionTaken
+    ? [{
+        atMs: now,
+        byUid: actor.uid,
+        byName: actor.name,
+        byRole: actor.role,
+        actionTaken: v.actionTaken,
+        status: v.status,
+      }]
+    : [];
   const report: Omit<HostelIncidentReport, "id"> = {
     date: v.date,
     ...(v.time ? { time: v.time } : {}),
@@ -172,6 +245,8 @@ export async function createHostelIncident(
     whatHappened: v.whatHappened,
     actionTaken: v.actionTaken,
     status: v.status,
+    actionHistory,
+    ...resolutionPatch(actor, v.status, null, now),
     recordedByUid: actor.uid,
     recordedByName: actor.name,
     createdAtMs: now,
@@ -214,6 +289,22 @@ export async function updateHostelIncident(
     ? await resolveIncidentStudents(db, locationId, cur.collegeId, clean.value.studentIds)
     : null;
 
+  const baseHistory = existingHistory(cur);
+  const actionOrStatusChanged = clean.value.actionTaken !== cur.actionTaken || clean.value.status !== cur.status;
+  const actionHistory = actionOrStatusChanged
+    ? [
+        ...baseHistory,
+        {
+          atMs: now,
+          byUid: actor.uid,
+          byName: actor.name,
+          byRole: actor.role,
+          actionTaken: clean.value.actionTaken || (clean.value.status === "RESOLVED" ? "Marked resolved" : "Reopened"),
+          status: clean.value.status,
+        },
+      ]
+    : baseHistory;
+
   const patch: Record<string, unknown> = {
     date: clean.value.date,
     time: clean.value.time,
@@ -222,9 +313,59 @@ export async function updateHostelIncident(
     whatHappened: clean.value.whatHappened,
     actionTaken: clean.value.actionTaken,
     status: clean.value.status,
+    actionHistory,
+    ...resolutionPatch(actor, clean.value.status, cur, now),
     ...(resolvedStudents ? primaryFieldsFromStudents(resolvedStudents) : {}),
     updatedAtMs: now,
   };
   await ref.update(patch);
   return { ...cur, ...patch } as HostelIncidentReport;
+}
+
+export async function respondHostelIncident(
+  db: Firestore,
+  locationId: string,
+  actor: IncidentActor,
+  id: string,
+  raw: Record<string, unknown>,
+  now: number,
+  scopedCollegeId?: string,
+): Promise<HostelIncidentReport> {
+  if (!INCIDENT_RESPONDERS.has(actor.role)) throw RESPOND_NO_ACCESS();
+  const clean = cleanIncidentResponseInput(raw);
+  if (!clean.ok) throw new HostelRefused("BAD_INPUT", clean.error, 400);
+  const v = clean.value;
+
+  const ref = hostelCol(db, locationId, "hostelIncidents").doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw NOT_FOUND("Incident report");
+    const cur = withId<HostelIncidentReport>(snap);
+
+    if (scopedCollegeId && cur.collegeId !== scopedCollegeId) {
+      throw new HostelRefused("NO_ACCESS", "You can only respond to incident reports for your college.", 403);
+    }
+
+    const actionHistory: HostelIncidentActionEntry[] = [
+      ...existingHistory(cur),
+      {
+        atMs: now,
+        byUid: actor.uid,
+        byName: actor.name,
+        byRole: actor.role,
+        actionTaken: v.actionTaken,
+        status: v.status,
+      },
+    ];
+
+    const patch: Record<string, unknown> = {
+      actionTaken: v.actionTaken,
+      status: v.status,
+      actionHistory,
+      ...resolutionPatch(actor, v.status, cur, now),
+      updatedAtMs: now,
+    };
+    tx.update(ref, patch);
+    return { ...cur, ...patch } as HostelIncidentReport;
+  });
 }

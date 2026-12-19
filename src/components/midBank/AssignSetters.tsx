@@ -70,7 +70,7 @@ export function AssignSetters({ deadlineId, onChanged }: { deadlineId: string; /
       </div>
       {data.deadline.locked && subjects.length > 0 && (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          The question paper deadline{data.deadline.deadline ? ` (${formatDeadline(data.deadline.deadline)})` : ""} has passed, so setters can no longer be assigned or changed. To assign setters, ask the Exam Cell to extend the deadline in Mid Timings &amp; Dates.
+          The question paper deadline{data.deadline.deadline ? ` (${formatDeadline(data.deadline.deadline)})` : ""} has passed, so setters can no longer be assigned or changed. To assign setters, ask the Exam Cell to extend the deadline in Mid Dates &amp; Timings.
         </p>
       )}
       {subjects.length === 0 && <p className="text-sm text-muted-foreground">Your department does not look after any subject of this semester.</p>}

@@ -9,8 +9,12 @@ export interface HostelBlock {
   /** Short code shown on lists, e.g. "A". Unique within the location. */
   code: string;
   gender: HostelGender;
+  /** Campus zone / area name assigned to this block, e.g. "North Campus". */
+  area?: string;
   /** Number of floors including the ground floor (floor numbers 0 .. floors - 1). */
   floors: number;
+  /** Colleges assigned to use this block (empty/omitted = shared across location colleges). */
+  collegeIds?: string[];
   /** Logins (WARDEN) looking after this block. */
   wardenUids: string[];
   /** Optional geofence boundary students must be inside to self-mark hostel attendance. */
@@ -187,6 +191,7 @@ export interface HostelAssetRequest {
   requestType: HostelAssetRequestType;
   quantity: number;
   reason: string;
+  markedDamagedOnRequest?: number;
   status: HostelAssetRequestStatus;
   requestedByUid: string;
   requestedByName: string;
@@ -201,6 +206,15 @@ export interface HostelAssetRequest {
 }
 
 export type HostelIncidentStatus = "OPEN" | "RESOLVED";
+
+export interface HostelIncidentActionEntry {
+  atMs: number;
+  byUid: string;
+  byName: string;
+  byRole: string;
+  actionTaken: string;
+  status: HostelIncidentStatus;
+}
 
 export interface HostelIncidentStudent {
   studentId: string;
@@ -246,8 +260,191 @@ export interface HostelIncidentReport {
   whatHappened: string;
   actionTaken: string;
   status: HostelIncidentStatus;
+  actionHistory?: HostelIncidentActionEntry[];
+  resolvedAtMs?: number | null;
+  resolvedByUid?: string | null;
+  resolvedByName?: string | null;
+  resolvedByRole?: string | null;
   recordedByUid: string;
   recordedByName: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface HostelAcademicYearEntry {
+  /** Deterministic id for the (academicYear, collegeId, studyYear, blockIds) rule */
+  id: string;
+  academicYear: string;
+  collegeId: string;
+  collegeName: string;
+  /** 0 = All Years, 1..4 = 1st Year .. 4th Year */
+  studyYear: number;
+  /** Empty = All Hostel Blocks; non-empty = specific hostel block IDs */
+  blockIds?: string[];
+  /** Block display names matching `blockIds` */
+  blockNames?: string[];
+  /** YYYY-MM-DD (IST) */
+  openDate: string;
+  /** YYYY-MM-DD (IST) */
+  closingDate: string;
+  note?: string;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAtMs: number;
+}
+
+export interface HostelNotice {
+  id: string;
+  title: string;
+  message: string;
+  /** Empty = All Hostel Blocks; non-empty = targeted block IDs. */
+  blockIds: string[];
+  blockNames: string[];
+  pinned?: boolean;
+  postedByUid: string;
+  postedByName: string;
+  postedByRole: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface HostelRule {
+  id: string;
+  title: string;
+  description: string;
+  category?: string;
+  /** Empty = General (all blocks); non-empty = specific blockId. */
+  blockId: string;
+  blockName: string;
+  order: number;
+  active: boolean;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedByRole: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface HostelRepAttendeeSnapshot {
+  repId: string;
+  collegeId: string;
+  studentId: string;
+  studentUid?: string;
+  name: string;
+  regdNo: string;
+  blockId: string;
+  blockName: string;
+  attended: boolean;
+}
+
+export interface HostelRepMeeting {
+  id: string;
+  title: string;
+  /** YYYY-MM-DD (IST) */
+  date: string;
+  /** HH:MM or readable time */
+  time: string;
+  venue: string;
+  agenda?: string;
+  /** Empty = All Blocks; non-empty = specific blockId. */
+  blockId: string;
+  blockName: string;
+  invitedReps: HostelRepAttendeeSnapshot[];
+  meetingNotes: string;
+  sharedWithAdmin: boolean;
+  sharedAtMs?: number | null;
+  sharedByUid?: string | null;
+  sharedByName?: string | null;
+  sharedByRole?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type HostelIssueStatus = "PENDING" | "COMPLETED";
+export type HostelIssueScope = "ROOM" | "BLOCK";
+
+export interface HostelIssueReport {
+  id: string;
+  collegeId: string;
+  collegeName: string;
+  studentId: string;
+  studentUid: string;
+  studentName: string;
+  regdNo: string;
+  blockId: string;
+  blockName: string;
+  roomId: string;
+  roomNo: string;
+  floor: number | null;
+  bedNo: number | null;
+  issueScope?: HostelIssueScope;
+  locationDetail?: string;
+  reportedByRole?: "STUDENT" | "HR";
+  category: string;
+  title: string;
+  description: string;
+  status: HostelIssueStatus;
+  resolutionNote?: string;
+  resolvedByUid?: string | null;
+  resolvedByName?: string | null;
+  resolvedByRole?: string | null;
+  resolvedAtMs?: number | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type HostelTempAllocationType = "TRANSIT" | "TEMPORARY";
+export type HostelTempAllocationStatus = "ACTIVE" | "COMPLETED" | "CANCELLED";
+export type HostelTempFeeStatus = "PENDING" | "PAID";
+export type HostelTempRoomSource = "HOSTEL_ROOM" | "GUEST_ROOM";
+
+export interface HostelTempAllocation {
+  id: string;
+  allocationType: HostelTempAllocationType;
+  status: HostelTempAllocationStatus;
+  roomSource: HostelTempRoomSource;
+  /** Empty for GUEST_ROOM; block ID for HOSTEL_ROOM (Wardens see allocations in their assigned blocks). */
+  blockId: string;
+  blockName: string;
+  /** Empty for GUEST_ROOM; room ID for HOSTEL_ROOM. */
+  roomId: string;
+  roomNo: string;
+  bedNo?: number | null;
+  collegeId?: string;
+  collegeName?: string;
+  studentId?: string;
+  studentName: string;
+  studentRegdNo: string;
+  occupantName: string;
+  relationship?: string;
+  mobile: string;
+  email?: string;
+  idProofType?: string;
+  idProofNumber?: string;
+  guestCount: number;
+  address?: string;
+  purpose: string;
+  /** YYYY-MM-DD (IST) */
+  checkInDate: string;
+  /** HH:MM (24h) */
+  checkInTime: string;
+  /** YYYY-MM-DD (IST) */
+  checkOutDate: string;
+  /** HH:MM (24h) */
+  checkOutTime: string;
+  actualCheckOutMs?: number | null;
+  feeAmount: number;
+  feeStatus: HostelTempFeeStatus;
+  paymentMode?: string;
+  feeReceiptNo?: string;
+  feePaidAtMs?: number | null;
+  remarks?: string;
+  allocatedByUid: string;
+  allocatedByName: string;
+  allocatedByRole: string;
   createdAtMs: number;
   updatedAtMs: number;
 }

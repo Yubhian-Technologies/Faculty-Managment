@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/hooks/useToast";
 import type { PermissionRequest } from "@/types/permission";
+import type { EffectiveLeaveCategory } from "@/types/leave";
 import { dmy } from "@/lib/utils";
 
 // Late-attendance permissions waiting on THIS approver. A separate queue from
@@ -15,8 +16,10 @@ import { dmy } from "@/lib/utils";
 // queue's per-request machinery would mean threading "not really a leave"
 // through all of it. The route decides whose it shows (own department for an
 // HOD, PENDING_PRINCIPAL for the Principal/VP), never one's own.
-export function PermissionApprovalQueue() {
-  const [rows, setRows] = useState<(PermissionRequest & { id: string })[]>([]);
+export function PermissionApprovalQueue({ category }: { category?: EffectiveLeaveCategory } = {}) {
+  const [allRows, setRows] = useState<(PermissionRequest & { id: string; category?: EffectiveLeaveCategory })[]>([]);
+  // Under a Leave Approvals tab it lists only that tab's staff.
+  const rows = category ? allRows.filter((r) => (r.category ?? "vacation") === category) : allRows;
   const [isLoading, setIsLoading] = useState(true);
   const [actingId, setActingId] = useState<string | null>(null);
 
@@ -24,7 +27,7 @@ export function PermissionApprovalQueue() {
     setIsLoading(true);
     try {
       const res = await fetch("/api/leave/permissions?scope=approvals");
-      const data = (await res.json()) as { permissions?: (PermissionRequest & { id: string })[]; error?: string };
+      const data = (await res.json()) as { permissions?: (PermissionRequest & { id: string; category?: EffectiveLeaveCategory })[]; error?: string };
       if (!res.ok) throw new Error(data.error ?? "Unable to load permission requests");
       setRows(data.permissions ?? []);
     } catch {

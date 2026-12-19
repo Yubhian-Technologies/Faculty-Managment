@@ -31,7 +31,7 @@ export function QuestionSetEditor() {
   if (q.isLoading) return <div className="h-40 animate-pulse rounded-lg bg-muted" />;
   return (
     <Card><CardContent className="space-y-3 p-4">
-      <p className="text-sm text-muted-foreground">Students rate every question from 1 to 5 for each subject, and may add a comment. {q.data?.settings.isDefault ? "These are the starter questions - save them, or change them first." : `Last changed by ${q.data?.settings.updatedByName ?? "-"}.`} A form already open keeps the questions it opened with.</p>
+      <p className="text-sm text-muted-foreground">{q.data?.settings.isDefault ? "Review the starter questions, then save them or edit them first." : `Last changed by ${q.data?.settings.updatedByName ?? "-"}.`} Open forms won&apos;t change.</p>
       <ol className="space-y-2">
         {list.map((item, i) => (
           <li key={item.id || `new-${i}`} className="flex items-center gap-2">

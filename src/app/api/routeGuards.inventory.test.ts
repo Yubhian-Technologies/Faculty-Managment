@@ -61,6 +61,7 @@ const EXEMPT = new Set([
   "POST public/offer-acceptance/[collegeId]/[offerId]", "POST public/student-feedback",
   // CCAvenue's browser post of a payment result - trusted only by decrypting with the college's Working Key.
   "POST public/ccavenue_response/[collegeId]",
+  "POST public/ccavenue_response/[collegeId]/exam",
 ]);
 
 // Calls that ARE a role guard (the require* family, plus the wrappers that call it).

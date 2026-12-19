@@ -4,8 +4,9 @@ import { FakeFirestore, asFirestore } from "@/test-support/fakeFirestore";
 import type { LeaveRequest } from "@/types/leave";
 
 const REQS = "colleges/c1/leaveRequests";
+const DAY = { fromDate: "2099-01-10", toDate: "2099-01-10" };
 const req = (over: Partial<LeaveRequest> = {}) =>
-  ({ collegeId: "c1", uid: "u1", status: "PENDING_HOD", totalDays: 1, ...over }) as unknown as Omit<LeaveRequest, "id">;
+  ({ collegeId: "c1", uid: "u1", status: "PENDING_HOD", totalDays: 1, ...DAY, ...over }) as unknown as Omit<LeaveRequest, "id">;
 
 describe("createLeaveRequestOnce", () => {
   it("control: a plain check-then-add double-submits under concurrency (this is the bug being fixed)", async () => {
@@ -24,7 +25,7 @@ describe("createLeaveRequestOnce", () => {
     expect(doubled).toBeGreaterThan(0);
   });
 
-  it("two simultaneous submissions create exactly one request, the other is refused", async () => {
+  it("two simultaneous submissions for the same day create exactly one request, the other is refused", async () => {
     for (let seed = 1; seed <= 20; seed++) {
       const fake = new FakeFirestore({ latencyMs: 4, seed });
       const db = asFirestore(fake);
@@ -39,11 +40,21 @@ describe("createLeaveRequestOnce", () => {
     }
   });
 
-  it("a burst of five submissions still creates one", async () => {
+  it("a burst of five submissions for the same day still creates one", async () => {
     const fake = new FakeFirestore({ latencyMs: 5, seed: 3 });
     const db = asFirestore(fake);
     await Promise.allSettled(Array.from({ length: 5 }, () => createLeaveRequestOnce(db, "c1", "u1", req())));
     expect(fake.list(REQS)).toHaveLength(1);
+  });
+
+  it("simultaneous submissions for different days are all kept", async () => {
+    const fake = new FakeFirestore({ latencyMs: 4, seed: 9 });
+    const db = asFirestore(fake);
+    await Promise.all([
+      createLeaveRequestOnce(db, "c1", "u1", req({ fromDate: "2099-01-10", toDate: "2099-01-10" } as never)),
+      createLeaveRequestOnce(db, "c1", "u1", req({ fromDate: "2099-01-11", toDate: "2099-01-12" } as never)),
+    ]);
+    expect(fake.list(REQS)).toHaveLength(2);
   });
 
   it("different employees do not block each other", async () => {
@@ -56,22 +67,57 @@ describe("createLeaveRequestOnce", () => {
     expect(fake.list(REQS)).toHaveLength(2);
   });
 
-  it("an earlier request that is already decided does not block a new one (unchanged rule)", async () => {
-    for (const status of ["APPROVED", "REJECTED", "CANCELLED"]) {
+  it("an earlier request that did not go through never blocks the same day", async () => {
+    for (const status of ["REJECTED", "CANCELLED", "EXPIRED"]) {
       const fake = new FakeFirestore();
-      fake.seed(`${REQS}/old`, { uid: "u1", status });
+      fake.seed(`${REQS}/old`, { uid: "u1", status, ...DAY });
       await createLeaveRequestOnce(asFirestore(fake), "c1", "u1", req());
       expect(fake.list(REQS)).toHaveLength(2);
     }
   });
 
-  it("every in-flight status blocks (unchanged rule)", async () => {
-    for (const status of ["PENDING_ACCEPTANCE", "PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL", "PENDING_MANAGEMENT"]) {
+  it("an approved or waiting request blocks the same day, in every in-flight status", async () => {
+    for (const status of ["APPROVED", "PENDING_ACCEPTANCE", "PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL", "PENDING_MANAGEMENT"]) {
       const fake = new FakeFirestore();
-      fake.seed(`${REQS}/old`, { uid: "u1", status });
+      fake.seed(`${REQS}/old`, { uid: "u1", status, ...DAY });
       await expect(createLeaveRequestOnce(asFirestore(fake), "c1", "u1", req())).rejects.toBeInstanceOf(DuplicateLeaveSubmissionError);
       expect(fake.list(REQS)).toHaveLength(1);
     }
+  });
+
+  it("a waiting request does not block other days - apply tomorrow, then again for the day after", async () => {
+    for (const status of ["APPROVED", "PENDING_HOD"]) {
+      const fake = new FakeFirestore();
+      fake.seed(`${REQS}/old`, { uid: "u1", status, ...DAY });
+      await createLeaveRequestOnce(asFirestore(fake), "c1", "u1", req({ fromDate: "2099-01-11", toDate: "2099-01-11" } as never));
+      expect(fake.list(REQS)).toHaveLength(2);
+    }
+  });
+
+  it("applying for tomorrow AND the day after together is refused while tomorrow is still live", async () => {
+    const fake = new FakeFirestore();
+    fake.seed(`${REQS}/old`, { uid: "u1", status: "PENDING_HOD", ...DAY });
+    await expect(
+      createLeaveRequestOnce(asFirestore(fake), "c1", "u1", req({ fromDate: "2099-01-10", toDate: "2099-01-11" } as never)),
+    ).rejects.toBeInstanceOf(DuplicateLeaveSubmissionError);
+    expect(fake.list(REQS)).toHaveLength(1);
+  });
+
+  it("a forenoon leave and an afternoon leave on one day do not clash; two forenoons do", async () => {
+    const fake = new FakeFirestore();
+    fake.seed(`${REQS}/old`, { uid: "u1", status: "APPROVED", ...DAY, isHalfDay: true, halfDaySession: "FN" });
+    await createLeaveRequestOnce(asFirestore(fake), "c1", "u1", req({ isHalfDay: true, halfDaySession: "AN" } as never));
+    expect(fake.list(REQS)).toHaveLength(2);
+    await expect(
+      createLeaveRequestOnce(asFirestore(fake), "c1", "u1", req({ isHalfDay: true, halfDaySession: "FN" } as never)),
+    ).rejects.toBeInstanceOf(DuplicateLeaveSubmissionError);
+  });
+
+  it("an undecided request whose start date has passed is expired and no longer blocks", async () => {
+    const fake = new FakeFirestore();
+    fake.seed(`${REQS}/old`, { uid: "u1", status: "PENDING_HOD", fromDate: "2020-01-10", toDate: "2099-01-20" });
+    await createLeaveRequestOnce(asFirestore(fake), "c1", "u1", req());
+    expect(fake.list(REQS)).toHaveLength(2);
   });
 
   it("a failed create leaves no request behind and does not block a retry", async () => {

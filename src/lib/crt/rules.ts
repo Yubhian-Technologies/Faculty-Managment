@@ -153,6 +153,14 @@ export function reductionByHost(list: CrtAssignmentLike[], asOf: string): Map<st
   return out;
 }
 
+/** Whether a CRT assignment is active on `asOf` (YYYY-MM-DD) based on its `activeFrom`/`activeTo` bounds. */
+export function isCrtAssignmentActiveOn(a: Pick<CrtAssignmentLike, "crt" | "isPast" | "activeFrom" | "activeTo">, asOf: string): boolean {
+  if (!a.crt || a.isPast) return false;
+  if (a.activeFrom && asOf < a.activeFrom) return false;
+  if (a.activeTo && asOf > a.activeTo) return false;
+  return true;
+}
+
 /** The hours reported for a subject assignment once CRT periods that replace it are taken off (never below 0). */
 export const loadAfterCrt = (hoursPerWeek: number | undefined, reduced: number | undefined): number => Math.max(0, (Number(hoursPerWeek) || 0) - (reduced ?? 0));
 

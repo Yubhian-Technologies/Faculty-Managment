@@ -6,7 +6,7 @@ import type { CampusLocation } from "@/lib/attendance/geofence";
 import { isValidCampusLocation } from "@/lib/attendance/geofence";
 import type { HostelAllotment, HostelAllotmentEvent, HostelBlock, HostelRep, HostelRoom } from "@/types/hostel";
 import {
-  HostelRefused, allotmentId, bedLockId, bedProblem, blockGenderOf, canWorkOnBlock, checkAllotable, cleanBlockInput, cleanRoomInput,
+  HostelRefused, allotmentId, bedLockId, bedProblem, blockGenderOf, canWorkOnBlock, checkAllotable, cleanBlockInput, cleanCollegeIdsInput, cleanRoomInput,
   minBedsAllowed, roomDocId, type Actor,
 } from "./rules";
 
@@ -37,14 +37,33 @@ export async function listBlocks(db: Firestore, locationId: string): Promise<Hos
   return snap.docs.map((d) => withId<HostelBlock>(d)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
+async function filterLocationCollegeIds(db: Firestore, locationId: string, rawIds: string[]): Promise<string[]> {
+  if (rawIds.length === 0) return [];
+  const snap = await db.collection("colleges").where("locationId", "==", locationId).get();
+  const allowed = new Set(snap.docs.map((d) => d.id));
+  return rawIds.filter((id) => allowed.has(id));
+}
+
 export async function createBlock(db: Firestore, locationId: string, raw: Record<string, unknown>, now: number): Promise<HostelBlock> {
   const c = cleanBlockInput(raw);
   if (!c.ok) throw new HostelRefused("BAD_INPUT", c.error, 400);
   const col = hostelCol(db, locationId, "hostelBlocks");
   const clash = await col.where("code", "==", c.value.code).limit(1).get();
   if (!clash.empty) throw new HostelRefused("DUPLICATE", `A block with the code ${c.value.code} already exists.`);
+  const collegeIds = c.value.collegeIds ? await filterLocationCollegeIds(db, locationId, c.value.collegeIds) : undefined;
   const ref = col.doc();
-  const block: Omit<HostelBlock, "id"> = { ...c.value, wardenUids: [], active: true, createdAtMs: now, updatedAtMs: now };
+  const block: Omit<HostelBlock, "id"> = {
+    name: c.value.name,
+    code: c.value.code,
+    gender: c.value.gender,
+    floors: c.value.floors,
+    ...(c.value.area ? { area: c.value.area } : {}),
+    ...(collegeIds && collegeIds.length > 0 ? { collegeIds } : {}),
+    wardenUids: [],
+    active: true,
+    createdAtMs: now,
+    updatedAtMs: now,
+  };
   await ref.set(block);
   return { ...block, id: ref.id };
 }
@@ -59,6 +78,13 @@ export async function updateBlock(db: Firestore, locationId: string, id: string,
     const name = String(raw.name).trim().replace(/\s+/g, " ").slice(0, 40);
     if (!name) throw new HostelRefused("BAD_INPUT", "Enter the block name.", 400);
     patch.name = name;
+  }
+  if (raw.area !== undefined) {
+    patch.area = String(raw.area ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+  }
+  if (raw.collegeIds !== undefined) {
+    const cleaned = cleanCollegeIdsInput(raw.collegeIds) ?? [];
+    patch.collegeIds = await filterLocationCollegeIds(db, locationId, cleaned);
   }
   if (raw.floors !== undefined) {
     const floors = Number(raw.floors);
@@ -384,7 +410,7 @@ export async function allotStudent(db: Firestore, locationId: string, actor: Hos
     if (prior.exists && (prior.data() as HostelAllotment).status === "ACTIVE") throw new HostelRefused("ALREADY_ALLOTTED", "This student already has a bed. Use Move to change it.");
     const { room, block, lockRef, lockTaken } = await readPlacement(db, locationId, tx, p);
     if (!canWorkOnBlock(actor, block)) throw NO_ACCESS();
-    const bad = checkAllotable(student, block);
+    const bad = checkAllotable(student, block, p.collegeId);
     if (!bad.ok) throw new HostelRefused("NOT_ALLOWED", bad.error);
     const bedErr = bedProblem(room, p.bedNo);
     if (bedErr) throw new HostelRefused("BAD_BED", bedErr, 400);
@@ -418,7 +444,7 @@ export async function transferStudent(db: Firestore, locationId: string, actor: 
     const { room, block, lockRef, lockTaken } = await readPlacement(db, locationId, tx, p);
     if (!canWorkOnBlock(actor, fromBlock) || !canWorkOnBlock(actor, block)) throw NO_ACCESS();
     if (a.roomId === p.roomId && a.bedNo === Number(p.bedNo)) throw new HostelRefused("NO_CHANGE", "The student is already in that bed.");
-    const bad = checkAllotable(student, block);
+    const bad = checkAllotable(student, block, p.collegeId);
     if (!bad.ok) throw new HostelRefused("NOT_ALLOWED", bad.error);
     const bedErr = bedProblem(room, p.bedNo);
     if (bedErr) throw new HostelRefused("BAD_BED", bedErr, 400);
@@ -487,7 +513,7 @@ export async function revokeRep(db: Firestore, locationId: string, actor: Hostel
 
 // ─── Numbers for the dashboards ────────────────────────────────────────────────
 
-export interface BlockSummary { id: string; name: string; code: string; gender: string; floors: number; active: boolean; wardenUids: string[]; geofence?: CampusLocation | null; rooms: number; beds: number; occupied: number; acBeds: number }
+export interface BlockSummary { id: string; name: string; code: string; gender: string; area?: string; collegeIds?: string[]; floors: number; active: boolean; wardenUids: string[]; geofence?: CampusLocation | null; rooms: number; beds: number; occupied: number; acBeds: number }
 
 /** Per-block room / bed / occupied counts. `blockIds` narrows to a Warden's blocks, `collegeId` counts only that college's students (AO). */
 export async function summarize(db: Firestore, locationId: string, f: { blockIds?: string[]; collegeId?: string } = {}): Promise<BlockSummary[]> {
@@ -497,7 +523,7 @@ export async function summarize(db: Firestore, locationId: string, f: { blockIds
     const rs = rooms.filter((r) => r.blockId === b.id && r.active);
     const occupiedAll = allAllots.filter((a) => a.blockId === b.id).length;
     return {
-      id: b.id, name: b.name, code: b.code, gender: b.gender, floors: b.floors, active: b.active, wardenUids: b.wardenUids,
+      id: b.id, name: b.name, code: b.code, gender: b.gender, ...(b.area ? { area: b.area } : {}), collegeIds: b.collegeIds ?? [], floors: b.floors, active: b.active, wardenUids: b.wardenUids,
       geofence: b.geofence ?? null,
       rooms: rs.length, beds: rs.reduce((n, r) => n + r.beds, 0), acBeds: rs.filter((r) => r.ac).reduce((n, r) => n + r.beds, 0),
       // Occupancy is the whole block's (a college AO still sees how full the block is), but `mine` below counts only its own students.
@@ -608,7 +634,7 @@ export interface CollegeUnallottedHostellerRow {
 export interface CollegeHostelOverview {
   students: CollegeHostelStudentRow[];
   unallotted: CollegeUnallottedHostellerRow[];
-  blocks: { id: string; name: string; gender: string; beds: number; occupied: number; mine: number }[];
+  blocks: { id: string; name: string; gender: string; beds: number; occupied: number; mine: number; collegeIds?: string[] }[];
   totals: { students: number; unallotted: number };
 }
 
@@ -683,6 +709,7 @@ export async function getCollegeHostelOverview(db: Firestore, locationId: string
     beds: b.beds,
     occupied: b.occupied,
     mine: mine.filter((a) => a.blockId === b.id).length,
+    collegeIds: b.collegeIds ?? [],
   }));
 
   return {

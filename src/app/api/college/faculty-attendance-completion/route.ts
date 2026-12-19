@@ -95,6 +95,8 @@ function blockEndTimesFor(slots: Periods): string[] {
       labBatch: p.slot.labBatch,
       periodNumber: p.slot.periodNumber,
       endTime: p.endTime,
+      startTime: p.startTime,
+      periodEndTime: p.endTime,
     }))
   );
 }

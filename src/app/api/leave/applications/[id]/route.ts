@@ -47,6 +47,8 @@ import { isLeaveRequestEditable } from "@/lib/leave/editability";
 import { OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
 import type { AdjustmentRequest, LeaveRequest, LeaveActionRecord, OtherLeaveCategory, PeriodSubstitution } from "@/types/leave";
 import type { UserRole } from "@/types/core";
+import { clashMessage, findLeaveClash } from "@/lib/leave/overlap";
+import { LEAVE_EXPIRED_MESSAGE, expireLeaveRequests, isExpiredPending } from "@/lib/leave/expiry";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -166,6 +168,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     const req = { id: snap.id, ...snap.data() } as LeaveRequest;
+
+    // Nobody decided it before its first leave day: it is expired - store that and refuse every action on it.
+    if (isExpiredPending(req) || req.status === "EXPIRED") {
+      if (req.status !== "EXPIRED") await expireLeaveRequests(db, session.collegeId, [req]);
+      return NextResponse.json({ error: LEAVE_EXPIRED_MESSAGE }, { status: 409 });
+    }
 
     const now = new Date();
     const year = (req.fromDate as unknown as { toDate(): Date }).toDate().getFullYear();
@@ -484,21 +492,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       const existingSnap = await REQUESTS_COL(session.collegeId, db).where("uid", "==", req.uid).get();
-      const overlapsApprovedLeave = existingSnap.docs.some((d) => {
-        if (d.id === id) return false; // this request's own prior dates, being replaced
-        const r = d.data() as LeaveRequest;
-        if (r.status !== "APPROVED") return false;
-        if (r.isLateAttendancePenalty) return false; // the automatic late check-in deduction is never a day away
-        const rFrom = (r.fromDate as unknown as { toDate(): Date }).toDate();
-        const rTo = (r.toDate as unknown as { toDate(): Date }).toDate();
-        return fromDate <= rTo && rFrom <= toDate;
-      });
-      if (overlapsApprovedLeave) {
-        return NextResponse.json(
-          { error: "You already have an approved leave covering one or more of these dates." },
-          { status: 400 }
-        );
-      }
+      // Same rule as a new request: no day shared with another live one (approved or waiting for a decision) - this
+      // request's own prior dates, being replaced, never count.
+      const clash = findLeaveClash(
+        existingSnap.docs.filter((d) => d.id !== id).map((d) => d.data() as LeaveRequest),
+        { fromDate: body.fromDate!, toDate: body.toDate!, isHalfDay: !!body.isHalfDay, halfDaySession: body.halfDaySession, firstDayHalf, lastDayHalf },
+      );
+      if (clash) return NextResponse.json({ error: clashMessage(clash) }, { status: 400 });
 
       const [holidayDates, workingDayWeights] = await Promise.all([
         getHolidayDateKeys(db, session.collegeId, fromDate, toDate, req.department),

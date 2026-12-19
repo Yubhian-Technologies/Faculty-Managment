@@ -414,7 +414,7 @@ export function StudentDashboardHome() {
       {attentionItems.length > 0 && (
         <section id="waiting" className="scroll-mt-20 space-y-2.5">
           <SectionTitle title="Pending Actions & Alerts" />
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {attentionItems.map((item) => (
               <Link
                 key={item.key}
@@ -443,7 +443,7 @@ export function StudentDashboardHome() {
       {/* Today's Academic Overview: Schedule + Subject-wise Attendance Bar Graph */}
       <section className="space-y-3">
         <SectionTitle title="Today's Academic Overview" sub={`Updated: ${hhmm12(nowHM)}`} />
-        <div className="grid gap-3.5 lg:grid-cols-[2fr_1fr] [&>*]:min-w-0">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr] [&>*]:min-w-0">
           <Panel
             id="schedule"
             className="min-w-0"
@@ -621,7 +621,7 @@ export function StudentDashboardHome() {
       {/* Current Semester Overview: Daily Trend Graph + Shortage + Mid Marks + Exams + Results */}
       <section className="space-y-3">
         <SectionTitle title="Current Semester Overview" sub={semPill ?? d?.attendance.scopeLabel} />
-        <div className="grid gap-3.5 lg:grid-cols-[2fr_1fr] [&>*]:min-w-0">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr] [&>*]:min-w-0">
           <Panel
             className="min-w-0"
             title="My Daily Attendance Trends"
@@ -673,7 +673,7 @@ export function StudentDashboardHome() {
           </Panel>
         </div>
 
-        <div className="grid gap-3.5 md:grid-cols-2 [&>*]:min-w-0">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 [&>*]:min-w-0">
           {shown("/student/mid-timetable") && (
             <Panel
               title="Upcoming Examinations"
@@ -760,7 +760,7 @@ export function StudentDashboardHome() {
       {quickLinks.length > 0 && (
         <section className="space-y-3">
           <SectionTitle title="Quick Access" sub="Academics, library, certificates and student services" />
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
             {quickLinks.map((m) => (
               <Link
                 key={m.href}
@@ -823,3 +823,4 @@ export function StudentDashboardHome() {
     </div>
   );
 }
+

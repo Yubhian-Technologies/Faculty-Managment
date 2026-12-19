@@ -13,6 +13,8 @@ import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/typ
 import type { StudentAttendanceSession } from "@/types";
 import { attendancePostingRef } from "@/lib/attendance/attendancePosting";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
+import { CRT_COLLECTION, crtOwnSessionId, isCrtId } from "@/lib/crt/mirror";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import { classKey, coveredCounsellingKeys, findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "./labClash";
 import { cleanLateMarkDays, DEFAULT_LATE_MARK_DAYS, lateMarkBlock, lateMarkDates, permissionCoversPeriod } from "./lateMark";
 
@@ -130,10 +132,19 @@ export async function missedPeriods(
     const periods = (await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, date, cache, { semesterOnDate: date !== today, now }))
       .filter((p) => !p.unavailableReason && (date !== today || nowMinutes >= toMin(p.closeTime)));
     if (periods.length === 0) return [];
+    const isCrt = (slot: { kind?: string | null; assignmentId: string }) => isOverlaySlot(slot) || isCrtId(slot.assignmentId);
     const [ctx, sessions] = await Promise.all([
       dayContext(db, collegeId, who.uid, date, permDocs),
-      db.getAll(...periods.map((p) => college.collection("studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`))),
+      db.getAll(...periods.map((p) => college.collection(isCrt(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`))),
     ]);
+    const ownCrtSlots = periods.filter((p) => isCrt(p.slot) && !p.slot.hostAssignmentId && p.slot.sectionId);
+    const ownCrtSnaps = ownCrtSlots.length > 0
+      ? await db.getAll(...ownCrtSlots.map((p) => college.collection("studentAttendance").doc(crtOwnSessionId(p.slot.sectionId!, date, p.slot.periodNumber))))
+      : [];
+    const ownCrtSubmitted = new Set(
+      ownCrtSlots.filter((_, idx) => ownCrtSnaps[idx]?.exists && (ownCrtSnaps[idx].data() as StudentAttendanceSession).status === "SUBMITTED")
+        .map((p) => `${p.slot.assignmentId}_${p.slot.periodNumber}`),
+    );
     // A class shared by 2 faculty (same section, subject, period, labBatch) is marked once: if the co-faculty
     // already submitted it, do not list it here under Missed Classes / Mark Late.
     const unsubmitted = periods.filter((p, i) => !(sessions[i].exists && (sessions[i].data() as StudentAttendanceSession).status === "SUBMITTED"));
@@ -159,6 +170,7 @@ export async function missedPeriods(
     periods.forEach((p, i) => {
       const s = sessions[i].exists ? (sessions[i].data() as StudentAttendanceSession) : null;
       if (s?.status === "SUBMITTED") return;
+      if (ownCrtSubmitted.has(`${p.slot.assignmentId}_${p.slot.periodNumber}`)) return;
       const labBatch = effectiveLabBatch(p.slot.labBatch, labModes, p.slot.sectionId, p.slot.subjectId, p.slot.facultyId, p.slot.batchPinned, p.slot) ?? null;
       if (!counsellingCover.has(classKey(p.slot)) && findSharedSubmittedSession({
         assignmentId: p.slot.assignmentId,

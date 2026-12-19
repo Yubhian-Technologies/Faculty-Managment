@@ -12,6 +12,7 @@ import { EVENT_REQUEST_STAGE_LABELS, type EventRequestPayload, type EventRequest
 export const STAGE_LINK: Record<EventRequestStage, string> = {
   HOD: "/hod/event-requests",
   PRINCIPAL: "/principal/event-requests",
+  MANAGEMENT: "/management/event-requests",
   ACCOUNTS: "/accounts/event-requests",
   COLLEGE_OFFICE: "/accounts/event-requests", // an older request's last stage; Accounts decides it
 };
@@ -33,6 +34,8 @@ export async function approversOf(db: Firestore, collegeId: string, stage: Stage
     return Array.from(uids);
   }
   if (stage === "PRINCIPAL") return (await findUsersByRoles(db, collegeId, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_ADMIN", "DIRECTOR"])).map((d) => d.id);
+  // Management is a global role: its profiles sit in systemUsers, not under a college.
+  if (stage === "MANAGEMENT") return (await db.collection("systemUsers").where("role", "==", "MANAGEMENT").get()).docs.map((d) => d.id);
   if (stage === "ACCOUNTS" || stage === "COLLEGE_OFFICE") {
     // Accounts is a location login: its profiles sit under the college's location, not under the college (same as payroll's notifyPayroll).
     const locationId = ((await db.collection("colleges").doc(collegeId).get()).data() as { locationId?: string } | undefined)?.locationId;
@@ -63,7 +66,7 @@ export function createEventRequestSink(db: Firestore): EventSink<EventRequestPay
     }
 
     const outcome: Record<string, { type: string; title: string; verb: string }> = {
-      APPROVED: { type: "EXTERNAL_EVENT_APPROVED", title: "Event request approved", verb: "approved by all three levels. Add your work adjustment plan for the classes you will miss" },
+      APPROVED: { type: "EXTERNAL_EVENT_APPROVED", title: "Event request approved", verb: "approved" },
       REJECTED: { type: "EXTERNAL_EVENT_REJECTED", title: "Event request rejected", verb: `rejected by ${last?.actorName ?? "an approver"}${last?.remark ? `: ${last.remark}` : ""}` },
       CANCELLED: { type: "EXTERNAL_EVENT_CANCELLED", title: "Event request withdrawn", verb: "withdrawn" },
     };

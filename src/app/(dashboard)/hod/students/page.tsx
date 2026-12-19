@@ -7,7 +7,6 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter, useSearchParams } from "next/navigation";
 import { Shuffle, Pencil, ArrowRightLeft, CalendarCheck, Search, Users, Download } from "lucide-react";
 import { ExportStudentsDialog } from "@/components/students/ExportStudentsDialog";
-import Link from "next/link";
 import { StudentsPageHeader } from "@/components/students/StudentsPageHeader";
 import type { Column } from "@/components/shared/DataTable";
 import { Pagination } from "@/components/shared/Pagination";
@@ -28,6 +27,9 @@ import { yearOptionsForDepartment, yearOptionsForCourse } from "@/components/stu
 import { StudentStrengthDashboard } from "@/components/students/StudentStrengthDashboard";
 import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
 import { ApproverInbox } from "@/components/gatePasses/ApproverInbox";
+import { LabBatchesBoard } from "@/components/students/LabBatchesBoard";
+import { SemesterPromotionPanel } from "@/components/students/SemesterPromotionPanel";
+import { DetainedRegister } from "@/components/students/lifecycle/DetainedRegister";
 import { noOwnSectionsChildren, type DepartmentWithId } from "@/lib/college/academicStructure";
 import { yearOrdinalLabel } from "@/lib/college/academicYears";
 import { disambiguateSectionLabels, sectionFeedsTarget } from "@/lib/sections/sectionLabel";
@@ -78,12 +80,17 @@ const SELECT_CHECKBOX_CLASS =
   "data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground";
 
 // Students (view: cards, attendance, mentor, mobile - no allocation tools), Students Allocation (Distribute, select,
-// Move / Assign, the incoming lists - a plain list) and the live Strength report
-// (components/students/StudentStrengthDashboard.tsx).
+// Move / Assign, the incoming lists - a plain list), the live Strength report
+// (components/students/StudentStrengthDashboard.tsx), Lab Batches, Semester Promotion and Detained & Discontinued
+// (tabs, as on the Principal's Students Data page; their old pages /hod/students/batches, /hod/semester-promotion and
+// /hod/detained-students still work) and Gate Passes.
 const HOD_VIEWS = [
   { key: "roster", label: "Students" },
   { key: "allocation", label: "Students Allocation" },
   { key: "strength", label: "Student Strength" },
+  { key: "labBatches", label: "Lab Batches" },
+  { key: "promotion", label: "Semester Promotion" },
+  { key: "detained", label: "Detained & Discontinued" },
   { key: "gatePasses", label: "Gate Passes" },
 ] as const;
 
@@ -1286,6 +1293,10 @@ function HodStudentsContent() {
 
   // Leaving Allocation: the incoming (pre-registered) list and any ticked students belong to it.
   function changeView(next: (typeof HOD_VIEWS)[number]["key"]) {
+    // Coming back from a tab that changes students (lab batch, semester, detained / discontinued): read the list again.
+    if ((next === "roster" || next === "allocation") && (view === "labBatches" || view === "promotion" || view === "detained")) {
+      setApplied((prev) => prev && { ...prev, nonce: prev.nonce + 1 });
+    }
     setView(next);
     if (next === "allocation") return;
     setSelectedRows(new Map());
@@ -1348,22 +1359,35 @@ function HodStudentsContent() {
   const studentsHeader = (
     <StudentsPageHeader
       title="Students Data"
-      tabs={<StudentsViewTabs tabs={HOD_VIEWS} value={view} onChange={changeView} />}
-      links={
-        <>
-          <Button variant="outline" size="sm" asChild><Link href="/hod/students/batches">Lab Batches</Link></Button>
-          <Button variant="outline" size="sm" asChild><Link href="/hod/semester-promotion">Semester Promotion</Link></Button>
-          <Button variant="outline" size="sm" asChild><Link href="/hod/detained-students">Detained &amp; Discontinued</Link></Button>
-        </>
+      description={
+        view === "labBatches"
+          ? "Organise students from your sections into lab batches (Batch 1, Batch 2, etc.) for practical sessions"
+          : view === "promotion"
+          ? "Move the students who completed a semester to the next one. Detained and discontinued students are not promoted"
+          : view === "detained"
+          ? "Manage students who are detained, discontinued or reinstated"
+          : undefined
       }
+      tabs={<StudentsViewTabs tabs={HOD_VIEWS} value={view} onChange={changeView} />}
       actions={
-        <>
-          <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}><Download className="mr-2 h-4 w-4" />Export</Button>
-          <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="hod" departments={exportDepartments} courses={exportCourses} mergeCourseColumn />
-        </>
+        view === "roster" || view === "allocation" || view === "strength" ? (
+          <>
+            <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}><Download className="mr-2 h-4 w-4" />Export</Button>
+            <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="hod" departments={exportDepartments} courses={exportCourses} mergeCourseColumn />
+          </>
+        ) : undefined
       }
     />
   );
+
+  if (view === "labBatches" || view === "promotion" || view === "detained") {
+    return (
+      <div className="space-y-6">
+        {studentsHeader}
+        {view === "labBatches" ? <LabBatchesBoard showHeader={false} /> : view === "promotion" ? <SemesterPromotionPanel /> : <DetainedRegister />}
+      </div>
+    );
+  }
 
   if (view === "gatePasses") {
     return (

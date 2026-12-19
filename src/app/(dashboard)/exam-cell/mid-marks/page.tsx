@@ -8,7 +8,7 @@ export default function ExamCellMidMarksPage() {
     <div className="space-y-6">
       <PageHeader
         title="Mid Marks"
-        description="Each subject's Mid marks per branch: who enters them, and the questions they are entered against."
+        description="Mid marks: entry owner and question mapping, by subject and branch."
       />
       <MidMarksOverview />
     </div>

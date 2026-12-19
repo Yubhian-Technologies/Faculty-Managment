@@ -12,7 +12,7 @@ export { pageOptions, readJson } from "@/lib/studentPermissions/http";
 
 /** The acting login with its CURRENT roles. An Accounts login has no college user record, so its name comes from its location profile. */
 export async function actingUser(db: Firestore, session: SessionPayload & { collegeId: string }): Promise<ActingUser> {
-  if (session.role === "ACCOUNTS" || session.role === "SUPER_ADMIN") {
+  if (session.role === "ACCOUNTS" || session.role === "SUPER_ADMIN" || session.role === "MANAGEMENT") {
     return { uid: session.uid, name: (await actorName(db, session)) || session.uid, collegeId: session.collegeId, roles: session.roles?.length ? session.roles : [session.role] };
   }
   return collegeActingUser(db, session);

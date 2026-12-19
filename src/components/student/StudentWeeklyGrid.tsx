@@ -53,39 +53,20 @@ export function StudentWeeklyGrid({
 
   return (
     <>
-      <div className="w-full max-w-full overflow-x-auto">
-        <table className="w-full border-separate border-spacing-1 text-xs">
+      <div className="flex w-full max-w-full items-start">
+        {/* The day labels are a pane of their own, NOT a sticky column inside the scrolling table: on a phone the period cells
+            can then never be drawn under / beside them while you swipe (sticky columns flicker and show cell edges there). Rows
+            line up because every row is the same height in both tables. */}
+        <table className="shrink-0 border-separate border-spacing-1 text-xs">
           <thead>
-            <tr>
-              <th className="sticky left-0 z-10 bg-card pr-1.5 sm:pr-2 text-left text-[11px] font-medium text-muted-foreground">
-                Day
-              </th>
-              {data.periods.map((p) => (
-                <th key={p} className="py-1 font-medium text-muted-foreground">
-                  P{p}
-                </th>
-              ))}
-              <th className="py-1 pl-1.5 sm:pl-2 text-right font-medium text-muted-foreground">Total</th>
-            </tr>
+            <tr><th className="h-6 pr-1.5 text-left text-[11px] font-medium text-muted-foreground sm:pr-2">Day</th></tr>
           </thead>
           <tbody>
             {data.days.map((d) => {
               const isToday = d.date === today;
-              const dayCounted = data.periods
-                .map((p) => data.cells[`${d.date}|${p}`])
-                .filter(countedCell);
-              const dayPresent = dayCounted.filter((c) => c!.status === "PRESENT").length;
-              const dayTotal = dayCounted.length;
-
               return (
                 <tr key={d.date}>
-                  <th
-                    scope="row"
-                    className={cn(
-                      "sticky left-0 z-[1] whitespace-nowrap bg-card pr-1.5 sm:pr-2 text-left font-semibold",
-                      isToday ? "text-primary" : "text-foreground/85"
-                    )}
-                  >
+                  <th scope="row" className={cn("h-7 whitespace-nowrap pr-1.5 text-left font-semibold sm:h-8 sm:pr-2", isToday ? "text-primary" : "text-foreground/85")}>
                     <span className="inline-flex items-center gap-1 sm:gap-1.5">
                       <span>{d.label}</span>
                       <span className={cn("text-[10px] font-normal tabular-nums", isToday ? "text-primary/80" : "text-muted-foreground")}>
@@ -98,7 +79,37 @@ export function StudentWeeklyGrid({
                       )}
                     </span>
                   </th>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr><th scope="row" className="h-6 pr-1.5 text-left font-semibold sm:pr-2">Total</th></tr>
+          </tfoot>
+        </table>
 
+        <div className="min-w-0 flex-1 overflow-x-auto">
+        <table className="w-full border-separate border-spacing-1 text-xs">
+          <thead>
+            <tr>
+              {data.periods.map((p) => (
+                <th key={p} className="h-6 font-medium text-muted-foreground">
+                  P{p}
+                </th>
+              ))}
+              <th className="h-6 pl-1.5 text-right font-medium text-muted-foreground sm:pl-2">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.days.map((d) => {
+              const dayCounted = data.periods
+                .map((p) => data.cells[`${d.date}|${p}`])
+                .filter(countedCell);
+              const dayPresent = dayCounted.filter((c) => c!.status === "PRESENT").length;
+              const dayTotal = dayCounted.length;
+
+              return (
+                <tr key={d.date}>
                   {d.holidayReason && !data.periods.some((p) => data.cells[`${d.date}|${p}`]) ? (
                     <td
                       colSpan={data.periods.length}
@@ -128,7 +139,9 @@ export function StudentWeeklyGrid({
                             className={cn(
                               "flex h-7 sm:h-8 w-full min-w-10 sm:min-w-12 items-center justify-center rounded-md px-1 sm:px-1.5 text-center text-[10px] sm:text-[11px] font-semibold transition",
                               style.cls,
-                              picked === key && "outline outline-2 outline-offset-1 outline-primary"
+                              // The selected cell is marked INSIDE its own box (an outline is drawn outside it and, on a scrolled
+                              // table, was drawn over the sticky day column).
+                              picked === key && "ring-2 ring-inset ring-primary"
                             )}
                           >
                             <span className="truncate">{style.text ?? subLabel}</span>
@@ -147,15 +160,12 @@ export function StudentWeeklyGrid({
           </tbody>
           <tfoot>
             <tr>
-              <th scope="row" className="sticky left-0 z-[1] bg-card pr-1.5 sm:pr-2 pt-1 text-left font-semibold">
-                Total
-              </th>
               {data.periods.map((p) => {
                 const cs = data.days.map((d) => data.cells[`${d.date}|${p}`]).filter(countedCell);
                 const pr = cs.filter((c) => c!.status === "PRESENT").length;
                 const tot = cs.length;
                 return (
-                  <td key={p} className="pt-1 text-center text-[11px] font-semibold tabular-nums text-foreground/80">
+                  <td key={p} className="h-6 text-center text-[11px] font-semibold tabular-nums text-foreground/80">
                     {tot > 0 ? `${pr}/${tot}` : "–"}
                   </td>
                 );
@@ -164,7 +174,7 @@ export function StudentWeeklyGrid({
                 const all = Object.values(data.cells).filter(countedCell);
                 const pr = all.filter((c) => c!.status === "PRESENT").length;
                 return (
-                  <td className="pl-2 pt-1 text-right text-[11px] font-bold tabular-nums text-foreground">
+                  <td className="h-6 pl-2 text-right text-[11px] font-bold tabular-nums text-foreground">
                     {all.length > 0 ? `${pr}/${all.length}` : "–"}
                   </td>
                 );
@@ -172,6 +182,7 @@ export function StudentWeeklyGrid({
             </tr>
           </tfoot>
         </table>
+        </div>
       </div>
 
       {pickedCell && pickedDay && (
@@ -222,7 +233,7 @@ export function StudentWeeklyGrid({
       {absentItems.length > 0 && (
         <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-2.5">
           <p className="mb-1 text-xs font-semibold text-red-700">Absent periods this week</p>
-          <ul className="grid gap-1 text-xs sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
             {absentItems.map((a) => (
               <li key={`${a.date}-${a.period}`} className="truncate text-red-900">
                 <b className="font-semibold">{a.day}</b> · P{a.period} {a.code}
@@ -235,4 +246,5 @@ export function StudentWeeklyGrid({
     </>
   );
 }
+
 

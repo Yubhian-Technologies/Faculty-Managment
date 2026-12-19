@@ -14,7 +14,7 @@ import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { StudentFormDialog } from "@/components/students/StudentFormDialog";
 import { StudentLifecycleActions } from "@/components/students/StudentLifecycleActions";
-import { admissionCategoryLabel } from "@/lib/students/principalView";
+import { admissionDisplay } from "@/lib/students/principalView";
 import { DETAIL_ROSTER_FIELDS, ROSTER_DETAIL_GROUPS, rosterFieldDisplay, type RosterField } from "@/lib/students/rosterFields";
 import { formatDate, dmy } from "@/lib/utils";
 import { toast } from "@/hooks/useToast";
@@ -98,9 +98,9 @@ function facts(keys: string[], student: Partial<StudentRecord>): { key: string; 
     .filter((f): f is RosterField => !!f)
     .map((f) => {
       const raw = rosterFieldDisplay(f, student);
-      const value = f.key === "handicappedType" && raw ? (HANDICAPPED_TYPE_LABEL[raw] ?? raw)
+      const value = f.key === "admissionType" ? admissionDisplay(student) : f.key === "handicappedType" && raw ? (HANDICAPPED_TYPE_LABEL[raw] ?? raw)
         // Shown as CAT-A(FR) / CAT-A(NFR) / CAT-B (lib/students/principalView.ts); the stored value is unchanged.
-        : f.key === "admissionType" && raw ? admissionCategoryLabel(raw) || raw : raw;
+        : raw;
       return { key: f.key, label: f.label, value };
     })
     .filter((f) => f.value !== "");
