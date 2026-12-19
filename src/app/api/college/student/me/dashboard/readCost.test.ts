@@ -36,10 +36,10 @@ async function instance() {
   };
 }
 
-function world(extraStudents = 0) {
+function world(extraStudents = 0, substitution = false) {
   cacheMode.store.clear(); cacheMode.sets = []; cacheMode.gets = [];
   fake = new FakeFirestore({ latencyMs: 0 });
-  seedStudentWorld(fake, { courseSubjects: 40, curriculumRows: 2, labSettings: "none" });
+  seedStudentWorld(fake, { courseSubjects: 40, curriculumRows: 2, labSettings: "none", substitution });
   for (let i = 0; i < extraStudents; i++) {
     fake.seed(`colleges/c1/students/x${i}`, { uid: `ux${i}`, name: `Extra ${i}`, rollNumber: `X${i}`, department: "CSE", section: "A", year: 2, status: "REGULAR", labBatch: "Batch 1" });
   }
@@ -84,5 +84,19 @@ describe("read cost of the student dashboard", () => {
     expect(newInstance).toBeLessThan(cold);
     expect(newBody).toBe(coldBody);
     expect(cacheMode.sets.some((k) => k.startsWith("studentDashSlots|c1|"))).toBe(true);
+  });
+
+  it("a section with a leave substitute this week: a new instance takes the substitutes from the shared cache too", async () => {
+    world(0, true);
+    const one = await instance();
+    const cold = await one("u1");
+    const coldBody = JSON.stringify(lastBody);
+    expect(coldBody).toContain("Sub Teacher");
+    const two = await instance();
+    const newInstance = await two("u1");
+    console.log("READCOST dashboard new instance, section with a substitute " + JSON.stringify({ cold, newInstance }));
+    expect(JSON.stringify(lastBody)).toBe(coldBody);
+    expect(newInstance).toBeLessThanOrEqual(10);
+    expect(cacheMode.sets.some((k) => k.startsWith("studentDashSubs|c1|"))).toBe(true);
   });
 });
