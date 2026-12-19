@@ -118,11 +118,22 @@ export interface MissedClassGroup<T extends MissedPeriodLike = MissedPeriodLike>
  */
 export function groupMissedPeriods<T extends MissedPeriodLike>(periods: readonly T[]): MissedClassGroup<T>[] {
   if (periods.length === 0) return [];
-  const dateOrder = new Map<string, number>();
+  // Deduplicate identical period entries (e.g. overlapping timetable/substitute slots for the same assignment+period+batch),
+  // keeping an unblocked or draft-bearing entry if one exists.
+  const seen = new Map<string, T>();
   for (const p of periods) {
+    const k = `${p.date}|${p.assignmentId}|${p.periodNumber}|${p.labBatch ?? ""}`;
+    const prev = seen.get(k);
+    if (!prev || (prev.blocked && !p.blocked) || (!prev.draft && p.draft)) {
+      seen.set(k, p);
+    }
+  }
+  const uniquePeriods = Array.from(seen.values());
+  const dateOrder = new Map<string, number>();
+  for (const p of uniquePeriods) {
     if (!dateOrder.has(p.date)) dateOrder.set(p.date, dateOrder.size);
   }
-  const sorted = [...periods].sort(
+  const sorted = [...uniquePeriods].sort(
     (a, b) =>
       (dateOrder.get(a.date)! - dateOrder.get(b.date)!)
       || a.periodNumber - b.periodNumber
