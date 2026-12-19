@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { cachedValue } from "@/lib/firestore/sharedReads";
 import { loadDashSlotData, type DashSlotMeta } from "@/lib/dashboard/studentDashSlots";
+import { loadDashWeekSubs, slimSubs } from "@/lib/dashboard/studentDashWeekSubs";
 import { findOwnStudent, isLiveAcademicYear, slotVisibleToStudent } from "@/lib/students/ownContext";
 import { passwordChangeRequired } from "@/lib/students/passwordGate";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
@@ -371,8 +372,9 @@ async function loadSectionWeekBase(
 
   const [calendar, subs, weekAtt] = await Promise.all([
     cachedValue(`col-week-cal/${collegeId}/${monDate}`, SHARED_STATIC_TTL_MS, () => loadClassCalendar(db, collegeId, monDate, satDate)),
-    cachedValue(`sec-week-subs/${collegeId}/${section.id}/${monDate}`, SECTION_TODAY_TTL_MS, () =>
-      getActiveSubstitutionsForDates(db, collegeId, weekDateList, { sectionIds: [section.id] })
+    // Shared by every server instance (lib/dashboard/studentDashWeekSubs.ts); never older than 3 minutes, as before.
+    loadDashWeekSubs(collegeId, section.id, monDate, async () =>
+      slimSubs(await getActiveSubstitutionsForDates(db, collegeId, weekDateList, { sectionIds: [section.id] }))
     ),
     // The week's submitted sessions are read in two parts: the days already over (they only change through an
     // office correction / late marking, so they are kept 10 minutes) and today's (kept 3 minutes). A refresh then
