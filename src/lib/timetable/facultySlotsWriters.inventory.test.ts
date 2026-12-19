@@ -66,6 +66,7 @@ const READ_ONLY = [
   "src/lib/dashboard/studentDashboardServer.ts",
   "src/lib/departments/refFields.ts",
   "src/lib/departments/yearDependents.ts",
+  "src/lib/examFees/timetableSubjects.ts",
   "src/lib/invigilation/server.ts",
   "src/lib/leave/periodCoverage.ts",
   "src/lib/leave/substituteTeaching.ts",
