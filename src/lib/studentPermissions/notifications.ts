@@ -4,6 +4,7 @@ import type { ApprovalRequest, EngineEvent, EventSink, StageId } from "@/lib/app
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { notify } from "@/lib/notify";
+import { dmy } from "@/lib/utils";
 import { loadYearRules, yearOwnerOf } from "./directory";
 import { PERMISSION_STAGE_LABELS, type PermissionPayload, type PermissionStage } from "./types";
 
@@ -68,10 +69,13 @@ export function createPermissionEventSink(db: Firestore): EventSink<PermissionPa
       return;
     }
 
+    const approvedVerb = p.proofLater
+      ? "approved (Permission / On Duty) - upload your proof after the event to mark attendance Present"
+      : "approved - attendance will show Permission for the covered periods";
     const outcome: Record<string, { type: string; title: string; verb: string }> = {
-      APPROVED: { type: "STUDENT_PERMISSION_APPROVED", title: "Permission approved", verb: "approved - attendance will show Permission for the covered periods" },
+      APPROVED: { type: "STUDENT_PERMISSION_APPROVED", title: "Permission approved", verb: approvedVerb },
       REJECTED: { type: "STUDENT_PERMISSION_REJECTED", title: "Permission rejected", verb: `rejected${last?.remark ? `: ${last.remark}` : ""}` },
-      REVOKED: { type: "STUDENT_PERMISSION_REVOKED", title: "Permission withdrawn", verb: `withdrawn${last?.remark ? `: ${last.remark}` : ""}` },
+      REVOKED: { type: "STUDENT_PERMISSION_REVOKED", title: "Permission withdrawn", verb: `withdrawn${p.revokedFrom ? ` from ${p.revokedFrom.time} on ${dmy(p.revokedFrom.date)}; attendance already taken is unchanged` : ""}${last?.remark ? `: ${last.remark}` : ""}` },
       CANCELLED: { type: "STUDENT_PERMISSION_CANCELLED", title: "Permission request withdrawn", verb: last && last.actorUid !== req.requesterUid ? `withdrawn by ${last.actorName}${last.remark ? `: ${last.remark}` : ""}` : "withdrawn by the requester" },
     };
     const o = outcome[event];

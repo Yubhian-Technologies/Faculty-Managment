@@ -222,7 +222,7 @@ describe.skipIf(!RUN)("approval hierarchy (emulator)", () => {
     expect((await svc.cancelRequest(db, principal, r2.id, "Duplicate")).status).toBe("CANCELLED");
   });
 
-  it("revoke: allowed before the first day, refused once the permission has started", async () => {
+  it("revoke: allowed before the first day, refused once the permission is over", async () => {
     await setRoute(route(["HOD"]));
     const future = await svc.createStudentRequest(db, stu("us3"), input(nextDay(), { title: "Future" }));
     await svc.decide(db, hod, future.id, "APPROVE");
@@ -232,6 +232,22 @@ describe.skipIf(!RUN)("approval hierarchy (emulator)", () => {
     await svc.decide(db, hod, started.id, "APPROVE");
     await fail(svc.revokeRequest(db, hod, started.id, "too late"), "INVALID");
     expect((await get(started.id)).status).toBe("APPROVED");
+  });
+
+  it("revoke part-way through: no reason needed, past days keep their On Duty, later days are given back", async () => {
+    await setRoute(route(["HOD"]));
+    const to = nextDay();
+    const r = await svc.createStudentRequest(db, stu("us6"), input(pastDay(2), { title: "Running", toDate: to }));
+    await svc.decide(db, hod, r.id, "APPROVE");
+    const { coverageDates, students } = (await get(r.id)).payload;
+    const today = istDateKey();
+    expect(coverageDates.some((d: string) => d < today) && coverageDates.some((d: string) => d > today)).toBe(true);
+    const has = async (d: string) => Object.keys(((await col("onDutyDays").doc(d).get()).data()?.byStudent ?? {})[students[0].id] ?? {}).some((k) => k.includes(r.id));
+    // the department's HOD revokes with no reason
+    const rev = await svc.revokeRequest(db, hod, r.id, "");
+    expect(rev.status).toBe("REVOKED");
+    expect(rev.payload.revokedFrom?.date).toBe(today);
+    for (const d of coverageDates as string[]) expect(await has(d)).toBe(d < today);
   });
 
   it("failed attendance updates are retried by the sweep", async () => {

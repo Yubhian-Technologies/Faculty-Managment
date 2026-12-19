@@ -1,6 +1,7 @@
 import { ApprovalError } from "@/lib/approvals";
 import type { Firestore } from "firebase-admin/firestore";
 import { canView } from "./queries";
+import { cancelApprovedAwaitingProof } from "./proofAfter";
 import { isStudentOnly } from "./roles";
 import { PERMISSION_KIND, type ActingUser, type PermissionPayload } from "./types";
 import { ctxOf, engine, store } from "./wiring";
@@ -16,20 +17,30 @@ import { ctxOf, engine, store } from "./wiring";
 // Deciding / withdrawing are thin calls into the approvals engine, defined below.
 
 export type { ActingUser, PermissionRequest } from "./types";
+export type { ProofReviewDecision } from "./proofAfter";
 export { FACULTY_RAISER_ROLES } from "./roles";
 export { loadStudentByUid } from "./directory";
 export { createStudentRequest, createFacultyRequests } from "./create";
 export { inboxKeys, listInbox, listMine, listForOversight, listSectionApproved, canView, getRequest } from "./queries";
 export { describeEditor, readConfig, writeConfig } from "./configService";
+export { submitProof, reviewProof } from "./proofAfter";
 
 // ── deciding / withdrawing ───────────────────────────────────────────────────
 
 /** Whether an approval completes the whole request is the kind's policy (see studentPermissionKind.completesAllOnApprove). */
-export const decide = (db: Firestore, user: ActingUser, id: string, decision: "APPROVE" | "REJECT", remark?: string) =>
-  engine(db).decide(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, decision, remark });
+export const decide = (
+  db: Firestore, user: ActingUser, id: string, decision: "APPROVE" | "REJECT", remark?: string, opts?: { proofLater?: boolean }
+) =>
+  engine(db).decide(ctxOf(db, user, opts?.proofLater), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, decision, remark });
 
-export const cancelRequest = (db: Firestore, user: ActingUser, id: string, remark?: string) =>
-  engine(db).cancel(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });
+export async function cancelRequest(db: Firestore, user: ActingUser, id: string, remark?: string) {
+  const cur = await store(db).get<PermissionPayload>(user.collegeId, id);
+  const afterStatus = cur?.payload.afterProof?.status;
+  if (cur?.kind === PERMISSION_KIND && cur.status === "APPROVED" && cur.payload.proofLater && afterStatus !== "VERIFIED" && afterStatus !== "REJECTED") {
+    return cancelApprovedAwaitingProof(db, user, id, remark);
+  }
+  return engine(db).cancel(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });
+}
 
 export const revokeRequest = (db: Firestore, user: ActingUser, id: string, remark: string) =>
   engine(db).revoke(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });

@@ -38,9 +38,27 @@ export function stageLabel(stage: string): string {
 export function StatusBadge({
   request,
 }: {
-  request: Pick<PermissionRequestView, "status" | "chain" | "stageIndex">;
+  request: Pick<PermissionRequestView, "status" | "chain" | "stageIndex"> & { payload?: PermissionRequestView["payload"] };
 }) {
   const stage = currentStage(request);
+  const afterStatus = request.status === "APPROVED" && request.payload?.proofLater
+    ? (request.payload.afterProof?.status ?? "PENDING")
+    : null;
+  const afterMap = {
+    PENDING: { label: "On Duty · Proof Pending", className: "border-amber-200 bg-amber-50 text-amber-800" },
+    SUBMITTED: { label: "On Duty · Proof Submitted", className: "border-blue-200 bg-blue-50 text-blue-800" },
+    RETURNED: { label: "On Duty · Proof Returned", className: "border-amber-300 bg-amber-50 text-amber-900" },
+    VERIFIED: { label: "Verified · Present", className: "border-emerald-200 bg-emerald-50 text-emerald-800" },
+    REJECTED: { label: "Proof Rejected · Absent", className: "border-red-200 bg-red-50 text-red-800" },
+  };
+  if (afterStatus) {
+    const a = afterMap[afterStatus];
+    return (
+      <Badge variant="outline" className={`text-xs rounded-md ${a.className}`}>
+        {a.label}
+      </Badge>
+    );
+  }
   const t = TREATMENT[request.status];
   return (
     <Badge
