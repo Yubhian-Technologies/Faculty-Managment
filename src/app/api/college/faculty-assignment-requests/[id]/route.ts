@@ -238,7 +238,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       await reqRef.update({ status: "DECLINED", declineReason: body.declineReason ?? "", updatedAt: now });
       await notify(
         db, session.collegeId, reqData.requestedBy, "FACULTY_ASSIGNMENT_DECLINED",
-        "Faculty assignment request declined",
+        "Faculty allocation request declined",
         `${reqData.targetDepartmentName} couldn't lend a faculty member for ${reqData.subjectName} (Section ${reqData.sectionName})`,
         requesterRequestsLink(requesterRole)
       );

@@ -922,7 +922,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
         title="Delete every assignment for this section?"
         description={
           resetTarget
-            ? `All current teaching assignments for Section ${resetTarget.sectionName} the whole timetable booked for them (published and draft) and any open assignment requests are removed, so every subject shows fresh and unstaffed. This cannot be undone.`
+            ? `All current teaching assignments for Section ${resetTarget.sectionName} the whole timetable booked for them (published and draft) and any open faculty allocation requests are removed, so every subject shows fresh and unstaffed. This cannot be undone.`
             : undefined
         }
         confirmLabel="Delete all"

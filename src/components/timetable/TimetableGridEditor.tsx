@@ -1724,7 +1724,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4">
           <p className="text-sm font-semibold text-destructive">Danger zone</p>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">Removes this section&apos;s published timetable, its draft, its teaching assignments and open assignment requests for this semester. This cannot be undone.</p>
+            <p className="text-sm text-muted-foreground">Removes this section&apos;s published timetable, its draft, its teaching assignments and open faculty allocation requests for this semester. This cannot be undone.</p>
             <Button size="sm" variant="destructive" onClick={() => setConfirmReset(true)} disabled={busy !== null}>
               <Trash2 className="h-4 w-4 mr-1.5" />Delete entire timetable
             </Button>
@@ -1970,7 +1970,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         open={confirmReset}
         onOpenChange={setConfirmReset}
         title="Delete the entire timetable?"
-        description="This removes the published timetable, the draft every teaching assignment for this section and semester, and its open assignment requests, so Teaching Assignments and each faculty's Teaching Load start fresh. This cannot be undone."
+        description="This removes the published timetable, the draft every teaching assignment for this section and semester, and its open faculty allocation requests, so Teaching Assignments and each faculty's Teaching Load start fresh. This cannot be undone."
         confirmLabel="Delete everything"
         variant="destructive"
         loading={busy === "reset"}
