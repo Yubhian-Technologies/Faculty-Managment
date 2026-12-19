@@ -11,6 +11,7 @@ import { seatsCol } from "@/lib/roles/seats";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
+import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
 import { istMidnightUTC, parseISTDateParam } from "@/lib/attendance/istTime";
 import { attendanceDateKeysReady } from "@/lib/attendance/dateKeys";
 import type { AttendanceRecord } from "@/types";
@@ -117,14 +118,15 @@ export async function GET(request: Request) {
       const usersSnap = await staffQuery.get();
 
       const uidToRegisteredAt = new Map<string, Date | null>();
+      const phones = await phoneRegistrations(db, session.collegeId);
       const roster: RosterEntry[] = usersSnap.docs.map((d) => {
         const u = d.data() as { name?: string; department?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
-        uidToRegisteredAt.set(d.id, u.faceRegisteredAt ? u.faceRegisteredAt.toDate() : null);
+        uidToRegisteredAt.set(d.id, earliestRegistration(u.faceRegisteredAt?.toDate(), phones.get(d.id)));
         return {
           uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "COLLEGE_STAFF" as const,
           status: "NOT_MARKED", checkIn: null, checkOut: null, checkInVerified: false, checkOutVerified: false,
           permittedCheckInTime: null,
-          registered: Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0, remarks: null, lateReason: null,
+          registered: (Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0) || phones.has(d.id), remarks: null, lateReason: null,
         };
       });
 
@@ -247,13 +249,15 @@ export async function GET(request: Request) {
     const uidToRegistered = new Map<string, boolean>();
     const uidToRegisteredAt = new Map<string, Date | null>();
     const officeOnlyUids = new Set<string>();
+    // A phone (passkey) registration counts the same as a face: people who check in with their phone have no face on file.
+    const phones = await phoneRegistrations(db, session.collegeId);
     for (const doc of facultyMembersSnap.docs) {
       const fm = doc.data() as { userUid?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp; officeOnly?: { reason?: string } };
       if (!fm.userUid) continue;
       if (fm.officeOnly?.reason) officeOnlyUids.add(fm.userUid);
       uidToFacultyMemberId.set(fm.userUid, doc.id);
-      uidToRegistered.set(fm.userUid, Array.isArray(fm.faceEmbedding) && fm.faceEmbedding.length > 0);
-      uidToRegisteredAt.set(fm.userUid, fm.faceRegisteredAt ? fm.faceRegisteredAt.toDate() : null);
+      uidToRegistered.set(fm.userUid, (Array.isArray(fm.faceEmbedding) && fm.faceEmbedding.length > 0) || phones.has(fm.userUid));
+      uidToRegisteredAt.set(fm.userUid, earliestRegistration(fm.faceRegisteredAt?.toDate(), phones.get(fm.userUid)));
     }
 
     const usersSnap = await usersQuery.get();
@@ -321,10 +325,10 @@ export async function GET(request: Request) {
           role: "HOD" as const,
           status: "NOT_MARKED", checkIn: null, checkOut: null, checkInVerified: false, checkOutVerified: false,
           permittedCheckInTime: null,
-          registered: (uidToRegistered.get(d.id) ?? false) || (Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0),
+          registered: (uidToRegistered.get(d.id) ?? false) || (Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0) || phones.has(d.id),
           remarks: null, lateReason: null,
         });
-        uidToRegisteredAt.set(d.id, uidToRegisteredAt.get(d.id) ?? (u.faceRegisteredAt ? u.faceRegisteredAt.toDate() : null));
+        uidToRegisteredAt.set(d.id, uidToRegisteredAt.get(d.id) ?? earliestRegistration(u.faceRegisteredAt?.toDate(), phones.get(d.id)));
       }
     }
 
