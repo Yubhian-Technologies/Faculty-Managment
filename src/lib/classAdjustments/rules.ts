@@ -9,7 +9,14 @@ export const MAX_REASON = 300;
 /** A leg in force on a date, with the adjustment it belongs to. */
 export interface LegInForce extends ClassAdjustmentLeg {
   adjustmentId: string;
+  /** The period handed over is a lab (read from the subject when the legs are loaded): the taker marks the GIVER's lab
+   *  and batch, attendance only - not their own subject, which would lose the batch and clash with a parallel lab. */
+  giverLab?: boolean;
 }
+
+/** The teaching assignment the period is recorded under: the taker's own, or the giver's for a lab. */
+export const legAssignmentId = (leg: Pick<LegInForce, "giverLab" | "fromAssignmentId" | "toAssignmentId">): string =>
+  leg.giverLab ? leg.fromAssignmentId : leg.toAssignmentId;
 
 /** What a period handed over carries, so lists and the attendance write can tell it apart. */
 export interface AdjustedFrom {
@@ -18,6 +25,8 @@ export interface AdjustedFrom {
   fromFacultyId: string;
   fromFacultyName: string;
   fromSubjectName: string;
+  /** A lab handed over: marked under the giver's lab, attendance only. */
+  lab?: boolean;
 }
 
 export type AdjustableSlot = TimetableSlot & { id: string; adjustedFrom?: AdjustedFrom };
@@ -39,15 +48,15 @@ export function virtualSlotFor(leg: LegInForce, collegeId: string): AdjustableSl
     id: `${leg.slotId}__adj_${leg.adjustmentId}`,
     collegeId,
     department: leg.department,
-    assignmentId: leg.toAssignmentId,
+    assignmentId: legAssignmentId(leg),
     facultyId: leg.toFacultyId,
     facultyName: leg.toFacultyName,
     courseId: leg.courseId,
     year: leg.year,
     ...(leg.semester != null ? { semester: leg.semester } : {}),
     sectionId: leg.sectionId,
-    subjectId: leg.toSubjectId,
-    subjectName: leg.toSubjectName,
+    subjectId: leg.giverLab ? leg.fromSubjectId : leg.toSubjectId,
+    subjectName: leg.giverLab ? leg.fromSubjectName : leg.toSubjectName,
     day: leg.day,
     periodNumber: leg.periodNumber,
     ...(leg.classroom ? { classroom: leg.classroom } : {}),
@@ -56,6 +65,7 @@ export function virtualSlotFor(leg: LegInForce, collegeId: string): AdjustableSl
       fromFacultyId: leg.fromFacultyId,
       fromFacultyName: leg.fromFacultyName,
       fromSubjectName: leg.fromSubjectName,
+      ...(leg.giverLab ? { lab: true } : {}),
     },
   } as AdjustableSlot;
 }
@@ -76,7 +86,7 @@ export function applyAdjustments<T extends TimetableSlot & { id: string }>(
   const kept: (T | AdjustableSlot)[] = ownSlots.filter((s) => !isGivenAway(s, legs));
   for (const leg of legs) {
     if (leg.toFacultyId !== facultyId) continue;
-    if (opts.onlyAssignmentId && leg.toAssignmentId !== opts.onlyAssignmentId) continue;
+    if (opts.onlyAssignmentId && legAssignmentId(leg) !== opts.onlyAssignmentId) continue;
     kept.push(virtualSlotFor(leg, collegeId));
   }
   return kept;

@@ -398,7 +398,8 @@ export async function actOn(
     if (!isCounterpart && !isRequester && !isHod) throw new AdjustmentError("You can't cancel this adjustment.", 403);
     if (a.status !== "PENDING" && a.status !== "ACCEPTED") throw new AdjustmentError("This adjustment is no longer open.", 409);
     for (const l of a.legs) {
-      if (await sessionExists(db, c, l.toAssignmentId, a.date, l.periodNumber)) {
+      // A handed-over lab is recorded under the giver's assignment, any other period under the taker's.
+      if ((await sessionExists(db, c, l.toAssignmentId, a.date, l.periodNumber)) || (await sessionExists(db, c, l.fromAssignmentId, a.date, l.periodNumber))) {
         throw new AdjustmentError(`Attendance is already taken for ${l.sectionName} ${periodLabel(l)} under this adjustment, so it can't be cancelled.`, 409);
       }
     }
