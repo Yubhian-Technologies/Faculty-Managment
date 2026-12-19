@@ -71,13 +71,19 @@ describe("Late Marking", () => {
     expect(grouped).toHaveLength(3);
     expect(grouped[0]).toMatchObject({
       assignmentId: "a-lab",
-      periodNumbers: [2, 3, 4],
+      periodNumbers: [2],
       startTime: "09:50",
       endTime: "12:20",
       draft: true,
     });
-    expect(grouped[1].periodNumbers).toEqual([5]);
-    expect(grouped[2].periodNumbers).toEqual([6]);
+    expect(grouped[1]).toMatchObject({
+      assignmentId: "a-lab",
+      periodNumbers: [3, 4],
+      startTime: "11:00",
+      endTime: "12:40",
+    });
+    // Two back-to-back theory hours of one class are marked late together too.
+    expect(grouped[2].periodNumbers).toEqual([5, 6]);
   });
 
   it("never joins two periods across a Lunch or Short Break, however consecutive their numbers", () => {

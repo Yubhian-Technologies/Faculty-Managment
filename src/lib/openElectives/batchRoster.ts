@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { compareStudentsForList } from "@/lib/students/listOrder";
 import type { StudentRecord } from "@/types";
 
 // The students of one elective batch and the sections they sit in. An elective batch is taught by one faculty and its
@@ -46,6 +47,7 @@ export async function batchRoster(
     });
     students.push({ student: st, sectionId: hit.id });
   }
+  students.sort((a, b) => compareStudentsForList(a.student, b.student));
   return { students, sections: [...sections.values()], unresolved: [...unresolved] };
 }
 
@@ -55,3 +57,11 @@ export const batchAssignmentId = (groupId: string, batch: string, semester: numb
 
 /** Id of the faculty's ONE teaching-load record for the batch (all its sections together). */
 export const batchLoadId = (groupId: string, batch: string, semester: number) => `elective_${groupId}_s${semester}_${batch}_load`;
+
+/** Batch labels of the group that already have a faculty (an assignment) in this semester. */
+export async function lockedBatches(db: Firestore, collegeId: string, groupId: string, semester: number): Promise<Set<string>> {
+  const snap = await db.collection("colleges").doc(collegeId).collection("teachingAssignments").where("electiveGroupId", "==", groupId).get();
+  return new Set(snap.docs
+    .filter((d) => (d.get("timetableSemester") ?? d.get("semester")) === semester && d.get("electiveBatch"))
+    .map((d) => String(d.get("electiveBatch"))));
+}

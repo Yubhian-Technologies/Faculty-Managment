@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileSpreadsheet, FileText, Layers, Search, SlidersHorizontal } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -390,7 +391,16 @@ export function SubjectsMatrixExplorer() {
                               col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left",
                             )}
                           >
-                            {cellValue(row, idx, col.key)}
+                            {col.key === "code" || col.key === "name" ? (
+                              <Link
+                                href={`/academics/subjects/${encodeURIComponent(row.subjectId)}`}
+                                className="text-primary underline-offset-2 hover:underline"
+                              >
+                                {cellValue(row, idx, col.key)}
+                              </Link>
+                            ) : (
+                              cellValue(row, idx, col.key)
+                            )}
                           </td>
                         ))}
                       </tr>
