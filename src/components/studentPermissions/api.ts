@@ -24,9 +24,24 @@ export const listRequests = async (view: ListView) =>
 export const createRequest = async (body: unknown) =>
   (await call<{ requests: PermissionRequestView[] }>(BASE, { method: "POST", body: JSON.stringify(body) })).requests;
 
-export type RequestAction = "APPROVE" | "REJECT" | "CANCEL" | "REVOKE" | "RETRY";
-export const actOnRequest = async (id: string, action: RequestAction, remark?: string) =>
-  (await call<{ request: PermissionRequestView }>(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify({ action, remark }) })).request;
+export type RequestAction =
+  | "APPROVE"
+  | "REJECT"
+  | "CANCEL"
+  | "REVOKE"
+  | "RETRY"
+  | "SUBMIT_PROOF"
+  | "VERIFY_PROOF"
+  | "RETURN_PROOF"
+  | "REJECT_PROOF"
+  | "MARK_DOCS_RECEIVED";
+export const actOnRequest = async (
+  id: string,
+  action: RequestAction,
+  remark?: string,
+  extra?: { proofLater?: boolean; files?: { url: string; name: string }[] },
+) =>
+  (await call<{ request: PermissionRequestView }>(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify({ action, remark, ...extra }) })).request;
 
 export interface FormOptions {
   enabled: boolean;
@@ -40,6 +55,8 @@ export interface FormOptions {
   periods?: { number: number; start?: string; end?: string }[];
   /** Is proof required for each permission type, for the requester's department (server re-checks on submit). */
   proofRequiredByCategory: Record<string, boolean>;
+  /** Is proof collected after the event for each permission type? */
+  proofLaterByCategory?: Record<string, boolean>;
 }
 export const loadOptions = (department?: string) => call<FormOptions>(`${BASE}/options${department ? `?department=${encodeURIComponent(department)}` : ""}`);
 

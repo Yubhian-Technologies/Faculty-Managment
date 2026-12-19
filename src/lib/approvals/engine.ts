@@ -138,15 +138,16 @@ export function createApprovalEngine<P, C, Tx = unknown>(deps: EngineDeps<P, C, 
     },
 
     /** An authorised approver takes back an approved request; its effects are undone. */
-    async revoke(ctx: C, input: { collegeId: string; id: string; actor: Actor; remark: string }): Promise<ApprovalRequest<P>> {
+    async revoke(ctx: C, input: { collegeId: string; id: string; actor: Actor; remark?: string }): Promise<ApprovalRequest<P>> {
       const updated = await store.update<P, ApprovalRequest<P>>(input.collegeId, input.id, async (current, tx) => {
         if (current.status !== "APPROVED") throw new ApprovalError("NOT_APPROVED", "Only an approved request can be revoked", 409);
-        // Whoever could decide the final stage may take the decision back.
+        // Whoever could decide the final stage, or whoever the kind names (e.g. the department's HOD), may take the decision back.
         const last = current.chain[current.chain.length - 1];
-        if (!(await kind.canDecide(ctx, current, last, input.actor))) throw new ApprovalError("FORBIDDEN", "You can't revoke this request", 403);
+        const allowed = (await kind.canDecide(ctx, current, last, input.actor)) || !!(await kind.canRevoke?.(ctx, current, input.actor));
+        if (!allowed) throw new ApprovalError("FORBIDDEN", "You can't revoke this request", 403);
         const blocked = await kind.revokeBlockedReason?.(ctx, current);
         if (blocked) throw new ApprovalError("INVALID", blocked, 409);
-        let next = revoke(current, input.actor, iso(), input.remark);
+        let next = revoke(current, input.actor, iso(), input.remark, kind.revokeReasonOptional);
         next = { ...next, effectStatus: kind.applyInTransaction || kind.afterRevoked ? "PENDING" : "NONE" };
         await kind.applyInTransaction?.(tx, ctx, next, "REVOKED");
         return { next, result: next };

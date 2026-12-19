@@ -3,10 +3,12 @@ import type { ApprovalKind } from "@/lib/approvals";
 import { headsRequest } from "./directory";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
 import {
-  addOnDutyInTx, applyOnDutyToExistingSessions, releaseOnDutyFromSessions, removeOnDutyInTx,
+  addOnDutyInTx, applyOnDutyToExistingSessions, presentSourceId, releaseOnDutyFromSessions, removeOnDutyInTx,
 } from "@/lib/studentAttendance/onDuty";
-import { istDateKey } from "@/lib/attendance/istTime";
+import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { canDecideStage } from "./decisionRules";
+import { periodsOn } from "./rules";
+import { nowMinutesIST, periodStartsOf, startedPeriods } from "./revokeCutoff";
 import { oversees } from "./roles";
 import { PERMISSION_KIND, type PermissionContext, type PermissionPayload } from "./types";
 
@@ -15,10 +17,10 @@ import { PERMISSION_KIND, type PermissionContext, type PermissionPayload } from 
 // attendance module (through its neutral on-duty API) that these students are
 // away for these periods - nothing here knows how attendance marks are stored.
 
-const sourceOf = (id: string) => `permission:${id}`;
+export const sourceOf = (id: string) => `permission:${id}`;
 
 /** The covered days grouped by the periods they carry, so each group is written / applied once. */
-function datesByPeriods(payload: PermissionPayload): [PermissionPayload["periods"], string[]][] {
+export function datesByPeriods(payload: PermissionPayload): [PermissionPayload["periods"], string[]][] {
   const groups = new Map<string, [PermissionPayload["periods"], string[]]>();
   for (const d of payload.coverageDates) {
     const p = payload.periodsByDate?.[d] ?? payload.periods;
@@ -30,7 +32,7 @@ function datesByPeriods(payload: PermissionPayload): [PermissionPayload["periods
 }
 
 /** Students grouped by (section, year), the unit the attendance sessions are found by. */
-function sessionTargets(payload: PermissionPayload) {
+export function sessionTargets(payload: PermissionPayload) {
   const groups = new Map<string, { section: string; year: number; studentIds: string[] }>();
   for (const s of payload.students) {
     const key = `${s.section}|${s.year}`;
@@ -72,11 +74,19 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
     return headsRequest(ctx.db, ctx.collegeId, actor.uid, ctx.actorRoles, req);
   },
 
-  // Once the first covered day has passed, attendance has really been taken under this approval: undoing it would rewrite
-  // history (entries would flip to Absent), so it can no longer be revoked. Before that it can, freely.
+  // The department's HOD (and the Principal / Vice Principal) may revoke whatever stage approved it - never the requester.
+  async canRevoke(ctx, req, actor) {
+    if (actor.uid === req.requesterUid) return false;
+    if (oversees(ctx.actorRoles)) return true;
+    return headsRequest(ctx.db, ctx.collegeId, actor.uid, ctx.actorRoles, req);
+  },
+
+  // A revoke ends the permission from now on: past days and periods already started keep their On Duty (see applyInTransaction),
+  // so it is only refused once the whole permission is over and there is nothing left to give back.
+  revokeReasonOptional: true,
   revokeBlockedReason: (_ctx, req) =>
-    req.payload.fromDate < istDateKey()
-      ? "This permission has already started, so its attendance has been recorded and it can no longer be revoked. Ask the College Office to correct any individual mark."
+    req.payload.toDate < istDateKey()
+      ? "This permission has already ended, so there is nothing left to revoke. Ask the College Office to correct any individual mark."
       : null,
 
   // The first approval closes the request: whoever decides the stage it is waiting at finishes it (no later stage is asked).
@@ -88,12 +98,47 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
   // Committed atomically with the decision: the day documents attendance reads. If
   // this succeeds, any period opened from now on is pre-marked, even if the heavier
   // retro-apply below hits trouble.
-  applyInTransaction(tx, ctx, req, change) {
+  async applyInTransaction(tx, ctx, req, change) {
     const cover = {
       sourceId: sourceOf(req.id), dates: req.payload.coverageDates, studentIds: req.payload.students.map((s) => s.id),
     };
-    if (change === "APPROVED") for (const [periods, dates] of datesByPeriods(req.payload)) addOnDutyInTx(tx, ctx.db, ctx.collegeId, { ...cover, dates, periods });
-    else removeOnDutyInTx(tx, ctx.db, ctx.collegeId, cover);
+    if (change === "APPROVED") {
+      if (typeof ctx.proofLaterOverride === "boolean") {
+        req.payload = { ...req.payload, proofLater: ctx.proofLaterOverride };
+      }
+      if (req.payload.proofLater) {
+        req.payload = { ...req.payload, afterProof: { status: "PENDING", files: [] } };
+      }
+      // Both normal approvals and proof-later approvals start in ON_DUTY (Permission) mid-state.
+      for (const [periods, dates] of datesByPeriods(req.payload)) addOnDutyInTx(tx, ctx.db, ctx.collegeId, { ...cover, dates, periods });
+      return;
+    }
+    if (req.payload.proofLater && req.payload.afterProof?.status === "REJECTED") return;
+    // REVOKED: the permission ends from this moment. Earlier days are left alone; later days are removed; today keeps only
+    // the periods that have already started (attendance may be under way or marked for them).
+    const sid = req.payload.afterProof?.status === "VERIFIED" ? presentSourceId(sourceOf(req.id)) : sourceOf(req.id);
+    const now = new Date();
+    const today = istDateKey(now);
+    const at = nowMinutesIST(now);
+    const students = req.payload.students;
+    removeOnDutyInTx(tx, ctx.db, ctx.collegeId, { ...cover, sourceId: sid, dates: cover.dates.filter((d) => d > today) });
+    if (cover.dates.includes(today)) {
+      const covered = periodsOn(req.payload, today);
+      const classes = new Map<string, { courseId?: string; year: number; ids: string[] }>();
+      for (const s of students) {
+        const g = classes.get(`${s.courseId ?? ""}|${s.year}`) ?? { courseId: s.courseId, year: s.year, ids: [] };
+        g.ids.push(s.id);
+        classes.set(`${s.courseId ?? ""}|${s.year}`, g);
+      }
+      for (const g of classes.values()) {
+        const timings = await periodStartsOf(ctx.db, ctx.collegeId, g.courseId, g.year);
+        // A class whose timing can't be read keeps today as it is: never undo attendance we can't place in time.
+        const keep = timings ? startedPeriods(covered, timings, at) : covered;
+        if (Array.isArray(keep) && keep.length === 0) removeOnDutyInTx(tx, ctx.db, ctx.collegeId, { sourceId: sid, dates: [today], studentIds: g.ids });
+        else addOnDutyInTx(tx, ctx.db, ctx.collegeId, { sourceId: sid, dates: [today], studentIds: g.ids, periods: keep });
+      }
+    }
+    req.payload = { ...req.payload, revokedFrom: { date: today, time: istTimeHHMM(now) } };
   },
 
   // Sessions that already exist (created, or even submitted, before approval).
@@ -101,6 +146,9 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
     for (const [periods, dates] of datesByPeriods(req.payload)) await applyOnDutyToExistingSessions(ctx.db, ctx.collegeId, { dates, periods, students: sessionTargets(req.payload) });
   },
   async afterRevoked(ctx, req) {
-    await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates, students: sessionTargets(req.payload) });
+    if (req.payload.proofLater && req.payload.afterProof?.status === "REJECTED") return;
+    // From the revoke day on; what is still covered (today's started periods) is kept by the release itself.
+    const from = req.payload.revokedFrom?.date ?? istDateKey();
+    await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates.filter((d) => d >= from), students: sessionTargets(req.payload) });
   },
 };

@@ -9,7 +9,7 @@ import { categoryTypeKeys, findCategory } from "./categories";
 import { headsRequest, loadStudentByUid, loadStudentsByIds, loadYearRules, ownershipOf, yearOwnerOf, type SectionOwner } from "./directory";
 import { loadPermissionConfig } from "./configStore";
 import {
-  buildChain, checkLimits, normalizePeriodsByDate, periodsOn, periodsOverlap, resolveStageHours, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired,
+  buildChain, checkLimits, normalizePeriodsByDate, periodsOn, periodsOverlap, resolveProofLater, resolveStageHours, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired,
   type PermissionInput,
 } from "./rules";
 import {
@@ -94,7 +94,8 @@ async function createRequests(
     const layers = [config.departments?.[department]?.override?.limits, config.college?.limits];
     if (!mayRequest(resolveRequesters(layers, typeKeys), user.roles)) throw invalid("Your role can't raise this type of permission");
     const resolved = resolveLimits(config, DEFAULT_LIMITS, department);
-    const proofRequired = resolveProofRequired(layers, typeKeys);
+    const proofLater = resolveProofLater(layers, typeKeys);
+    const proofRequired = proofLater ? false : resolveProofRequired(layers, typeKeys);
     const limits = { ...resolved, proofRequired };
     const errors = checkLimits(input, limits, { studentCount: g.students.length, typeDisabled: isTypeDisabled(config, department, typeKeys), today: istDateKey() });
     if (errors.length) throw invalid(errors.join(". "));
@@ -121,6 +122,7 @@ async function createRequests(
       students: g.students, studentUids: g.students.flatMap((s) => (s.uid ? [s.uid] : [])), proof: input.proof,
       late: isLate(hours, limits.advanceNoticeHours), noticeHours: hours,
       ...(type === "STUDENT" && g.inchargeUid ? { inchargeUid: g.inchargeUid } : {}),
+      ...(proofLater ? { proofLater: true } : {}),
     };
     prepared.push({ department, chain, stageHours, payload });
   }
@@ -160,7 +162,8 @@ async function findClash(
   const wanted = new Set(dates);
   const pending = await store(db).listByScope<PermissionPayload>(collegeId, PERMISSION_KIND, [department], { limit: 300 });
   for (const r of pending) {
-    if (r.status !== "PENDING") continue;
+    const awaitingProof = r.status === "APPROVED" && !!r.payload.proofLater && r.payload.afterProof?.status !== "VERIFIED" && r.payload.afterProof?.status !== "REJECTED";
+    if (r.status !== "PENDING" && !awaitingProof) continue;
     const date = r.payload.coverageDates.find((d) => wanted.has(d) && periodsOverlap(periodsOn(mine, d), periodsOn(r.payload, d)));
     const hit = date && r.payload.students.find((s) => ids.has(s.id));
     if (hit) return { name: hit.name, date: date! };
