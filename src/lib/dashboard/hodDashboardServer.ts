@@ -197,7 +197,7 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
   const timingCache = new Map();
   // 24 faculty at a time: each is a few small timetable reads, and the dashboard waits for all of them.
   for (const ids of chunk([...faculty.keys()], 24)) {
-    const lists = await Promise.all(ids.map((id) => getFacultyPeriodsForDate(db, collegeId, id, today, timingCache).catch(() => [])));
+    const lists = await Promise.all(ids.map((id) => getFacultyPeriodsForDate(db, collegeId, id, today, timingCache, { sharedSlots: true }).catch(() => [])));
     lists.forEach((list, i) => {
       const f = faculty.get(ids[i])!;
       for (const p of list) {

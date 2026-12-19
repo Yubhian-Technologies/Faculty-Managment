@@ -65,8 +65,8 @@ async function leaveRanges(db: Firestore, c: string, uid: string | undefined, da
 interface Busy { slotId: string; startTime: string; endTime: string; label: string }
 
 /** What keeps a person from teaching at a time that day: their periods (after adjustments) and approved leave. */
-async function busyOf(db: Firestore, c: string, f: Faculty, date: string): Promise<{ periods: FacultyPeriodOnDate[]; busy: Busy[] }> {
-  const [periods, leave] = await Promise.all([getFacultyPeriodsForDate(db, c, f.id, date), leaveRanges(db, c, f.userUid, date)]);
+async function busyOf(db: Firestore, c: string, f: Faculty, date: string, shared = false): Promise<{ periods: FacultyPeriodOnDate[]; busy: Busy[] }> {
+  const [periods, leave] = await Promise.all([getFacultyPeriodsForDate(db, c, f.id, date, undefined, shared ? { sharedSlots: true } : {}), leaveRanges(db, c, f.userUid, date)]);
   const busy: Busy[] = [
     ...periods.map((p) => ({ slotId: p.adjustedFrom ? `adj_${p.slot.id}` : p.slot.id, startTime: p.startTime, endTime: p.endTime, label: `teaching ${p.slot.subjectName} in ${periodLabel({ periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime })}` })),
     ...leave,
@@ -138,7 +138,9 @@ function giveable(p: FacultyPeriodOnDate, facultyId: string): boolean {
 }
 
 /** `noLimit`: an HOD arranging for their faculty may pick any later date (a faculty member's own request stays within MAX_DAYS_AHEAD). */
-export async function buildOptions(db: Firestore, c: string, requesterId: string, date: string, opts: { noLimit?: boolean } = {}): Promise<{ requester: Faculty; periods: PeriodOption[]; noClassReason?: string }> {
+export async function buildOptions(db: Firestore, c: string, requesterId: string, date: string, opts: { noLimit?: boolean; shared?: boolean } = {}): Promise<{ requester: Faculty; periods: PeriodOption[]; noClassReason?: string }> {
+  // `shared`: only the options screens (GET) - people's slots from the fleet-shared list. createAdjustment calls this as its check: live.
+  const shared = opts.shared === true;
   const problem = dateProblem(date, todayIST(), opts.noLimit ? null : undefined);
   if (problem) throw new AdjustmentError(problem);
   const requester = (await loadFaculty(db, c, [requesterId])).get(requesterId);
@@ -147,7 +149,7 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
   if (noClass) return { requester, periods: [], noClassReason: noClass };
 
   const [{ periods: myPeriods, busy: myBusy }, locked, substituted, arrangedOrders] = await Promise.all([
-    busyOf(db, c, requester, date), openLockedSlots(db, c, date), substitutedSlotIds(db, c, date), loadArrangedOrdersSafe(db, c),
+    busyOf(db, c, requester, date, shared), openLockedSlots(db, c, date), substitutedSlotIds(db, c, date), loadArrangedOrdersSafe(db, c),
   ]);
   const mine = myPeriods.filter((p) => giveable(p, requesterId));
   if (!mine.length) return { requester, periods: [] };
@@ -166,7 +168,7 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
   const candidateIds = new Set<string>();
   for (const list of bySection.values()) for (const a of list) if (a.facultyId !== requesterId) candidateIds.add(a.facultyId);
   const people = await loadFaculty(db, c, [...candidateIds]);
-  const days = new Map(await Promise.all([...people.values()].map(async (f) => [f.id, await busyOf(db, c, f, date)] as const)));
+  const days = new Map(await Promise.all([...people.values()].map(async (f) => [f.id, await busyOf(db, c, f, date, shared)] as const)));
 
   const today = todayIST();
   const nowHHMM = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
