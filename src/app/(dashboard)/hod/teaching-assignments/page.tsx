@@ -1013,7 +1013,7 @@ const effectiveSemester = semesterOptions.length === 0
       const skipped = json.skipped ?? [];
       toast({
         variant: "success",
-        title: `Request sent to ${sent} department${sent === 1 ? "" : "s"} - track it under Assignment Requests`,
+        title: `Request sent to ${sent} department${sent === 1 ? "" : "s"} - track it under Faculty Allocation Requests`,
         description: skipped.length > 0 ? `Already pending with ${skipped.map((x) => x.departmentName).join(", ")}.` : undefined,
       });
       setRequestTargetIds([]);
@@ -1328,7 +1328,7 @@ const effectiveSemester = semesterOptions.length === 0
               {isExportingXlsx ? "Exporting..." : "Export Excel"}
             </Button>
             <Button asChild variant="outline" size="sm">
-              <Link href="/hod/assignment-requests"><Send className="h-4 w-4 mr-2" />Assignment Requests</Link>
+              <Link href="/hod/assignment-requests"><Send className="h-4 w-4 mr-2" />Faculty Allocation Requests</Link>
             </Button>
           </div>
         }
@@ -1677,7 +1677,7 @@ const effectiveSemester = semesterOptions.length === 0
                     </Button>
                     <p className="text-xs text-muted-foreground">
                       They&rsquo;ll pick one of their own faculty for it - track it under{" "}
-                      <Link href="/hod/assignment-requests" className="text-primary hover:underline">Assignment Requests</Link>.
+                      <Link href="/hod/assignment-requests" className="text-primary hover:underline">Faculty Allocation Requests</Link>.
                     </p>
                   </div>
                 )}

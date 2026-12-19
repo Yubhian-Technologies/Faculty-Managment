@@ -28,7 +28,7 @@ import type { CourseYearTiming, FacultyMember, Section, StudentAttendanceSession
 import type { LeaveRequest } from "@/types/leave";
 import type { ExamResultBatch, ExamResultRecord } from "@/types/examResults";
 import {
-  cellFacultyLabel, classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, yearRoman, type CellPart, type ClassCell,
+  cellFacultyLabel, classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, studentsOnPermissionAllDay, yearRoman, type CellPart, type ClassCell,
 } from "./hodDashboard";
 
 // Loads the HOD dashboard (GET /api/college/hod/dashboard). Everything is limited to the HOD's own department tree:
@@ -311,18 +311,12 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     }
     absentees.sort((a, b) => a.section.localeCompare(b.section) || compareRollNumbers(a.rollNumber, b.rollNumber));
   }
-  // On duty that day (HOD only - the Day Report): who, and for how many of the posted periods.
+  // On approved permission ALL DAY (HOD only - the Day Report): students whose every marked class that day is On Duty
+  // (nothing left to judge, so they are never in "absent all day"), and the periods they were on duty. A student on
+  // permission for only some classes is judged on the rest and is not listed here.
   const onDutyStudents: { name: string; rollNumber: string; section: string; periods: number[] }[] = [];
   if (!college) {
-    const od = new Map<string, { name: string; rollNumber: string; section: string; periods: number[] }>();
-    for (const s of sessions) for (const e of s.entries ?? []) {
-      if (!isOnDutyMark(e.status)) continue;
-      const k = `${s.sectionId}|${e.studentId}`;
-      const cur = od.get(k) ?? { name: e.name, rollNumber: e.rollNumber, section: byId.get(s.sectionId ?? "")?.label ?? "", periods: [] };
-      if (s.periodNumber != null && !cur.periods.includes(s.periodNumber)) cur.periods.push(s.periodNumber);
-      od.set(k, cur);
-    }
-    for (const v of od.values()) { v.periods.sort((a, b) => a - b); onDutyStudents.push(v); }
+    onDutyStudents.push(...studentsOnPermissionAllDay(sessions, (id) => byId.get(id)?.label ?? ""));
     onDutyStudents.sort((a, b) => a.section.localeCompare(b.section) || compareRollNumbers(a.rollNumber, b.rollNumber));
   }
   const counted = sectionRows.reduce((n, r) => n + r.counted, 0);

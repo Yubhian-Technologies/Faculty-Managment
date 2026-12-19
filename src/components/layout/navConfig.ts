@@ -379,7 +379,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Monthly Report", href: "/hod/monthly-report", iconName: "FileText", roles: ["HOD"], movedFrom: ["Students"] },
   { label: "Meetings", href: "/hod/meetings", iconName: "Users", roles: ["HOD"], movedFrom: ["Students"] },
   { label: "Subject Allocation", href: "/hod/teaching-assignments", iconName: "BookOpen", roles: ["HOD"], module: "timetable-incharge", legacyModule: "Department" },
-  // No separate "Assignment Requests" item: it is a button on the Teaching Assignments page.
+  // No separate "Faculty Allocation Requests" item: it is a button on the Teaching Assignments page.
   // Sits directly below Teaching Assignments: subjects are assigned there first,
   // then scheduled here.
   { label: "Timetable", href: "/hod/timetable", iconName: "CalendarDays", roles: ["HOD"], module: "timetable-incharge", legacyModule: "Department" },
@@ -491,7 +491,7 @@ export const NAV_ITEMS: NavItem[] = [
   // TimetableIncharge in src/types/core.ts), but the page itself shows an
   // empty state for anyone else, same convention as Leave/Attendance.
   { label: "Timetable Incharge", href: "/college-staff/timetable-incharge", iconName: "UserCog", roles: ["COLLEGE_STAFF"], module: "timetable-incharge" },
-  { label: "Assignment Requests", href: "/college-staff/assignment-requests", iconName: "Send", roles: ["COLLEGE_STAFF"], module: "assignment-requests" },
+  { label: "Faculty Allocation Requests", href: "/college-staff/assignment-requests", iconName: "Send", roles: ["COLLEGE_STAFF"], module: "assignment-requests" },
   { label: "Faculty Timetable", href: "/college-staff/faculty-timetable", iconName: "CalendarSearch", roles: ["COLLEGE_STAFF"], module: "assignment-requests" },
   { label: "My Profile", href: "/college-staff/profile", iconName: "UserCircle", roles: ["COLLEGE_STAFF"], section: "Personal" },
   { label: "My Leave", href: "/college-staff/leave", iconName: "CalendarClock", roles: ["COLLEGE_STAFF"] },
@@ -618,7 +618,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Only meaningful once this uid is Timetable Incharge for at least one
   // department (see isTimetableInchargeForDepartment) - shown unconditionally
   // like the entry above, same empty-state convention.
-  { label: "Subject Allocation Requests", href: "/panel/assignment-requests", iconName: "Send", roles: ["PANEL_MEMBER"], module: "assignment-requests", legacyModule: ["My Work", "Incharge Duties"] },
+  { label: "Faculty Allocation Requests", href: "/panel/assignment-requests", iconName: "Send", roles: ["PANEL_MEMBER"], module: "assignment-requests", legacyModule: ["My Work", "Incharge Duties"] },
   { label: "Apply Leave", href: "/panel/leave", iconName: "CalendarClock", roles: ["PANEL_MEMBER"], section: "My Leave & Attendance", legacyModule: "Leave & Attendance" },
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "Event Requests", href: "/panel/event-requests", iconName: "CalendarCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },

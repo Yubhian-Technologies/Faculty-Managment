@@ -179,8 +179,8 @@ export function HodDashboardHome() {
     { key: "leave", show: shown("/hod/leave-approvals"), label: "Pending Leave Approvals", sub: "Awaiting Your Approval", href: "/hod/leave-approvals", count: leaveQ.data, hot: true, icon: CalendarCheck2 },
     { key: "banks", show: shown("/hod/question-banks"), label: `${midWord} to Approve`, sub: banks.data?.[0] ? `Mid-${banks.data[0].deadline.midNumber ?? ""} · deadline ${shortDay(banks.data[0].deadline.deadline)}` : "Submitted by your faculty", href: "/hod/question-banks", count: banks.data ? banksWaiting : undefined, hot: true, icon: BookOpenCheck },
     { key: "uncovered", show: shown("/hod/leave-approvals"), label: "Periods Without Cover", sub: "Faculty on leave today", href: "/hod/leave-approvals", count: day.data ? uncovered : undefined, hot: true, icon: AlertTriangle },
-    { key: "perms", show: shown("/hod/student-permissions"), label: "Student Permissions", sub: "On duty requests", href: "/hod/student-permissions", count: permQ.data, hot: false, icon: ShieldCheck },
-    { key: "cover", show: true, label: "Class Substitution Requests", sub: "Requests Requiring Your Action", href: "/leave/adjustments", count: coverQ.data, hot: false, icon: Repeat2 },
+    { key: "perms", show: shown("/hod/student-permissions"), label: "Student Permissions", sub: "Waiting for your approval", href: "/hod/student-permissions", count: permQ.data, hot: false, icon: ShieldCheck },
+    { key: "cover", show: true, label: "Class Substitution Requests", sub: "Requiring Your Action", href: "/leave/adjustments", count: coverQ.data, hot: false, icon: Repeat2 },
     { key: "certs", show: shown("/hod/certificate-requests"), label: "Certificates", sub: "Waiting for your approval", href: "/hod/certificate-requests", count: certQ.data, hot: false, icon: FileCheck },
   ].filter((w) => w.show);
   // The full-width "Needs Your Attention" card: leave requests and subject allocation requests waiting on this HOD.
@@ -188,15 +188,14 @@ export function HodDashboardHome() {
   const allocWaiting = assignQ.data ?? 0;
   const attentionItems: AttentionItem[] = [];
   if (shown("/hod/leave-approvals") && leaveWaiting > 0) attentionItems.push({ key: "leave", tone: "red", href: "/hod/leave-approvals", action: "Review",
-    title: "Leave Approvals", count: leaveWaiting, sub: `Leave request${leaveWaiting === 1 ? "" : "s"} waiting for your approval` });
+    title: "Leave Approvals", count: leaveWaiting, sub: `Request${leaveWaiting === 1 ? "" : "s"} waiting for your approval` });
   if (shown("/hod/teaching-assignments") && allocWaiting > 0) attentionItems.push({ key: "alloc", tone: "blue", href: "/hod/assignment-requests", action: "Review",
-    title: "Assignment Requests", count: allocWaiting, sub: "Subject allocation requests waiting on you" });
+    title: "Faculty Allocation Requests", count: allocWaiting, sub: "Requests waiting on you" });
   const permsWaiting = permQ.data ?? 0;
   if (shown("/hod/student-permissions") && permsWaiting > 0) attentionItems.push({ key: "perms", tone: "amber", href: "/hod/student-permissions", action: "Review",
-    title: "Student Permissions", count: permsWaiting, sub: `On-duty request${permsWaiting === 1 ? "" : "s"} waiting for your approval` });
+    title: "Student Permissions", count: permsWaiting, sub: `Request${permsWaiting === 1 ? "" : "s"} waiting for your approval` });
   const attentionLoading = navLoading || (shown("/hod/leave-approvals") && leaveQ.isLoading) || (shown("/hod/teaching-assignments") && assignQ.isLoading) || (shown("/hod/student-permissions") && permQ.isLoading);
   const waitingTotal = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
-  const waitingHot = waiting.filter((w) => w.hot).reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingLoading = waiting.some((w) => w.count === undefined);
   // Leave Approvals has its own card under the key numbers, so it is not repeated as a small tile in Pending Actions
   // (its count still adds to the Pending Actions total above).
@@ -206,7 +205,6 @@ export function HodDashboardHome() {
 
   const cls = day.data?.classes;
   const dueOverdue = cls ? cls.overdue.length : 0;
-  const deptLabel = day.data?.departments.length === 1 ? day.data.departments[0] : day.data?.departments.length ? `${day.data.departments.length} departments` : user?.department ?? "";
   const firstBank = banks.data?.[0];
   const myName = user ? nameFor("dashboardName", { uid: user.uid }, user.name) : "HOD";
   const semLine = semesterLabel(sem.data?.semester);
@@ -219,19 +217,18 @@ export function HodDashboardHome() {
         <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/[0.07]" />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">{greeting}, {myName}</h1>
-            <p className="mt-1 text-sm text-white/85">{todayLabel}{deptLabel ? ` · ${deptLabel}` : ""}</p>
-            <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium">
-              <span className="rounded-full border border-white/25 bg-white/15 px-2.5 py-1">HOD</span>
-              {exams.data?.[0] && <span className="rounded-full border border-white/25 bg-white/15 px-2.5 py-1">Mid-{exams.data[0].mid} from {shortDay(exams.data[0].date)}</span>}
-              {semLine && <span className="rounded-full border border-white/25 bg-white/15 px-2.5 py-1">{semLine}</span>}
-            </div>
+            <span className="inline-flex items-center rounded-full border border-white/25 bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-widest text-white/90">HOD</span>
+            <h1 className="mt-2.5 text-[26px] font-bold leading-tight tracking-tight">{greeting}, {myName}</h1>
+            <p className="mt-1.5 text-sm text-white/85">{todayLabel}</p>
           </div>
-          <div className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 sm:w-auto sm:min-w-[230px]">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-white/75">{day.data?.current?.next ? "Next class" : "Current Academic Status"}</p>
+          <div className="w-full rounded-2xl border border-white/20 bg-white/10 px-5 py-3.5 shadow-sm backdrop-blur-sm sm:w-auto sm:min-w-[250px]">
+            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-white/75">
+              {day.data?.current && !day.data.current.next && <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-300" /></span>}
+              {day.data?.current?.next ? "Next class" : "Current Status"}
+            </p>
             {day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : day.data?.current ? (
               <>
-                <p className="mt-0.5 text-[15px] font-semibold">{hhmm12(day.data.current.start)} – {hhmm12(day.data.current.end)}</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums">{hhmm12(day.data.current.start)} – {hhmm12(day.data.current.end)}</p>
                 <p className="text-xs text-white/85">{cls?.running ?? 0} classes running · {dueOverdue} not posted yet</p>
               </>
             ) : <p className="mt-0.5 text-sm font-medium">No Classes Scheduled for Today</p>}
@@ -251,10 +248,11 @@ export function HodDashboardHome() {
         <Kpi icon={CalendarDays} label="Today's Class Status" onOpen={() => setDetail("classes")} loading={day.isLoading} error={day.isError}
           value={facultyHoliday ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : cls ? cls.posted : "-"} unit={cls && !facultyHoliday ? ` / ${cls.due} posted` : undefined}
           meter={cls && cls.due ? [{ value: (cls.posted / cls.due) * 100, color: GOOD }, { value: (dueOverdue / cls.due) * 100, color: CRIT }] : undefined}
-          sub={facultyHoliday ? "Today is a holiday" : cls ? (dueOverdue ? <Tag tone="crit">{dueOverdue} overdue</Tag>
-            // "Fully recorded" only once every period that has started is posted; before any is due, say so.
-            : cls.due > 0 && cls.posted >= cls.due ? <Tag tone="good">Attendance Fully Recorded</Tag>
+          // No overdue count here (the red part of the bar and the "Not posted yet" list below show it).
+          // "Fully recorded" only once every period that has started is posted; before any is due, say so.
+          sub={facultyHoliday ? "Today is a holiday" : cls ? (cls.due > 0 && cls.posted >= cls.due ? <Tag tone="good">Attendance Fully Recorded</Tag>
             : cls.due === 0 ? <Tag tone="info">None due yet</Tag>
+            : dueOverdue ? undefined
             : <Tag tone="info">{cls.due - cls.posted} in progress</Tag>) : undefined} />
         <Kpi icon={UserCheck} label="Faculty Attendance Status" onOpen={() => setDetail("faculty")} loading={roster.isLoading} error={roster.isError}
           value={facultyHoliday ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : faculty ? faculty.present + faculty.halfDay + faculty.onDuty : "-"}
@@ -265,7 +263,21 @@ export function HodDashboardHome() {
             { value: (faculty.onLeave / faculty.total) * 100, color: "var(--primary)" },
             { value: ((faculty.notIn.length + faculty.absent) / faculty.total) * 100, color: CRIT },
           ] : undefined}
-          sub={facultyHoliday ? `Today is Holiday – ${facultyHoliday}` : faculty ? `${faculty.late.length} late · ${faculty.onLeave} on leave · ${faculty.notIn.length} Not Yet Marked Present` : undefined} />
+          sub={facultyHoliday ? `Today is Holiday – ${facultyHoliday}` : faculty ? (
+            <ul className="space-y-1">
+              {[
+                { label: "On-time Reporting", n: faculty.present - faculty.late.length + faculty.halfDay + faculty.onDuty, c: GOOD },
+                { label: "Delayed Reporting", n: faculty.late.length, c: WARN },
+                { label: "Leave", n: faculty.onLeave, c: "var(--primary)" },
+                { label: "Not Marked", n: faculty.notIn.length + faculty.absent, c: CRIT },
+              ].map((r) => (
+                <li key={r.label} className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-full" style={{ background: r.c }} />{r.label}</span>
+                  <b className="font-semibold tabular-nums text-foreground">{r.n}</b>
+                </li>
+              ))}
+            </ul>
+          ) : undefined} />
         <Kpi icon={AlertTriangle} tone="crit" label="Student Attendance" onOpen={() => setDetail("shortage")} loading={sem.isLoading} error={sem.isError}
           value={sem.data ? (
             <span className="mt-1 block space-y-1">
@@ -281,7 +293,7 @@ export function HodDashboardHome() {
             </span>
           ) : "-"} />
         <Kpi icon={Inbox} label="Pending Actions" href="#waiting" loading={waitingLoading && waitingTotal === 0} error={false}
-          value={waitingTotal} sub={waitingHot ? `${waitingHot} need you today` : "Nothing urgent"} />
+          value={waitingTotal} sub={waitingTotal > 0 ? undefined : "All caught up"} />
       </section>
 
       {/* Needs your attention: full width; only what is waiting (Work Adjustments is on the "My Work" dashboard) */}
@@ -299,9 +311,9 @@ export function HodDashboardHome() {
         {cls && <ClassesTodayDetail sections={cls.sections} cells={cls.cells} />}
       </KpiDetailDialog>
       <KpiDetailDialog open={detail === "faculty"} onClose={closeDetail} title="Faculty Attendance Today"
-        sub={faculty ? `${faculty.present + faculty.halfDay + faculty.onDuty} of ${faculty.total} in · ${faculty.late.length} late · ${faculty.onLeave} on leave` : undefined}
+        sub={faculty ? `${faculty.present + faculty.halfDay + faculty.onDuty} of ${faculty.total} reported · ${faculty.late.length} delayed · ${faculty.onLeave} on leave` : undefined}
         pageHref="/hod/faculty-attendance" pageLabel="Faculty Attendance">
-        {roster.data && <FacultyTodayDetail roster={roster.data} />}
+        {roster.data && <FacultyTodayDetail roster={roster.data} reportingLabels />}
       </KpiDetailDialog>
       <KpiDetailDialog open={detail === "shortage"} onClose={closeDetail} title={`Students Below ${SHORT}%`}
         sub={sem.data ? `This semester so far · ${sem.data.shortage.below} of ${sem.data.shortage.students} students` : undefined}
@@ -377,14 +389,14 @@ export function HodDashboardHome() {
                   ].filter((s) => s.n > 0).map((s, i) => <i key={i} className="block h-full" style={{ flex: s.n, background: s.c }} />)}
                 </div>
                 <Legend items={[
-                  { color: GOOD, label: `Present: ${faculty.present - faculty.late.length + faculty.halfDay + faculty.onDuty}` },
-                  { color: WARN, label: `Late Arrivals: ${faculty.late.length}` },
-                  { color: "var(--primary)", label: `On Approved Leave: ${faculty.onLeave}` },
+                  { color: GOOD, label: `On-time Reporting: ${faculty.present - faculty.late.length + faculty.halfDay + faculty.onDuty}` },
+                  { color: WARN, label: `Delayed Reporting: ${faculty.late.length}` },
+                  { color: "var(--primary)", label: `Leave: ${faculty.onLeave}` },
                   { color: CRIT, label: `Attendance Not Marked: ${faculty.notIn.length + faculty.absent}` },
                 ]} />
                 <ul className="mt-3 space-y-2">
                   {[...faculty.notIn.map((r) => ({ r, tag: <Tag tone="crit">Not Yet Checked In</Tag>, note: r.designation ?? "" })),
-                    ...faculty.late.map((r) => ({ r, tag: <Tag tone="warn">Late</Tag>, note: r.checkIn ? `In at ${hhmm12(r.checkIn)}` : "" }))]
+                    ...faculty.late.map((r) => ({ r, tag: <Tag tone="warn">Delayed</Tag>, note: r.checkIn ? `In at ${hhmm12(r.checkIn)}` : "" }))]
                     .slice(0, 6).map(({ r, tag, note }, i) => (
                       <li key={i} className="flex items-center gap-2.5 text-sm">
                         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{initials(r.name ?? "")}</span>

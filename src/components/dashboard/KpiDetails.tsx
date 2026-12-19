@@ -205,7 +205,8 @@ const STATE_TAG: Record<FacultyState, (r: FacultyRosterRow) => ReactNode> = {
   OFF: () => <span className="text-xs text-muted-foreground">Off Today</span>,
 };
 
-export function FacultyTodayDetail({ roster, showDepartment }: { roster: FacultyRosterRow[]; showDepartment?: boolean }) {
+/** `reportingLabels` = the HOD dashboard's words: On-time Reporting / Delayed Reporting / Leave (the Principal's keep Present / Late / On Leave). */
+export function FacultyTodayDetail({ roster, showDepartment, reportingLabels }: { roster: FacultyRosterRow[]; showDepartment?: boolean; reportingLabels?: boolean }) {
   const rows = useMemo(() => roster.filter((r) => r.role !== "COLLEGE_STAFF").map((r) => ({ r, state: facultyState(r) }))
     .sort((a, b) => (a.r.name ?? "").localeCompare(b.r.name ?? "")), [roster]);
   const count = (s: FacultyState | "PRESENT") => rows.filter((x) => (s === "PRESENT" ? x.state === "IN" || x.state === "LATE" : x.state === s)).length;
@@ -219,9 +220,9 @@ export function FacultyTodayDetail({ roster, showDepartment }: { roster: Faculty
       <Toolbar search={search} onSearch={setSearch} placeholder="Search name, designation...">
         <Tabs value={tab} onChange={setTab} options={[
           { key: "NOT_IN", label: "Not Checked In", count: count("NOT_IN") },
-          { key: "LATE", label: "Late", count: count("LATE") },
-          { key: "LEAVE", label: "On Leave", count: count("LEAVE") },
-          { key: "PRESENT", label: "Present", count: count("PRESENT") },
+          { key: "LATE", label: reportingLabels ? "Delayed Reporting" : "Late", count: count("LATE") },
+          { key: "LEAVE", label: reportingLabels ? "Leave" : "On Leave", count: count("LEAVE") },
+          { key: "PRESENT", label: reportingLabels ? "Reported" : "Present", count: count("PRESENT") },
           { key: "ALL", label: "All", count: rows.length },
         ]} />
       </Toolbar>
@@ -232,7 +233,7 @@ export function FacultyTodayDetail({ roster, showDepartment }: { roster: Faculty
             <td className={td}>{r.designation || "-"}</td>
             {showDepartment && <td className={td}>{r.department || "-"}</td>}
             <td className={cn(td, "tabular-nums")}>{r.checkIn ? hhmm12(r.checkIn) : "-"}</td>
-            <td className={td}>{STATE_TAG[state](r)}</td>
+            <td className={td}>{reportingLabels && state === "LATE" ? <Tag tone="warn">Delayed</Tag> : reportingLabels && state === "LEAVE" ? <Tag tone="info">Leave</Tag> : STATE_TAG[state](r)}</td>
           </tr>
         ))}
       </Table>

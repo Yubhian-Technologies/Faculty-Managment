@@ -145,7 +145,7 @@ export const RENAME_STEPS: RenameStep[] = [
   flat("teaching", "teachingAssignments", "Teaching assignments"),
   flat("timetable", "timetableSlots", "Timetable periods"),
   { key: "timetableDrafts", label: "Timetable drafts", run: (ctx, c) => arrayScanStep(ctx, "timetableDrafts", "slots", "subjectId", "subjectName", "subjectCode", c) },
-  flat("assignmentRequests", "facultyAssignmentRequests", "Faculty assignment requests"),
+  flat("assignmentRequests", "facultyAssignmentRequests", "Faculty allocation requests"),
   flat("labAllocations", "labAttendanceAllocations", "Lab attendance allocations"),
   flat("attendance", "studentAttendance", "Class attendance records"),
   flat("marks", "internalExamMarks", "Internal marks"),

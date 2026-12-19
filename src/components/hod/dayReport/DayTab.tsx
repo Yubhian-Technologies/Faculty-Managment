@@ -3,7 +3,7 @@
 import { cellFacultyLabel, cellPartLabel } from "@/lib/dashboard/hodDashboard";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeftRight, BookOpenCheck, CalendarOff, Clock, UserCheck, UserX } from "lucide-react";
+import { ArrowLeftRight, BookOpenCheck, CalendarOff, Clock, ShieldCheck, UserCheck, UserX } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Bar, fmtPct, getJson, hhmm12, Kpi, Panel, SHORT, Tag } from "@/components/dashboard/DashboardParts";
 import { dayCounts } from "@/lib/dashboard/hodDayReport";
@@ -67,17 +67,17 @@ export function DayTab({ data, loading, error, onRetry, department = "" }: { dat
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
         <Kpi icon={BookOpenCheck} label="Classes Posted" loading={loading} error={error} tone={counts && counts.notPosted ? "crit" : undefined}
           value={counts ? `${counts.posted}` : "-"} unit={counts ? ` of ${counts.due}` : undefined} sub={counts ? (counts.notPosted ? `${counts.notPosted} not posted` : "All posted") : undefined} />
         <Kpi icon={UserCheck} label="Student Attendance" loading={loading} error={error} value={fmtPct(data?.students.pct)}
-          sub={data ? `${data.students.sections.reduce((n, s) => n + s.present, 0).toLocaleString("en-IN")} of ${data.students.sections.reduce((n, s) => n + s.counted, 0).toLocaleString("en-IN")} marks present` : undefined} />
-        <Kpi icon={UserX} label="Absent All Day" loading={loading} error={error} value={data?.students.absentAllDay ?? "-"} sub={data ? `${data.students.onDuty.length} on duty` : undefined} />
+          sub={data ? `${data.students.sections.reduce((n, s) => n + s.present, 0).toLocaleString("en-IN")} of ${data.students.sections.reduce((n, s) => n + s.counted, 0).toLocaleString("en-IN")} present` : undefined} />
+        <Kpi icon={UserX} label="Absent All Day" loading={loading} error={error} value={data?.students.absentAllDay ?? "-"} />
+        <Kpi icon={ShieldCheck} label="On Permissions" loading={loading} error={error} value={data?.students.onDuty.length ?? "-"} />
         <Kpi icon={CalendarOff} label="Faculty on Leave" loading={loading} error={error} value={data?.onLeave.length ?? "-"}
           tone={data && data.onLeave.some((l) => l.uncovered) ? "crit" : undefined}
-          sub={data ? (data.onLeave.some((l) => l.uncovered) ? `${data.onLeave.reduce((n, l) => n + l.uncovered, 0)} periods without cover` : "Every period covered") : undefined} />
-        <Kpi icon={ArrowLeftRight} label="Adjustments" loading={loading} error={error} value={data ? data.adjustments.length + data.onLeave.reduce((n, l) => n + l.covers.length, 0) : "-"}
-          sub={data ? `${data.adjustments.length} adjustments / swaps · ${data.onLeave.reduce((n, l) => n + l.covers.length, 0)} leave cover` : undefined} />
+          sub={data ? (data.onLeave.some((l) => l.uncovered) ? `${data.onLeave.reduce((n, l) => n + l.uncovered, 0)} periods without cover` : undefined) : undefined} />
+        <Kpi icon={ArrowLeftRight} label="Faculty Adjustments" loading={loading} error={error} value={data ? data.adjustments.length + data.onLeave.reduce((n, l) => n + l.covers.length, 0) : "-"} />
         <Kpi icon={Clock} label="Late / Offline Marks" loading={loading} error={error} value={counts ? `${counts.late} / ${counts.offline}` : "-"} sub="posted after the class" />
       </div>
 
@@ -94,11 +94,11 @@ export function DayTab({ data, loading, error, onRetry, department = "" }: { dat
         <Panel title="Attendance by Section" sub="Present share of the classes posted that day." loading={loading} error={error}>
           {data && (data.students.sections.length ? (
             <div className="space-y-2">{[...data.students.sections].sort((a, b) => a.label.localeCompare(b.label)).map((s) => (
-              <Bar key={s.sectionId} wide label={s.label} value={s.pct ?? 0} text={fmtPct(s.pct)} low={(s.pct ?? 100) < SHORT} refLine={SHORT} title={`${s.label}: ${s.present} of ${s.counted} marks present · ${s.absentAllDay} absent all day`} />
+              <Bar key={s.sectionId} wide label={s.label} value={s.pct ?? 0} text={fmtPct(s.pct)} low={(s.pct ?? 100) < SHORT} refLine={SHORT} title={`${s.label}: ${s.present} of ${s.counted} present · ${s.absentAllDay} absent all day`} />
             ))}</div>
           ) : <Empty>No attendance was posted.</Empty>)}
         </Panel>
-        <Panel title="Students Absent All Day" sub="Marked absent in every class they had; on duty is not absent." loading={loading} error={error}>
+        <Panel title="Students Absent All Day" sub="Marked absent in every class they had. Students on approved permission all day are under On Permissions." loading={loading} error={error}>
           {data && <StudentLists absent={data.students.absentees} onDuty={data.students.onDuty} />}
         </Panel>
       </div>
@@ -189,7 +189,7 @@ function SimpleTable({ head, rows, empty, max }: { head: string[]; rows: string[
 }
 
 /**
- * Absent all day / on duty in a small space: section chips with counts (choose one to narrow the list), a search, and
+ * Absent all day / on permissions in a small space: section chips with counts (choose one to narrow the list), a search, and
  * the names in a short box that scrolls inside the card - so a day with many absentees doesn't stretch the page.
  */
 function StudentLists({ absent, onDuty }: { absent: DayData["students"]["absentees"]; onDuty: DayData["students"]["onDuty"] }) {
@@ -208,7 +208,7 @@ function StudentLists({ absent, onDuty }: { absent: DayData["students"]["absente
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs" role="tablist" aria-label="Which students">
-          {([["absent", `Absent All Day (${absent.length})`], ["duty", `On Duty (${onDuty.length})`]] as const).map(([k, l]) => (
+          {([["absent", `Absent All Day (${absent.length})`], ["duty", `On Permissions (${onDuty.length})`]] as const).map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={which === k} onClick={() => { setWhich(k); setSection(""); }}
               className={cn("rounded-md px-2.5 py-1 font-medium", which === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{l}</button>
           ))}
@@ -216,7 +216,7 @@ function StudentLists({ absent, onDuty }: { absent: DayData["students"]["absente
         {list.length > 8 && <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search Regd. No or name"
           className="h-8 w-48 rounded-md border bg-background px-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30" aria-label="Search students" />}
       </div>
-      {list.length === 0 ? <Empty>{which === "absent" ? "Nobody was absent all day." : "Nobody was on duty."}</Empty> : <>
+      {list.length === 0 ? <Empty>{which === "absent" ? "Nobody was absent all day." : "Nobody was on approved permission all day."}</Empty> : <>
         {bySection.size > 1 && (
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className={chip(!section)} onClick={() => setSection("")}>All {list.length}</button>
@@ -312,7 +312,7 @@ function CellDialog({ data, picked, onClose }: { data?: DayData; picked: { key: 
             <DialogDescription>{cellFacultyLabel(c)}{c.start ? ` · ${hhmm12(c.start)}–${hhmm12(c.end)}` : ""} · {dmy(data.date)}</DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-3 gap-2 text-center">
-            {[["Present", c.present ?? 0], ["Absent", (c.total ?? 0) - (c.present ?? 0)], ["On Duty", c.onDuty ?? 0]].map(([l, v]) => (
+            {[["Present", c.present ?? 0], ["Absent", (c.total ?? 0) - (c.present ?? 0)], ["On Permissions", c.onDuty ?? 0]].map(([l, v]) => (
               <div key={l} className="rounded-lg border p-2"><p className="text-xs text-muted-foreground">{l}</p><p className="text-xl font-bold tabular-nums">{v}</p></div>
             ))}
           </div>

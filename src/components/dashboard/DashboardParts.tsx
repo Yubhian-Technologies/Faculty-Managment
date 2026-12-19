@@ -198,7 +198,7 @@ export function TrendChart({ points }: { points: { date: string; pct: number }[]
         {SHORT > lo && SHORT < hi && <text x={W - R} y={y(SHORT) - 5} fontSize="10" textAnchor="end" fill="var(--muted-foreground)">75% line</text>}
         <polygon points={`${L},${y(lo)} ${line} ${x(points.length - 1)},${y(lo)}`} fill="var(--primary)" opacity="0.08" />
         <polyline points={line} fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinejoin="round" />
-        {points.map((p, i) => (i % 2 === 0 || i === points.length - 1) && (
+        {points.map((p, i) => (i === points.length - 1 || (i % 2 === 0 && points.length - 1 - i >= 2)) && (
           <text key={p.date} x={x(i)} y={H - 6} fontSize="10" textAnchor="middle" fill="var(--muted-foreground)">{shortDay(p.date)}</text>
         ))}
         <circle cx={x(points.length - 1)} cy={y(last.pct)} r="4" fill="var(--primary)" stroke="var(--card)" strokeWidth="2" />
