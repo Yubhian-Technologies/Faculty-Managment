@@ -309,7 +309,7 @@ export async function getFacultyPeriodsForDate(
   daySlots.forEach((slot, i) => {
     const window = windows[i];
     const adjustedFrom = (slot as { adjustedFrom?: AdjustedFrom }).adjustedFrom;
-    if (window) resolved.push({ slot, ...window, ...(adjustedFrom ? { adjustedFrom } : {}), ...(attendanceOnlyIds.has(slot.id) && slot.facultyId !== facultyId ? { attendanceOnly: true } : {}) });
+    if (window) resolved.push({ slot, ...window, ...(adjustedFrom ? { adjustedFrom } : {}), ...((attendanceOnlyIds.has(slot.id) && slot.facultyId !== facultyId) || adjustedFrom?.lab ? { attendanceOnly: true } : {}) });
   });
   // Periods without a resolvable time go last.
   const minutesOf = (t: string) => (t ? toMinutes(t) : Number.MAX_SAFE_INTEGER);
