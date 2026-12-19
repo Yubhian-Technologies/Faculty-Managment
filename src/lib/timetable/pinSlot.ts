@@ -145,6 +145,10 @@ async function pinSlotWithChecksUnwrapped(input: PinSlotInput): Promise<PinSlotO
 /** Places a slot for a faculty member: their cached slot list (lib/timetable/facultySlots.ts) is expired once it has saved. */
 export async function pinSlotWithChecks(...args: Parameters<typeof pinSlotWithChecksUnwrapped>): Promise<Awaited<ReturnType<typeof pinSlotWithChecksUnwrapped>>> {
   const out = await pinSlotWithChecksUnwrapped(...args);
-  if (out.ok) expireFacultySlots(args[0].collegeId);
+  if (out.ok) {
+    expireFacultySlots(args[0].collegeId);
+    const { syncCrtSlots } = await import("@/lib/crt/server");
+    await syncCrtSlots(args[0].db, args[0].collegeId, args[0].sectionId, { uid: args[0].writer }).catch(() => undefined);
+  }
   return out;
 }

@@ -39,15 +39,35 @@ export function cachedCollectionDocs(db: Firestore, collegeId: string, name: "de
 // Any slow read several requests need at about the same time (one page opening sends them together), kept per
 // server instance for `ttlMs`; requests made while it loads share the same read. A failed read is not kept.
 // Only for pages that show data - a write must always decide on a fresh read.
-const valueCache = new Map<string, { at: number; value: Promise<unknown> }>();
-const MAX_VALUES = 200;
+const valueCache = new Map<string, { at: number; ttlMs: number; value: Promise<unknown> }>();
+const MAX_VALUES = 600;
+
+// Room for one more entry. When the map is full the expired entries go first; only if that is not enough the OLDEST
+// fifth goes. Clearing everything (the old behaviour at 200) threw away the section data every student shares
+// whenever the per-student entries filled the map, so each of those reads was made again.
+function makeRoom(now: number): void {
+  if (valueCache.size < MAX_VALUES) return;
+  for (const [k, v] of valueCache) if (now - v.at >= v.ttlMs) valueCache.delete(k);
+  if (valueCache.size < MAX_VALUES) return;
+  let drop = Math.ceil(MAX_VALUES / 5);
+  for (const k of valueCache.keys()) {
+    if (drop-- <= 0) break;
+    valueCache.delete(k);
+  }
+}
 
 export function cachedValue<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const now = Date.now();
   const hit = valueCache.get(key);
-  if (hit && Date.now() - hit.at < ttlMs) return hit.value as Promise<T>;
+  if (hit && now - hit.at < ttlMs) {
+    valueCache.delete(key); // a use moves the entry to the back of the order: the busiest entries are the last to be dropped
+    valueCache.set(key, hit);
+    return hit.value as Promise<T>;
+  }
   const value = load();
-  if (valueCache.size >= MAX_VALUES) valueCache.clear();
-  valueCache.set(key, { at: Date.now(), value });
+  valueCache.delete(key);
+  makeRoom(now);
+  valueCache.set(key, { at: now, ttlMs, value });
   value.catch(() => { if (valueCache.get(key)?.value === value) valueCache.delete(key); });
   return value;
 }

@@ -2,6 +2,7 @@
 
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -335,8 +336,16 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
                           onCheckedChange={(v) => setSelected((cur) => { const next = new Set(cur); if (v === true) next.add(s.id); else next.delete(s.id); return next; })} />
                       </td>
                       <td className="py-1.5 pr-3">{s.category === "OTHER" ? (s.customCategory || "Other") : (s.category ?? "-")}</td>
-                      <td className="py-1.5 pr-3 font-medium">{s.name}</td>
-                      <td className="py-1.5 pr-3 font-mono">{s.code}</td>
+                      <td className="py-1.5 pr-3 font-medium">
+                        <Link href={`/academics/subjects/${encodeURIComponent(s.id)}`} className="text-primary underline-offset-2 hover:underline">
+                          {s.name}
+                        </Link>
+                      </td>
+                      <td className="py-1.5 pr-3 font-mono">
+                        <Link href={`/academics/subjects/${encodeURIComponent(s.id)}`} className="text-primary underline-offset-2 hover:underline">
+                          {s.code}
+                        </Link>
+                      </td>
                       <td className="py-1.5 pr-3 tabular-nums whitespace-nowrap">{s.lectureHours}-{s.tutorialHours}-{s.practicalHours}</td>
                       <td className="py-1.5 pr-3 tabular-nums">{s.credits}</td>
                       <td className="py-1.5 pr-3">{s.regulation ?? "-"}</td>

@@ -189,6 +189,14 @@ function nextPollDelayMs(todayPeriods: TodayPeriod[]): number | null {
   return Math.max(PERIOD_POLL_MS, nextBoundary - nowMs - WAKE_EARLY_MS);
 }
 
+export function isPeriodSubmitted(
+  p: { session?: { status?: string } | null; sessionStatus?: string | null; sharedSubmittedBy?: string | null },
+  existingSession?: { status?: string } | null,
+): boolean {
+  const s = existingSession ?? p.session;
+  return s?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy;
+}
+
 // Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch). CRT periods have one
 // assignment each, so back-to-back CRT periods of a section group by being CRT; each still saves under its own.
 export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
@@ -462,7 +470,7 @@ export default function MarkAttendancePage() {
 
   const groups = useMemo(() => groupTodayPeriods(periods), [periods]);
   const isGroupSubmitted = (g: TodayPeriodGroup) =>
-    g.periods.every((p: TodayPeriod) => p.session?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy);
+    g.periods.every((p: TodayPeriod) => isPeriodSubmitted(p));
   const visibleGroups = useMemo(() => groups.filter((g) => !isGroupSubmitted(g)), [groups]);
   const submittedGroups = useMemo(() => groups.filter((g) => isGroupSubmitted(g)), [groups]);
 
