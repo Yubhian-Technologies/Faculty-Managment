@@ -21,7 +21,9 @@ export async function GET() {
     const all = snap.docs.map((d) => paymentOf(d.id, d.data()));
     if (await liveCheckPayments(db, session.collegeId, all, { uid: session.uid, name: all[0]?.studentName ?? "Student" })) snap = await own.get();
     const payments = snap.docs.map((d) => paymentView(paymentOf(d.id, d.data()))).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    const onlineEnabled = !!(settings?.enabled && settings.merchantId && settings.accessCode && settings.workingKeyEnc);
+    // Exam fees are paid into their own account, so a student who has paid those can check them too.
+    const exam = payments.some((p) => p.purpose.kind === "EXAM") ? await loadCcavenue(db, session.collegeId, "EXAM") : null;
+    const onlineEnabled = [settings, exam].some((x) => !!(x?.enabled && x.merchantId && x.accessCode && x.workingKeyEnc));
     return NextResponse.json({ onlineEnabled, canCheck: onlineEnabled && paymentProxyConfigured(), payments });
   } catch (err) {
     return paymentErrorResponse(err, "[college/payments/my GET]");

@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Pagination } from "@/components/shared/Pagination";
 import { toast } from "@/hooks/useToast";
 import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
+import { LabBatchesBoard } from "@/components/students/LabBatchesBoard";
 import { ApproverInbox } from "@/components/gatePasses/ApproverInbox";
 import type { Section, StudentRecord } from "@/types";
 
@@ -23,6 +24,7 @@ const DEFAULT_PAGE_SIZE = 20;
 
 const PANEL_VIEWS = [
   { key: "roster", label: "Students" },
+  { key: "labBatches", label: "Lab Batches" },
   { key: "gatePasses", label: "Gate Passes" },
 ] as const;
 
@@ -256,7 +258,7 @@ export default function StudentsPage() {
         actions={<StudentsViewTabs tabs={PANEL_VIEWS} value={view} onChange={setView} />}
       />
 
-      {view === "gatePasses" ? <ApproverInbox showDepartment={false} /> : (<>
+      {view === "gatePasses" ? <ApproverInbox showDepartment={false} /> : view === "labBatches" ? <LabBatchesBoard showHeader={false} /> : (<>
 
       {!isLoading && !sectionsLoading && sections.length === 0 ? (
         <Card>
@@ -297,9 +299,9 @@ export default function StudentsPage() {
                 </div>
               )}
               {selectedSection && applied?.section === sectionFilter && batchOptions.length === 0 && total <= pageSize && (
-                <Link href="/panel/students/batches" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 pb-2">
+                <button type="button" onClick={() => setView("labBatches")} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 pb-2">
                   <Layers className="h-3.5 w-3.5" />No lab batches set up for this section yet - add some
-                </Link>
+                </button>
               )}
               <Button type="button" onClick={handleLoad} disabled={isLoading || sectionsLoading}>
                 {isLoading ? "Loading…" : "Load"}

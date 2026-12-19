@@ -15,6 +15,7 @@ import { migrateUserDoc, migrateFacultyDoc } from "@/lib/faculty/fieldRenames";
 import { personalRecordFromDoc, personalPatchBody } from "@/lib/faculty/personalRecord";
 import { toDateInputValue } from "@/lib/utils";
 import { diffAcademicProfile, isEmptyChanges } from "@/lib/faculty/academicProfileChanges";
+import { blockOnBlankEntry } from "@/components/faculty/blankEntryGuard";
 
 // research/financial are excluded from the hub entirely for this flow (see
 // principal/staff/[uid]/page.tsx) - this guard is defense-in-depth against
@@ -95,6 +96,7 @@ export default function PrincipalStaffModuleEditPage() {
   }
 
   async function handleSave() {
+    if (blockOnBlankEntry(moduleKey, record.academicProfile)) return;
     setSaving(true);
     try {
       let body: Record<string, unknown> =

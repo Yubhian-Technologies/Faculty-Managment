@@ -80,7 +80,7 @@ export default function SemesterResultsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Semester Results"
-        description="Result sheets imported by the Exam Cell. Drafts are visible only here; published results are locked."
+        description="Result sheets imported by the Exam Cell. A draft is visible only to the Exam Cell until it is published; once published, results are visible to students and can no longer be edited."
         actions={
           <>
             <Button variant="outline" asChild><Link href="/exam-cell/result-rules"><Settings2 className="mr-1.5 h-4 w-4" />Result Rules</Link></Button>

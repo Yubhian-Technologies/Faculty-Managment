@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "@/hooks/useToast";
 import { FacultyAttendanceReportView } from "@/components/attendance/FacultyAttendanceReportView";
 import { StudentAttendanceReportView } from "@/components/attendance/StudentAttendanceReportView";
+import { ClassDayRegister } from "@/components/attendance/ClassDayRegister";
 
 interface FacultySection {
   sectionId: string;
@@ -14,7 +15,7 @@ interface FacultySection {
   studentCount: number;
 }
 
-type Tab = "teaching" | "class";
+type Tab = "teaching" | "class" | "day";
 
 // Faculty Attendance Report. "My subjects": the sections this faculty member
 // teaches (from their own teaching assignments -
@@ -56,7 +57,8 @@ export default function FacultyAttendanceReportPage() {
 
   const isIncharge = inchargeCount > 0;
   const hasTeaching = sections.length > 0;
-  const showClass = isIncharge && (tab === "class" || !hasTeaching);
+  const showDay = isIncharge && tab === "day";
+  const showClass = isIncharge && !showDay && (tab === "class" || !hasTeaching);
 
   if (!hasTeaching && !isIncharge) {
     return (
@@ -73,17 +75,20 @@ export default function FacultyAttendanceReportPage() {
 
   return (
     <div className="space-y-4">
-      {isIncharge && hasTeaching && (
+      {isIncharge && (
         <SegmentedTabs
-          value={tab}
+          value={showDay ? "day" : showClass ? "class" : "teaching"}
           onChange={(k) => setTab(k as Tab)}
           options={[
-            { key: "teaching", label: "My subjects" },
+            ...(hasTeaching ? [{ key: "teaching", label: "My subjects" }] : []),
             { key: "class", label: "My class (incharge)" },
+            { key: "day", label: "Class day register" },
           ]}
         />
       )}
-      {showClass
+      {showDay
+        ? <ClassDayRegister />
+        : showClass
         ? <StudentAttendanceReportView title="My Class Attendance" scoped onlyOwnYears inchargeOnly />
         : <FacultyAttendanceReportView sections={sections} />}
     </div>

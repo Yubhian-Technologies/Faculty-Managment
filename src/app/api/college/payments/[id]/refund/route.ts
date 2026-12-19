@@ -8,10 +8,12 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { notify } from "@/lib/notify";
 import { CERTIFICATE_REQUESTS_COL } from "@/lib/certifications/transitions";
 import { onlineReceiptId, refundOnlinePayment } from "@/lib/fees/online";
+import { registrationRef } from "@/lib/examFees/refs";
+import { releaseExamPayment } from "@/lib/examFees/rules";
 import { CcavApiRefused, refundOrder } from "@/lib/payments/ccavenueApi";
 import { paymentProxyConfigured } from "@/lib/payments/proxyPost";
-import { activeCcavenue, PaymentError, paymentErrorResponse, paymentOf, paymentRefs, paymentView, requirePaymentsManager } from "@/lib/payments/server";
-import type { CertificateRequest, FeeReceipt, Payment, PaymentRefund, StudentFeeAccount } from "@/types";
+import { activeCcavenue, gatewayOf, PaymentError, paymentErrorResponse, paymentOf, paymentRefs, paymentView, requirePaymentsManager } from "@/lib/payments/server";
+import type { CertificateRequest, ExamRegistration, FeeReceipt, Payment, PaymentRefund, StudentFeeAccount } from "@/types";
 
 // Accounts / Super Admin refund a successful payment (?collegeId):
 //   { via: "CCAVENUE", amount, reason }               refunded now through CCAvenue's Refund API (static-IP proxy)
@@ -42,6 +44,9 @@ async function recordRefund(db: Firestore, collegeId: string, id: string, refund
     const feeRef = p.purpose.kind === "FEE" ? paymentRefs(db, collegeId).college.collection("studentFees").doc(p.purpose.accountId) : null;
     const rcptRef = p.purpose.kind === "FEE" ? paymentRefs(db, collegeId).college.collection("feeReceipts").doc(onlineReceiptId(p.id)) : null;
     const [feeSnap, rcptSnap] = feeRef && rcptRef ? await Promise.all([tx.get(feeRef), tx.get(rcptRef)]) : [null, null];
+    // Exam fees: a full refund releases the subjects this payment paid for.
+    const examRef = p.purpose.kind === "EXAM" ? registrationRef(db, collegeId, p.purpose.notificationId, p.studentId) : null;
+    const examSnap = examRef ? await tx.get(examRef) : null;
     const refundedAmount = round((p.refundedAmount ?? 0) + refund.amount);
     const full = refundedAmount >= p.amount;
     const next: Partial<Payment> = {
@@ -57,6 +62,7 @@ async function recordRefund(db: Firestore, collegeId: string, id: string, refund
       const undone = refundOnlinePayment(feeSnap.data() as StudentFeeAccount, rcptSnap.data() as FeeReceipt, refund.at, refund.byName, `Refunded: ${refund.reason}`);
       if (undone) { tx.set(rcptRef, undone.receipt); tx.set(feeRef, undone.account); }
     }
+    if (full && examRef && examSnap?.exists) tx.set(examRef, releaseExamPayment(examSnap.data() as ExamRegistration, p.id, refund.at));
     return { ...p, ...next } as Payment;
   });
 }
@@ -79,7 +85,9 @@ export async function POST(request: Request, { params }: Params) {
 
     if (via === "CCAVENUE") {
       if (!paymentProxyConfigured()) throw new PaymentError("Refunds through CCAvenue need the static IP proxy - refund in the CCAvenue dashboard and record it", 409);
-      const account = await activeCcavenue(db, session.collegeId);
+      const paymentSnap = await ref.get();
+      if (!paymentSnap.exists) throw new PaymentError("Payment not found", 404);
+      const account = await activeCcavenue(db, session.collegeId, gatewayOf(paymentOf(paymentSnap.id, paymentSnap.data()).purpose));
       if (!account) throw new PaymentError("Online payment is off for this college", 409);
       // Claim the refund first, so a double click can't refund twice. Our refund reference is fixed
       // per refund number, so a retry after a lost answer reuses it (CCAvenue refuses a repeated one).

@@ -39,7 +39,7 @@ export default function HrCandidatesPage() {
     <div className="space-y-5">
       <PageHeader
         title="Candidates"
-        description="Every candidate of the college. Add one, or import many from Excel; attach them to an approved hiring request."
+        description="Add one, or import many from Excel & attach them to an approved hiring request."
         actions={<div className="flex gap-2">
           <Button variant="outline" onClick={() => setImportOpen(true)}><FileSpreadsheet className="mr-1.5 h-4 w-4" />Import from Excel</Button>
           <Button asChild><Link href="/hr/candidates/new"><Plus className="mr-1.5 h-4 w-4" />Add Candidate</Link></Button>

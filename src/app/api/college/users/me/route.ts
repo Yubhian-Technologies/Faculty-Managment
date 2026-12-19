@@ -12,7 +12,8 @@ import { withLegacyPersonalKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { FieldValue } from "firebase-admin/firestore";
 import { changesFacultyLoginEmail, COLLEGE_EMAIL_CHANGE_REDIRECT_MESSAGE } from "@/lib/faculty/changeCollegeEmail";
 import { setLinkedFacultyPhoto } from "@/lib/faculty/syncFacultyPhoto";
-import { hasLinkedFacultyRecord, isSingleSourceCollege, singleSourceBlockFor } from "@/lib/faculty/singleSource";
+import { hasLinkedFacultyRecord, singleSourceBlockFor } from "@/lib/faculty/singleSource";
+import { facultySingleSourceOn } from "@/lib/faculty/singleSourceSwitch";
 
 // Fields a Principal/VP must never set about themselves via self-service edit -
 // salary/CTC belongs to the Accounts/Finance payroll domain, not a self-editable profile.
@@ -67,8 +68,8 @@ export async function PATCH(request: Request) {
     // profile there. Principal/VP are excluded - their own profile pages read and write this login doc, so
     // there is no second copy to disagree with.
     if (
-      isSingleSourceCollege(session.collegeId) && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL" &&
-      session.roles?.includes("PANEL_MEMBER")
+      session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL" && session.roles?.includes("PANEL_MEMBER") &&
+      (await facultySingleSourceOn(db, session.collegeId))
     ) {
       const block = singleSourceBlockFor(body, userSnap.data() ?? {});
       if (block && (await hasLinkedFacultyRecord(db, session.collegeId, session.uid))) {

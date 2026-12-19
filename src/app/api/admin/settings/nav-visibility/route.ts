@@ -26,6 +26,7 @@ export async function GET(request: Request) {
     const stored = snap.exists ? (snap.data() as NavVisibilitySettings) : undefined;
     const settings: NavVisibilitySettings = {
       ...resolveNavVisibility(stored),
+      noDuesCertificate: stored?.noDuesCertificate === true,
       updatedAt: stored?.updatedAt,
       updatedByName: stored?.updatedByName,
     };
@@ -51,8 +52,11 @@ export async function PUT(request: Request) {
       role?: UserRole;
       hiddenModules?: string[];
       hiddenItems?: string[];
+      noDuesCertificate?: boolean;
     };
-    const { collegeId, role, hiddenModules, hiddenItems } = body;
+    const { collegeId, role, hiddenModules, hiddenItems, noDuesCertificate } = body;
+    // Configured under the Faculty role only; a save for any other role leaves it as it is.
+    const noDues = role === "PANEL_MEMBER" && typeof noDuesCertificate === "boolean" ? { noDuesCertificate } : {};
     if (!collegeId || !role || !Array.isArray(hiddenModules) || !Array.isArray(hiddenItems)) {
       return NextResponse.json(
         { error: "collegeId, role, hiddenModules[], and hiddenItems[] are required" },
@@ -79,6 +83,7 @@ export async function PUT(request: Request) {
       {
         hiddenModules: { [role]: keptModules },
         hiddenItems: { [role]: keptItems },
+        ...noDues,
         updatedAt: now,
         updatedByName,
       },
@@ -89,7 +94,7 @@ export async function PUT(request: Request) {
       action: "NAV_VISIBILITY_UPDATED",
       performedBy: session.uid,
       performedByName: updatedByName,
-      details: { collegeId, role, hiddenModules: keptModules, hiddenItems: keptItems },
+      details: { collegeId, role, hiddenModules: keptModules, hiddenItems: keptItems, ...noDues },
       timestamp: now,
     });
 

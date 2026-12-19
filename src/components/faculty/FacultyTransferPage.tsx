@@ -26,8 +26,11 @@ export function FacultyTransferPage() {
   const [departments, setDepartments] = useState<Dept[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [query, setQuery] = useState("");
+  const [deptFilter, setDeptFilter] = useState("");
   const [picked, setPicked] = useState<Person | null>(null);
   const [toId, setToId] = useState("");
+  const todayStr = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+  const [effectiveDate, setEffectiveDate] = useState(todayStr);
   const [reason, setReason] = useState("");
   const [blockers, setBlockers] = useState<TransferBlocker[]>([]);
   const [saving, setSaving] = useState(false);
@@ -47,9 +50,10 @@ export function FacultyTransferPage() {
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const all = people ?? [];
+    const df = deptFilter.trim().toLowerCase();
+    const all = (people ?? []).filter((p) => !df || p.department.trim().toLowerCase() === df);
     return q ? all.filter((p) => `${p.name} ${p.employeeId} ${p.department} ${designationLabel(p.designation)} ${p.contact ?? ""}`.toLowerCase().includes(q)) : all;
-  }, [people, query]);
+  }, [people, query, deptFilter]);
 
   // Re-check what blocks the move whenever the person or the target changes.
   useEffect(() => {
@@ -65,11 +69,11 @@ export function FacultyTransferPage() {
     if (!picked || !toId) return;
     setSaving(true);
     try {
-      const res = await fetch("/api/college/faculty/transfer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ facultyId: picked.id, toDepartmentId: toId, reason }) });
+      const res = await fetch("/api/college/faculty/transfer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ facultyId: picked.id, toDepartmentId: toId, reason, effectiveDate }) });
       const d = (await res.json()) as { error?: string; from?: string; to?: string; effectiveFrom?: string; blockers?: TransferBlocker[] };
       if (!res.ok) { if (d.blockers) setBlockers(d.blockers); throw new Error(d.error ?? "Unable to transfer."); }
       toast({ title: "Faculty transferred.", description: `${picked.name}: ${d.from} to ${d.to} from ${formatDate(d.effectiveFrom ?? "")}.` });
-      setPicked(null); setToId(""); setReason(""); setQuery(""); setReloadKey((k) => k + 1);
+      setPicked(null); setToId(""); setReason(""); setEffectiveDate(todayStr); setQuery(""); setReloadKey((k) => k + 1);
     } catch (e) {
       toast({ variant: "destructive", title: (e as Error).message });
     } finally {
@@ -95,9 +99,15 @@ export function FacultyTransferPage() {
               </div>
             ) : (
               <>
-                <div className="relative max-w-sm">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input id="tf-search" className="pl-9" placeholder="Search by name, Employee ID, department, designation, mobile or email" value={query} onChange={(e) => setQuery(e.target.value)} disabled={people === null} />
+                <div className="flex flex-wrap gap-2">
+                  <div className="relative max-w-sm flex-1 min-w-[220px]">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input id="tf-search" className="pl-9" placeholder="Search by name, Employee ID, department, designation, mobile or email" value={query} onChange={(e) => setQuery(e.target.value)} disabled={people === null} />
+                  </div>
+                  <select aria-label="Filter by department" className={`${selectClass} w-auto min-w-[200px]`} value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} disabled={people === null}>
+                    <option value="">All departments</option>
+                    {departments.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
+                  </select>
                 </div>
                 {people !== null && matches.length === 0 && <p className="text-sm text-muted-foreground">No faculty found.</p>}
                 {matches.length > 0 && (
@@ -115,13 +125,17 @@ export function FacultyTransferPage() {
 
           {picked && (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-1">
                   <Label htmlFor="tf-to">Move To Department</Label>
                   <select id="tf-to" className={selectClass} value={toId} onChange={(e) => { setToId(e.target.value); setBlockers([]); }}>
                     <option value="">Select department</option>
                     {departments.filter((d) => d.name.trim().toLowerCase() !== picked.department.trim().toLowerCase()).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="tf-date">Date of Transfer (W.E.F.)</Label>
+                  <Input id="tf-date" type="date" max={todayStr} value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} />
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="tf-reason">Reason</Label>

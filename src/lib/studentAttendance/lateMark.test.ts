@@ -86,6 +86,21 @@ describe("Late Marking", () => {
     expect(grouped[2].periodNumbers).toEqual([5, 6]);
   });
 
+  it("never joins two periods across a Lunch or Short Break, however consecutive their numbers", () => {
+    const slot = (p: number, startTime: string, endTime: string) => ({
+      date: "2026-12-18", assignmentId: "ravi-cse-a", periodNumber: p, startTime, endTime, subjectName: "DAA",
+      sectionId: "cse-a", sectionName: "CSE-A", department: "CSE", year: 2, draft: false, subjectType: "PRACTICAL",
+    });
+    // Period 4 ends 12:40, Lunch, Period 5 starts 13:30 - two classes.
+    const lunch = groupMissedPeriods([slot(4, "11:50", "12:40"), slot(5, "13:30", "14:20")]);
+    expect(lunch.map((g) => g.periodNumbers)).toEqual([[4], [5]]);
+    expect(lunch[0]).toMatchObject({ startTime: "11:50", endTime: "12:40" });
+    expect(lunch[1]).toMatchObject({ startTime: "13:30", endTime: "14:20" });
+    // A short break between P2 and P3 splits them too; P3 -> P4 touch, so they stay one block.
+    const short = groupMissedPeriods([slot(2, "09:50", "10:40"), slot(3, "11:00", "11:50"), slot(4, "11:50", "12:40")]);
+    expect(short.map((g) => g.periodNumbers)).toEqual([[2], [3, 4]]);
+  });
+
   it("does not merge blocked periods with unblocked ones, or separate batches/dates", () => {
     const slot = (p: number, extra: Record<string, unknown> = {}) => ({
       date: "2026-11-21",

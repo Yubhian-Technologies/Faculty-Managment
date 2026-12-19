@@ -28,7 +28,8 @@ import { courseYearLabel, studentEntryType } from "@/lib/students/principalView"
 const COLUMNS = LIST_ROSTER_FIELDS.filter((f) => f.key !== "department" && f.key !== "year");
 import { StudentDepartmentCell } from "@/components/students/StudentDepartmentCell";
 import { GraduatedStudentsView } from "@/components/students/GraduatedStudentsView";
-import { StudentPromotionsPanel } from "@/components/students/StudentPromotionsPanel";
+import { PROMOTION_MODES, PromotionTab, type PromotionMode } from "@/components/students/PromotionTab";
+import { DetainedRegister } from "@/components/students/lifecycle/DetainedRegister";
 import { StudentStrengthDashboard } from "@/components/students/StudentStrengthDashboard";
 import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
 import { ExportStudentsDialog } from "@/components/students/ExportStudentsDialog";
@@ -113,11 +114,14 @@ function filtersToParams(f: StudentListFilters): URLSearchParams {
 // still works standalone for any existing bookmarks/links. Promotion is the
 // same StudentPromotionsPanel Principal/VP use (POST /api/college/students/promote,
 // which now also accepts COLLEGE_OFFICE) - College Office runs the cohort
-// promotion/graduation itself rather than asking Principal to.
+// promotion/graduation itself rather than asking Principal to. Promotion (year or semester, PromotionTab) and
+// Detained & Discontinued are tabs, as on the Principal's page; /college-office/semester-promotion and
+// /college-office/detained-students still work on their own.
 const STUDENT_TABS = [
   { key: "roster", label: "All Students" },
   { key: "strength", label: "Student Strength" },
   { key: "promotion", label: "Promotion" },
+  { key: "detained", label: "Detained & Discontinued" },
   { key: "graduates", label: "Graduated" },
 ] as const;
 type StudentTabKey = (typeof STUDENT_TABS)[number]["key"];
@@ -164,12 +168,14 @@ function OfficeStudentsContent() {
     return {
       load: searchParams.get("load") === "1",
       tab: readListChoice(searchParams, "tab", STUDENT_TABS.map((t) => t.key), "roster"),
+      promo: readListChoice(searchParams, "promo", PROMOTION_MODES, "year") as PromotionMode,
       filters,
       page: readListInt(searchParams, "page", 1),
       pageSize: readListInt(searchParams, "pageSize", DEFAULT_PAGE_SIZE, { allowed: PAGE_SIZES }),
     };
   });
   const [activeTab, setActiveTab] = useState<StudentTabKey>(restored.tab);
+  const [promotionMode, setPromotionMode] = useState<PromotionMode>(restored.promo);
   const [students, setStudents] = useState<StudentListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -345,6 +351,7 @@ function OfficeStudentsContent() {
       LIST_PATH,
       {
         tab: activeTab,
+        promo: activeTab === "promotion" ? promotionMode : "year",
         load: appliedFilters !== null,
         q: appliedFilters?.search, department: appliedFilters?.department, coreDepartment: appliedFilters?.coreDepartment,
         years: appliedFilters?.years, course: appliedFilters?.course, year: appliedFilters?.year,
@@ -352,9 +359,9 @@ function OfficeStudentsContent() {
         section: appliedFilters?.section, mentor: appliedFilters?.mentor,
         page, pageSize,
       },
-      { tab: "roster", department: "all", coreDepartment: "all", course: "all", year: "all", studentType: "all", section: "all", mentor: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE }
+      { tab: "roster", promo: "year", department: "all", coreDepartment: "all", course: "all", year: "all", studentType: "all", section: "all", mentor: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE }
     ),
-    [activeTab, appliedFilters, page, pageSize]
+    [activeTab, promotionMode, appliedFilters, page, pageSize]
   );
   useListUrlSync(listUrl, LIST_PATH);
 
@@ -831,6 +838,12 @@ function OfficeStudentsContent() {
     </>
   );
 
+  // Coming back to the list from a tab that changes students (promotion, detained / discontinued): read it again.
+  function changeTab(next: StudentTabKey) {
+    if (next === "roster" && (activeTab === "promotion" || activeTab === "detained")) setAppliedFilters((prev) => prev && { ...prev });
+    setActiveTab(next);
+  }
+
   return (
     <div className="space-y-6">
       <StudentsPageHeader
@@ -839,18 +852,14 @@ function OfficeStudentsContent() {
           activeTab === "strength"
             ? "Live Student Strength: Department, Year and Section-wise"
             : activeTab === "promotion"
-            ? "Promote a cohort to the next year"
+            ? "Move students to the next year or the next semester"
+            : activeTab === "detained"
+            ? "Manage students who are detained, discontinued or reinstated"
             : activeTab === "graduates"
             ? "List of students who have completed their programme"
             : undefined
         }
-        tabs={<StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={setActiveTab} />}
-        links={
-          <>
-            {activeTab === "promotion" && <Button variant="outline" size="sm" asChild><Link href="/college-office/semester-promotion">Semester Promotion</Link></Button>}
-            <Button variant="outline" size="sm" asChild><Link href="/college-office/detained-students">Detained &amp; Discontinued</Link></Button>
-          </>
-        }
+        tabs={<StudentsViewTabs tabs={STUDENT_TABS} value={activeTab} onChange={changeTab} />}
         actions={
           activeTab === "roster" ? (
             <>
@@ -869,7 +878,9 @@ function OfficeStudentsContent() {
       {activeTab === "strength" ? (
         <StudentStrengthDashboard />
       ) : activeTab === "promotion" ? (
-        <StudentPromotionsPanel showHeader={false} />
+        <PromotionTab mode={promotionMode} onModeChange={setPromotionMode} />
+      ) : activeTab === "detained" ? (
+        <DetainedRegister />
       ) : activeTab === "graduates" ? (
         <GraduatedStudentsView showHeader={false} studentDetailHref={(id) => withListBack(`/college-office/students/${id}`, listUrl, LIST_PATH)} />
       ) : (

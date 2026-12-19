@@ -189,7 +189,7 @@ export default function ExamSeatingPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">New bench-wise plan</CardTitle>
-          <p className="text-sm text-muted-foreground">Select the rooms, then allot one section at a time. Its students are divided into groups by bench count and each group is sent to a room. Rooms with 2 or 3 students per bench take that many different branches.</p>
+          <p className="text-sm text-muted-foreground">Each bench seats 2 or 3 students, and every student on a bench is from a different branch.</p>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3 max-h-56 overflow-y-auto rounded-lg border p-3">

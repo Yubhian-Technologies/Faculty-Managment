@@ -9,6 +9,7 @@ import type { UserRole } from "@/types";
 const EXPECTED: Record<string, string[]> = {
   "VICE_PRINCIPAL": [
     "/vice-principal",
+    "/vice-principal/sports-approvals",
     "/principal/courses",
     "/principal/students",
     "/principal/hostel-students",
@@ -96,6 +97,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/semester-changeover",
     "/principal/role-assignments",
     "/principal/incident-record",
+    "/principal/special-faculty",
     "/principal/settings"
   ],
   "HOD": [
@@ -109,6 +111,7 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/whatsapp",
     "/hod/certificate-requests",
     "/hod/incident-record",
+    "/hod/gate-passes",
     "/hod/students",
     "/hod/settings/sub-departments",
     "/hod/settings/designations",
@@ -150,6 +153,7 @@ const EXPECTED: Record<string, string[]> = {
   ],
   "PANEL_MEMBER": [
     "/panel",
+    "/panel/gate-passes",
     "/panel/teaching",
     "/panel/timetable-incharge",
     "/panel/assignment-requests",
@@ -167,6 +171,7 @@ const EXPECTED: Record<string, string[]> = {
     "/panel/topics-covered",
     "/panel/counselling",
     "/panel/section",
+    "/panel/sports-approvals",
     "/panel/fees",
     "/panel/students",
     "/panel/students/batches",
@@ -199,10 +204,14 @@ const EXPECTED: Record<string, string[]> = {
     "/student/learning-resources",
     "/student/feedback",
     "/student/fee-notifications",
+    "/student/exam-fees",
     "/student/mentor-meetings",
     "/student/peer-learning",
     "/student/counselling",
     "/student/library",
+    "/student/hostel",
+    "/student/hostel-notices",
+    "/student/hostel-issues",
     "/student/hostel-rep",
     "/student/shows",
     "/student/documents",
@@ -261,7 +270,9 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
     const { groupNavItems } = await import("./navGroups");
     for (const role of ["PRINCIPAL", "VICE_PRINCIPAL"] as const) {
       expect(groupNavItems(getNavItemsForRole(role)).map((g) => g.title))
-        .toEqual([null, "Students", "Faculty & Staff", "Academics", "Recruitment", "Finance", "Administration", "My Work"]);
+        .toEqual(role === "VICE_PRINCIPAL"
+          ? [null, "Approvals", "Students", "Faculty & Staff", "Academics", "Recruitment", "Finance", "Administration", "My Work"]
+          : [null, "Students", "Faculty & Staff", "Academics", "Recruitment", "Finance", "Administration", "My Work"]);
     }
   });
 
@@ -269,7 +280,7 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
     const { groupNavItems } = await import("./navGroups");
     const { hiddenItemsFromMovedModules } = await import("./navConfig");
     expect(groupNavItems(getNavItemsForRole("STUDENT")).map((g) => g.title))
-      .toEqual([null, "Academic", "Examinations", "Fees Payment", "Permission Management", "Counselling", "Hostel", "Campus Life", "Personal"]);
+      .toEqual([null, "Academic", "Examinations", "Fees Payment", "Permission Management", "Counselling", "Campus Life", "Personal"]);
     expect(hiddenItemsFromMovedModules("STUDENT", ["Resources"]).sort())
       .toEqual(["/student/certificates", "/student/documents", "/student/library", "/student/profile", "/student/shows"]);
     expect(migrateHiddenModules("STUDENT", ["Academics"])).toEqual(["Academics"]);

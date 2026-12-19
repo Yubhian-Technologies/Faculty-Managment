@@ -64,7 +64,7 @@ export function ApprovalPanel({ bank, isOwner, isHod, onChanged, editHref }: { b
     : stage === "RETURNED" && bank.reopened ? (isOwner ? "The Exam Cell asked for changes after approval - make them (even after the deadline), then submit it to your HOD again." : "Reopened by the Exam Cell for changes - the HOD approves it again after the faculty resubmits.")
     : stage === "RETURNED" ? (isOwner ? "Make the changes asked for, then submit it again." : "Returned to the faculty for changes.")
     : isOwner ? `Approved by the HOD - locked. To change ${papers ? "the papers" : "it"}, the Exam Cell sends ${papers ? "them" : "it"} back to you ("Needs changes"); you then edit and submit to the HOD again.`
-    : papers ? "Approved by the HOD - the Exam Cell picks the paper for the exam from these." : "Approved by the HOD - the Exam Cell uses it for the question papers.";
+    : papers ? "Approved by the HOD - the Exam Cell selects the paper for the exam from these." : "Approved by the HOD - the Exam Cell uses it for the question papers.";
 
   return (
     <Card>

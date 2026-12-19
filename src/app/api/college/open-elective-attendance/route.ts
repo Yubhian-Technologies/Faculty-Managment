@@ -85,7 +85,7 @@ async function load(
     }
   }
   if (students.length === 0) return { error: `No students are in batch ${batch} for this period.`, status: 400 as const };
-  return { db, collegeRef, assignments, assignmentOfSection, students, now, academicYear, subject: assignments[0] };
+  return { db, collegeRef, assignments, assignmentOfSection, students: sortStudentsForList(students), now, academicYear, subject: assignments[0] };
 }
 
 /**

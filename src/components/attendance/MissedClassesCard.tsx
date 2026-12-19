@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlarmClock } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ const periodLabelOf = (g: Pick<MissedClassGroup<Missed>, "periodNumbers">) =>
 // 3-period lab is marked and submitted at once. "Mark Late" asks the reason, opens the class list (POST
 // student-attendance with lateMark), and submits it (PATCH). The HOD of the class's department is told.
 export function MissedClassesCard() {
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState<MissedClassGroup<Missed> | null>(null);
   const q = useQuery({
     queryKey: ["late-mark-missed"],
@@ -69,7 +70,22 @@ export function MissedClassesCard() {
           ))}
         </ul>
       </CardContent>
-      {open && <LateMarkDialog group={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void q.refetch(); }} />}
+      {open && (
+        <LateMarkDialog
+          group={open}
+          onClose={() => setOpen(null)}
+          onDone={() => {
+            const done = open;
+            setOpen(null);
+            if (done) {
+              queryClient.setQueryData<{ days?: number; periods?: Missed[] }>(["late-mark-missed"], (old) =>
+                old?.periods ? { ...old, periods: old.periods.filter((p) => !(p.assignmentId === done.assignmentId && p.date === done.date && done.periodNumbers.includes(p.periodNumber))) } : old
+              );
+            }
+            void q.refetch();
+          }}
+        />
+      )}
     </Card>
   );
 }
@@ -94,10 +110,15 @@ function LateMarkDialog({ group, onClose, onDone }: { group: MissedClassGroup<Mi
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ assignmentId: p.assignmentId, date: p.date, periodNumber: p.periodNumber, lateMark: { reason: reason.trim() } }),
           });
-          const d = (await res.json().catch(() => ({}))) as { session?: StudentAttendanceSession & { id: string }; error?: string };
-          return { periodNumber: p.periodNumber, ok: res.ok, session: d.session, error: d.error };
+          const d = (await res.json().catch(() => ({}))) as { session?: StudentAttendanceSession & { id: string }; error?: string; code?: string };
+          return { periodNumber: p.periodNumber, ok: res.ok, status: res.status, code: d.code, session: d.session, error: d.error };
         }),
       );
+      if (results.some((r) => r.status === 409 && r.code === "ALREADY_MARKED")) {
+        toast({ title: "This class was already submitted." });
+        onDone();
+        return;
+      }
       const failed = results.find((r) => !r.ok || !r.session);
       if (failed) {
         const prefix = group.periods.length > 1 ? `Period ${failed.periodNumber}: ` : "";

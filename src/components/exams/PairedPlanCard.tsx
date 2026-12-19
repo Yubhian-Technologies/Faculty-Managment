@@ -108,7 +108,7 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Paired plan from the Mid Timetable</CardTitle>
-        <p className="text-sm text-muted-foreground">One arrangement for the whole Mid, covering every examination day. Select the Mid timetable (its branches are loaded), then place each branch in a seat of the bench, for example Seat A: CSE, Seat B: Civil then Mechanical. Each bench takes one student from each seat&apos;s list, room after room in the order selected; when a list runs out, its seat stays empty. Within a branch, students are seated section by section in Regd. No order.</p>
+        <p className="text-sm text-muted-foreground">Create one seating arrangement for every Mid exam day. Pick the Mid timetable, assign branches to bench seats (e.g., Seat A: CSE, Seat B: Civil, then Mechanical), and students are filled room by room, section by section in Regd. No order. A seat stays empty once its branch list runs out.</p>
       </CardHeader>
       <CardContent className="space-y-5">
         <div>

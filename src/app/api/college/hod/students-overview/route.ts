@@ -6,6 +6,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { overviewAttendance } from "@/lib/students/hodStudentsOverviewServer";
 import { hodStudentsForOverview } from "@/lib/students/hodPagedList";
+import { studentEntryType } from "@/lib/students/principalView";
 import { compareStudentsForList } from "@/lib/students/listOrder";
 import { ACTIVE_HOD_DEPT_COOKIE } from "@/lib/roles/activeHodDepartment";
 import { fetchMatchingStudents } from "@/lib/students/paginatedList";
@@ -44,6 +45,11 @@ const CRITICAL = 65;
 
 // Kept 60 s per HOD + filter + Working-as pick (the page asks again on every Load / Refresh).
 const cache = new Map<string, { at: number; body: unknown }>();
+
+// A Lateral student (Student Type, or Admission Type, says Lateral) counts as Lateral Entry whatever quota they came in by
+// (nothing stored changes); anyone else by the Admission Type saved, "Not set" when none.
+const admissionOf = (s: { admissionType?: unknown; studentType?: unknown }) =>
+  studentEntryType(s) === "Lateral" ? "Lateral" : String(s.admissionType ?? "").trim() || "Not set";
 
 const genderOf = (g: unknown) => {
   const v = String(g ?? "").trim().toLowerCase();
@@ -100,11 +106,11 @@ export async function GET(request: Request) {
       const outOfClass = String(s.status ?? "").toUpperCase() === "DETAINED" && !s.section;
       const g = genderOf(s.gender);
       if (outOfClass) {
-        rows[s.id] = { r: String(s.rollNumber ?? ""), n: String(s.name ?? ""), s: "", t: null, p: null, m: (s as { mentorUid?: string; mentorName?: string }).mentorUid ? String((s as { mentorName?: string }).mentorName ?? "Assigned") : null, mob: String(s.mobileNo ?? "").trim(), adm: String(s.admissionType ?? "").trim() || "Not set", g, h: hostellerOf((s as { hosteller?: unknown }).hosteller), y: Number(s.year) || 0, k: "", pm: false, pp: "" };
+        rows[s.id] = { r: String(s.rollNumber ?? ""), n: String(s.name ?? ""), s: "", t: null, p: null, m: (s as { mentorUid?: string; mentorName?: string }).mentorUid ? String((s as { mentorName?: string }).mentorName ?? "Assigned") : null, mob: String(s.mobileNo ?? "").trim(), adm: admissionOf(s), g, h: hostellerOf((s as { hosteller?: unknown }).hosteller), y: Number(s.year) || 0, k: "", pm: false, pp: "" };
         continue;
       }
       if (g === "M") k.boys += 1; else if (g === "F") k.girls += 1;
-      const adm = String(s.admissionType ?? "").trim() || "Not set";
+      const adm = admissionOf(s);
       k.admission[adm] = (k.admission[adm] ?? 0) + 1;
       const pct = pctBy[s.id] ?? null;
       if (pct != null && pct < SHORT) k.below75 += 1;

@@ -18,6 +18,7 @@ import { migrateFacultyDoc } from "@/lib/faculty/fieldRenames";
 import { personalRecordFromDoc, personalPatchBody } from "@/lib/faculty/personalRecord";
 import { diffAcademicProfile, isEmptyChanges } from "@/lib/faculty/academicProfileChanges";
 import { degreeTypeError } from "@/lib/faculty/degreeType";
+import { blockOnBlankEntry } from "@/components/faculty/blankEntryGuard";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { readPreviousTeachingAssignments } from "@/lib/faculty/previousTeaching";
 import { savePreviousTeachingAssignments, samePreviousTeaching } from "@/lib/faculty/savePreviousTeaching";
@@ -118,6 +119,7 @@ export function FacultyModuleEditPage({
         return;
       }
     }
+    if (blockOnBlankEntry(moduleKey, record.academicProfile)) return;
     setSaving(true);
     try {
       if (moduleKey === "teaching-load") {

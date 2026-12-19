@@ -19,7 +19,7 @@ import type { Course, CourseYearTiming, MidBankDeadline } from "@/types";
 import { formatDate, dmy } from "@/lib/utils";
 import { semLabel } from "@/lib/academic/format";
 
-// Exam Cell > Mid Timings & Dates: the question bank deadline, set BEFORE the
+// Exam Cell > Mid Dates & Timings: the question bank deadline, set BEFORE the
 // Mid's timings. Publishing one opens the Question Bank module for every faculty
 // member teaching a subject of that course / year / semester and notifies them;
 // banks lock when the deadline day ends. Moving the date reopens locked banks.
@@ -123,7 +123,7 @@ export function MidBankDeadlinesCard({ midCount }: { midCount: number }) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Question bank deadlines</CardTitle>
-        <CardDescription>Set before the Mid timings. Faculty teaching the semester&apos;s subjects are notified and prepare their question banks until the end of the deadline day. After that, banks are locked unless the date is moved.</CardDescription>
+        <CardDescription>Set before the Mid Dates. Faculty teaching the semester&apos;s subjects are notified of the question bank deadline. After that, banks are locked unless the date is moved.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">

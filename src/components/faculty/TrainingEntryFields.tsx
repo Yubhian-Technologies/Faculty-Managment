@@ -1,9 +1,9 @@
 "use client";
 
-import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useState } from "react";
 import { courseYearNumbers } from "@/lib/college/courseYears";
-import { Plus, Trash2 } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, Trash2 } from "lucide-react";
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -58,20 +58,28 @@ export function trainingEntryUsesWeeks(item: Pick<TrainingEntry, "type">): boole
 export { normalizeResourcePersonsDetails };
 
 
-interface DepartmentOption { id: string; name: string; }
 interface CourseOption { id: string; name: string; departmentId: string; department: string; durationYears: number; }
-interface FacultyOption { id: string; name: string; department: string; }
+interface FacultyOption { id: string; name: string; department: string; employeeId: string; }
 interface SectionOption { id: string; name: string; year: number; }
 
-function useDepartmentOptions(): DepartmentOption[] {
-  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
-  useEffect(() => {
-    fetchDepartments()
-      .then((r) => r.json() as Promise<{ departments?: { id: string; name: string }[] }>)
-      .then((d) => setDepartments((d.departments ?? []).map((x) => ({ id: x.id, name: x.name }))))
-      .catch(() => {});
-  }, []);
-  return departments;
+const ALL_DEPARTMENTS = "__all__";
+
+// One request for the college's faculty list, shared by every entry on the page and kept for a few minutes (the
+// list only changes when someone is added or leaves). A failed request is not kept, so the next open tries again.
+const FACULTY_LIST_TTL_MS = 5 * 60 * 1000;
+let facultyListCache: { at: number; list: Promise<FacultyOption[]> } | null = null;
+function loadCollegeFaculty(): Promise<FacultyOption[]> {
+  if (!facultyListCache || Date.now() - facultyListCache.at > FACULTY_LIST_TTL_MS) {
+    const entry = {
+      at: Date.now(),
+      list: fetch("/api/college/faculty/lookup?scope=college")
+        .then((r) => (r.ok ? (r.json() as Promise<{ faculty?: FacultyOption[] }>) : Promise.reject(new Error("lookup failed"))))
+        .then((d) => d.faculty ?? [])
+        .catch(() => { if (facultyListCache === entry) facultyListCache = null; return [] as FacultyOption[]; }),
+    };
+    facultyListCache = entry;
+  }
+  return facultyListCache.list;
 }
 
 function useCourseOptions(): CourseOption[] {
@@ -240,49 +248,50 @@ function AddBeneficiaryDepartment({
 }
 
 function CoConductorFields({
-  item, update, ownerFacultyId, ownerFacultyName, departments, readOnly,
+  item, update, ownerFacultyId, ownerFacultyName, readOnly,
 }: {
   item: TrainingEntry;
   update: (patch: Partial<TrainingEntry>) => void;
   ownerFacultyId?: string;
   ownerFacultyName?: string;
-  departments: DepartmentOption[];
   // True on a co-conductor's own synced copy - only the coordinator (the
   // master copy, i.e. !readOnly) can add/remove co-conducting faculty; everyone else
   // gets a view-only list, per the sync design (syncTrainingEntryCoConductors).
   readOnly: boolean;
 }) {
   const coConductingFaculty = item.coConductingFaculty ?? [];
-  const [departmentId, setDepartmentId] = useState("");
-  const [facultyOptions, setFacultyOptions] = useState<FacultyOption[]>([]);
+  // The whole college's available faculty (shared, cached request), searched in the browser by name, Employee ID or
+  // department. Only fetched where someone can actually add co-conductors: a Conducted program the person owns.
+  const [allFaculty, setAllFaculty] = useState<FacultyOption[] | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [departmentFilter, setDepartmentFilter] = useState(ALL_DEPARTMENTS);
   const [facultyId, setFacultyId] = useState("");
-  const [loadingFaculty, setLoadingFaculty] = useState(false);
 
   useEffect(() => {
-    if (!departmentId) return;
-    fetch(`/api/college/faculty/lookup?departmentId=${encodeURIComponent(departmentId)}`)
-      .then((r) => r.json() as Promise<{ faculty?: FacultyOption[] }>)
-      .then((d) => setFacultyOptions(d.faculty ?? []))
-      .catch(() => setFacultyOptions([]))
-      .finally(() => setLoadingFaculty(false));
-  }, [departmentId]);
+    if (readOnly) return;
+    let live = true;
+    void loadCollegeFaculty().then((list) => { if (live) setAllFaculty(list); });
+    return () => { live = false; };
+  }, [readOnly]);
 
-  function selectDepartment(v: string) {
-    setDepartmentId(v);
-    setFacultyId("");
-    setFacultyOptions([]);
-    setLoadingFaculty(true);
+  function openPicker() {
+    setPickerOpen((o) => !o);
   }
 
   const alreadyAddedIds = new Set(coConductingFaculty.map((c) => c.facultyId));
-  const selectableFaculty = facultyOptions.filter((f) => !alreadyAddedIds.has(f.id) && f.id !== ownerFacultyId);
+  const notAddedYet = (allFaculty ?? []).filter((f) => !alreadyAddedIds.has(f.id) && f.id !== ownerFacultyId);
+  const departmentNames = [...new Set(notAddedYet.map((f) => f.department).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  // A department whose last person was just added drops out of the list - fall back to everyone rather than a blank filter.
+  const activeFilter = departmentNames.includes(departmentFilter) ? departmentFilter : ALL_DEPARTMENTS;
+  const selectableFaculty = activeFilter === ALL_DEPARTMENTS ? notAddedYet : notAddedYet.filter((f) => f.department === activeFilter);
+  const picked = notAddedYet.find((f) => f.id === facultyId);
 
   function addCoConductor() {
-    const f = selectableFaculty.find((x) => x.id === facultyId);
-    if (!f) return;
-    const next: TrainingCoConductor = { order: coConductingFaculty.length + 2, facultyId: f.id, name: f.name, department: f.department };
+    if (!picked) return;
+    const next: TrainingCoConductor = { order: coConductingFaculty.length + 2, facultyId: picked.id, name: picked.name, department: picked.department };
     update({ coConductingFaculty: [...coConductingFaculty, next], id: item.id ?? crypto.randomUUID() });
     setFacultyId("");
+    setPickerOpen(false);
   }
 
   function removeCoConductor(facultyId: string) {
@@ -323,28 +332,59 @@ function CoConductorFields({
         ))}
       </div>
       {!readOnly && (
-        <div className="flex flex-wrap items-end gap-2 pt-1">
-          <div className="space-y-1">
-            <Label className="text-xs">Department</Label>
-            <Select value={departmentId} onValueChange={selectDepartment}>
-              <SelectTrigger className="w-44"><SelectValue placeholder="Select department" /></SelectTrigger>
-              <SelectContent>
-                {departments.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
+        <div className="space-y-2 pt-1">
+          <p className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
+            You are the main coordinator. Faculty you add here are kept as co-conducting faculty, and after you save, this program is added
+            to their profiles automatically. They do not need to enter it themselves, and they cannot edit it. Only you can change it.
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="space-y-1">
+              <Label className="text-xs">Department</Label>
+              <Select value={activeFilter} onValueChange={setDepartmentFilter}>
+                <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_DEPARTMENTS}>All Departments</SelectItem>
+                  {departmentNames.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Faculty</Label>
+              <Button type="button" variant="outline" onClick={openPicker} className="w-72 max-w-full justify-between font-normal">
+                <span className={`truncate ${picked ? "" : "text-muted-foreground"}`}>
+                  {picked ? `${picked.name}${picked.employeeId ? ` (${picked.employeeId})` : ""}` : "Search by name, Employee ID or department"}
+                </span>
+                <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
+              </Button>
+            </div>
+            <Button type="button" variant="outline" size="sm" disabled={!picked} onClick={addCoConductor}>
+              <Plus className="h-3.5 w-3.5 mr-1" />Add Co-Conducting Faculty
+            </Button>
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Faculty</Label>
-            <Select value={facultyId} onValueChange={setFacultyId} disabled={!departmentId || loadingFaculty}>
-              <SelectTrigger className="w-52"><SelectValue placeholder={loadingFaculty ? "Loading…" : "Select faculty"} /></SelectTrigger>
-              <SelectContent>
-                {selectableFaculty.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <Button type="button" variant="outline" size="sm" disabled={!facultyId} onClick={addCoConductor}>
-            <Plus className="h-3.5 w-3.5 mr-1" />Add Co-Conducting Faculty
-          </Button>
+          {/* Inline, in the page flow: it grows with the form instead of floating over it. */}
+          {pickerOpen && (
+            <Command className="h-auto rounded-md border">
+              <CommandInput placeholder="Type a name, Employee ID or department…" autoFocus />
+              <CommandList className="max-h-72">
+                <CommandEmpty>{allFaculty === null ? "Loading faculty…" : "No faculty found."}</CommandEmpty>
+                {selectableFaculty.map((f) => (
+                  <CommandItem
+                    key={f.id}
+                    value={`${f.name} ${f.employeeId} ${f.department}`}
+                    onSelect={() => { setFacultyId(f.id); setPickerOpen(false); }}
+                    className="py-2"
+                  >
+                    <Check className={`mr-2 h-4 w-4 shrink-0 ${f.id === facultyId ? "opacity-100" : "opacity-0"}`} />
+                    <span className="flex-1 break-words">
+                      {f.name}
+                      <span className="ml-2 text-xs text-muted-foreground">{f.department}</span>
+                    </span>
+                    <span className="ml-3 shrink-0 text-xs text-muted-foreground">{f.employeeId}</span>
+                  </CommandItem>
+                ))}
+              </CommandList>
+            </Command>
+          )}
         </div>
       )}
     </div>
@@ -360,14 +400,17 @@ interface TrainingEntryFieldsProps {
   // edited via the module edit page (see syncTrainingEntryCoConductors).
   ownerFacultyId?: string;
   ownerFacultyName?: string;
+  // Event Request form only: the certificate is added when the event is closed, not when it is requested.
+  hideCertificate?: boolean;
+  // New Event Request form only: earliest allowed From/To date (YYYY-MM-DD).
+  minFromDate?: string;
 }
 
-export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, ownerFacultyName }: TrainingEntryFieldsProps) {
+export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, ownerFacultyName, hideCertificate, minFromDate }: TrainingEntryFieldsProps) {
   // An entry loaded from an un-migrated Firestore doc still has the legacy key
   // names - lift it so the form shows that data (callers hand in already-lifted
   // lists, so that the merged patch never mixes old and new keys).
   const item = (migrateTrainingEntries([rawItem]) as TrainingEntry[])[0];
-  const departments = useDepartmentOptions();
   const courses = useCourseOptions();
   const readOnly = !!item.isCoConductedCopy;
   const beneficiaryDepartments = item.beneficiaryDepartments ?? [];
@@ -499,12 +542,13 @@ export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, own
               label="From Date"
               value={item.fromDate}
               onChange={(v) => update({ fromDate: v, duration: calcDurationDays(v, item.toDate) })}
+              min={minFromDate}
             />
             <DateInput
               label="To Date"
               value={item.toDate}
               onChange={(v) => update({ toDate: v, duration: calcDurationDays(item.fromDate, v) })}
-              min={item.fromDate}
+              min={item.fromDate && (!minFromDate || item.fromDate >= minFromDate) ? item.fromDate : minFromDate}
             />
             <div className="space-y-2">
               <Label className="text-xs text-muted-foreground">Duration</Label>
@@ -608,7 +652,7 @@ export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, own
         {item.participatedOrConducted === "CONDUCTED" && (
           <CoConductorFields
             item={item} update={update} ownerFacultyId={ownerFacultyId} ownerFacultyName={ownerFacultyName}
-            departments={departments} readOnly={readOnly}
+            readOnly={readOnly}
           />
         )}
         {item.participatedOrConducted === "PARTICIPATED" && (
@@ -651,13 +695,15 @@ export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, own
         </div>
         <div className="sm:col-span-2 space-y-1.5">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <CertificateUploadField
-              value={item.certificateUrl}
-              onUploaded={(url) => update({ certificateUrl: url })}
-              onRemoved={() => update({ certificateUrl: "" })}
-              label="Certificate"
-              buttonText="Upload Certificate"
-            />
+            {!hideCertificate && (
+              <CertificateUploadField
+                value={item.certificateUrl}
+                onUploaded={(url) => update({ certificateUrl: url })}
+                onRemoved={() => update({ certificateUrl: "" })}
+                label="Certificate"
+                buttonText="Upload Certificate"
+              />
+            )}
             <CertificateUploadField
               value={item.brochureUrl}
               onUploaded={(url) => update({ brochureUrl: url })}

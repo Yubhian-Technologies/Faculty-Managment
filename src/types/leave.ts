@@ -226,7 +226,10 @@ export type LeaveRequestStatus =
   | "PENDING_MANAGEMENT"
   | "APPROVED"
   | "REJECTED"
-  | "CANCELLED";
+  | "CANCELLED"
+  // Nobody decided it before the leave's first day had passed (lib/leave/expiry.ts). It never reached APPROVED, so no
+  // balance, attendance or cover was ever committed; it leaves every approval queue and shows in History as Expired.
+  | "EXPIRED";
 
 export const LEAVE_REQUEST_STATUS_LABELS: Record<LeaveRequestStatus, string> = {
   PENDING_ACCEPTANCE: "Awaiting Acceptance",
@@ -237,6 +240,7 @@ export const LEAVE_REQUEST_STATUS_LABELS: Record<LeaveRequestStatus, string> = {
   APPROVED: "Approved",
   REJECTED: "Rejected",
   CANCELLED: "Cancelled",
+  EXPIRED: "Expired",
 };
 
 // ─── On Duty proof ───────────────────────────────────────────────────────────

@@ -77,7 +77,7 @@ export function QuestionBankProgress({ deadlineId, base, examCell }: { deadlineI
       <PageHeader
         title={papers ? "Question paper progress" : "Question bank progress"}
         description={d ? `${d.courseName} · ${ordinalYearLabel(d.year)} · Semester ${semLabel(d.semester, d.year)} · Mid ${d.midNumber}` : undefined}
-        actions={<Button asChild variant="ghost" size="sm"><Link href={base}><ArrowLeft className="mr-1.5 h-4 w-4" />{papers ? "Mid Question Papers" : "Mid Question Bank"}</Link></Button>}
+        actions={<Button asChild variant="ghost" size="sm"><Link href={base}><ArrowLeft className="mr-1.5 h-4 w-4" />{papers ? (examCell ? "Mid Paper Tracker" : "Mid Question Papers") : "Mid Question Bank"}</Link></Button>}
       />
       {error && <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">{error}</p>}
       {!data && !error && <div className="h-80 animate-pulse rounded-lg bg-muted" />}

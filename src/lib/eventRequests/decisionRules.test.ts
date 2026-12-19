@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canDecideStage, hasApproved, isEditable, planBlockedReason, reportBlockedReason, eventInputSchema, isOwnUploadUrl } from "./rules";
+import { canDecideStage, hasApproved, isEditable, minEventStartDate, reportBlockedReason, startDateBlockedReason, eventInputSchema, isOwnUploadUrl } from "./rules";
 
 const base = { actorUid: "u1", requesterUid: "f1" };
 
@@ -35,41 +35,59 @@ describe("canDecideStage", () => {
 });
 
 describe("eventInputSchema", () => {
-  const common = { title: "Hackathon", startDate: "2026-12-10", endDate: "2026-12-12", venue: "Seminar Hall", description: "d", expectedOutcomes: "o" };
-  const external = { ...common, eventType: "EXTERNAL", purpose: "p" };
-  const internal = { ...common, eventType: "INTERNAL", targetAudience: "II year", accommodation: false, budget: 25000 };
-  it("accepts a complete external request, with or without a fee", () => {
+  // A request is the profile's Professional Development entry plus the dates, place and level approval needs.
+  const base = { title: "AI FDP", startDate: "2026-12-10", endDate: "2026-12-12", venue: "Chennai", eventScope: "NATIONAL", training: { type: "FDP", participatedOrConducted: "PARTICIPATED", modeOfTheProgram: "OFFLINE" } };
+  const external = { ...base, eventType: "EXTERNAL" };
+  const internal = { ...base, eventType: "INTERNAL", budgetItems: [{ particulars: "Hall", amount: 5000 }] };
+  it("accepts a complete external and internal request", () => {
     expect(eventInputSchema.safeParse(external).success).toBe(true);
-    expect(eventInputSchema.safeParse({ ...external, registrationFee: 500 }).success).toBe(true);
-  });
-  it("accepts a complete internal request, accommodation yes or no", () => {
     expect(eventInputSchema.safeParse(internal).success).toBe(true);
-    expect(eventInputSchema.safeParse({ ...internal, accommodation: true }).success).toBe(true);
   });
-  it("needs the fields of its own kind", () => {
-    expect(eventInputSchema.safeParse({ ...external, purpose: "" }).success).toBe(false);
-    expect(eventInputSchema.safeParse({ ...internal, targetAudience: "" }).success).toBe(false);
-    const { accommodation: _a, ...noAccommodation } = internal;
-    void _a;
-    expect(eventInputSchema.safeParse(noAccommodation).success).toBe(false);
-    const { budget: _b, ...noBudget } = internal;
+  it("an internal event needs its budget items; external ones have none", () => {
+    expect(eventInputSchema.safeParse({ ...internal, budgetItems: [] }).success).toBe(false);
+    expect(eventInputSchema.safeParse({ ...internal, budgetItems: [{ particulars: "", amount: 5 }] }).success).toBe(false);
+    expect(eventInputSchema.safeParse({ ...internal, budgetItems: [{ particulars: "Hall", amount: -1 }] }).success).toBe(false);
+    const { budgetItems: _b, ...none } = internal;
     void _b;
-    expect(eventInputSchema.safeParse(noBudget).success).toBe(false);
-    expect(eventInputSchema.safeParse({ ...internal, budget: -1 }).success).toBe(false);
+    expect(eventInputSchema.safeParse(none).success).toBe(false);
   });
-  it("needs a type", () => expect(eventInputSchema.safeParse(common).success).toBe(false));
+  it("no longer asks for the old request-only fields", () => {
+    // description, purpose, outcomes, fee, budget, accommodation, audience, industry experts are not part of it any more
+    const parsed = eventInputSchema.safeParse({ ...internal, description: "d", purpose: "p", budget: 5, guests: [] });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && Object.keys(parsed.data)).not.toContain("budget");
+    expect(parsed.success && Object.keys(parsed.data)).not.toContain("guests");
+  });
+  it("needs the basics: title, dates, place and National / International, in order", () => {
+    for (const key of ["title", "startDate", "endDate", "venue", "eventScope", "training"] as const) {
+      const { [key]: _x, ...rest } = external;
+      void _x;
+      expect(eventInputSchema.safeParse(rest).success).toBe(false);
+    }
+    expect(eventInputSchema.safeParse({ ...external, eventScope: "LOCAL" }).success).toBe(false);
+    expect(eventInputSchema.safeParse({ ...external, startDate: "2026-12-12", endDate: "2026-12-10" }).success).toBe(false);
+    expect(eventInputSchema.safeParse({ ...external, eventType: "OTHER" }).success).toBe(false);
+  });
+  it("asks for the profile's Professional Development fields", () => {
+    const withTraining = (training: object) => eventInputSchema.safeParse({ ...internal, training });
+    expect(withTraining({ type: "FDP", participatedOrConducted: "CONDUCTED" }).success).toBe(false); // mode is needed
+    expect(withTraining({ type: "FDP", modeOfTheProgram: "OFFLINE" }).success).toBe(false); // Participated or Conducted is needed
+    expect(withTraining({ type: "PLACEMENT_TRAINING", modeOfTheProgram: "OFFLINE" }).success).toBe(true); // always Conducted
+    expect(withTraining({ type: "WORKSHOP", participatedOrConducted: "CONDUCTED", modeOfTheProgram: "HYBRID", beneficiaries: "STUDENTS", numberOfResourcePersons: 1, resourcePersonsDetails: ["Ravi, TCS"] }).success).toBe(true);
+    expect(withTraining({ type: "OTHER", participatedOrConducted: "PARTICIPATED", modeOfTheProgram: "ONLINE" }).success).toBe(false); // says what "Other" is
+    expect(withTraining({ type: "OTHER", participatedOrConducted: "PARTICIPATED", modeOfTheProgram: "ONLINE", pleaseSpecifyType: "Boot camp" }).success).toBe(true);
+    expect(withTraining({ type: "CERTIFICATION", modeOfTheProgram: "ONLINE", numberOfWeeks: 6 }).success).toBe(false); // certification type
+    expect(withTraining({ type: "CERTIFICATION", modeOfTheProgram: "ONLINE", certificationType: "INDUSTRY" }).success).toBe(false); // weeks
+    expect(withTraining({ type: "MOOC", modeOfTheProgram: "ONLINE", numberOfWeeks: 12 }).success).toBe(true);
+    expect(withTraining({ type: "NOPE", modeOfTheProgram: "ONLINE" }).success).toBe(false);
+  });
+  it("needs a type", () => expect(eventInputSchema.safeParse(base).success).toBe(false));
   it("rejects an end date before the start date", () => expect(eventInputSchema.safeParse({ ...external, endDate: "2026-12-09" }).success).toBe(false));
   it("rejects a missing venue", () => expect(eventInputSchema.safeParse({ ...external, venue: "" }).success).toBe(false));
 });
 
-describe("plan and report gating", () => {
-  const req = (status: "PENDING" | "APPROVED" | "REJECTED") => ({ status, payload: { endDate: "2026-12-12" } } as Parameters<typeof planBlockedReason>[0]);
-  it("allows the plan only on an approved request before the event ends", () => {
-    expect(planBlockedReason(req("PENDING"), "2026-12-05")).toBeTruthy();
-    expect(planBlockedReason(req("REJECTED"), "2026-12-05")).toBeTruthy();
-    expect(planBlockedReason(req("APPROVED"), "2026-12-05")).toBeNull();
-    expect(planBlockedReason(req("APPROVED"), "2026-12-13")).toBeTruthy();
-  });
+describe("report gating", () => {
+  const req = (status: "PENDING" | "APPROVED" | "REJECTED") => ({ status, payload: { endDate: "2026-12-12" } } as Parameters<typeof reportBlockedReason>[0]);
   it("allows the report only on an approved request after the event ends", () => {
     expect(reportBlockedReason(req("APPROVED"), "2026-12-12")).toBeTruthy();
     expect(reportBlockedReason(req("APPROVED"), "2026-12-13")).toBeNull();
@@ -103,5 +121,17 @@ describe("hasApproved", () => {
     expect(hasApproved(req, "hod1")).toBe(true);
     expect(hasApproved(req, "p1")).toBe(false);
     expect(hasApproved(req, "f1")).toBe(false);
+  });
+});
+
+describe("startDateBlockedReason & minEventStartDate", () => {
+  it("computes the next calendar day across month and year boundaries", () => {
+    expect(minEventStartDate("2026-12-12")).toBe("2026-12-13");
+    expect(minEventStartDate("2026-12-31")).toBe("2027-01-01");
+  });
+  it("blocks past dates and same-day events, allowing at least one day ahead", () => {
+    expect(startDateBlockedReason("2026-12-11", "2026-12-12")).toBeTruthy();
+    expect(startDateBlockedReason("2026-12-12", "2026-12-12")).toBeTruthy();
+    expect(startDateBlockedReason("2026-12-13", "2026-12-12")).toBeNull();
   });
 });

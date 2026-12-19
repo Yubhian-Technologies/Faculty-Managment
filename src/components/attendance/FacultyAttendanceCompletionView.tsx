@@ -1,6 +1,7 @@
 "use client";
 
 import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
+import { periodsTouch } from "@/lib/timetable/periodAdjacency";
 import { dmy, formatDateTime } from "@/lib/utils";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
@@ -78,13 +79,11 @@ function groupConsecutive(rows: PeriodRow[], mergeElectives = false): PeriodRow[
           prev.electiveGroupId === p.electiveGroupId &&
           prev.electiveBatch === p.electiveBatch &&
           prev.facultyId === p.facultyId &&
-          (p.periodNumber === prev.periodNumber || p.periodNumber === prev.periodNumber + 1)
+          // The same period (one batch across sections) or the next one - but across a Lunch / Short Break it is a new card.
+          (p.periodNumber === prev.periodNumber || (p.periodNumber === prev.periodNumber + 1 && periodsTouch(prev.endTime, p.startTime)))
         );
       }
-      return prev.assignmentId === p.assignmentId
-        && prev.facultyId === p.facultyId
-        && p.periodNumber === prev.periodNumber + 1
-        && (!prev.endTime || !p.startTime || prev.endTime === p.startTime);
+      return prev.assignmentId === p.assignmentId && prev.facultyId === p.facultyId && p.periodNumber === prev.periodNumber + 1 && periodsTouch(prev.endTime, p.startTime);
     });
     if (last) last.push(p);
     else groups.push([p]);

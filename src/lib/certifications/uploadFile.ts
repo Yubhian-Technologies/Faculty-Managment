@@ -23,9 +23,8 @@ export async function storeUpload(request: Request, folder: string, allowed: ("p
   if (buffer.byteLength > maxBytes) throw new CertificationError("INVALID", `The file must be ${Math.round(maxBytes / 1024 / 1024 * 10) / 10} MB or smaller`, 400);
   const kind = kindOf(buffer);
   if (!kind || !allowed.includes(kind)) throw new CertificationError("INVALID", `Only ${allowed.map((a) => a.toUpperCase()).join(" / ")} files are accepted`, 400);
-  const token = randomUUID();
   const path = `${folder}/${randomUUID()}.${kind}`;
   const bucket = getAdminStorage().bucket();
-  await bucket.file(path).save(buffer, { metadata: { contentType: TYPE[kind], metadata: { firebaseStorageDownloadTokens: token } }, resumable: false });
-  return { url: `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`, form };
+  await bucket.file(path).save(buffer, { metadata: { contentType: TYPE[kind] }, resumable: false });
+  return { url: `/api/college/certificates/file?path=${encodeURIComponent(path)}`, form };
 }
