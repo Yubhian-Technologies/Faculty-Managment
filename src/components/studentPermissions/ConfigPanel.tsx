@@ -13,9 +13,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/hooks/useToast";
 import { loadConfig, saveConfig, type ConfigPayload } from "./api";
 import { EmptyState, ListSkeleton, LoadError } from "./statusBadge";
-import { addStage, getRoute, isDisabled, moveStage, removeStage, setLimit, setProofForType, setRequestersForType, setRoute, setStageHours, setTypeDisabled, type PermissionRuleSet } from "@/lib/studentPermissions/ruleSetOps";
+import { addStage, getRoute, isDisabled, moveStage, removeStage, setLimit, setProofForType, setProofLaterForType, setRequestersForType, setRoute, setStageHours, setTypeDisabled, type PermissionRuleSet } from "@/lib/studentPermissions/ruleSetOps";
 import type { PermissionConfig, PermissionStage } from "@/lib/studentPermissions/types";
-import { resolveProofRequired } from "@/lib/studentPermissions/rules";
+import { resolveProofLater, resolveProofRequired } from "@/lib/studentPermissions/rules";
 import { REQUESTER_ROLE_LABELS } from "@/lib/studentPermissions/roles";
 
 // Routing configuration: who approves which request type, per department.
@@ -94,6 +94,7 @@ function RuleSetEditor({ rs, onChange, data, inherited }: {
   const entity = entities.find((e) => e.id === sel);
   const allowed = entity ? entity.keys.map((k) => rs.limits?.requestersByType?.[k]).find((r) => r?.length) ?? [] : [];
   const proof = entity ? resolveProofRequired([rs.limits], entity.keys) : true;
+  const proofLater = entity ? resolveProofLater([rs.limits], entity.keys) : false;
   const showType = (type: "STUDENT" | "FACULTY") => allowed.length === 0 || allowed.some((r) => (r === "STUDENT") === (type === "STUDENT"));
   const chains = (key: string, types: typeof REQUESTERS) => types.map(({ type, label }) => (
     <div key={type} className="space-y-1">
@@ -138,6 +139,10 @@ function RuleSetEditor({ rs, onChange, data, inherited }: {
             <label className="flex min-h-11 items-center justify-between gap-3 rounded-md border px-3 text-sm sm:min-h-0 sm:justify-start sm:border-0 sm:px-0">
               Proof required
               <Switch checked={proof} onCheckedChange={(v) => onChange(setProofForType(rs, entity.id, v))} aria-label="Proof required" />
+            </label>
+            <label className="flex min-h-11 items-center justify-between gap-3 rounded-md border px-3 text-sm sm:min-h-0 sm:justify-start sm:border-0 sm:px-0">
+              Proof after event
+              <Switch checked={proofLater} onCheckedChange={(v) => onChange(setProofLaterForType(rs, entity.id, v))} aria-label="Proof after event" />
             </label>
           </div>
           <div className="space-y-1">

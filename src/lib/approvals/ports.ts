@@ -36,7 +36,13 @@ export interface ApprovalKind<P, C, Tx = unknown> {
    */
   canCancel?(ctx: C, req: ApprovalRequest<P>, actor: Actor): Promise<boolean>;
 
-  /** Optional: a plain-words reason an APPROVED request can no longer be revoked (e.g. it has already started), or null. */
+  /** Optional: may `actor` revoke an APPROVED request besides whoever could decide its final stage (e.g. the department's HOD)? */
+  canRevoke?(ctx: C, req: ApprovalRequest<P>, actor: Actor): Promise<boolean>;
+
+  /** Optional: true when revoking needs no reason (the default is that a reason is required). */
+  revokeReasonOptional?: boolean;
+
+  /** Optional: a plain-words reason an APPROVED request can no longer be revoked (e.g. it is already over), or null. */
   revokeBlockedReason?(ctx: C, req: ApprovalRequest<P>): Promise<string | null> | string | null;
 
   /**

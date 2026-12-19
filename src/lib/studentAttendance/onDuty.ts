@@ -43,6 +43,10 @@ const GATE_PASS_PREFIX = "gatepass:";
 export const gatePassSourceId = (passId: string) => `${GATE_PASS_PREFIX}${passId}`;
 export const isGatePassSource = (sourceId: string) => sourceId.startsWith(GATE_PASS_PREFIX);
 
+const PRESENT_PREFIX = "present:";
+export const presentSourceId = (sourceId: string) => `${PRESENT_PREFIX}${sourceId}`;
+export const isPresentSource = (sourceId: string) => sourceId.startsWith(PRESENT_PREFIX);
+
 // ── pure ─────────────────────────────────────────────────────────────────────
 
 const covers = (p: OnDutyPeriods, periodNumber: number | undefined) => p === "ALL" || (periodNumber != null && p.includes(periodNumber));
@@ -53,16 +57,18 @@ export function coversPeriod(sources: OnDutyBySource | undefined, periodNumber: 
   return Object.values(sources).some((p) => covers(p, periodNumber));
 }
 
-/** What covers this period: an official duty (outranks everything), only a gate pass, or nothing. */
-export function coverOf(sources: OnDutyBySource | undefined, periodNumber: number | undefined): "ON_DUTY" | "GATE_PASS" | null {
+/** What covers this period: an official duty (outranks everything), an approved Present cover, only a gate pass, or nothing. */
+export function coverOf(sources: OnDutyBySource | undefined, periodNumber: number | undefined): "ON_DUTY" | "PRESENT" | "GATE_PASS" | null {
   if (!sources) return null;
+  let present = false;
   let gate = false;
   for (const [id, p] of Object.entries(sources)) {
     if (!covers(p, periodNumber)) continue;
-    if (!isGatePassSource(id)) return "ON_DUTY";
-    gate = true;
+    if (isGatePassSource(id)) { gate = true; continue; }
+    if (isPresentSource(id)) { present = true; continue; }
+    return "ON_DUTY";
   }
-  return gate ? "GATE_PASS" : null;
+  return present ? "PRESENT" : gate ? "GATE_PASS" : null;
 }
 
 /**
@@ -84,6 +90,11 @@ export function applyOnDutyToEntries(
       const { locked, ...rest } = e;
       return { ...rest, status: "ON_DUTY", previousStatus: locked ? (e.previousStatus ?? null) : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null };
     }
+    if (cover === "PRESENT") {
+      if (e.status === "PRESENT" && !e.locked) return e;
+      const { locked, ...rest } = e;
+      return { ...rest, status: "PRESENT", previousStatus: locked ? (e.previousStatus ?? null) : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null };
+    }
     if (cover === "GATE_PASS") {
       if (e.locked || e.status === "ON_DUTY") return e;
       return {
@@ -103,7 +114,7 @@ export function applyOnDutyToEntries(
  * the student present. A draft goes back to unmarked.
  */
 export function releaseEntry(e: StudentAttendanceEntry, sessionSubmitted: boolean): StudentAttendanceEntry {
-  if (e.status !== "ON_DUTY") return e;
+  if (e.status !== "ON_DUTY" && !(e.status === "PRESENT" && e.previousStatus !== undefined)) return e;
   const { previousStatus, ...rest } = e;
   return { ...rest, status: previousStatus ?? (sessionSubmitted ? "ABSENT" : null) };
 }
@@ -329,9 +340,11 @@ export async function releaseOnDutyFromSessions(
           const s = snap.data() as StudentAttendanceSession;
           let diff = 0;
           const entries = s.entries.map((e) => {
-            if (!ids.has(e.studentId) || e.status !== "ON_DUTY") return e;
+            // An entry made Present by a verified permission (an approved "Present" cover) is released the same way.
+            const fromCover = e.status === "PRESENT" && e.previousStatus !== undefined && !e.locked;
+            if (!ids.has(e.studentId) || (e.status !== "ON_DUTY" && !fromCover)) return e;
             const cover = coverOf(day?.byStudent[e.studentId], s.periodNumber);
-            if (cover === "ON_DUTY") return e; // still covered by another official duty
+            if (cover === "ON_DUTY" || (fromCover && cover === "PRESENT")) return e; // still covered by another official duty / Present cover
             diff += 1;
             // Only a gate pass still covers it: back to a locked ABSENT (it keeps what it held before any of this).
             if (cover === "GATE_PASS") return { ...e, status: "ABSENT" as const, locked: "GATE_PASS" as const };

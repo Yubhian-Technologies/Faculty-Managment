@@ -8,6 +8,8 @@ import type { ActingUser, PermissionContext } from "./types";
 // kind, and the notification sink. The use-case files call these, never the
 // concrete adapters.
 
-export const ctxOf = (db: Firestore, user: ActingUser): PermissionContext => ({ db, collegeId: user.collegeId, actorRoles: user.roles });
+export const ctxOf = (db: Firestore, user: ActingUser, proofLaterOverride?: boolean): PermissionContext => ({
+  db, collegeId: user.collegeId, actorRoles: user.roles, ...(typeof proofLaterOverride === "boolean" ? { proofLaterOverride } : {}),
+});
 export const store = (db: Firestore) => createFirestoreStore(db);
 export const engine = (db: Firestore) => createApprovalEngine({ kind: studentPermissionKind, store: store(db), onEvent: createPermissionEventSink(db) });

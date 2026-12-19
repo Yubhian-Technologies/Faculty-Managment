@@ -43,6 +43,13 @@ export function setProofForType(rs: PermissionRuleSet | undefined, key: string, 
   return setLimit(rs, "proofByType", Object.keys(byType).length ? byType : undefined);
 }
 
+/** Sets proof-after-event for one permission type (group or item); `undefined` inherits again. */
+export function setProofLaterForType(rs: PermissionRuleSet | undefined, key: string, enabled: boolean | undefined): PermissionRuleSet {
+  const byType = { ...(rs?.limits?.proofLaterByType ?? {}) };
+  if (enabled === undefined) delete byType[key]; else byType[key] = enabled;
+  return setLimit(rs, "proofLaterByType", Object.keys(byType).length ? byType : undefined);
+}
+
 /** Limits who may raise one permission type; an empty list (or undefined) means anyone. */
 export function setRequestersForType(rs: PermissionRuleSet | undefined, key: string, roles: string[] | undefined): PermissionRuleSet {
   const byType = { ...(rs?.limits?.requestersByType ?? {}) };
