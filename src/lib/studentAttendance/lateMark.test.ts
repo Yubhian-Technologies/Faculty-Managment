@@ -130,4 +130,25 @@ describe("Late Marking", () => {
     expect(grouped[0].blocked).toBeTruthy();
     expect(grouped[1].blocked).toBeUndefined();
   });
+
+  it("deduplicates repeated entries for the same assignment, date, period and batch", () => {
+    const slot = (extra: Record<string, unknown> = {}) => ({
+      date: "2026-12-12",
+      assignmentId: "eSJAgGKCqJY4A66L9Mlm",
+      periodNumber: 5,
+      startTime: "13:30",
+      endTime: "14:20",
+      subjectName: "DBMS",
+      sectionId: "sec1",
+      sectionName: "CSE-A",
+      department: "CSE",
+      year: 2,
+      draft: false,
+      subjectType: "THEORY",
+      ...extra,
+    });
+    const grouped = groupMissedPeriods([slot(), slot({ draft: true })]);
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0]).toMatchObject({ assignmentId: "eSJAgGKCqJY4A66L9Mlm", date: "2026-12-12", periodNumbers: [5], draft: true });
+  });
 });
