@@ -36,7 +36,8 @@ interface MatrixApiResponse {
   rows: SubjectMatrixRow[];
 }
 
-export function SubjectsMatrixExplorer() {
+// `hideHeader` / `linkSubjects={false}`: embedded in HOD > Subjects, whose HOD cannot open the Academics subject page.
+export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true }: { hideHeader?: boolean; linkSubjects?: boolean } = {}) {
   const [selectedCourseKey, setSelectedCourseKey] = useState("");
   const [selectedRegulation, setSelectedRegulation] = useState(ALL);
   const [viewMode, setViewMode] = useState<MatrixViewMode>("dept-wise");
@@ -210,10 +211,12 @@ export function SubjectsMatrixExplorer() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Department & Year-Wise Subjects"
-        description="Explore curriculum subjects grouped by department, year, and semester, and export formatted PDF or Word (DOCX) reports with the college header."
-      />
+      {!hideHeader && (
+        <PageHeader
+          title="Department & Year-Wise Subjects"
+          description="Explore curriculum subjects grouped by department, year, and semester, and export formatted PDF or Word (DOCX) reports with the college header."
+        />
+      )}
 
       <Card>
         <CardContent className="space-y-4 p-4">
@@ -391,7 +394,7 @@ export function SubjectsMatrixExplorer() {
                               col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left",
                             )}
                           >
-                            {col.key === "code" || col.key === "name" ? (
+                            {linkSubjects && (col.key === "code" || col.key === "name") ? (
                               <Link
                                 href={`/academics/subjects/${encodeURIComponent(row.subjectId)}`}
                                 className="text-primary underline-offset-2 hover:underline"
