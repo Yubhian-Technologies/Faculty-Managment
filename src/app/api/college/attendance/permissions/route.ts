@@ -115,18 +115,24 @@ export async function POST(request: Request) {
     if (!clean.ok) return NextResponse.json({ error: clean.error }, { status: 400 });
     const v = clean.value;
 
-    // One active or pending permission per person per day.
-    const existingSnap = await permissionsCol(db, session.collegeId).where("uid", "==", session.uid).get();
-    const clash = existingSnap.docs
-      .map((d) => readPermission(d.id, d.data()))
-      .find((p) => (p.status === "ACTIVE" || p.status === "PENDING") && overlaps(p, v));
-    if (clash) {
-      const what = clash.status === "PENDING" ? "a pending request" : "an active permission";
-      return NextResponse.json({
-        error: `You already have ${what} from ${dmy(clash.from)} to ${dmy(clash.to)} (${weekdaysLabel(clash.weekdays)}).`,
-        code: "PERMISSION_EXISTS",
-      }, { status: 409 });
-    }
+    // The same request sent again returns the pending one; any other overlap is refused. `find` reads the person's own.
+    const mine = permissionsCol(db, session.collegeId).where("uid", "==", session.uid);
+    const find = (docs: FirebaseFirestore.QueryDocumentSnapshot[]) => {
+      const open = docs.map((d) => readPermission(d.id, d.data())).filter((p) => p.status === "ACTIVE" || p.status === "PENDING");
+      return {
+        same: open.find((p) => p.status === "PENDING" && p.from === v.from && p.to === v.to && p.weekdays.join() === v.weekdays.join()
+          && (p.checkInBy ?? "") === (v.checkInBy ?? "") && (p.checkOutFrom ?? "") === (v.checkOutFrom ?? "")),
+        clash: open.find((p) => overlaps(p, v)),
+      };
+    };
+    const repeated = (p: AttendancePermission) => NextResponse.json({ permission: p, created: 0, alreadyExists: true });
+    const refused = (p: AttendancePermission) => NextResponse.json({
+      error: `You already have ${p.status === "PENDING" ? "a pending request" : "an active permission"} from ${dmy(p.from)} to ${dmy(p.to)} (${weekdaysLabel(p.weekdays)}).`,
+      code: "PERMISSION_EXISTS",
+    }, { status: 409 });
+    const prior = find((await mine.get()).docs);
+    if (prior.same) return repeated(prior.same);
+    if (prior.clash) return refused(prior.clash);
 
     if (body.dryRun === true) {
       const warnings: Record<string, Awaited<ReturnType<typeof classesAfter>>> = {};
@@ -158,7 +164,18 @@ export async function POST(request: Request) {
     };
     const { id: _id, ...data } = p;
     void _id;
-    await ref.set(data);
+    // Checked again inside the write: the per-person lock document makes two simultaneous submissions collide.
+    const lockRef = college.collection("attendancePermissionLocks").doc(session.uid);
+    const raced = await db.runTransaction(async (tx) => {
+      await tx.get(lockRef);
+      const again = find((await tx.get(mine)).docs);
+      if (again.same || again.clash) return again;
+      tx.set(ref, data);
+      tx.set(lockRef, { lastRequestId: ref.id, updatedAt: now });
+      return null;
+    });
+    if (raced?.same) return repeated(raced.same);
+    if (raced?.clash) return refused(raced.clash);
 
     const what = [p.checkInBy ? `check in by ${p.checkInBy}` : "", p.checkOutFrom ? `check out from ${p.checkOutFrom}` : ""].filter(Boolean).join(" and ");
     await notifyApproversOfRequest(

@@ -1,6 +1,7 @@
 "use client";
 
 import { checkRegistration } from "@/lib/attendance/registrationCheck";
+import { MyPermissionRequests } from "@/components/leave/MyPermissionRequests";
 import { useAppliedFilters } from "@/hooks/useAppliedFilters";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { useEffect, useState, useCallback } from "react";
@@ -215,6 +216,7 @@ export default function FacultyAttendancePage() {
       </div>
 
       <MyAttendancePermissionList state={myPermissions} />
+      <MyPermissionRequests />
 
       {noData && (
         <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
