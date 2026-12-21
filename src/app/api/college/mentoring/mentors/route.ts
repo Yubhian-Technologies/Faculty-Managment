@@ -6,11 +6,11 @@ import { sharedCached } from "@/lib/cache/sharedCache";
 import { officeOnlySetOrNone } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { editableDepartmentNames, facultyManageableDepartmentNames } from "@/lib/departments/scope";
+import { editableDepartmentNames } from "@/lib/departments/scope";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { getInChunks } from "@/lib/firestore/inQuery";
-import { loadHodStudentScope } from "@/lib/mentoring/access";
+import { loadHodStudentScope, mentorDepartmentNames } from "@/lib/mentoring/access";
 import { resolveSelfMentor } from "@/lib/mentoring/selfMentor";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
 import { AVAILABLE_FACULTY_STATUSES } from "@/types";
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const { scope, canAssign } = await loadHodStudentScope(db, session.collegeId, session.uid);
-    const departments = [...new Set(facultyManageableDepartmentNames(scope))];
+    const departments = await mentorDepartmentNames(db, session.collegeId, scope);
     const sectionId = new URL(request.url).searchParams.get("sectionId")?.trim();
     const snaps = await Promise.all(
       departments.map((department) =>
