@@ -21,10 +21,11 @@ const LABEL: Record<string, { text: string; tone: "good" | "warn" | "crit" | "in
   QUEUED: { text: "Waiting to Send", tone: "info" }, SUBMITTED: { text: "Sent", tone: "warn" }, SENT: { text: "Sent", tone: "warn" },
   DELIVERED: { text: "Delivered", tone: "good" }, READ: { text: "Read", tone: "good" }, FAILED: { text: "Failed", tone: "crit" },
 };
-const inFilter = (m: Msg, f: Filter) => f === "ALL" || (f === "PENDING" ? ["QUEUED", "SUBMITTED", "SENT"].includes(m.status) : m.status === f);
+// A read message was delivered too, so "Delivered" counts and lists both.
+const inFilter = (m: Msg, f: Filter) => f === "ALL" || (f === "PENDING" ? ["QUEUED", "SUBMITTED", "SENT"].includes(m.status) : f === "DELIVERED" ? m.status === "DELIVERED" || m.status === "READ" : m.status === f);
 
 /** `url` = where the run's status comes from (default: the HOD's own classes); `who` names whose messages they are. */
-export function RunStatusDetail({ runId, fallback, url, who = "Your students' messages:" }: { runId: string; fallback: React.ReactNode; url?: string; who?: string }) {
+export function RunStatusDetail({ runId, fallback, url, who = "WhatsApp Message Statistics:" }: { runId: string; fallback: React.ReactNode; url?: string; who?: string }) {
   const src = url ?? `/api/college/hod/whatsapp/automatic/${encodeURIComponent(runId)}`;
   const [filter, setFilter] = useState<Filter>("ALL");
   const [refreshing, setRefreshing] = useState(false);
@@ -62,7 +63,7 @@ export function RunStatusDetail({ runId, fallback, url, who = "Your students' me
     {fallback}
   </>;
   const c = d.counts;
-  const chips: [Filter, string, number][] = [["ALL", "All", c.messages], ["PENDING", "Not Delivered Yet", c.queued + c.sent], ["DELIVERED", "Delivered", c.delivered], ["READ", "Read", c.read], ["FAILED", "Failed", c.failed]];
+  const chips: [Filter, string, number][] = [["ALL", "All", c.messages], ["PENDING", "Not Delivered Yet", c.queued + c.sent], ["DELIVERED", "Delivered", c.delivered + c.read], ["READ", "Read", c.read], ["FAILED", "Failed", c.failed]];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-1.5">
