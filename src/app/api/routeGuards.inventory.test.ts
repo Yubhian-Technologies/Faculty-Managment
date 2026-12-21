@@ -147,7 +147,7 @@ beforeAll(() => {
       handlers.push({ rel, method: h.method, guarded: GUARD_CALLS.test(body) || !!localGuardCall?.test(body), roles: [...roles], url: `/api/${rel.replace(/\[[^\]]+\]/g, "x1")}` });
     });
   }
-});
+}, 60_000); // reads every API route: over the 10 s default on a busy machine
 
 const mutating = () => handlers.filter((h) => h.method !== "GET");
 
