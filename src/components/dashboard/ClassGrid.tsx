@@ -28,7 +28,7 @@ export interface ClassGridData {
 /** Today's classes, sections x periods. `departments` (Principal / VP, whole college) adds department chips that narrow
  *  the grid to one department's sections; an HOD's own grid leaves it out. */
 /** `roomy`: taller, wider cells (the Principal's full-width grid). `hodDetail` (HOD): the picked cell's two-line heading, absentees by Regd. No without names. */
-export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail = false }: { data: ClassGridData; onMore?: () => void; departments?: { name: string; code: string }[]; roomy?: boolean; hodDetail?: boolean }) {
+export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail = false, holidayReason = null }: { data: ClassGridData; onMore?: () => void; departments?: { name: string; code: string }[]; roomy?: boolean; hodDetail?: boolean; holidayReason?: string | null }) {
   // With many sections the grid scrolls inside the card (period row and section names stay in view), and the
   // viewer can narrow it to the sections with a period not posted yet (and, college-wide, to one department).
   const [onlyOverdue, setOnlyOverdue] = useState(false);
@@ -41,7 +41,13 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
   const absentee = (a: { name: string; rollNumber: string }) => hodDetail
     ? <li key={a.rollNumber + a.name} className="truncate tabular-nums">{a.rollNumber || a.name}</li>
     : <li key={a.rollNumber + a.name} className="truncate"><span className="tabular-nums text-muted-foreground">{a.rollNumber}</span> {a.name}</li>;
-  if (data.total === 0) return <p className="py-6 text-center text-sm text-muted-foreground">No Classes Scheduled Today</p>;
+  if (data.total === 0) {
+    return (
+      <p className="py-6 text-center text-sm text-muted-foreground">
+        {holidayReason ? `Today is a holiday — ${holidayReason}. No classes scheduled.` : "No Classes Scheduled Today"}
+      </p>
+    );
+  }
   const inDept = dept ? data.sections.filter((s) => s.department === dept) : data.sections;
   const activeSection = selectedSectionId && inDept.some((s) => s.id === selectedSectionId) ? selectedSectionId : "";
   const inSection = activeSection ? inDept.filter((s) => s.id === activeSection) : inDept;

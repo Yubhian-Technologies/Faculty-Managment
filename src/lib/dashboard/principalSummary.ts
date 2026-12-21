@@ -13,6 +13,7 @@ export interface RosterRow {
   lateAfter?: string | null;
   leaveTypeCode?: string | null;
   leaveTypeLabel?: string | null;
+  remarks?: string | null;
 }
 
 export interface FacultyToday {

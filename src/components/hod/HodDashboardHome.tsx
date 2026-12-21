@@ -210,6 +210,10 @@ export function HodDashboardHome() {
   const myName = user ? nameFor("dashboardName", { uid: user.uid }, user.name) : "HOD";
   const semLine = semesterLabel(sem.data?.semester);
   const facultyHoliday = day.data?.facultyHoliday ?? null;
+  const classHoliday = day.data?.noClassReason ?? facultyHoliday ?? null;
+  const facultyOff = !!facultyHoliday || (!!faculty && faculty.total > 0 && faculty.off === faculty.total);
+  const facultyPresentCount = faculty ? faculty.present + faculty.halfDay + faculty.onDuty : 0;
+  const facultyHolidayText = facultyHoliday || (facultyOff ? (roster.data?.find((r) => r.remarks)?.remarks ?? "Holiday") : null);
 
   return (
     <div className="mx-auto max-w-[1320px] space-y-5 pb-10">
@@ -232,6 +236,11 @@ export function HodDashboardHome() {
                 <p className="mt-1 text-lg font-semibold tabular-nums">{hhmm12(day.data.current.start)} – {hhmm12(day.data.current.end)}</p>
                 <p className="text-xs text-white/85">{cls?.running ?? 0} classes running · {dueOverdue} not posted yet</p>
               </>
+            ) : classHoliday ? (
+              <>
+                <p className="mt-0.5 text-lg font-semibold">Holiday</p>
+                <p className="text-xs text-white/85">{classHoliday}</p>
+              </>
             ) : <p className="mt-0.5 text-sm font-medium">No Classes Scheduled for Today</p>}
           </div>
         </div>
@@ -243,28 +252,28 @@ export function HodDashboardHome() {
           value={students ? students.total.toLocaleString("en-IN") : "-"}
           sub={students ? (students.years.length > 1 ? students.years.map((y) => `${["I", "II", "III", "IV", "V"][y.year - 1] ?? y.year} ${y.count}`).join(" · ") : `${students.sections} section${students.sections === 1 ? "" : "s"}`) : undefined} />
         <Kpi icon={ClipboardCheck} label="Today's Student Attendance" onOpen={() => setDetail("students")} loading={day.isLoading} error={day.isError}
-          value={day.data?.students.pct == null ? <span className="text-base font-semibold text-muted-foreground">{facultyHoliday ? "Holiday" : "Not yet recorded"}</span> : day.data.students.pct.toFixed(1)} unit={day.data?.students.pct == null ? undefined : "%"}
+          value={day.data?.students.pct == null ? <span className="text-base font-semibold text-muted-foreground">{classHoliday ? "Holiday" : "Not yet recorded"}</span> : day.data.students.pct.toFixed(1)} unit={day.data?.students.pct == null ? undefined : "%"}
           meter={day.data?.students.pct != null ? [{ value: day.data.students.pct, color: day.data.students.pct < SHORT ? CRIT : "var(--primary)" }] : undefined}
-          sub={day.data?.students.pct != null ? `${day.data.students.absentAllDay} absent all day` : facultyHoliday ? "Today is a holiday" : undefined} />
+          sub={day.data?.students.pct != null ? `${day.data.students.absentAllDay} absent all day` : classHoliday ? classHoliday : undefined} />
         <Kpi icon={CalendarDays} label="Today's Class Status" onOpen={() => setDetail("classes")} loading={day.isLoading} error={day.isError}
-          value={facultyHoliday ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : cls ? cls.posted : "-"} unit={cls && !facultyHoliday ? ` / ${cls.due} posted` : undefined}
+          value={classHoliday && (cls?.total ?? 0) === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : cls ? cls.posted : "-"} unit={cls && !(classHoliday && (cls?.total ?? 0) === 0) ? ` / ${cls.due} posted` : undefined}
           meter={cls && cls.due ? [{ value: (cls.posted / cls.due) * 100, color: GOOD }, { value: (dueOverdue / cls.due) * 100, color: CRIT }] : undefined}
           // No overdue count here (the red part of the bar and the "Not posted yet" list below show it).
           // "Fully recorded" only once every period that has started is posted; before any is due, say so.
-          sub={facultyHoliday ? "Today is a holiday" : cls ? (cls.due > 0 && cls.posted >= cls.due ? <Tag tone="good">Attendance Fully Recorded</Tag>
+          sub={classHoliday && (cls?.total ?? 0) === 0 ? classHoliday : cls ? (cls.due > 0 && cls.posted >= cls.due ? <Tag tone="good">Attendance Fully Recorded</Tag>
             : cls.due === 0 ? <Tag tone="info">None due yet</Tag>
             : dueOverdue ? undefined
             : <Tag tone="info">{cls.due - cls.posted} in progress</Tag>) : undefined} />
         <Kpi icon={UserCheck} label="Faculty Attendance Status" onOpen={() => setDetail("faculty")} loading={roster.isLoading} error={roster.isError}
-          value={facultyHoliday ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : faculty ? faculty.present + faculty.halfDay + faculty.onDuty : "-"}
-          unit={faculty && !facultyHoliday ? ` / ${faculty.total}` : undefined}
-          meter={faculty && faculty.total && !facultyHoliday ? [
+          value={facultyOff && facultyPresentCount === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : faculty ? facultyPresentCount : "-"}
+          unit={faculty && !(facultyOff && facultyPresentCount === 0) ? ` / ${faculty.total}` : undefined}
+          meter={faculty && faculty.total && !facultyOff ? [
             { value: ((faculty.present - faculty.late.length + faculty.halfDay + faculty.onDuty) / faculty.total) * 100, color: GOOD },
             { value: (faculty.late.length / faculty.total) * 100, color: WARN },
             { value: (faculty.onLeave / faculty.total) * 100, color: "var(--primary)" },
             { value: ((faculty.notIn.length + faculty.absent) / faculty.total) * 100, color: CRIT },
           ] : undefined}
-          sub={facultyHoliday ? `Today is Holiday – ${facultyHoliday}` : faculty ? (
+          sub={facultyOff && facultyPresentCount === 0 ? `Today is Holiday – ${facultyHolidayText}` : faculty ? (
             <ul className="space-y-1">
               {[
                 { label: "On-time Reporting", n: faculty.present - faculty.late.length + faculty.halfDay + faculty.onDuty, c: GOOD },
@@ -312,7 +321,7 @@ export function HodDashboardHome() {
         {cls && <ClassesTodayDetail sections={cls.sections} cells={cls.cells} />}
       </KpiDetailDialog>
       <KpiDetailDialog open={detail === "faculty"} onClose={closeDetail} title="Faculty Attendance Today"
-        sub={faculty ? `${faculty.present + faculty.halfDay + faculty.onDuty} of ${faculty.total} reported · ${faculty.late.length} delayed · ${faculty.onLeave} on leave` : undefined}
+        sub={facultyOff && facultyPresentCount === 0 ? `Today is Holiday – ${facultyHolidayText}` : faculty ? `${faculty.present + faculty.halfDay + faculty.onDuty} of ${faculty.total} reported · ${faculty.late.length} delayed · ${faculty.onLeave} on leave` : undefined}
         pageHref="/hod/faculty-attendance" pageLabel="Faculty Attendance">
         {roster.data && <FacultyTodayDetail roster={roster.data} reportingLabels />}
       </KpiDetailDialog>
@@ -355,11 +364,11 @@ export function HodDashboardHome() {
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
           <Panel id="classes" title="Today's Class Schedule" sub="Section-wise and Period-wise Schedule" href="/hod/attendance-reports" linkLabel="View Attendance Reports"
             loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
-            {cls && <ClassGrid data={cls} hodDetail onMore={() => setDetail("classes")} />}
+            {cls && <ClassGrid data={cls} hodDetail holidayReason={classHoliday} onMore={() => setDetail("classes")} />}
           </Panel>
           <Panel id="by-section" title="Section-wise Student Attendance" sub="Today's Attendance – Ascending Order" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {day.data && (day.data.noClassReason ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">No classes scheduled today</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">Today is a holiday — {day.data.noClassReason}</p>
             ) : day.data.students.sections.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">Attendance Not Yet Recorded</p>
             ) : (
@@ -381,8 +390,8 @@ export function HodDashboardHome() {
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           <Panel id="faculty" title="Faculty Attendance Status" sub={faculty ? `Total Faculty: ${faculty.total}${faculty.staff ? ` · ${faculty.staff} supporting staff` : ""}` : undefined}
             href="/hod/faculty-attendance" linkLabel="View Faculty Attendance" loading={roster.isLoading} error={roster.isError} onRetry={() => void roster.refetch()}>
-            {faculty && (facultyHoliday ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">Today is Holiday – {facultyHoliday}</p>
+            {faculty && (facultyOff && facultyPresentCount === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">Today is Holiday – {facultyHolidayText}</p>
             ) : (
               <>
                 <div className="flex h-3 gap-0.5 overflow-hidden rounded-full bg-muted">
@@ -562,7 +571,15 @@ export function HodDashboardHome() {
           <div className="space-y-1.5">
             <Link href="/hod/attendance" className="flex justify-between rounded-lg bg-muted/50 px-3 py-2 text-xs">
               <span>Today&apos;s Attendance</span>
-              <span className="font-medium">{faculty?.me?.checkIn ? `Checked in ${hhmm12(faculty.me.checkIn)}` : faculty?.me?.status === "ON_LEAVE" ? `On leave${faculty.me.leaveTypeLabel ? ` (${faculty.me.leaveTypeLabel})` : ""}` : "Attendance Not Yet Marked"}</span>
+              <span className="font-medium">
+                {faculty?.me?.checkIn
+                  ? `Checked in ${hhmm12(faculty.me.checkIn)}`
+                  : faculty?.me?.status === "ON_LEAVE"
+                    ? `On leave${faculty.me.leaveTypeLabel ? ` (${faculty.me.leaveTypeLabel})` : ""}`
+                    : faculty?.me?.status === "HOLIDAY" || faculty?.me?.status === "WEEKEND" || facultyOff
+                      ? `Holiday${facultyHolidayText ? ` (${facultyHolidayText})` : ""}`
+                      : "Attendance Not Yet Marked"}
+              </span>
             </Link>
             <Link href="/hod/attendance" className="flex justify-between rounded-lg bg-muted/50 px-3 py-2 text-xs"><span>My Attendance History</span><span>View Details →</span></Link>
           </div>

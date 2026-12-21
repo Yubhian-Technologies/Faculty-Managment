@@ -497,7 +497,9 @@ function SectionBreakdown({
   const q = search.trim();
   const match = q ? sectionMatcher(rows, q) : undefined;
   const courses = groupSections(rows, { includeEmpty: true, match });
-  const visibleTotal = match ? rows.filter(match).reduce((n, r) => n + r.count, 0) : total;
+  const sectionTotal = rows.reduce((n, r) => n + r.count, 0);
+  const visibleTotal = match ? rows.filter(match).reduce((n, r) => n + r.count, 0) : sectionTotal;
+  const detainedAwaitingPlacement = !match && filters.section === undefined ? Math.max(0, total - sectionTotal) : 0;
 
   const [drill, setDrill] = useState<SectionDrilldownTarget | null>(null);
   const [drillStudents, setDrillStudents] = useState<StrengthStudentItem[]>([]);
@@ -573,8 +575,15 @@ function SectionBreakdown({
           </div>
         </div>
       ))}
-      <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-4 py-2 text-sm font-bold">
-        <span>{q ? "TOTAL (shown)" : "TOTAL"}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-4 py-2 text-sm font-bold">
+        <span>
+          {q ? "TOTAL (shown)" : "TOTAL"}
+          {detainedAwaitingPlacement > 0 && (
+            <span className="ml-2 text-xs font-normal text-muted-foreground">
+              (+ {fmt(detainedAwaitingPlacement)} detained awaiting next-year placement = {fmt(total)} enrolled)
+            </span>
+          )}
+        </span>
         <span className="tabular-nums">{fmt(visibleTotal)}</span>
       </div>
 
@@ -780,6 +789,8 @@ function SingleSectionTable({
   onInspect: (target: Omit<SectionDrilldownTarget, "program">) => void;
 }) {
   const years = [...new Set(depts.flatMap((d) => d.years))].sort(compareYears);
+  const hasUnplaced = depts.some((d) => columnTotal(d, "") > 0);
+  const totalUnplaced = depts.reduce((n, d) => n + columnTotal(d, ""), 0);
   return (
     <SectionCard title="Departments with a single section">
       <thead>
@@ -787,41 +798,65 @@ function SingleSectionTable({
           <th className="px-3 py-1.5 text-left font-semibold">Department</th>
           {years.map((y) => <th key={y} className={th}>{y ? romanYear(y) : "-"}</th>)}
           <th className={th}>Total</th>
+          {hasUnplaced && <th className={`${th} text-amber-700`}>No Section</th>}
         </tr>
       </thead>
       <tbody>
-        {depts.map((d) => (
-          <tr key={d.branch || NONE} className="hover:bg-muted/30">
-            <td className="px-3 py-1 font-semibold">{d.name}</td>
-            {years.map((y) => {
-              const count = d.years.includes(y) ? yearTotal(d, y) : 0;
-              return (
-                <td key={y} className={td}>
-                  {d.years.includes(y) && count > 0 ? (
+        {depts.map((d) => {
+          const deptTitle = d.code && d.code !== d.label ? `${d.code} (${d.label})` : d.label;
+          const unplaced = columnTotal(d, "");
+          return (
+            <tr key={d.branch || NONE} className="hover:bg-muted/30">
+              <td className="px-3 py-1 font-semibold">{d.name}</td>
+              {years.map((y) => {
+                const count = d.years.includes(y) ? yearTotal(d, y) : 0;
+                return (
+                  <td key={y} className={td}>
+                    {d.years.includes(y) && count > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => onInspect({
+                          title: `${deptTitle} · ${y ? `${romanYear(y)} Year` : "Year not set"}`,
+                          subtitle: `${fmt(count)} student${count === 1 ? "" : "s"}`,
+                          branch: d.branch,
+                          year: y,
+                          unplaced: false,
+                        })}
+                        className="cursor-pointer underline-offset-2 hover:text-primary hover:underline"
+                      >
+                        {fmt(count)}
+                      </button>
+                    ) : d.years.includes(y) ? fmt(count) : noSection}
+                  </td>
+                );
+              })}
+              <td className={`${td} bg-muted/40 font-semibold`}>{fmt(d.total)}</td>
+              {hasUnplaced && (
+                <td className={td}>
+                  {unplaced > 0 ? (
                     <button
                       type="button"
                       onClick={() => onInspect({
-                        title: `${d.label} · ${y ? `${romanYear(y)} Year` : "Year not set"}`,
-                        subtitle: `${fmt(count)} student${count === 1 ? "" : "s"}`,
+                        title: `${deptTitle} · All Years · No Section`,
+                        subtitle: `${fmt(unplaced)} student${unplaced === 1 ? "" : "s"}`,
                         branch: d.branch,
-                        year: y,
-                        unplaced: false,
+                        unplaced: true,
                       })}
-                      className="cursor-pointer underline-offset-2 hover:text-primary hover:underline"
+                      className="cursor-pointer font-semibold text-amber-700 underline decoration-dotted underline-offset-2 hover:text-amber-900 hover:decoration-solid"
                     >
-                      {fmt(count)}
+                      {fmt(unplaced)}
                     </button>
-                  ) : d.years.includes(y) ? fmt(count) : noSection}
+                  ) : noSection}
                 </td>
-              );
-            })}
-            <td className={`${td} bg-muted/40 font-semibold`}>{fmt(d.total)}</td>
-          </tr>
-        ))}
+              )}
+            </tr>
+          );
+        })}
         <tr className="bg-muted/40 font-bold">
           <td className="px-3 py-1">Total</td>
           {years.map((y) => <td key={y} className={td}>{fmt(depts.reduce((n, d) => n + yearTotal(d, y), 0))}</td>)}
           <td className={td}>{fmt(depts.reduce((n, d) => n + d.total, 0))}</td>
+          {hasUnplaced && <td className={`${td} text-amber-700`}>{fmt(totalUnplaced)}</td>}
         </tr>
       </tbody>
     </SectionCard>

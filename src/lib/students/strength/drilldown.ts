@@ -60,10 +60,13 @@ export function filterStrengthStudents(
     const year = Number.isFinite(yrNum) && yrNum > 0 ? Math.trunc(yrNum) : 0;
     if (criteria.year !== undefined && year !== criteria.year) continue;
 
+    const status = normStatus(row.status);
+    if (!statusMatches(status, statusFilter)) continue;
+
     const sectionLabel = cleanLabel(row.section);
     const sectionKey = normKey(sectionLabel);
     if (criteria.unplaced) {
-      if (sectionKey !== "") continue;
+      if (sectionKey !== "" || status === "DETAINED") continue;
     } else if (sectionSet) {
       if (!sectionSet.has(sectionKey)) continue;
     }
@@ -71,9 +74,6 @@ export function filterStrengthStudents(
     const batchLabel = cleanLabel(row.batch);
     const batchKey = normKey(batchLabel);
     if (criteria.batch !== undefined && batchKey !== criteria.batch) continue;
-
-    const status = normStatus(row.status);
-    if (!statusMatches(status, statusFilter)) continue;
 
     const filedDept = cleanLabel(row.department);
     matched.push({
