@@ -1,11 +1,12 @@
 import { OFFICE_ONLY_MESSAGE } from "@/lib/faculty/officeOnly";
 import type { Firestore } from "firebase-admin/firestore";
-import { facultyManageableDepartmentNames } from "@/lib/departments/scope";
+import type { HodDepartmentScope } from "@/lib/departments/scope";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { actorOf } from "@/lib/audit/actorOf";
 import { notify } from "@/lib/notify";
 import { AVAILABLE_FACULTY_STATUSES } from "@/types";
+import { mentorDepartmentNames } from "./access";
 import { resolveSelfMentor } from "./selfMentor";
 
 // The two steps every way of giving students a mentor shares (by picking students, by Regd. Nos):
@@ -51,7 +52,7 @@ export async function resolveMentorForHod(
   db: Firestore,
   collegeId: string,
   hodUid: string,
-  scope: Parameters<typeof facultyManageableDepartmentNames>[0],
+  scope: HodDepartmentScope,
   mentorUid: string
 ): Promise<MentorCheck> {
   const everyone = () => true;
@@ -71,7 +72,7 @@ export async function resolveMentorForHod(
   if ((facDoc.data() as { officeOnly?: { reason?: string } }).officeOnly?.reason) {
     return { ok: false, status: 400, error: OFFICE_ONLY_MESSAGE(facultyDisplayName(fac)) };
   }
-  if (facultyManageableDepartmentNames(scope).includes(fac.department ?? "")) {
+  if ((await mentorDepartmentNames(db, collegeId, scope)).includes(fac.department ?? "")) {
     return { ok: true, name: facultyDisplayName(fac), otherDepartment: false, covers: everyone };
   }
   // Another department's faculty member: only for the sections they teach.
