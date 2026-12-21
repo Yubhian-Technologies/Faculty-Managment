@@ -14,9 +14,9 @@ describe("dateSortKey", () => {
 describe("sortLatestFirst", () => {
   const key = (r: { d?: string; y?: number }) => dateSortKey(r.d, r.y);
 
-  it("puts the newest first, a year-only record after the dated ones of that year, and undated last", () => {
+  it("puts the newest first, a year-only record after the dated ones of that year, and undated ones after them in stored order", () => {
     const rows = [{ n: "a", d: "2025-05-01" }, { n: "b" }, { n: "c", d: "2026-01-10" }, { n: "d", y: 2025 }, { n: "e" }];
-    expect(sortLatestFirst(rows, key).map((r) => r.n)).toEqual(["c", "a", "d", "e", "b"]);
+    expect(sortLatestFirst(rows, key).map((r) => r.n)).toEqual(["c", "a", "d", "b", "e"]);
   });
 
   it("keeps the stored order for equal dates, accepts undefined, and never mutates", () => {

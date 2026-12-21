@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { withSubDepartmentNames } from "@/lib/departments/hodTree";
 import { resolveHodDepartments, resolveUserDepartment } from "@/lib/budget/departmentScope";
 import { isCollegeAdminRole } from "@/lib/auth/collegeAdminPaths";
 import { NON_DEPARTMENTAL_STAFF_ROLES } from "@/lib/leave/nonDepartmentalStaffRoles";
@@ -104,13 +105,15 @@ export async function resolveReportRoster(
     department = { id: deptSnap.id, ...deptSnap.data() } as Department;
   }
 
+  // An HOD whose department has sub-departments registers the whole tree; everyone else just their department.
+  const rosterNames = session.role === "HOD" ? (await withSubDepartmentNames(db, collegeId, [department.name])).slice(0, 30) : [department.name];
   const [facultySnap, supportingStaffSnap, hodUserSnap] = await Promise.all([
-    collegeRef.collection("facultyMembers").where("department", "==", department.name).get(),
+    collegeRef.collection("facultyMembers").where("department", "in", rosterNames).get(),
     // Same department's Technical/Non-Technical Supporting Staff - without
     // this, the register only ever showed Faculty, even though Supporting
     // Staff get their own leave profile/category same as Faculty (see
     // resolveReportRoster's sibling, getOrCreateProfile via /api/leave/profiles).
-    collegeRef.collection("supportingStaff").where("department", "==", department.name).get(),
+    collegeRef.collection("supportingStaff").where("department", "in", rosterNames).get(),
     includeHod && department.hodUid ? collegeRef.collection("users").doc(department.hodUid).get() : Promise.resolve(null),
   ]);
 
