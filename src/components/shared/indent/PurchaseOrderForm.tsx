@@ -17,9 +17,27 @@ import type {
 export function createInitialPurchaseOrder(request: IndentRequest): IndentPurchaseOrder {
   if (request.purchaseOrder) return request.purchaseOrder;
   const selectedQuote = (request.quotations ?? []).find((q) => q.id === request.selectedQuotationId);
+  const estTotal = (request.items ?? []).reduce(
+    (sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.estimatedUnitPrice) || 0),
+    0
+  );
+  const hasItemizedQuote = !!selectedQuote?.itemPrices?.length;
+
   const items: IndentPurchaseOrderItem[] = (request.items ?? []).map((it, idx) => {
     const qty = Number(it.quantity) || 0;
-    const rate = Number(it.estimatedUnitPrice) || 0;
+    let rate = Number(it.estimatedUnitPrice) || 0;
+    if (hasItemizedQuote) {
+      const qIt =
+        selectedQuote!.itemPrices!.find((p) => p.itemId === it.id) ??
+        selectedQuote!.itemPrices![idx];
+      if (qIt) rate = Number(qIt.unitRate) || 0;
+    } else if (selectedQuote && selectedQuote.price > 0) {
+      if ((request.items ?? []).length === 1 && qty > 0) {
+        rate = Math.round((selectedQuote.price / qty) * 100) / 100;
+      } else if (estTotal > 0) {
+        rate = Math.round(((rate * selectedQuote.price) / estTotal) * 100) / 100;
+      }
+    }
     return {
       id: crypto.randomUUID(),
       sNo: idx + 1,
@@ -38,12 +56,14 @@ export function createInitialPurchaseOrder(request: IndentRequest): IndentPurcha
 
   return {
     address: "",
-    supplierAddress: selectedQuote?.vendorName ?? "",
+    supplierAddress: selectedQuote?.vendorAddress || selectedQuote?.vendorName || "",
     reqNoWithDate: `${request.id.slice(0, 8).toUpperCase()} / ${formatDate(request.createdAt)}`,
     enqWithDate: "",
-    qutNoWithDate: "",
+    qutNoWithDate: selectedQuote?.quotationNumber ?? "",
     pqNoWithDate: "",
     consigneeAddress: "",
+    phNo: "",
+    contactNo: "",
     phNoAndContactNo: "",
     items:
       items.length > 0
@@ -75,8 +95,9 @@ export function createInitialPurchaseOrder(request: IndentRequest): IndentPurcha
     freight: 0,
     otherCharges: 0,
     netWorth: basicPrice,
+    ...(selectedQuote ? { selectedQuotation: selectedQuote } : {}),
     termsAndConditions: {
-      usageAt: request.department ?? "",
+      usageAt: "",
       paymentTerms: selectedQuote?.termsAndConditions ?? "",
       deliveryPeriod: selectedQuote?.expectedDeliveryDate ?? "",
       warranty: "",
@@ -183,6 +204,31 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
 
   return (
     <div className="space-y-5">
+      {value.selectedQuotation && (
+        <div className="rounded-md border border-emerald-300 bg-emerald-50/60 p-3 text-xs space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-emerald-900">
+              Selected Quotation (Finance Approved)
+              {value.selectedQuotation.addedBy === "FINANCE" ? " · Provided by Finance" : ""}
+            </span>
+            <span className="font-semibold text-emerald-900">
+              {formatCurrency(value.selectedQuotation.price)}
+            </span>
+          </div>
+          <p className="text-emerald-900">
+            <span className="font-medium">Vendor:</span> {value.selectedQuotation.vendorName}
+            {value.selectedQuotation.expectedDeliveryDate
+              ? ` · Delivery: ${value.selectedQuotation.expectedDeliveryDate}`
+              : ""}
+          </p>
+          {value.selectedQuotation.termsAndConditions && (
+            <p className="text-emerald-800">
+              <span className="font-medium">Terms:</span> {value.selectedQuotation.termsAndConditions}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Header & Party Addresses */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1 sm:col-span-2">
@@ -239,7 +285,7 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
           disabled={disabled}
         />
 
-        <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+        <div className="space-y-1 sm:col-span-2">
           <Label className="text-xs">Consignee Address</Label>
           <Textarea
             value={value.consigneeAddress}
@@ -251,13 +297,48 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
           />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">Ph No. &amp; Contact No.</Label>
+          <Label className="text-xs">
+            Ph No. <span className="text-muted-foreground font-normal">(or Contact No. *)</span>
+          </Label>
           <Input
-            value={value.phNoAndContactNo}
-            onChange={(e) => onChange({ ...value, phNoAndContactNo: e.target.value })}
-            placeholder="Phone / Mobile number"
+            type="tel"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={12}
+            value={value.phNo ?? ""}
+            onChange={(e) => {
+              const phNo = e.target.value.replace(/\D/g, "").slice(0, 12);
+              const combined = [phNo, value.contactNo ?? ""].filter(Boolean).join(" / ");
+              onChange({ ...value, phNo, phNoAndContactNo: combined });
+            }}
+            placeholder="10-12 digits only"
             disabled={disabled}
           />
+          {value.phNo && !/^\d{10,12}$/.test(value.phNo) && (
+            <p className="text-[11px] text-destructive">Enter 10–12 digits</p>
+          )}
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">
+            Contact No. <span className="text-muted-foreground font-normal">(or Ph No. *)</span>
+          </Label>
+          <Input
+            type="tel"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={10}
+            value={value.contactNo ?? ""}
+            onChange={(e) => {
+              const contactNo = e.target.value.replace(/\D/g, "").slice(0, 10);
+              const combined = [value.phNo ?? "", contactNo].filter(Boolean).join(" / ");
+              onChange({ ...value, contactNo, phNoAndContactNo: combined });
+            }}
+            placeholder="10 digits mobile no."
+            disabled={disabled}
+          />
+          {value.contactNo && !/^\d{10}$/.test(value.contactNo) && (
+            <p className="text-[11px] text-destructive">Enter a 10-digit mobile number</p>
+          )}
         </div>
       </div>
 

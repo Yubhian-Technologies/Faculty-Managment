@@ -67,4 +67,28 @@ describe("section search", () => {
     expect(course.single).toEqual([]);
     expect(course.multi.map((d) => [d.name, d.columns.map((c) => c.label), d.total])).toEqual([["CSE", ["B"], 20]]);
   });
+
+  it("groups single-section departments together even when some students have no section", () => {
+    const mixed: SectionRow[] = [
+      { program: "btech", programLabel: "B.Tech", branch: "ce", branchLabel: "Civil Engineering", branchCode: "CE", year: 1, section: "a", sectionLabel: "A", count: 66 },
+      { program: "btech", programLabel: "B.Tech", branch: "ce", branchLabel: "Civil Engineering", branchCode: "CE", year: 2, section: "", sectionLabel: "No section", count: 1 },
+      { program: "btech", programLabel: "B.Tech", branch: "eee", branchLabel: "EEE", branchCode: "EEE", year: 1, section: "a", sectionLabel: "A", count: 64 },
+      { program: "btech", programLabel: "B.Tech", branch: "me", branchLabel: "Mechanical Engineering", branchCode: "ME", year: 1, section: "a", sectionLabel: "A", count: 66 },
+      { program: "btech", programLabel: "B.Tech", branch: "me", branchLabel: "Mechanical Engineering", branchCode: "ME", year: 2, section: "", sectionLabel: "No section", count: 1 },
+    ];
+    const [course] = groupSections(mixed);
+    expect(course.multi).toEqual([]);
+    expect(course.single.map((d) => d.name)).toEqual(["CE", "EEE", "ME"]);
+  });
+
+  it("classifies single vs multi based on sections mapped to the department even if one section has 0 students", () => {
+    const mapped: SectionRow[] = [
+      { program: "btech", programLabel: "B.Tech", branch: "ce", branchLabel: "Civil Engineering", branchCode: "CE", year: 1, section: "a", sectionLabel: "A", count: 60 },
+      { program: "btech", programLabel: "B.Tech", branch: "ce", branchLabel: "Civil Engineering", branchCode: "CE", year: 1, section: "b", sectionLabel: "B", count: 0 },
+      { program: "btech", programLabel: "B.Tech", branch: "eee", branchLabel: "EEE", branchCode: "EEE", year: 1, section: "a", sectionLabel: "A", count: 64 },
+    ];
+    const [course] = groupSections(mapped);
+    expect(course.multi.map((d) => d.name)).toEqual(["CE"]);
+    expect(course.single.map((d) => d.name)).toEqual(["EEE"]);
+  });
 });

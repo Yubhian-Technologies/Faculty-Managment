@@ -18,6 +18,33 @@ export function PurchaseOrderDetailsCard({ request }: { request: IndentRequest }
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 text-xs">
+        {(po.selectedQuotation || request.selectedQuotationId) && (() => {
+          const sq =
+            po.selectedQuotation ??
+            (request.quotations ?? []).find((q) => q.id === request.selectedQuotationId);
+          if (!sq) return null;
+          return (
+            <div className="rounded-md border border-emerald-300 bg-emerald-50/50 p-3 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-emerald-900">
+                  Selected Quotation (Finance Approved)
+                  {sq.addedBy === "FINANCE" ? " · Provided by Finance" : ""}
+                </span>
+                <span className="font-semibold text-emerald-900">{formatCurrency(sq.price)}</span>
+              </div>
+              <p className="text-emerald-900">
+                <span className="font-medium">Vendor:</span> {sq.vendorName}
+                {sq.expectedDeliveryDate ? ` · Delivery: ${sq.expectedDeliveryDate}` : ""}
+              </p>
+              {sq.termsAndConditions && (
+                <p className="text-emerald-800">
+                  <span className="font-medium">Terms:</span> {sq.termsAndConditions}
+                </p>
+              )}
+            </div>
+          );
+        })()}
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 rounded-md border bg-muted/20 p-3">
           <div>
             <span className="text-muted-foreground font-medium block">Address (Institution):</span>
@@ -36,7 +63,11 @@ export function PurchaseOrderDetailsCard({ request }: { request: IndentRequest }
             {po.enqWithDate && <div><span className="text-muted-foreground">Enq with Date: </span><span className="font-medium">{po.enqWithDate}</span></div>}
             {po.qutNoWithDate && <div><span className="text-muted-foreground">Qut No with Date: </span><span className="font-medium">{po.qutNoWithDate}</span></div>}
             {po.pqNoWithDate && <div><span className="text-muted-foreground">PQ No with Date: </span><span className="font-medium">{po.pqNoWithDate}</span></div>}
-            {po.phNoAndContactNo && <div><span className="text-muted-foreground">Ph No. &amp; Contact No.: </span><span className="font-medium">{po.phNoAndContactNo}</span></div>}
+            {po.phNo && <div><span className="text-muted-foreground">Ph No.: </span><span className="font-medium">{po.phNo}</span></div>}
+            {po.contactNo && <div><span className="text-muted-foreground">Contact No.: </span><span className="font-medium">{po.contactNo}</span></div>}
+            {!po.phNo && !po.contactNo && po.phNoAndContactNo && (
+              <div><span className="text-muted-foreground">Ph No. &amp; Contact No.: </span><span className="font-medium">{po.phNoAndContactNo}</span></div>
+            )}
           </div>
         </div>
 

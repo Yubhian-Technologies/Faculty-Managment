@@ -27,7 +27,9 @@ import { formatDate } from "@/lib/utils";
 // student-strength; today: principal/dashboard?part=today, which the Office reads college-wide).
 
 interface TodayData {
-  classes: { due: number; posted: number; overdue: unknown[] };
+  noClassReason?: string | null;
+  facultyHoliday?: string | null;
+  classes: { due: number; posted: number; overdue: unknown[]; total?: number };
   students: { pct: number | null; absentAllDay: number };
   onLeave: unknown[];
 }
@@ -77,6 +79,9 @@ export function OfficeDashboardHome() {
   const collectedPct = f && f.totals.payable > 0 ? (f.totals.collected / f.totals.payable) * 100 : null;
   const last7 = f ? f.collections.daily.slice(-7) : [];
   const max7 = Math.max(1, ...last7.map((d) => d.amount));
+  const classHoliday = day.data?.noClassReason ?? day.data?.facultyHoliday ?? null;
+  const staffOff = !!day.data?.facultyHoliday || (!!staffToday && staffToday.total > 0 && staffToday.expected === 0);
+  const staffPresent = staffToday?.present ?? 0;
 
   const actions = [
     { href: "/college-office/fees", label: "Collect Fees", icon: IndianRupee },
@@ -110,7 +115,8 @@ export function OfficeDashboardHome() {
         <Kpi icon={GraduationCap} label="Students" href={shown("/college-office/students") ? "/college-office/students" : undefined} loading={strength.isLoading} error={strength.isError}
           value={enrolled ? enrolled.total.toLocaleString("en-IN") : "-"} sub={enrolled ? enrolled.byProgram.slice(0, 2).map((p) => `${p.label} ${p.count.toLocaleString("en-IN")}`).join(" · ") : undefined} />
         <Kpi icon={UsersRound} label="Student Attendance Today" href="/principal/attendance-reports" loading={day.isLoading} error={day.isError}
-          value={fmtPct(day.data?.students.pct)} sub={day.data ? `${day.data.students.absentAllDay.toLocaleString("en-IN")} absent all day` : undefined} />
+          value={day.data?.students.pct == null && classHoliday ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : fmtPct(day.data?.students.pct)}
+          sub={day.data?.students.pct == null && classHoliday ? classHoliday : day.data ? `${day.data.students.absentAllDay.toLocaleString("en-IN")} absent all day` : undefined} />
         {showFees && <Kpi icon={IndianRupee} label="Fees Collected Today" href="/college-office/fees" loading={fees.isLoading || options.isLoading} error={fees.isError || options.isError}
           value={f ? lakh(f.collections.today.amount) : "-"} sub={f ? `${f.collections.today.count} receipt${f.collections.today.count === 1 ? "" : "s"} · this month ${lakh(f.collections.month.amount)}` : undefined} />}
         {showFees && <Kpi icon={Wallet} label={`Fee Balance ${options.data?.academicYear ?? ""}`} href="/college-office/fees" tone={f && f.totals.overdue > 0 ? "crit" : undefined}
@@ -119,11 +125,13 @@ export function OfficeDashboardHome() {
           meter={collectedPct != null ? [{ value: collectedPct, color: GOOD }] : undefined}
           sub={f ? <>{fmtPct(collectedPct, 0)} collected{f.totals.overdue > 0 && <> · <Tag tone="crit">{lakh(f.totals.overdue)} overdue</Tag></>}</> : undefined} />}
         {shown("/college-office/staff-attendance") && <Kpi icon={ClipboardCheck} label="Office Staff Today" href="/college-office/staff-attendance" loading={staff.isLoading} error={staff.isError}
-          value={staffToday ? staffToday.present : "-"} unit={staffToday ? ` / ${staffToday.expected}` : undefined}
-          sub={staffToday ? `${staffToday.late.length} late · ${staffToday.onLeave.length} on leave · ${staffToday.notIn.length} not checked in` : undefined} />}
+          value={staffOff && staffPresent === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : staffToday ? staffToday.present : "-"}
+          unit={staffToday && !(staffOff && staffPresent === 0) ? ` / ${staffToday.expected}` : undefined}
+          sub={staffOff && staffPresent === 0 ? (day.data?.facultyHoliday ?? "Today is a holiday") : staffToday ? `${staffToday.late.length} late · ${staffToday.onLeave.length} on leave · ${staffToday.notIn.length} not checked in` : undefined} />}
         <Kpi icon={CalendarDays} label="Classes Today" href="/principal/day-report" loading={day.isLoading} error={day.isError}
-          value={day.data ? day.data.classes.posted : "-"} unit={day.data ? ` / ${day.data.classes.due}` : undefined}
-          sub={day.data ? (day.data.classes.overdue.length ? <Tag tone="warn">{day.data.classes.overdue.length} not posted</Tag> : "Every class so far posted") : undefined} />
+          value={classHoliday && (day.data?.classes.total ?? day.data?.classes.due ?? 0) === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : day.data ? day.data.classes.posted : "-"}
+          unit={day.data && !(classHoliday && (day.data.classes.total ?? day.data.classes.due ?? 0) === 0) ? ` / ${day.data.classes.due}` : undefined}
+          sub={classHoliday && (day.data?.classes.total ?? day.data?.classes.due ?? 0) === 0 ? classHoliday : day.data ? (day.data.classes.overdue.length ? <Tag tone="warn">{day.data.classes.overdue.length} not posted</Tag> : "Every class so far posted") : undefined} />
       </section>
 
       {/* Fees */}
@@ -178,8 +186,10 @@ export function OfficeDashboardHome() {
       <SectionTitle title="Today" sub={todayLabel} />
       <div className="grid gap-4 lg:grid-cols-2">
         {shown("/college-office/staff-attendance") && (
-          <Panel title="Office Staff Not In Yet" sub={staffToday ? `${staffToday.present} of ${staffToday.expected} present` : undefined} href="/college-office/staff-attendance" linkLabel="Staff Attendance" loading={staff.isLoading} error={staff.isError} onRetry={() => void staff.refetch()}>
-            {staffToday && ([...staffToday.notIn, ...staffToday.absent, ...staffToday.late, ...staffToday.onLeave].length === 0 ? (
+          <Panel title="Office Staff Not In Yet" sub={staffOff && staffPresent === 0 ? "Holiday" : staffToday ? `${staffToday.present} of ${staffToday.expected} present` : undefined} href="/college-office/staff-attendance" linkLabel="Staff Attendance" loading={staff.isLoading} error={staff.isError} onRetry={() => void staff.refetch()}>
+            {staffToday && (staffOff && staffPresent === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">Today is a holiday — no staff check-in required.</p>
+            ) : [...staffToday.notIn, ...staffToday.absent, ...staffToday.late, ...staffToday.onLeave].length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">{staffToday.total ? "Everyone is in on time." : "No office staff on the roster."}</p>
             ) : (
               <ul className="divide-y text-sm">
@@ -196,7 +206,9 @@ export function OfficeDashboardHome() {
           </Panel>
         )}
         <Panel title="Classes Across the College" sub="Attendance posted by the faculty today" href="/principal/day-report" linkLabel="Day Report" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
-          {day.data && (
+          {day.data && (classHoliday && (day.data.classes.total ?? day.data.classes.due) === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Today is a holiday — {classHoliday}.</p>
+          ) : (
             <div className="space-y-2.5">
               <Bar wide label="Classes posted" value={day.data.classes.due ? (day.data.classes.posted / day.data.classes.due) * 100 : 0} text={`${day.data.classes.posted} of ${day.data.classes.due}`} low={day.data.classes.overdue.length > 0} />
               <Bar wide label="Students present" value={day.data.students.pct ?? 0} text={fmtPct(day.data.students.pct)} low={(day.data.students.pct ?? 100) < 75} />
@@ -205,7 +217,7 @@ export function OfficeDashboardHome() {
                 {day.data.onLeave.length} faculty on leave today
               </p>
             </div>
-          )}
+          ))}
         </Panel>
       </div>
 

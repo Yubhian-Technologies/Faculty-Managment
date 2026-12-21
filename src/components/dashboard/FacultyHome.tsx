@@ -25,6 +25,7 @@ import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest, type
 import { dmy } from "@/lib/utils";
 import { groupMissedPeriods, type MissedPeriodLike } from "@/lib/studentAttendance/lateMark";
 import { SubjectDayWiseNotMarkedPanel } from "@/components/attendance/SubjectDayWiseNotMarkedPanel";
+import { useTodayHoliday } from "@/components/timetable/TodayHolidayBanner";
 import { SEAT_BLURB } from "@/components/dashboard/MyDashboardOverview";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import { deadlineLabel } from "@/lib/midBank/deadline";
@@ -103,6 +104,7 @@ function useHomeQuery<T>(uid: string, key: string, url: string, enabled: boolean
 export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) {
   const midPapers = useMidPapers();
   const user = useAuthStore((s) => s.user);
+  const holidayToday = useTodayHoliday();
   // RESIGNED / RETIRED: read only - no check-out here either.
   const readOnly = useReadOnlyAccess();
   const [checkOutOpen, setCheckOutOpen] = useState(false);
@@ -123,6 +125,12 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const periods = useHomeQuery<{ periods?: Period[]; noClassReason?: string }>(uid, "periods", "/api/college/student-attendance/today-periods", show.classes);
   const lateMark = useHomeQuery<{ days?: number; periods?: MissedPeriod[] }>(uid, "late-mark", "/api/college/student-attendance/late-mark", show.classes);
   const myAtt = useHomeQuery<AttendanceMonth>(uid, "attendance", `/api/college/attendance?year=${y}&month=${m}`, show.attendance);
+  const todayStatus = useHomeQuery<{ isSunday?: boolean; isHoliday?: boolean; holidayName?: string | null; isOnLeave?: boolean }>(
+    uid,
+    "today-status",
+    "/api/college/attendance/today-status",
+    show.attendance,
+  );
   const balances = useHomeQuery<{ leaveTypes?: Balance[] }>(uid, "leave", "/api/leave/balances", show.leave);
   const leaveRequests = useHomeQuery<{ requests?: LeaveRequest[] }>(uid, "leave-requests", "/api/leave/applications", show.leave);
   const adjustments = useHomeQuery<{ items?: unknown[] }>(uid, "adjustments", "/api/leave/adjustment-requests", show.adjustments);
@@ -249,6 +257,19 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {show.attendance && (todayRec?.checkIn ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm"><CheckCircle2 className="h-4 w-4" />Checked in {hhmm12(todayRec.checkIn)}{todayRec.checkOut ? ` · out ${hhmm12(todayRec.checkOut)}` : ""}</span>
+          ) : todayStatus.data?.isHoliday || todayStatus.data?.isSunday || holidayToday?.holiday ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm">
+              <CalendarDays className="h-4 w-4" />
+              {todayStatus.data?.holidayName
+                ? `Holiday (${todayStatus.data.holidayName})`
+                : holidayToday?.reason
+                  ? `Holiday (${holidayToday.reason})`
+                  : todayStatus.data?.isSunday
+                    ? "Holiday (Sunday)"
+                    : "Holiday"}
+            </span>
+          ) : todayStatus.data?.isOnLeave ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm"><CalendarDays className="h-4 w-4" />On Approved Leave</span>
           ) : myAtt.isSuccess ? (
             <Button asChild size="sm" variant="secondary"><Link href="/panel/attendance"><LogIn className="mr-1.5 h-4 w-4" />Check In</Link></Button>
           ) : null)}
@@ -400,8 +421,28 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
             value={teaching.data ? `${hours} hrs / week` : teaching.isLoading ? "..." : "-"} sub={teaching.data ? `${subjects} subject${subjects === 1 ? "" : "s"} · ${current.length} class${current.length === 1 ? "" : "es"}` : undefined} />
         )}
         {show.classes && (
-          <Stat href="/panel/mark-attendance" icon={<ClipboardCheck className="h-5 w-5" />} tone="bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300" label="Classes Today"
-            value={periods.data ? `${done} / ${todays.length} marked` : periods.isLoading ? "..." : "-"} sub={notMarked.length ? `${notMarked.length} not marked` : undefined} />
+          <Stat
+            href="/panel/mark-attendance"
+            icon={<ClipboardCheck className="h-5 w-5" />}
+            tone="bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
+            label="Classes Today"
+            value={
+              periods.data
+                ? todays.length === 0 && (periods.data.noClassReason || holidayToday?.holiday || holidayToday?.classesOff)
+                  ? "Holiday"
+                  : `${done} / ${todays.length} marked`
+                : periods.isLoading
+                  ? "..."
+                  : "-"
+            }
+            sub={
+              todays.length === 0 && (periods.data?.noClassReason || holidayToday?.holiday || holidayToday?.classesOff)
+                ? (periods.data?.noClassReason ?? holidayToday?.reason ?? "Holiday")
+                : notMarked.length
+                  ? `${notMarked.length} not marked`
+                  : undefined
+            }
+          />
         )}
       </div>
 

@@ -7,7 +7,9 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  Clock,
   ExternalLink,
+  FileText,
   Receipt,
   RotateCcw,
   Send,
@@ -31,6 +33,7 @@ import {
   createInitialPurchaseOrder,
 } from "@/components/shared/indent/PurchaseOrderForm";
 import { PurchaseOrderDetailsCard } from "@/components/shared/indent/PurchaseOrderDetailsCard";
+import { parseNumberAndDate } from "@/components/shared/indent/NumberAndDateField";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
@@ -71,10 +74,11 @@ export default function PurchaseIndentDetailPage() {
   const [quotations, setQuotations] = useState<IndentQuotation[]>([]);
   const [selectedQuotationId, setSelectedQuotationId] = useState<string>("");
 
-  // Receipt upload state
+  // Receipt upload state (between PO approval & Gate Pass)
   const [receiptAmount, setReceiptAmount] = useState<string>("");
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [isUploadingReceipt, setIsUploadingReceipt] = useState(false);
+  const [isSubmittingPo, setIsSubmittingPo] = useState(false);
 
   // Gate Pass state
   const [gatePassNumber, setGatePassNumber] = useState("");
@@ -101,11 +105,17 @@ export default function PurchaseIndentDetailPage() {
       const data = (await res.json()) as { request: IndentRequest };
       const req = data.request;
       setRequest(req);
-      setPurchaseOrder((prev) => prev ?? createInitialPurchaseOrder(req));
+      setPurchaseOrder((prev) => {
+        if (!prev) return createInitialPurchaseOrder(req);
+        if (!req.purchaseOrder && prev.selectedQuotation?.id !== req.selectedQuotationId) {
+          return createInitialPurchaseOrder(req);
+        }
+        return prev;
+      });
       setQuotations(req.quotations ?? []);
       setSelectedQuotationId(req.selectedQuotationId ?? "");
       const selectedQuote = (req.quotations ?? []).find((q) => q.id === req.selectedQuotationId);
-      setReceiptAmount(String(selectedQuote?.price ?? indentItemsTotal(req.items)));
+      setReceiptAmount(String(req.purchaseOrder?.netWorth ?? selectedQuote?.price ?? indentItemsTotal(req.items)));
       if (selectedQuote?.vendorName) {
         setGatePassSupplierName((prev) => prev || selectedQuote.vendorName);
       }
@@ -171,6 +181,51 @@ export default function PurchaseIndentDetailPage() {
     );
   }
 
+  async function handleSubmitPurchaseOrder(e: React.FormEvent) {
+    e.preventDefault();
+    const phNo = (purchaseOrder?.phNo ?? "").trim();
+    const contactNo = (purchaseOrder?.contactNo ?? "").trim();
+    if (
+      !purchaseOrder ||
+      !purchaseOrder.address.trim() ||
+      !purchaseOrder.supplierAddress.trim() ||
+      !parseNumberAndDate(purchaseOrder.reqNoWithDate).numberPart.trim() ||
+      !parseNumberAndDate(purchaseOrder.pqNoWithDate).numberPart.trim() ||
+      (!phNo && !contactNo && !purchaseOrder.phNoAndContactNo.trim()) ||
+      purchaseOrder.items.filter((i) => i.description.trim()).length === 0
+    ) {
+      toast({
+        variant: "destructive",
+        title: "Complete the required Purchase Order fields",
+        description: "Address, Supplier Address, Req No. with Date, PQ No with Date, at least one of Ph No. or Contact No., and at least one item are required.",
+      });
+      return;
+    }
+    if ((phNo && !/^\d{10,12}$/.test(phNo)) || (contactNo && !/^\d{10}$/.test(contactNo))) {
+      toast({
+        variant: "destructive",
+        title: "Invalid phone / contact number",
+        description: "Ph No. must be 10–12 digits and Contact No. must be 10 digits (numbers only).",
+      });
+      return;
+    }
+    setIsSubmittingPo(true);
+    try {
+      await act(
+        "SUBMIT_PO",
+        {
+          purchaseOrder: {
+            ...purchaseOrder,
+            items: purchaseOrder.items.filter((i) => i.description.trim()),
+          },
+        },
+        "Purchase Order shared with Finance for acceptance"
+      );
+    } finally {
+      setIsSubmittingPo(false);
+    }
+  }
+
   async function handleUploadReceipt(e: React.FormEvent) {
     e.preventDefault();
     if (!receiptFile) {
@@ -196,7 +251,7 @@ export default function PurchaseIndentDetailPage() {
           receiptFileName: fileName,
           ...(Number.isFinite(parsedAmount) && parsedAmount >= 0 ? { receiptAmount: parsedAmount } : {}),
         },
-        "Receipt uploaded & logged. Prepare the Gate Pass next."
+        "Purchase Receipt uploaded & shared with Finance, Principal / VP & HOD. Gate Pass is now open."
       );
       setReceiptFile(null);
     } catch (err) {
@@ -212,21 +267,6 @@ export default function PurchaseIndentDetailPage() {
 
   async function handleIssueGatePass(e: React.FormEvent) {
     e.preventDefault();
-    if (
-      !purchaseOrder ||
-      !purchaseOrder.address.trim() ||
-      !purchaseOrder.supplierAddress.trim() ||
-      !purchaseOrder.reqNoWithDate.trim() ||
-      !purchaseOrder.pqNoWithDate.trim() ||
-      purchaseOrder.items.filter((i) => i.description.trim()).length === 0
-    ) {
-      toast({
-        variant: "destructive",
-        title: "Complete the required Purchase Order fields",
-        description: "Address, Supplier Address, Req No. with Date, PQ No with Date, and at least one item are required.",
-      });
-      return;
-    }
     if (
       !gatePassNumber.trim() ||
       !gatePassSupplierName.trim() ||
@@ -244,9 +284,23 @@ export default function PurchaseIndentDetailPage() {
     }
     setIsIssuingGatePass(true);
     try {
+      let receiptUrl: string | undefined;
+      let receiptFileName: string | undefined;
+      if (receiptFile) {
+        const fd = new FormData();
+        fd.append("file", receiptFile);
+        const upReceipt = await collegeFetch(apiPath("/api/upload/indent-receipt"), { method: "POST", body: fd });
+        if (!upReceipt.ok) {
+          const err = (await upReceipt.json()) as { error?: string };
+          throw new Error(err.error ?? "Receipt upload failed");
+        }
+        const uploadedR = (await upReceipt.json()) as { url: string; fileName: string };
+        receiptUrl = uploadedR.url;
+        receiptFileName = uploadedR.fileName;
+      }
+
       let gatePassUrl: string | undefined;
       let gatePassFileName: string | undefined;
-
       if (gatePassFile) {
         const fd = new FormData();
         fd.append("file", gatePassFile);
@@ -260,13 +314,10 @@ export default function PurchaseIndentDetailPage() {
         gatePassFileName = uploaded.fileName;
       }
 
+      const parsedAmount = Number(receiptAmount);
       await act(
         "ISSUE_GATE_PASS",
         {
-          purchaseOrder: {
-            ...purchaseOrder,
-            items: purchaseOrder.items.filter((i) => i.description.trim()),
-          },
           gatePassNumber: gatePassNumber.trim(),
           gatePassDispatchDate,
           gatePassSupplierName: gatePassSupplierName.trim(),
@@ -278,9 +329,17 @@ export default function PurchaseIndentDetailPage() {
           ...(gatePassOutTime.trim() ? { gatePassOutTime: gatePassOutTime.trim() } : {}),
           ...(gatePassRemarks.trim() ? { gatePassRemarks: gatePassRemarks.trim() } : {}),
           ...(gatePassUrl ? { gatePassUrl, gatePassFileName } : {}),
+          ...(receiptUrl
+            ? {
+                receiptUrl,
+                receiptFileName,
+                ...(Number.isFinite(parsedAmount) && parsedAmount >= 0 ? { receiptAmount: parsedAmount } : {}),
+              }
+            : {}),
         },
-        "Purchase Order & Gate Pass issued and shared with Principal / VP & HOD"
+        "Gate Pass issued and dispatched to department"
       );
+      setReceiptFile(null);
       setGatePassNumber("");
       setGatePassVehicleNumber("");
       setGatePassUnloadingPoint("");
@@ -332,11 +391,15 @@ export default function PurchaseIndentDetailPage() {
   const canQuote =
     request.status === "PURCHASE_ACCEPTED" || request.status === "RETURNED_TO_PURCHASE";
 
+  const selectedHeaderQuote = (request.quotations ?? []).find((q) => q.id === request.selectedQuotationId);
+
   return (
     <div className="space-y-6">
       <PageHeader
         title={request.title}
-        description={`${request.department} · ${request.category} · Raised by ${request.hodName} · Est. ${formatCurrency(indentItemsTotal(request.items))}`}
+        description={`${request.department} · ${request.category} · Raised by ${request.hodName} · Est. ${formatCurrency(indentItemsTotal(request.items))}${
+          selectedHeaderQuote ? ` · Approved/Selected Quote ${formatCurrency(selectedHeaderQuote.price)}` : ""
+        }`}
         actions={
           <div className="flex items-center gap-2">
             <Badge variant="outline">{INDENT_REQUEST_TYPE_LABELS[request.requestType]}</Badge>
@@ -468,6 +531,7 @@ export default function PurchaseIndentDetailPage() {
 
             <QuotationsForm
               quotations={quotations}
+              indentItems={request.items}
               selectedQuotationId={selectedQuotationId}
               onChange={setQuotations}
               onSelectedChange={setSelectedQuotationId}
@@ -543,16 +607,77 @@ export default function PurchaseIndentDetailPage() {
         </Card>
       )}
 
-      {request.status === "APPROVED" && (
-        <Card className="border-green-300 bg-green-50/40">
+      {(request.status === "APPROVED" ||
+        request.status === "PO_RETURNED_TO_PURCHASE" ||
+        (request.status === "GOODS_PURCHASED" && !request.poApprovedAt)) &&
+        purchaseOrder && (
+        <Card className={request.status === "PO_RETURNED_TO_PURCHASE" ? "border-orange-300 bg-orange-50/40" : "border-green-300 bg-green-50/40"}>
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
-              <Receipt className="h-4 w-4 text-green-600" />
-              Finance Approved — Buy Goods &amp; Upload Receipt
+              <FileText className="h-4 w-4 text-green-600" />
+              {request.status === "PO_RETURNED_TO_PURCHASE"
+                ? "Purchase Order Returned by Finance — Correct & Resend"
+                : "Quotations Approved — Prepare Purchase Order (PO)"}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={(e) => void handleSubmitPurchaseOrder(e)} className="space-y-4">
+              {request.status === "PO_RETURNED_TO_PURCHASE" && (
+                <div className="rounded-md border border-orange-300 bg-orange-50 p-3 text-sm text-orange-950">
+                  <span className="font-semibold">Finance Return Reason: </span>
+                  {request.poReturnedReason ||
+                    [...(request.history ?? [])]
+                      .reverse()
+                      .find((h) => h.action === "PO_RETURNED_TO_PURCHASE" && h.remarks)?.remarks ||
+                    "Please review and update the Purchase Order."}
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Fill the Purchase Order details and share with Finance. Once Finance accepts the PO, it will be shared with HOD &amp; Principal / VP and Gate Pass will open directly.
+              </p>
+              <PurchaseOrderForm
+                value={purchaseOrder}
+                onChange={setPurchaseOrder}
+                disabled={isSubmittingPo}
+              />
+              <Button type="submit" loading={isSubmittingPo}>
+                <Send className="h-4 w-4 mr-1" />
+                {request.status === "PO_RETURNED_TO_PURCHASE"
+                  ? "Resend Purchase Order to Finance"
+                  : "Send Purchase Order to Finance"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {request.status === "PO_PENDING_FINANCE" && (
+        <Card className="border-blue-200 bg-blue-50/40">
+          <CardContent className="p-4 flex items-start gap-2.5 text-sm text-blue-900">
+            <Clock className="h-4 w-4 shrink-0 mt-0.5 text-blue-600" />
+            <div>
+              <p className="font-semibold">Purchase Order Sent to Finance — Awaiting Acceptance</p>
+              <p className="text-xs text-blue-800 mt-0.5">
+                Once Finance accepts this Purchase Order, Gate Pass entry opens automatically and the PO is shared with HOD &amp; Principal / VP.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {request.status === "PO_APPROVED" && !request.receiptUrl && (
+        <Card className="border-emerald-300 bg-emerald-50/40">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Receipt className="h-4 w-4 text-emerald-600" />
+              Purchase Order Approved — Upload Purchase Receipt
             </CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={(e) => void handleUploadReceipt(e)} className="space-y-4">
+              <p className="text-xs text-muted-foreground">
+                Upload the purchase bill/receipt to share with Finance, Principal / VP, and HOD. Once uploaded, Gate Pass preparation opens.
+              </p>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label>Actual Bill / Receipt Amount (INR)</Label>
@@ -578,45 +703,28 @@ export default function PurchaseIndentDetailPage() {
                 </div>
               </div>
               <Button type="submit" loading={isUploadingReceipt}>
-                Upload Receipt &amp; Log Finance Bill
+                Upload Receipt &amp; Proceed to Gate Pass
               </Button>
             </form>
           </CardContent>
         </Card>
       )}
 
-      {request.status === "GOODS_PURCHASED" && purchaseOrder && (
+      {((request.status === "GOODS_PURCHASED" && !!request.poApprovedAt) ||
+        (request.status === "PO_APPROVED" && !!request.receiptUrl)) && (
         <Card className="border-sky-300 bg-sky-50/40">
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
               <Truck className="h-4 w-4 text-sky-600" />
-              Prepare Purchase Order &amp; Gate Pass
+              Prepare &amp; Issue Gate Pass
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={(e) => void handleIssueGatePass(e)} className="space-y-6">
-              <div className="space-y-3">
-                <div>
-                  <h3 className="text-sm font-semibold">1. Purchase Order (Shared with Principal / VP &amp; HOD)</h3>
-                  <p className="text-xs text-muted-foreground">
-                    Cost, taxes, and supplier details entered here automatically populate when the HOD prepares the GRN.
-                  </p>
-                </div>
-                <PurchaseOrderForm
-                  value={purchaseOrder}
-                  onChange={setPurchaseOrder}
-                  disabled={isIssuingGatePass}
-                />
-              </div>
-
-              <div className="space-y-3 pt-4 border-t">
-                <div>
-                  <h3 className="text-sm font-semibold">2. Gate Pass Details</h3>
-                  <p className="text-xs text-muted-foreground">
-                    Issue the Gate Pass alongside the Purchase Order to dispatch goods to {request.department}.
-                  </p>
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <form onSubmit={(e) => void handleIssueGatePass(e)} className="space-y-4">
+              <p className="text-xs text-muted-foreground">
+                Purchase Order and Receipt are complete. Fill the Gate Pass to dispatch goods to {request.department}.
+              </p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label>
                     Sl. No. <span className="text-destructive">*</span>
@@ -734,16 +842,19 @@ export default function PurchaseIndentDetailPage() {
                   disabled={isIssuingGatePass}
                 />
               </div>
-              </div>
               <Button type="submit" loading={isIssuingGatePass}>
-                Issue Purchase Order &amp; Gate Pass to Department
+                Issue Gate Pass &amp; Dispatch to Department
               </Button>
             </form>
           </CardContent>
         </Card>
       )}
 
-      <PurchaseOrderDetailsCard request={request} />
+      {request.status !== "APPROVED" &&
+        request.status !== "PO_RETURNED_TO_PURCHASE" &&
+        !(request.status === "GOODS_PURCHASED" && !request.poApprovedAt) && (
+        <PurchaseOrderDetailsCard request={request} />
+      )}
 
       {request.gatePassNumber && (
         <Card>
@@ -883,6 +994,7 @@ export default function PurchaseIndentDetailPage() {
           <CardContent>
             <QuotationsForm
               quotations={request.quotations}
+              indentItems={request.items}
               selectedQuotationId={request.selectedQuotationId}
               readOnly
             />

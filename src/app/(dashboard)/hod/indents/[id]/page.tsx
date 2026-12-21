@@ -480,7 +480,10 @@ export default function HodIndentDetailPage() {
         onHodEditResubmit={() => setIsEditing(true)}
       />
 
-      <PurchaseOrderDetailsCard request={request} />
+      {(!!request.poApprovedAt ||
+        ["PO_APPROVED", "GOODS_PURCHASED", "GATE_PASS_ISSUED", "GOODS_RECEIVED", "GOODS_INSTALLED", "DEMO_COMPLETED", "NOT_SATISFIED", "AWAITING_GRN", "GRN_PENDING_PRINCIPAL", "COMPLETED"].includes(request.status)) && (
+        <PurchaseOrderDetailsCard request={request} />
+      )}
 
       <Card>
         <CardHeader className="pb-3">

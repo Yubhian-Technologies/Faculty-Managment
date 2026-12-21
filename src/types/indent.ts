@@ -37,8 +37,11 @@ export type IndentStatus =
   | "PENDING_FINANCE_REVIEW"         // GOODS: Purchase sent quotations; NON_GOODS: Principal accepted -> Finance
   | "RETURNED_TO_PURCHASE"           // GOODS: Finance returned to Purchase Dept with reason
   | "REJECTED"                       // terminal: rejected by Finance
-  | "APPROVED"                       // Finance approved & created payment (GOODS: buy & upload receipt; NON_GOODS: work done check)
-  | "GOODS_PURCHASED"                // GOODS: receipt uploaded & FinanceReceipt logged; Purchase prepares Gate Pass
+  | "APPROVED"                       // Finance approved & created payment (GOODS: prepare PO; NON_GOODS: work done check)
+  | "PO_PENDING_FINANCE"             // GOODS: Purchase prepared PO -> Finance reviews PO (Accept / Return)
+  | "PO_RETURNED_TO_PURCHASE"        // GOODS: Finance returned PO with reason -> Purchase fixes & resends
+  | "PO_APPROVED"                    // GOODS: Finance accepted PO -> shared with HOD/Principal & Gate Pass opens
+  | "GOODS_PURCHASED"                // GOODS (legacy/optional receipt step): Purchase prepares Gate Pass
   | "GATE_PASS_ISSUED"               // GOODS: Purchase prepared Gate Pass; dispatched to college department
   | "GOODS_RECEIVED"                 // GOODS: HOD clicked "Received"
   | "GOODS_INSTALLED"                // GOODS: HOD clicked "Installed"
@@ -60,7 +63,10 @@ export const INDENT_STATUS_LABELS: Record<IndentStatus, string> = {
   RETURNED_TO_PURCHASE: "Returned to Purchase Dept",
   REJECTED: "Rejected by Finance",
   APPROVED: "Finance Approved",
-  GOODS_PURCHASED: "Goods Purchased - Prepare Gate Pass",
+  PO_PENDING_FINANCE: "PO Pending Finance Acceptance",
+  PO_RETURNED_TO_PURCHASE: "PO Returned to Purchase Dept",
+  PO_APPROVED: "PO Approved - Upload Receipt",
+  GOODS_PURCHASED: "Receipt Uploaded - Prepare Gate Pass",
   GATE_PASS_ISSUED: "Dispatched with Gate Pass",
   GOODS_RECEIVED: "Goods Received by HOD",
   GOODS_INSTALLED: "Goods Installed",
@@ -90,12 +96,24 @@ export function indentItemsTotal(items: IndentItem[] | undefined): number {
 
 // ─── Quotations ─────────────────────────────────────────────────────────────
 
+export interface IndentQuotationItemPrice {
+  itemId: string;
+  description: string;
+  quantity: number;
+  unitRate: number;
+  total: number;
+}
+
 export interface IndentQuotation {
   id: string;
   vendorName: string;
+  vendorAddress?: string;
+  quotationNumber?: string;
   termsAndConditions: string;
   price: number;
   expectedDeliveryDate: string; // ISO date
+  itemPrices?: IndentQuotationItemPrice[];
+  addedBy?: "PURCHASE_DEPT" | "FINANCE";
 }
 
 // ─── Approval History ───────────────────────────────────────────────────────
@@ -141,6 +159,8 @@ export interface IndentPurchaseOrder {
   qutNoWithDate: string;
   pqNoWithDate: string;
   consigneeAddress: string;
+  phNo?: string;
+  contactNo?: string;
   phNoAndContactNo: string;
   items: IndentPurchaseOrderItem[];
   rupeesInWords: string;
@@ -155,6 +175,7 @@ export interface IndentPurchaseOrder {
   freight: number;
   otherCharges: number;
   netWorth: number;
+  selectedQuotation?: IndentQuotation;
   termsAndConditions: IndentPurchaseOrderTerms;
 }
 
@@ -235,8 +256,15 @@ export interface IndentRequest {
   gatePassIssuedBy?: string;
   gatePassIssuedByName?: string;
   gatePassIssuedAt?: Timestamp;
-  // Purchase Order (GOODS only - prepared by Purchase Department alongside Gate Pass)
+  // Purchase Order (GOODS only - prepared by Purchase Department after Finance approves quotations, then accepted by Finance)
   purchaseOrder?: IndentPurchaseOrder;
+  poSubmittedAt?: Timestamp;
+  poSubmittedBy?: string;
+  poSubmittedByName?: string;
+  poApprovedAt?: Timestamp;
+  poApprovedBy?: string;
+  poApprovedByName?: string;
+  poReturnedReason?: string;
   // Post-delivery sequential checkpoints (GOODS only - clicked by HOD)
   receivedAt?: Timestamp;
   receivedBy?: string;

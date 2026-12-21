@@ -14,6 +14,8 @@ import { unitLabelForHeadRole, isCollegeStaffUnitHead, COLLEGE_STAFF_UNIT_HEAD_R
 import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
 import { istMidnightUTC, parseISTDateParam } from "@/lib/attendance/istTime";
 import { attendanceDateKeysReady } from "@/lib/attendance/dateKeys";
+import { holidayAppliesToFaculty } from "@/lib/college/holidayScope";
+import { getHolidaysOnDate, type DeclaredHolidayDoc } from "@/lib/leave/holidaysCount";
 import { attachLeaveTypesToDateRoster } from "@/lib/attendance/rosterLeaveType";
 import { getInChunks } from "@/lib/firestore/inQuery";
 import type { AttendanceRecord } from "@/types";
@@ -89,6 +91,51 @@ function earlyOutOf(rec: AttendanceRecord): EarlyOut | null {
   const e = rec.earlyCheckOut;
   if (!e) return null;
   return { reason: e.reason ?? "", closingTime: e.closingTime ?? null, withPermission: !!e.permissionIds?.length || !!(e as { attendancePermissionId?: string }).attendancePermissionId, adjusted: !!e.adjustmentIds?.length };
+}
+
+async function applyCalendarOffAndUnmarkedStatus(
+  db: FirebaseFirestore.Firestore,
+  collegeId: string,
+  collegeRef: FirebaseFirestore.DocumentReference,
+  start: Date,
+  end: Date,
+  roster: RosterEntry[],
+  uidToRegisteredAt: Map<string, Date | null>,
+): Promise<void> {
+  const sunday = isSunday(start);
+  const [holidaysOnDate, wdSnap] = await Promise.all([
+    getHolidaysOnDate(db, collegeId, start).catch(() => [] as DeclaredHolidayDoc[]),
+    sunday
+      ? collegeRef.collection("workingDays").where("date", ">=", start).where("date", "<", end).get().catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const overriddenRoles = new Set<string>();
+  for (const doc of wdSnap?.docs ?? []) {
+    const roles = (doc.data() as { roles?: string[] }).roles ?? [];
+    for (const r of roles) overriddenRoles.add(r);
+  }
+  const todayStart = istMidnightUTC(new Date());
+
+  for (const entry of roster) {
+    if (entry.status !== "NOT_MARKED") continue;
+    const hol = holidaysOnDate.find((h) => holidayAppliesToFaculty(h, entry.department));
+    const sundayOff = sunday && !overriddenRoles.has(entry.role);
+    if (hol || sundayOff) {
+      entry.status = hol ? "HOLIDAY" : "WEEKEND";
+      entry.remarks = hol ? (hol.name || "Holiday") : "Sunday";
+      continue;
+    }
+    if (!entry.registered) {
+      entry.status = "NOT_REGISTERED";
+      continue;
+    }
+    const registeredAt = uidToRegisteredAt.get(entry.uid) ?? null;
+    const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
+    if (start < todayStart && regStart && start >= regStart) {
+      entry.status = "ABSENT";
+      entry.remarks = "No check-in recorded";
+    }
+  }
 }
 
 // Daily oversight roster: every PANEL_MEMBER in scope (HOD: own department +
@@ -204,31 +251,7 @@ export async function GET(request: Request) {
         p.entry.earlyOut = p.earlyOut ?? null;
       }
 
-      const todayStart = istMidnightUTC(new Date());
-      // Working-day override for this date — if the role is named, Sunday is treated as working day
-      const overriddenRoles: Set<string> = new Set();
-      if (isSunday(start)) {
-        const endExclusive = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-        const wdSnap = await collegeRef.collection("workingDays").where("date", ">=", start).where("date", "<", endExclusive).get();
-        for (const doc of wdSnap.docs) {
-          const roles = (doc.data() as { roles?: string[] }).roles ?? [];
-          for (const r of roles) overriddenRoles.add(r);
-        }
-      }
-      for (const entry of roster) {
-        if (entry.status !== "NOT_MARKED") continue;
-        if (!entry.registered) {
-          entry.status = "NOT_REGISTERED";
-          continue;
-        }
-        const registeredAt = uidToRegisteredAt.get(entry.uid) ?? null;
-        const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
-        if (start < todayStart && regStart && start >= regStart) {
-          const holiday = isSunday(start) && !overriddenRoles.has(entry.role);
-          entry.status = holiday ? "HOLIDAY" : "ABSENT";
-          if (!holiday) entry.remarks = "No check-in recorded";
-        }
-      }
+      await applyCalendarOffAndUnmarkedStatus(db, session.collegeId, collegeRef, start, end, roster, uidToRegisteredAt);
 
       await attachLeaveTypesToDateRoster(db, session.collegeId, docSuffix, start, roster, staffLeaveAppIdByUid);
       roster.sort((a, b) => a.name.localeCompare(b.name));
@@ -431,30 +454,7 @@ export async function GET(request: Request) {
     //     HOLIDAY if that date is a Sunday) - they could have checked in
     //     and didn't. Before registration, or today, stays NOT_MARKED.
     //   Working-day override on a Sunday flips it to ABSENT (same as check-in gate).
-    const todayStart = istMidnightUTC(new Date());
-    const overriddenRolesMain: Set<string> = new Set();
-    if (isSunday(start)) {
-      const endExclusive = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-      const wdSnap = await collegeRef.collection("workingDays").where("date", ">=", start).where("date", "<", endExclusive).get();
-      for (const doc of wdSnap.docs) {
-        const roles = (doc.data() as { roles?: string[] }).roles ?? [];
-        for (const r of roles) overriddenRolesMain.add(r);
-      }
-    }
-    for (const entry of roster) {
-      if (entry.status !== "NOT_MARKED") continue;
-      if (!entry.registered) {
-        entry.status = "NOT_REGISTERED";
-        continue;
-      }
-      const registeredAt = uidToRegisteredAt.get(entry.uid) ?? null;
-      const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
-      if (start < todayStart && regStart && start >= regStart) {
-        const holiday = isSunday(start) && !overriddenRolesMain.has(entry.role);
-        entry.status = holiday ? "HOLIDAY" : "ABSENT";
-        if (!holiday) entry.remarks = "No check-in recorded";
-      }
-    }
+    await applyCalendarOffAndUnmarkedStatus(db, session.collegeId, collegeRef, start, end, roster, uidToRegisteredAt);
 
     // Course grouping is only used by the college-wide (Principal/VP/Super
     // Admin) report — skip the extra reads for HOD's department view.

@@ -1,24 +1,27 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronUp, CheckCircle, XCircle, RotateCcw, Building2, RefreshCw, ArrowRightLeft } from "lucide-react";
+import { ChevronDown, ChevronUp, CheckCircle, XCircle, RotateCcw, Building2, RefreshCw, ArrowRightLeft, Plus } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { IndentItemsTable } from "@/components/shared/indent/IndentItemsTable";
-import { QuotationsForm } from "@/components/shared/indent/QuotationsForm";
+import { QuotationsForm, seedQuoteItemPrices } from "@/components/shared/indent/QuotationsForm";
+import { NumberAndDateField } from "@/components/shared/indent/NumberAndDateField";
 import { NonGoodsTrackingPanel } from "./NonGoodsTrackingPanel";
+import { PurchaseOrderApprovalsPanel } from "./PurchaseOrderApprovalsPanel";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { useAuthStore } from "@/store/authStore";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { indentItemsTotal, INDENT_REQUEST_TYPE_LABELS, type College, type IndentRequest } from "@/types";
+import { indentItemsTotal, INDENT_REQUEST_TYPE_LABELS, type College, type IndentQuotationItemPrice, type IndentRequest } from "@/types";
 
 type OverviewIndent = IndentRequest & { collegeId: string; collegeName: string; locationId: string; locationName: string };
 
@@ -40,6 +43,15 @@ export default function FinanceIndentApprovalsPage() {
   const [actingId, setActingId] = useState<string | null>(null);
   const [mode, setMode] = useState<"idle" | "approve" | "reject" | "return">("idle");
   const [remarks, setRemarks] = useState("");
+  const [selectedQuoteByIndent, setSelectedQuoteByIndent] = useState<Record<string, string>>({});
+  const [useNewQuote, setUseNewQuote] = useState(false);
+  const [newVendorName, setNewVendorName] = useState("");
+  const [newVendorAddress, setNewVendorAddress] = useState("");
+  const [newQuotationNumber, setNewQuotationNumber] = useState("");
+  const [newQuoteItemPrices, setNewQuoteItemPrices] = useState<IndentQuotationItemPrice[]>([]);
+  const [newPrice, setNewPrice] = useState("");
+  const [newDeliveryDate, setNewDeliveryDate] = useState("");
+  const [newTerms, setNewTerms] = useState("");
 
   // Actions mutate whichever college collegeFetch() currently targets
   // (selectedCollegeId), so only the "This College" scope is safe to act on
@@ -86,6 +98,14 @@ export default function FinanceIndentApprovalsPage() {
   function resetAction() {
     setMode("idle");
     setRemarks("");
+    setUseNewQuote(false);
+    setNewVendorName("");
+    setNewVendorAddress("");
+    setNewQuotationNumber("");
+    setNewQuoteItemPrices([]);
+    setNewPrice("");
+    setNewDeliveryDate("");
+    setNewTerms("");
   }
 
   async function act(request: IndentRequest, action: "APPROVE" | "REJECT" | "RETURN") {
@@ -93,12 +113,43 @@ export default function FinanceIndentApprovalsPage() {
       toast({ variant: "destructive", title: "Remarks are required" });
       return;
     }
+
+    let extraPayload: Record<string, unknown> = {};
+    if (action === "APPROVE" && request.requestType !== "NON_GOODS") {
+      if (useNewQuote) {
+        const itemSum = newQuoteItemPrices.reduce((s, it) => s + (Number(it.total) || 0), 0);
+        const priceNum = newQuoteItemPrices.length > 0 && itemSum > 0 ? Math.round(itemSum * 100) / 100 : Number(newPrice);
+        if (!newVendorName.trim() || !newTerms.trim() || !(priceNum > 0) || !newDeliveryDate) {
+          toast({
+            variant: "destructive",
+            title: "Complete new quotation details",
+            description: "Vendor name, itemized/total price > 0, expected delivery date, and terms are required.",
+          });
+          return;
+        }
+        extraPayload = {
+          newQuotation: {
+            vendorName: newVendorName.trim(),
+            ...(newVendorAddress.trim() ? { vendorAddress: newVendorAddress.trim() } : {}),
+            ...(newQuotationNumber.trim() ? { quotationNumber: newQuotationNumber.trim() } : {}),
+            ...(newQuoteItemPrices.length > 0 ? { itemPrices: newQuoteItemPrices } : {}),
+            price: priceNum,
+            expectedDeliveryDate: newDeliveryDate,
+            termsAndConditions: newTerms.trim(),
+          },
+        };
+      } else {
+        const chosenId = selectedQuoteByIndent[request.id] ?? request.selectedQuotationId;
+        if (chosenId) extraPayload = { selectedQuotationId: chosenId };
+      }
+    }
+
     setActingId(request.id);
     try {
       const res = await collegeFetch(`/api/college/indent-requests/${request.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, remarks: remarks.trim() || undefined }),
+        body: JSON.stringify({ action, remarks: remarks.trim() || undefined, ...extraPayload }),
       });
       if (!res.ok) {
         const err = (await res.json()) as { error?: string };
@@ -187,7 +238,13 @@ export default function FinanceIndentApprovalsPage() {
                       <div className="flex items-center gap-2">
                         <Building2 className="h-4 w-4 text-muted-foreground shrink-0" />
                         <span className="font-semibold text-sm">{item.department}</span>
-                        <Badge variant="secondary" className="text-xs">{formatCurrency(indentItemsTotal(item.items))}</Badge>
+                        {(() => {
+                          const sq = (item.quotations ?? []).find((q) => q.id === (selectedQuoteByIndent[item.id] ?? item.selectedQuotationId));
+                          if (item.requestType !== "NON_GOODS" && sq) {
+                            return <Badge variant="secondary" className="text-xs">Quote {formatCurrency(sq.price)}</Badge>;
+                          }
+                          return <Badge variant="secondary" className="text-xs">{formatCurrency(indentItemsTotal(item.items))}</Badge>;
+                        })()}
                         {item.requestType && (
                           <Badge variant="outline" className="text-xs">{INDENT_REQUEST_TYPE_LABELS[item.requestType]}</Badge>
                         )}
@@ -212,7 +269,166 @@ export default function FinanceIndentApprovalsPage() {
                     </p>
                     <IndentItemsTable items={item.items} readOnly />
                     {item.requestType !== "NON_GOODS" && (
-                      <QuotationsForm quotations={item.quotations} selectedQuotationId={item.selectedQuotationId} readOnly />
+                      <div className="space-y-3">
+                        <QuotationsForm
+                          quotations={item.quotations}
+                          indentItems={item.items}
+                          selectedQuotationId={
+                            useNewQuote
+                              ? undefined
+                              : (selectedQuoteByIndent[item.id] ?? item.selectedQuotationId)
+                          }
+                          onSelectedChange={(qid) => {
+                            setUseNewQuote(false);
+                            setSelectedQuoteByIndent((prev) => ({ ...prev, [item.id]: qid }));
+                          }}
+                          readOnly
+                          allowSelectWhenReadOnly={actionable}
+                        />
+
+                        {actionable && mode === "idle" && (
+                          <div className="space-y-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={useNewQuote ? "default" : "outline"}
+                              onClick={() => {
+                                setUseNewQuote((v) => {
+                                  const next = !v;
+                                  if (next) {
+                                    const seeded = seedQuoteItemPrices(item.items);
+                                    setNewQuoteItemPrices(seeded);
+                                    setNewPrice("0");
+                                  }
+                                  return next;
+                                });
+                              }}
+                            >
+                              <Plus className="h-3.5 w-3.5 mr-1" />
+                              {useNewQuote ? "Cancel New Quotation" : "Or Enter New Quotation Details"}
+                            </Button>
+
+                            {useNewQuote && (
+                              <div className="rounded-md border border-blue-200 bg-blue-50/40 p-3 space-y-3">
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">Vendor Name <span className="text-destructive">*</span></Label>
+                                    <Input
+                                      value={newVendorName}
+                                      onChange={(e) => setNewVendorName(e.target.value)}
+                                      placeholder="Vendor / supplier name"
+                                      disabled={isActingThis}
+                                      className="bg-background"
+                                    />
+                                  </div>
+                                  <NumberAndDateField
+                                    label="Quotation No. with Date"
+                                    value={newQuotationNumber}
+                                    onChange={setNewQuotationNumber}
+                                    placeholder="e.g. QUT-22"
+                                    disabled={isActingThis}
+                                  />
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">Expected Delivery Date <span className="text-destructive">*</span></Label>
+                                    <Input
+                                      type="date"
+                                      value={newDeliveryDate}
+                                      onChange={(e) => setNewDeliveryDate(e.target.value)}
+                                      disabled={isActingThis}
+                                      className="bg-background"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">Total Price (INR) <span className="text-destructive">*</span></Label>
+                                    <Input
+                                      type="number"
+                                      min="1"
+                                      step="0.01"
+                                      value={newPrice}
+                                      readOnly={newQuoteItemPrices.length > 0}
+                                      onChange={(e) => setNewPrice(e.target.value)}
+                                      placeholder="Total price"
+                                      disabled={isActingThis}
+                                      className={newQuoteItemPrices.length > 0 ? "bg-muted font-semibold" : "bg-background"}
+                                    />
+                                  </div>
+                                  <div className="space-y-1 sm:col-span-2 lg:col-span-4">
+                                    <Label className="text-xs">Vendor Address</Label>
+                                    <Input
+                                      value={newVendorAddress}
+                                      onChange={(e) => setNewVendorAddress(e.target.value)}
+                                      placeholder="Vendor / supplier full address"
+                                      disabled={isActingThis}
+                                      className="bg-background"
+                                    />
+                                  </div>
+                                </div>
+
+                                {newQuoteItemPrices.length > 0 && (
+                                  <div className="overflow-x-auto rounded-md border bg-background">
+                                    <table className="w-full text-xs">
+                                      <thead className="bg-muted/50 border-b text-left">
+                                        <tr>
+                                          <th className="p-2">Item</th>
+                                          <th className="p-2 w-16 text-right">Qty</th>
+                                          <th className="p-2 w-28 text-right">Est. Rate</th>
+                                          <th className="p-2 w-36">Quoted Unit Rate (₹) *</th>
+                                          <th className="p-2 w-28 text-right">Line Total</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y">
+                                        {newQuoteItemPrices.map((it, idx) => (
+                                          <tr key={it.itemId || idx}>
+                                            <td className="p-2 font-medium">{it.description}</td>
+                                            <td className="p-2 text-right">{it.quantity}</td>
+                                            <td className="p-2 text-right text-muted-foreground">
+                                              {formatCurrency(item.items[idx]?.estimatedUnitPrice ?? 0)}
+                                            </td>
+                                            <td className="p-1.5">
+                                              <Input
+                                                type="number"
+                                                min="0"
+                                                step="0.01"
+                                                className="h-8 text-xs"
+                                                value={it.unitRate}
+                                                disabled={isActingThis}
+                                                onChange={(e) => {
+                                                  const rate = Math.max(0, Number(e.target.value) || 0);
+                                                  const next = newQuoteItemPrices.map((row, rIdx) =>
+                                                    rIdx === idx
+                                                      ? { ...row, unitRate: rate, total: Math.round(row.quantity * rate * 100) / 100 }
+                                                      : row
+                                                  );
+                                                  setNewQuoteItemPrices(next);
+                                                  const totalSum = Math.round(next.reduce((s, r) => s + r.total, 0) * 100) / 100;
+                                                  setNewPrice(String(totalSum));
+                                                }}
+                                              />
+                                            </td>
+                                            <td className="p-2 text-right font-semibold">{formatCurrency(it.total)}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
+
+                                <div className="space-y-1">
+                                  <Label className="text-xs">Terms &amp; Conditions <span className="text-destructive">*</span></Label>
+                                  <Textarea
+                                    value={newTerms}
+                                    onChange={(e) => setNewTerms(e.target.value)}
+                                    placeholder="Payment terms, warranty, delivery..."
+                                    rows={2}
+                                    disabled={isActingThis}
+                                    className="bg-background text-sm"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     )}
 
                     {!actionable && (
@@ -289,6 +505,8 @@ export default function FinanceIndentApprovalsPage() {
           })}
         </div>
       )}
+
+      <PurchaseOrderApprovalsPanel scope={scope} collegeId={selectedCollegeId} />
 
       <NonGoodsTrackingPanel collegeId={selectedCollegeId || undefined} />
     </div>
