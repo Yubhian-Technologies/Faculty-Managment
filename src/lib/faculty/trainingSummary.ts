@@ -1,5 +1,6 @@
 import type { TrainingEntry, TrainingEntryType } from "@/types";
-import { dateSortKey, sortLatestFirst } from "@/lib/faculty/latestFirst";
+import { sortLatestFirst } from "@/lib/faculty/latestFirst";
+import { trainingKey } from "@/lib/faculty/profileListOrder";
 
 // Counts shown above the FDPs / Workshops / MOOCs / Certifications list on
 // Professional Development & Certifications. Pure - the view just renders it -
@@ -87,8 +88,5 @@ export function summarizeTraining(entries: readonly TrainingEntry[] | undefined)
  * only a number of weeks have no date, so they follow the dated ones, the most recently added first.
  */
 export function sortTrainingLatestFirst<T extends Pick<TrainingEntry, "fromDate" | "toDate" | "year">>(entries: readonly T[]): T[] {
-  return sortLatestFirst(entries, (t) => {
-    const from = dateSortKey(t.fromDate, t.year);
-    return from ? `${from}~${dateSortKey(t.toDate) || from}` : "";
-  });
+  return sortLatestFirst(entries, trainingKey);
 }

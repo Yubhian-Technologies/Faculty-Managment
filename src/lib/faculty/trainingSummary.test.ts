@@ -61,12 +61,12 @@ describe("trainingEntryYear / sortTrainingLatestFirst", () => {
     expect(sortTrainingLatestFirst([a, c, b, d, f]).map((x) => x.titleOfTheProgram)).toEqual(["b", "d", "a", "f", "c"]);
   });
 
-  it("breaks a same-start tie by the later end date, and puts the most recently added undated entry first", () => {
+  it("breaks a same-start tie by the later end date, and keeps undated entries after the dated ones in stored order", () => {
     const short = e({ titleOfTheProgram: "short", fromDate: "2026-03-01", toDate: "2026-03-02" });
     const long = e({ titleOfTheProgram: "long", fromDate: "2026-03-01", toDate: "2026-03-10" });
     const oldMooc = e({ type: "MOOC", titleOfTheProgram: "old mooc", numberOfWeeks: 8 });
     const newMooc = e({ type: "MOOC", titleOfTheProgram: "new mooc", numberOfWeeks: 12 });
-    expect(sortTrainingLatestFirst([oldMooc, short, newMooc, long]).map((x) => x.titleOfTheProgram)).toEqual(["long", "short", "new mooc", "old mooc"]);
+    expect(sortTrainingLatestFirst([oldMooc, short, newMooc, long]).map((x) => x.titleOfTheProgram)).toEqual(["long", "short", "old mooc", "new mooc"]);
   });
 
   it("does not change the list it is given", () => {
