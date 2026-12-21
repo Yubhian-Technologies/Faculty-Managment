@@ -156,7 +156,7 @@ function CampaignView({ id, onBack }: { id: string; onBack: () => void }) {
       </div>
       <div className="flex flex-wrap gap-2 text-xs">
         <Tag tone="info">Students {c.counts.total}</Tag><Tag tone="info">Submitted {c.counts.submitted + c.counts.sent}</Tag>
-        <Tag tone="good">Delivered {c.counts.delivered}</Tag><Tag tone="good">Read {c.counts.read}</Tag>
+        <Tag tone="good">Delivered {c.counts.delivered + c.counts.read}</Tag><Tag tone="good">Read {c.counts.read}</Tag>
         <Tag tone="crit">Failed {c.counts.failed}</Tag><Tag tone="warn">Pending {c.counts.pending}</Tag>
       </div>
       <p className="text-xs text-muted-foreground">Submitted means WhatsApp accepted the message; it counts as delivered only once WhatsApp confirms delivery. Status is checked every 15 minutes, or when you press Refresh Status.</p>
