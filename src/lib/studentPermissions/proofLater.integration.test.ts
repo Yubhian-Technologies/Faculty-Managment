@@ -111,7 +111,7 @@ describe.skipIf(!RUN)("student permissions: proof after approval (emulator)", ()
     expect((await svc.cancelRequest(db, other, a.id)).status).toBe("CANCELLED");
     const b = await svc.createStudentRequest(db, other, input(day));
     await svc.decide(db, hod, b.id, "APPROVE");
-    expect((await svc.revokeRequest(db, hod, b.id, "Not attending")).status).toBe("REVOKED");
+    expect((await svc.revokeRequest(db, hod, b.id, "Not attending", "REMOVE")).status).toBe("REVOKED");
     await fail(svc.submitProof(db, other, b.id, [file("stu2")]), "INVALID");
     expect((await svc.createStudentRequest(db, other, input(day))).status).toBe("PENDING");
   });

@@ -5,7 +5,8 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { ApprovalError } from "@/lib/approvals";
 import { actingUser, ANY_PERMISSION_ROLE, authenticate, failure, pageOptions } from "@/lib/studentPermissions/http";
 import { representedSectionOf } from "@/lib/studentPermissions/directory";
-import { listSectionApproved, loadStudentByUid } from "@/lib/studentPermissions/service";
+import { listSectionApprovedPage, maySeeSection } from "@/lib/studentPermissions/queries";
+import { loadStudentByUid } from "@/lib/studentPermissions/service";
 
 // GET /api/college/student-permissions/section-approved?department=...&section=...&year=...
 // Retrieves approved student permission records for a section (for Class Representatives and Section views).
@@ -31,8 +32,13 @@ export async function GET(request: Request) {
       throw new ApprovalError("INVALID", "Missing department, section, or year parameter", 400);
     }
 
-    const requests = await listSectionApproved(db, user, department, section, year, opts);
-    return NextResponse.json({ requests, sectionInfo: { department, section, year } });
+    // Anyone but the Class Representative of that very section must teach it, be its incharge, or head its department.
+    if (session.role !== "STUDENT" && !(await maySeeSection(db, user, department, section, year))) {
+      throw new ApprovalError("FORBIDDEN", "You can only view the sections you teach or head.", 403);
+    }
+
+    const page = await listSectionApprovedPage(db, user, department, section, year, opts);
+    return NextResponse.json({ requests: page.items, nextBefore: page.nextBefore, sectionInfo: { department, section, year } });
   } catch (err) {
     return failure(err, "college/student-permissions/section-approved GET");
   }

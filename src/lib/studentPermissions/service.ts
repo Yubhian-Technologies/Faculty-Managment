@@ -3,7 +3,9 @@ import type { Firestore } from "firebase-admin/firestore";
 import { canView } from "./queries";
 import { cancelApprovedAwaitingProof } from "./proofAfter";
 import { isStudentOnly } from "./roles";
-import { PERMISSION_KIND, type ActingUser, type PermissionPayload } from "./types";
+import { istDateKey } from "@/lib/attendance/istTime";
+import { pastAttendanceNeedsChoice } from "./revokeCutoff";
+import { PERMISSION_KIND, type ActingUser, type PastAttendanceChoice, type PermissionPayload } from "./types";
 import { ctxOf, engine, store } from "./wiring";
 
 // Application service for student permissions: the use-cases the API routes call.
@@ -21,9 +23,11 @@ export type { ProofReviewDecision } from "./proofAfter";
 export { FACULTY_RAISER_ROLES } from "./roles";
 export { loadStudentByUid } from "./directory";
 export { createStudentRequest, createFacultyRequests } from "./create";
-export { inboxKeys, listInbox, listMine, listForOversight, listSectionApproved, canView, getRequest } from "./queries";
+export { inboxKeys, listInbox, listMine, listForOversight, listSectionApproved, listInboxPage, listMinePage, listForOversightPage, canView, getRequest } from "./queries";
 export { describeEditor, readConfig, writeConfig } from "./configService";
 export { submitProof, reviewProof } from "./proofAfter";
+export { addDocuments, editRequest, resubmitRequest, returnForCorrection } from "./edit";
+export { listPermissionAudit } from "./audit";
 
 // ── deciding / withdrawing ───────────────────────────────────────────────────
 
@@ -42,8 +46,18 @@ export async function cancelRequest(db: Firestore, user: ActingUser, id: string,
   return engine(db).cancel(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });
 }
 
-export const revokeRequest = (db: Firestore, user: ActingUser, id: string, remark: string) =>
-  engine(db).revoke(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });
+/**
+ * Revokes an approved request. When it already covers days up to today, `pastAttendance` is REQUIRED: the HOD must say
+ * whether the attendance already recorded under it is kept (On Duty stays) or removed. The choice is stored on the request
+ * and in the audit log by the kind, in the same transaction as the revoke.
+ */
+export async function revokeRequest(db: Firestore, user: ActingUser, id: string, remark: string, pastAttendance?: PastAttendanceChoice) {
+  const cur = await store(db).get<PermissionPayload>(user.collegeId, id);
+  if (cur?.kind === PERMISSION_KIND && cur.status === "APPROVED" && pastAttendanceNeedsChoice(cur.payload, istDateKey()) && !pastAttendance) {
+    throw new ApprovalError("INVALID", "Choose whether to keep or remove the attendance already recorded under this permission.", 400);
+  }
+  return engine(db).revoke(ctxOf(db, user, undefined, pastAttendance ?? "KEEP"), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });
+}
 
 /** Re-runs a failed after-approval step (e.g. updating already-marked sessions). Any approver may trigger it. */
 export async function retryEffects(db: Firestore, user: ActingUser, id: string) {

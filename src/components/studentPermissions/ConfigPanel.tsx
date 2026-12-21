@@ -126,6 +126,19 @@ function RuleSetEditor({ rs, onChange, data, inherited }: {
         </Select>
       </div>
 
+      <div className="max-w-md space-y-1">
+        <Label className="text-xs">Specific Faculty (for the &quot;Specific Faculty&quot; approval level)</Label>
+        <Select value={rs.limits?.delegatedFaculty?.uid ?? "none"}
+          onValueChange={(v) => { const f = data.faculty?.find((x) => x.uid === v); onChange(setLimit(rs, "delegatedFaculty", f ? { uid: f.uid, name: f.name } : undefined)); }}>
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">{inherited ? "Use the college choice" : "Nobody selected"}</SelectItem>
+            {(data.faculty ?? []).map((f) => <SelectItem key={f.uid} value={f.uid}>{f.name}{f.department ? ` · ${f.department}` : ""}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">A level with nobody to answer it (no incharge, mentor or selected faculty) is left out; a level that does not answer in its set hours moves the request up.</p>
+      </div>
+
       {!entity && <div className="rounded-md border p-3 space-y-3"><p className="text-sm font-semibold">Default approval route</p>{chains("*", REQUESTERS)}</div>}
 
       {entity && (

@@ -4,6 +4,7 @@ export * from "./types";
 export * from "./stateMachine";
 export * from "./config";
 export * from "./ports";
+export * from "./search";
 export { createApprovalEngine } from "./engine";
 export type { ApprovalEngine, EngineDeps, SubmitInput } from "./engine";
 export { createFirestoreStore, APPROVAL_COLLECTION } from "./firestoreStore";

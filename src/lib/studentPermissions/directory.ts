@@ -83,13 +83,6 @@ export async function headsRequest(db: Firestore, collegeId: string, uid: string
   return hodOwnsRequest(scope, rules, req);
 }
 
-/** Keeps the requests that are this HOD's by department AND year. */
-export async function filterHodRequests<T extends ScopedRequest>(db: Firestore, user: ActingUser, reqs: T[]): Promise<T[]> {
-  if (reqs.length === 0) return reqs;
-  const [scope, rules] = await Promise.all([getHodDepartmentScope(db, user.collegeId, user.uid, { activeOnly: false }), loadYearRules(db, user.collegeId)]);
-  return reqs.filter((r) => hodOwnsRequest(scope, rules, r));
-}
-
 /** The HOD's own departments and sub-departments, without branches they manage for some years: faculty matters and settings. */
 export async function ownDepartmentsOf(db: Firestore, user: ActingUser): Promise<string[]> {
   return facultyManageableDepartmentNames(await getHodDepartmentScope(db, user.collegeId, user.uid, { activeOnly: false }));
