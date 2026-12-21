@@ -46,6 +46,7 @@ import {
   stageLabel,
   StatusBadge,
 } from "./statusBadge";
+import { changedValues, EditFields, editValuesOf, needsPastChoice, RevokeChoice, type EditValues } from "./manageFields";
 
 // A list of requests with the actions that make sense in that context:
 //   mine       - withdraw while pending
@@ -66,7 +67,6 @@ const when = (iso: string) =>
     minute: "2-digit",
   });
 
-const todayIST = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 const HISTORY_VERB: Record<string, string> = {
   SUBMIT: "raised request",
@@ -76,6 +76,10 @@ const HISTORY_VERB: Record<string, string> = {
   REVOKE: "revoked approval",
   SKIP: "(skipped)",
   ESCALATE: "moved the request up (no answer in time)",
+  EDIT: "edited the request",
+  RETURN: "sent it back for correction",
+  RESUBMIT: "resubmitted it",
+  DOCUMENT: "added documents",
 };
 
 function Route({ request }: { request: PermissionRequestView }) {
@@ -261,6 +265,12 @@ function RequestCard({
           </div>
         )}
 
+        {request.status === "PENDING" && p.correction?.status === "OPEN" && (
+          <p className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900" role="status">
+            Sent back by {p.correction.requestedBy.name} for correction: {p.correction.remark}
+          </p>
+        )}
+
         <Route request={request} />
 
         {request.status === "PENDING" && request.escalateAt && (
@@ -401,6 +411,7 @@ function RequestCard({
             )}
             {(view === "inbox" || (view === "oversight" && overseer)) &&
               request.status === "PENDING" &&
+              p.correction?.status !== "OPEN" &&
               !mine && (
                 <>
                   <Button
@@ -482,7 +493,21 @@ function RequestCard({
                   </Button>
                 </>
               )}
-            {view === "oversight" && request.status === "APPROVED" && !mine && request.payload.toDate >= todayIST() && (
+            {mine && request.status === "PENDING" && p.correction?.status === "OPEN" && (
+              <Button size="sm" className="col-span-2" onClick={() => onAct({ request, action: "RESUBMIT", needsRemark: false })}>
+                Correct and Resubmit
+              </Button>
+            )}
+            {(view === "inbox" || view === "oversight") && !mine && (request.status === "PENDING" || request.status === "APPROVED") && (
+              <>
+                <Button size="sm" variant="outline" onClick={() => onAct({ request, action: "EDIT", needsRemark: false })}>Edit</Button>
+                <Button size="sm" variant="outline" onClick={() => onAct({ request, action: "ADD_DOCUMENTS", needsRemark: false })}>Add Document</Button>
+                {request.status === "PENDING" && p.correction?.status !== "OPEN" && (
+                  <Button size="sm" variant="outline" className="col-span-2" onClick={() => onAct({ request, action: "RETURN_FOR_CORRECTION", needsRemark: true })}>Send Back</Button>
+                )}
+              </>
+            )}
+            {view === "oversight" && request.status === "APPROVED" && !mine && (
               <Button
                 size="sm"
                 variant="outline"
@@ -556,7 +581,7 @@ const COPY: Record<
     done: "Approval revoked",
     remarkLabel: "Reason (optional)",
     warning:
-      "The permission ends from the next period. Attendance already taken stays as marked.",
+      "Later days and periods are always given back.",
   },
   RETRY: {
     title: "Retry the attendance update?",
@@ -591,6 +616,33 @@ const COPY: Record<
     done: "Proof rejected — attendance marked Absent",
     remarkLabel: "Reason (required)",
     warning: "Removes On Duty permission and marks covered periods Absent.",
+  },
+  EDIT: {
+    title: "Edit this request",
+    confirm: "Save Changes",
+    done: "Request updated",
+    remarkLabel: "Reason for the change (optional)",
+    warning: "The requester is told, and the change is recorded with the values before and after.",
+  },
+  RETURN_FOR_CORRECTION: {
+    title: "Send back for correction?",
+    confirm: "Send Back",
+    done: "Request sent back",
+    remarkLabel: "What needs to be corrected (required)",
+    warning: "Nobody can decide the request until the requester resubmits it.",
+  },
+  RESUBMIT: {
+    title: "Correct and resubmit",
+    confirm: "Resubmit",
+    done: "Request resubmitted",
+    remarkLabel: "Note (optional)",
+  },
+  ADD_DOCUMENTS: {
+    title: "Add documents",
+    confirm: "Add Documents",
+    done: "Documents added",
+    remarkLabel: "",
+    warning: "Documents are added to the request; earlier ones are kept (PDF, PNG, or JPEG).",
   },
   MARK_DOCS_RECEIVED: {
     title: "Mark documents as received?",
@@ -659,6 +711,8 @@ export function RequestList({
   const [pending, setPending] = useState<Pending>(null);
   const [remark, setRemark] = useState("");
   const [proofLaterOverride, setProofLaterOverride] = useState(false);
+  const [pastAttendance, setPastAttendance] = useState<"KEEP" | "REMOVE" | "">("");
+  const [edit, setEdit] = useState<EditValues | null>(null);
   const [proofFiles, setProofFiles] = useState<{ url: string; name: string }[]>([]);
   const [uploadingProof, setUploadingProof] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -692,17 +746,22 @@ export function RequestList({
       toast({ variant: "destructive", title: "Add a reason" });
       return;
     }
-    if (pending.action === "SUBMIT_PROOF" && proofFiles.length === 0) {
+    if ((pending.action === "SUBMIT_PROOF" || pending.action === "ADD_DOCUMENTS") && proofFiles.length === 0) {
       toast({ variant: "destructive", title: "Upload at least one proof file" });
       return;
     }
     setBusy(true);
     try {
+      const changes = edit && (pending.action === "EDIT" || pending.action === "RESUBMIT") ? changedValues(pending.request, edit) : undefined;
       const extra = pending.action === "APPROVE"
         ? { proofLater: proofLaterOverride }
-        : pending.action === "SUBMIT_PROOF"
+        : pending.action === "SUBMIT_PROOF" || pending.action === "ADD_DOCUMENTS"
           ? { files: proofFiles }
-          : undefined;
+          : pending.action === "REVOKE" && pastAttendance
+            ? { pastAttendance }
+            : changes
+              ? { changes }
+              : undefined;
       await actOnRequest(
         pending.request.id,
         pending.action,
@@ -784,6 +843,8 @@ export function RequestList({
                 setRemark("");
                 setProofLaterOverride(!!p.request.payload.proofLater);
                 setProofFiles([]);
+                setPastAttendance("");
+                setEdit(p.action === "EDIT" || p.action === "RESUBMIT" ? editValuesOf(p.request) : null);
                 setPending(p);
               }}
             />
@@ -797,7 +858,7 @@ export function RequestList({
           if (!o) setPending(null);
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{copy?.title}</DialogTitle>
             <DialogDescription>
@@ -823,7 +884,13 @@ export function RequestList({
               </span>
             </label>
           )}
-          {pending?.action === "SUBMIT_PROOF" && (
+          {pending?.action === "REVOKE" && needsPastChoice(pending.request) && (
+            <RevokeChoice value={pastAttendance} onChange={setPastAttendance} />
+          )}
+          {edit && pending && (pending.action === "EDIT" || pending.action === "RESUBMIT") && (
+            <EditFields request={pending.request} value={edit} onChange={setEdit} />
+          )}
+          {(pending?.action === "SUBMIT_PROOF" || pending?.action === "ADD_DOCUMENTS") && (
             <div className="space-y-2">
               <input
                 ref={proofFileRef}
@@ -915,7 +982,10 @@ export function RequestList({
                   : "default"
               }
               loading={busy}
-              disabled={busy || uploadingProof || (!!pending?.needsRemark && !remark.trim()) || (pending?.action === "SUBMIT_PROOF" && proofFiles.length === 0)}
+              disabled={busy || uploadingProof || (!!pending?.needsRemark && !remark.trim())
+                || ((pending?.action === "SUBMIT_PROOF" || pending?.action === "ADD_DOCUMENTS") && proofFiles.length === 0)
+                || (pending?.action === "REVOKE" && needsPastChoice(pending.request) && !pastAttendance)
+                || (pending?.action === "EDIT" && !!edit && Object.keys(changedValues(pending.request, edit)).length === 0)}
               onClick={() => void confirm()}
             >
               {copy?.confirm}

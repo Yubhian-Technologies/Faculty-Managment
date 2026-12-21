@@ -12,6 +12,7 @@ import { enumerateWorkingDates, isoDateKey, todayISODate } from "@/lib/leave/day
 import { loadUnavailability, findSubstituteConflicts, describeSubstituteConflict } from "@/lib/leave/availability";
 import { loadEffectiveTiming, resolveCurrentSemester, writableSemester, matchesCurrentSemester as slotMatchesCurrentSemester } from "@/lib/college/semester";
 import { classRunsOn } from "@/lib/college/semesterPhase";
+import { midEndedAssignmentIds, midWindowsOf, slotActiveOn } from "@/lib/timetable/slotScope";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
 import { isFacultyAvailable } from "@/types";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
@@ -244,6 +245,7 @@ export async function resolveRequiredPeriods(
   const classCalendar = workingDates.length
     ? await loadClassCalendar(db, collegeId, isoDateKey(workingDates[0]), isoDateKey(workingDates[workingDates.length - 1])).catch(() => null)
     : null;
+  const midWindows = await midWindowsOf(db, collegeId, slots);
   const required: RequiredPeriod[] = [];
   for (const date of workingDates) {
     const day = dayOfWeekFromDate(date);
@@ -256,6 +258,8 @@ export async function resolveRequiredPeriods(
     for (const s of slotsByDay.get(day) ?? []) {
       if (isGivenAway(s, dayLegs)) continue;
       if (sectionsOff.has(s.sectionId)) continue;
+      // A period tied to one mid is not taught outside that mid's stretch (lib/timetable/slotScope.ts).
+      if (!slotActiveOn(s, dateISO, midWindows(s))) continue;
       // The exam weeks after Class-Work End and the days between semesters have no period to cover.
       if (!classRunsOn(timingOf(s.courseId, s.year), dateISO, s.semester, s.academicYear)) continue;
       required.push({
@@ -429,19 +433,18 @@ export async function buildPeriodCoverage(
 
   // Only the LIVE timetable counts as "already teaching then" (filterToCurrentSlots above) - a section's earlier
   // semester/session keeps its slot docs as history, and those used to count too, hiding people who are in fact free.
-  const busyByDayPeriod = new Map<string, Set<string>>();
   // What each busy person teaches then - a co-teacher of the requester's own lab (same section + subject) is not
   // really "busy elsewhere".
-  const busySlots = new Map<string, { sectionId: string; subjectId: string }[]>();
+  const busySlots = new Map<string, { slot: TimetableSlot; sectionId: string; subjectId: string }[]>();
   for (const s of currentSlots) {
     const key = `${s.day}:${s.periodNumber}`;
-    let set = busyByDayPeriod.get(key);
-    if (!set) { set = new Set(); busyByDayPeriod.set(key, set); }
-    set.add(s.facultyId);
     const k2 = `${key}:${s.facultyId}`;
-    busySlots.set(k2, [...(busySlots.get(k2) ?? []), { sectionId: s.sectionId, subjectId: s.subjectId }]);
+    busySlots.set(k2, [...(busySlots.get(k2) ?? []), { slot: s, sectionId: s.sectionId, subjectId: s.subjectId }]);
   }
   const slotById = new Map(currentSlots.map((s) => [s.id, s]));
+  // A period tied to a mid that is over (or not yet due) keeps nobody busy.
+  const midWindows = await midWindowsOf(db, collegeId, currentSlots);
+  const midEnded = await midEndedAssignmentIds(db, collegeId);
 
   // Who teaches each affected section (current assignments): they'd teach their own subject there as a substitute.
   const ownBySection = new Map<string, Map<string, { subjectName?: string; subjectType?: string }[]>>();
@@ -450,7 +453,7 @@ export async function buildPeriodCoverage(
     const snap = await collegeRef.collection("teachingAssignments").where("sectionId", "in", ids).get();
     for (const d of snap.docs) {
       const a = d.data() as { sectionId: string; facultyId?: string; subjectName?: string; subjectType?: string; isPast?: boolean };
-      if (a.isPast || !a.facultyId) continue;
+      if (a.isPast || !a.facultyId || midEnded.has(d.id)) continue;
       const bySub = ownBySection.get(a.sectionId) ?? new Map();
       bySub.set(a.facultyId, [...(bySub.get(a.facultyId) ?? []), a]);
       ownBySection.set(a.sectionId, bySub);
@@ -460,16 +463,17 @@ export async function buildPeriodCoverage(
   // Each department's arranged faculty order (Arrange Order on Staff Profiles), read once for every period's list.
   const arrangedOrders = await loadArrangedOrdersSafe(db, collegeId);
   return required.map((period) => {
-    const busyFacultyIds = busyByDayPeriod.get(`${period.day}:${period.periodNumber}`) ?? new Set<string>();
     const mine = slotById.get(period.timetableSlotId);
+    const teachingThen = (fid: string) => (busySlots.get(`${period.day}:${period.periodNumber}:${fid}`) ?? []).filter((x) => slotActiveOn(x.slot, period.date, midWindows(x.slot)));
+    const isBusy = (fid: string) => teachingThen(fid).length > 0;
     const coTeaches = (fid: string) => {
-      const theirs = busySlots.get(`${period.day}:${period.periodNumber}:${fid}`) ?? [];
+      const theirs = teachingThen(fid);
       return !!mine && theirs.length > 0 && theirs.every((x) => x.sectionId === mine.sectionId && x.subjectId === mine.subjectId);
     };
     const candidates = eligibleFaculty
       .filter((f) => {
         const at = `${period.date}|${period.periodNumber}|${f.id}`;
-        return !(busyFacultyIds.has(f.id) && !gaveAt.has(at) && !coTeaches(f.id)) && !tookAt.has(at);
+        return !(isBusy(f.id) && !gaveAt.has(at) && !coTeaches(f.id)) && !tookAt.has(at);
       })
       .filter((f) =>
         !(f.userUid && unavailability.isUnavailableOn(f.userUid, period.date)) &&
@@ -478,7 +482,7 @@ export async function buildPeriodCoverage(
       .map((f) => {
         const own = period.isLab || period.isCounselling ? null : pickOwnAssignment(ownBySection.get(period.sectionId)?.get(f.id) ?? []);
         // A co-counsellor is offered like a co-teacher, but has their own students - not "already in this class".
-        const co = !period.isCounselling && busyFacultyIds.has(f.id) && coTeaches(f.id);
+        const co = !period.isCounselling && isBusy(f.id) && coTeaches(f.id);
         return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", ...(own?.subjectName ? { ownSubject: own.subjectName } : {}), ...(co ? { coTeaching: true } : {}) };
       })
       // People who teach the section first (they teach their own subject), then own department - the usual choice

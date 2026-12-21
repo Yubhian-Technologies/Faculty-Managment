@@ -17,11 +17,13 @@ import {
   PlusCircle,
   Route,
   ShieldCheck,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { loadOptions, listRequests, type ListView } from "./api";
 import { ConfigPanel } from "./ConfigPanel";
+import { PermissionRegister } from "./PermissionRegister";
 import { RequestForm } from "./RequestForm";
 import { RequestList } from "./RequestList";
 import { SectionPermissionsFeed } from "./SectionPermissionsFeed";
@@ -37,6 +39,7 @@ export type PermissionTab =
   | "section"
   | "inbox"
   | "oversight"
+  | "register"
   | "routing";
 
 type TabMeta = {
@@ -53,6 +56,7 @@ const TABS: Record<PermissionTab, TabMeta> = {
   section: { label: "Section Feed", short: "Section", icon: Megaphone },
   inbox: { label: "Pending", short: "Inbox", icon: Inbox },
   oversight: { label: "All Requests", short: "All", icon: ShieldCheck },
+  register: { label: "Permissions", short: "Permissions", icon: Users },
   routing: { label: "Routing", short: "Routing", icon: Route },
 };
 
@@ -310,6 +314,7 @@ export function PermissionsWorkspace({
             empty="No requests in your scope yet."
           />
         )}
+        {tab === "register" && <PermissionRegister />}
         {tab === "routing" && <ConfigPanel />}
       </div>
     </div>

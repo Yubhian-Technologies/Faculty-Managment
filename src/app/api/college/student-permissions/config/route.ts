@@ -19,7 +19,13 @@ export async function GET() {
     const user = await actingUser(db, session);
     const deptSnap = await db.collection("colleges").doc(session.collegeId).collection("departments").select("name").get();
     const departments = deptSnap.docs.map((d) => (d.data() as { name?: string }).name ?? "").filter(Boolean).sort();
+    // Who can be picked for the "Specific Faculty" level.
+    const staff = await db.collection("colleges").doc(session.collegeId).collection("users").where("role", "in", ["PANEL_MEMBER", "HOD"]).select("name", "department", "isActive").get();
+    const faculty = staff.docs.map((d) => ({ uid: d.id, ...(d.data() as { name?: string; department?: string; isActive?: boolean }) }))
+      .flatMap((f) => (f.isActive === false || !f.name ? [] : [{ uid: f.uid, name: f.name, department: f.department ?? "" }]))
+      .sort((a, b) => a.name.localeCompare(b.name));
     return NextResponse.json({
+      faculty,
       config: await readConfig(db, user),
       departments,
       groups: PERMISSION_GROUPS,
