@@ -5,6 +5,7 @@ import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
 import { isGivenAway, pickOwnAssignment, virtualSlotFor, type AdjustableSlot, type LegInForce } from "@/lib/classAdjustments/rules";
 import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
+import { midEndedAssignmentIds } from "@/lib/timetable/slotScope";
 import { effectiveLabBatch, isLabSubjectType, loadLabBatchModes } from "@/lib/students/labBatchMode";
 
 // How a leave substitute takes each period they cover on a date:
@@ -66,9 +67,10 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
   const bySection = new Map<string, (TeachingAssignment & { id: string })[]>();
   // "Teaches that section" = this semester's assignments only (a finished semester's subject is not taught now).
   const status = assignmentSemesterClassifier(db, collegeId);
+  const midEnded = await midEndedAssignmentIds(db, collegeId, dateISO);
   for (const d of mineSnap.docs) {
     const a = { ...(d.data() as TeachingAssignment), id: d.id };
-    if (a.isPast || !a.sectionId) continue;
+    if (a.isPast || !a.sectionId || midEnded.has(a.id)) continue;
     if ((await status(a)) !== "CURRENT") continue;
     bySection.set(a.sectionId, [...(bySection.get(a.sectionId) ?? []), a]);
   }

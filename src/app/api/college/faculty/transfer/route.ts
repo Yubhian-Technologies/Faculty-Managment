@@ -1,17 +1,14 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
-import { FieldValue } from "firebase-admin/firestore";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { istDateKey } from "@/lib/attendance/istTime";
-import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import { getDepartmentHeadUids, notify } from "@/lib/notify";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { rerouteOwnerRecords } from "@/lib/research/rerouteOwnerRecords";
 import { canMarkStatus } from "@/lib/faculty/officeOnly";
-import { retagPersonRecords, nextDepartmentHistory, transferBlockers, type DepartmentHistoryEntry } from "@/lib/faculty/transfer";
+import { transferBlockers, type DepartmentHistoryEntry } from "@/lib/faculty/transfer";
+import { executeTransfer } from "@/lib/faculty/executeTransfer";
 
 // Faculty transfer (College Office / Principal / VP): moves one faculty member to another department from today.
 // GET  -> { faculty: [active people with their department + transfer history], departments }
@@ -88,33 +85,11 @@ export async function POST(request: Request) {
     if (!reason) return NextResponse.json({ error: "Enter a reason." }, { status: 400 });
 
     const actor = ((await college.collection("users").doc(session.uid).get()).data() as { name?: string } | undefined)?.name ?? "";
-    const userRef = uid ? college.collection("users").doc(uid) : null;
-    await db.runTransaction(async (tx) => {
-      const fresh = await tx.get(ref);
-      const userSnap = userRef ? await tx.get(userRef) : null;
-      const cur = fresh.data() as Fac;
-      if ((cur.department ?? "").trim() !== fromName) throw new Error("CHANGED");
-      const history = nextDepartmentHistory(cur.departmentHistory, { department: fromName, departmentId: cur.departmentId }, { department: toName, departmentId: toId }, effectiveDate, { byName: actor, reason });
-      tx.update(ref, { department: toName, departmentId: toId, departmentHistory: history, orderRank: FieldValue.delete(), updatedAt: new Date() });
-      if (userRef && userSnap?.exists) tx.update(userRef, { department: toName, ...(userSnap.get("departmentId") !== undefined ? { departmentId: toId } : {}), updatedAt: new Date() });
+    await executeTransfer({
+      db, collegeId: session.collegeId, facultyId, from: { department: fromName }, to: { department: toName, departmentId: toId },
+      effectiveDate, reason, actor: { uid: session.uid, name: actor },
     });
-
-    // Their attendance, leave and permissions move with them (originals kept in departmentBeforeTransfer).
-    const retagged = uid ? await retagPersonRecords(db, session.collegeId, uid, fromName, toName).catch((e) => { console.error("[faculty/transfer retag]", e); return 0; }) : 0;
-    // Their research records still waiting for review follow them: to the new department's R&D Coordinator.
-    const research = uid ? await rerouteOwnerRecords(db, session.collegeId, uid).catch((e) => { console.error("[faculty/transfer research]", e); return 0; }) : 0;
-    const message = `${facultyDisplayName(f) || f.name} moves from ${fromName} to ${toName} from ${effectiveDate}${reason ? ` (${reason})` : ""}. Their attendance, leave and permissions, earlier ones included, now show under ${toName}; nothing is deleted.${research ? ` ${research} research record${research === 1 ? "" : "s"} waiting for review now go to ${toName}'s R&D Coordinator.` : ""}`;
-    if (uid) await notify(db, session.collegeId, uid, "FACULTY_TRANSFERRED", "Department Changed", message, "/panel/profile").catch(() => undefined);
-    for (const dept of [fromName, toName]) {
-      for (const hod of await getDepartmentHeadUids(db, session.collegeId, dept).catch(() => [] as string[])) {
-        if (hod !== uid) await notify(db, session.collegeId, hod, "FACULTY_TRANSFERRED", "Faculty Transferred", message, "/hod/faculty").catch(() => undefined);
-      }
-    }
-    await writeAuditLogSafe(db, session.collegeId, {
-      action: "FACULTY_TRANSFERRED", performedBy: session.uid, performedByName: actor, targetId: facultyId,
-      details: { name: facultyDisplayName(f) || f.name || "", researchRecordsMoved: research, recordsMovedToNewDepartment: retagged, from: fromName, to: toName, effectiveFrom: today, reason },
-    });
-    return NextResponse.json({ ok: true, from: fromName, to: toName, effectiveFrom: today });
+    return NextResponse.json({ ok: true, from: fromName, to: toName, effectiveFrom: effectiveDate });
   } catch (err) {
     if (err instanceof Error && err.message === "CHANGED") {
       return NextResponse.json({ error: "Someone changed this meanwhile. Reload and try again." }, { status: 409 });

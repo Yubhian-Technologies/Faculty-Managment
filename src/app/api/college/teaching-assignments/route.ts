@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { midEndedAssignmentIds, midWindowsOf, slotActiveOn } from "@/lib/timetable/slotScope";
 import { createAssignmentWithSlots } from "@/lib/teaching/createAssignment";
 import { deleteAssignmentWithSlots } from "@/lib/teaching/deleteAssignment";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -245,7 +246,7 @@ export async function GET(request: Request) {
       const currentAcademicYear = upcomingOnly || (requestedSemester != null && Number.isFinite(requestedSemester))
         ? null
         : await resolveCollegeAcademicYear(db, session.collegeId);
-      const ownSlots = upcomingOnly
+      let ownSlots = upcomingOnly
         ? rawOwnSlots.flatMap((s) => { const from = upcomingStart(s); return from ? [{ ...s, upcomingFrom: from }] : []; })
         : rawOwnSlots.filter((s) =>
             requestedSemester != null && Number.isFinite(requestedSemester)
@@ -253,6 +254,13 @@ export async function GET(request: Request) {
               : matchesCurrentSemester(s.semester, semesterByCourseYear.get(`${s.courseId} ${s.year}`) ?? null)
                 && (currentAcademicYear == null || matchesCurrentAcademicYear((s as { academicYear?: string | null }).academicYear, currentAcademicYear))
           );
+      // A period tied to one mid shows only in the weeks of that mid's stretch (lib/timetable/slotScope.ts).
+      if (!upcomingOnly && requestedSemester == null) {
+        const midWindows = await midWindowsOf(db, session.collegeId, ownSlots);
+        const dates = currentWeekDateKeys(weekParam ?? undefined);
+        const order = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
+        ownSlots = ownSlots.filter((s) => slotActiveOn(s, dates[order.indexOf(s.day)] ?? today, midWindows(s)));
+      }
 
       // The displayed week's approved-leave substitutions - both directions:
       // mark this faculty's own slots that are being covered by someone
@@ -469,7 +477,8 @@ export async function GET(request: Request) {
     }
     // Additive: `semesterEnded` on a finished semester's assignment (Teaching Load lists it under Previous).
     const semesterStatus = assignmentSemesterClassifier(db, session.collegeId);
-    const ended = await Promise.all(assignments.map(async (a) => (await semesterStatus(a)) === "ENDED" && !a.isPast));
+    const midEnded = await midEndedAssignmentIds(db, session.collegeId);
+    const ended = await Promise.all(assignments.map(async (a) => !a.isPast && (midEnded.has(a.id) || (await semesterStatus(a)) === "ENDED")));
     // Additive: `crtReducedHours` on a subject whose period(s) CRT replaces - the Teaching Load shows hoursPerWeek less this.
     const crtReduced = await loadCrtReductions(db, session.collegeId);
     assignments = assignments.map((a, i) => ({ ...a, subjectType: a.subjectId ? subjectTypeById.get(a.subjectId) : undefined, ...(ended[i] ? { semesterEnded: true } : {}), ...(crtReduced.get(a.id) ? { crtReducedHours: crtReduced.get(a.id) } : {}) })) as typeof assignments;
