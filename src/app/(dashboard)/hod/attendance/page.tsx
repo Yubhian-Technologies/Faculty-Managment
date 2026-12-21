@@ -359,6 +359,11 @@ export default function HODAttendancePage() {
                           <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(r.rec.status)}`}>
                             {ATTENDANCE_STATUS_LABELS[r.rec.status]}
                           </span>
+                          {r.rec.leaveTypeLabel && (
+                            <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800">
+                              {r.rec.leaveTypeLabel}
+                            </span>
+                          )}
                           {r.late && (
                             <span className="inline-flex items-center rounded-full border border-red-200 bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">Late</span>
                           )}

@@ -31,7 +31,7 @@ interface TodayData {
   students: { pct: number | null; absentAllDay: number };
   onLeave: unknown[];
 }
-type StaffRow = { uid?: string; name?: string; role: string; status: string; checkIn: string | null; permittedCheckInTime: string | null; lateAfter?: string | null };
+type StaffRow = { uid?: string; name?: string; role: string; status: string; checkIn: string | null; permittedCheckInTime: string | null; lateAfter?: string | null; leaveTypeLabel?: string | null };
 
 const lakh = (n: number) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : rupee(n));
 
@@ -187,7 +187,7 @@ export function OfficeDashboardHome() {
                   ...staffToday.notIn.map((r) => ({ r, tag: <Tag tone="crit">Not Checked In</Tag> })),
                   ...staffToday.absent.map((r) => ({ r, tag: <Tag tone="crit">Absent</Tag> })),
                   ...staffToday.late.map((r) => ({ r, tag: <Tag tone="warn">Late {r.checkIn ? hhmm12(r.checkIn) : ""}</Tag> })),
-                  ...staffToday.onLeave.map((r) => ({ r, tag: <Tag tone="info">On Leave</Tag> })),
+                  ...staffToday.onLeave.map((r) => ({ r, tag: <Tag tone="info">{r.leaveTypeLabel ? `On Leave (${r.leaveTypeLabel})` : "On Leave"}</Tag> })),
                 ].slice(0, 8).map(({ r, tag }, i) => (
                   <li key={`${r.uid ?? r.name}-${i}`} className="flex items-center justify-between gap-2 py-2"><span className="truncate">{r.name}</span>{tag}</li>
                 ))}

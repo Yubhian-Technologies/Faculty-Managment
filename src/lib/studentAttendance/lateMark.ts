@@ -176,12 +176,7 @@ export function groupMissedPeriods<T extends MissedPeriodLike>(periods: readonly
 
   const out: MissedClassGroup<T>[] = [];
   for (const run of runs) {
-    const isLabRun = run.length > 1 && (run[0].subjectType === "PRACTICAL" || !!run[0].labBatch || run.length >= 3);
-    if (isLabRun) {
-      out.push(toGroup(run));
-    } else {
-      for (const item of run) out.push(toGroup([item]));
-    }
+    out.push(toGroup(run));
   }
   return out;
 }

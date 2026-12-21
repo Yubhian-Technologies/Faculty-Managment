@@ -17,11 +17,33 @@ import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
 import { resolveRequestedSemester, draftDocId } from "@/lib/college/semester";
+import { describeCell, findOverlap, type TimedCell } from "@/lib/timetable/facultyOverlap";
 import type { DayOfWeek, DraftSlot, TimetableDraft } from "@/types";
 
 type Outcome =
   | { ok: true; slots: DraftSlot[]; adjustedNote: string | null }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; code?: "FACULTY_OVERLAP"; warning?: true };
+
+function draftOverlapWarning(
+  ctx: Pick<NonNullable<Awaited<ReturnType<typeof loadTimetableContext>>>, "busyTimingCells" | "timingLookup" | "section">,
+  facultyId: string,
+  facultyName: string,
+  day: string,
+  startPeriod: number,
+  blockSize: number,
+): string | null {
+  if (!ctx.timingLookup || !ctx.busyTimingCells) return null;
+  const others = ctx.busyTimingCells.get(facultyId);
+  if (!others?.length) return null;
+  for (let i = 0; i < blockSize; i++) {
+    const candidate: TimedCell = { day, periodNumber: startPeriod + i, courseId: ctx.section.courseId, year: Number(ctx.section.year) };
+    const clash = findOverlap(candidate, others, ctx.timingLookup);
+    if (clash) {
+      return `${facultyName || "This faculty"} already has another class at ${describeCell(clash, ctx.timingLookup)} (overlaps ${describeCell(candidate, ctx.timingLookup)}). Save anyway?`;
+    }
+  }
+  return null;
+}
 
 // Heads-up (never a rejection) when a placement lands on a period the lending
 // department marked busy for this faculty.
@@ -230,6 +252,7 @@ export async function PATCH(request: Request) {
       batchPinned?: boolean;
       midScope?: number;
       blockSize?: number;
+      confirmOverlap?: boolean;
     };
 
     const { sectionId, assignmentId } = body;
@@ -458,6 +481,12 @@ export async function PATCH(request: Request) {
           }
           adjustedNote = `This lab spans a break between periods ${placeAt} and ${placeAt + blockSize - 1} - placed as requested.`;
         }
+        if (!body.confirmOverlap) {
+          const overlapMsg = draftOverlapWarning(ctx, assignment.facultyId, assignment.facultyName, toDay, placeAt, blockSize);
+          if (overlapMsg) {
+            return { ok: false, status: 409, code: "FACULTY_OVERLAP", warning: true, error: overlapMsg };
+          }
+        }
 
         // Only one of the subject's own short codes may be chosen.
         const displayCode = body.displayCode?.trim().toUpperCase();
@@ -514,6 +543,12 @@ export async function PATCH(request: Request) {
           }
           adjustedNote = `This lab spans a break between periods ${placeAt} and ${placeAt + block.length - 1} - placed as requested.`;
         }
+        if (!body.confirmOverlap) {
+          const overlapMsg = draftOverlapWarning(ctx, block[0].facultyId, block[0].facultyName, toDay, placeAt, block.length);
+          if (overlapMsg) {
+            return { ok: false, status: 409, code: "FACULTY_OVERLAP", warning: true, error: overlapMsg };
+          }
+        }
 
         slots = draft.slots
           // Same identity-based scoping as the "remove" branch above - `moving`
@@ -557,7 +592,12 @@ export async function PATCH(request: Request) {
       tx.set(ref, { slots: sortSlots(result.slots), status: "DRAFT", facultyIds: draftFacultyIds(result.slots) }, { merge: true });
       return result;
     });
-    if (!outcome.ok) return NextResponse.json({ error: outcome.error }, { status: outcome.status });
+    if (!outcome.ok) {
+      return NextResponse.json(
+        { error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.warning ? { warning: true } : {}) },
+        { status: outcome.status },
+      );
+    }
     const { slots, adjustedNote } = outcome;
 
     return NextResponse.json({ slots: sortSlots(slots), adjustedNote });

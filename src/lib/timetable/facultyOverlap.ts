@@ -2,6 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import type { Course, CourseYearTiming, Department } from "@/types";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
+import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 
 // ONE rule for "is this faculty member in two places at once", used by the
 // draft editor (lib/timetable/draftPlacement.ts), the direct slot routes
@@ -107,12 +108,12 @@ export async function loadTimingLookup(
   const missing = needed.filter((n) => !exact(n.courseId, n.year));
   const inherited = new Map<string, CourseYearTiming>();
   if (missing.length > 0) {
-    const [coursesSnap, deptsSnap] = await Promise.all([
-      collegeRef.collection("courses").get(),
-      collegeRef.collection("departments").get(),
+    const [courseDocs, deptDocs] = await Promise.all([
+      cachedCollectionDocs(db, collegeId, "courses"),
+      cachedCollectionDocs(db, collegeId, "departments"),
     ]);
-    const courses = coursesSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as Course[];
-    const departments = deptsSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as (Department & { id: string })[];
+    const courses = courseDocs.map((d) => ({ id: d.id, ...d.data() })) as Course[];
+    const departments = deptDocs.map((d) => ({ id: d.id, ...d.data() })) as (Department & { id: string })[];
     for (const m of missing) {
       const own = courses.find((c) => c.id === m.courseId);
       const inheritedId = own ? inheritedTimingCourseId(own, Number(m.year), departments, courses) : null;

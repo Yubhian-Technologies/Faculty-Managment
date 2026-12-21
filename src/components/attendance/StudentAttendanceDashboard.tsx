@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CalendarClock, CalendarX2, Percent, RefreshCw, TrendingDown, UserX } from "lucide-react";
 import { acronym, Bar, Kpi, Panel, Tag, TrendChart, fmtPct, getJson } from "@/components/dashboard/DashboardParts";
+import { DayWiseNotMarkedPanel } from "@/components/attendance/DayWiseNotMarkedPanel";
 import { StudentQuickPanel } from "@/components/students/hod/StudentsOverview";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -274,6 +275,16 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
           </Panel>
         )}
       </div>
+
+      <DayWiseNotMarkedPanel
+        scope={scope}
+        department={department !== ALL ? department : undefined}
+        year={year !== ALL ? Number(year) : undefined}
+        sectionId={sectionId}
+        onSectionChange={setSectionId}
+        externalFrom={range === "custom" ? from : undefined}
+        externalTo={range === "custom" ? to : undefined}
+      />
 
       <Panel title="Attendance Statistics" loading={loading}>
         <div className="mb-3 flex flex-wrap items-center gap-1.5">

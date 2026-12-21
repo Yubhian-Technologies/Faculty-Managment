@@ -17,6 +17,7 @@ import { LeaveCalendar } from "@/components/leave/LeaveCalendar";
 import { LEAVE_REQUEST_STATUS_LABELS, EFFECTIVE_CATEGORY_LABELS, LEAVE_TYPE_LABELS } from "@/types/leave";
 import { HANDOVER_ENABLED } from "@/lib/leave/featureFlags";
 import { isLeaveRequestEditable } from "@/lib/leave/editability";
+import { isLeavePeriodUnfinished } from "@/lib/leave/revocation";
 import { LeaveUsageBar } from "@/components/leave/LeaveUsageBar";
 import type { EffectiveLeaveCategory, LeaveRequest, LeaveRequestStatus, LeaveTypeCode, PeriodSubstitution } from "@/types/leave";
 
@@ -57,6 +58,7 @@ const STATUS_VARIANT: Record<LeaveRequestStatus, "pending" | "approved" | "rejec
   APPROVED: "approved",
   REJECTED: "rejected",
   CANCELLED: "modified",
+  REVOKED: "rejected",
   EXPIRED: "modified",
 };
 
@@ -482,6 +484,8 @@ export function LeaveHistoryRow({
   onCancel,
   applyHref,
   cancelling,
+  onRevoke,
+  revoking,
   onAdjustCoverage,
   isOwnHistory,
   onDownloadApplication,
@@ -502,6 +506,9 @@ export function LeaveHistoryRow({
   // Omitted entirely when browsing someone else's history, same as onCancel.
   applyHref?: string;
   cancelling?: boolean;
+  // Approver-side revocation of an unfinished APPROVED leave (HOD/Principal/VP browsing staff history).
+  onRevoke?: (request: LeaveRequest) => void;
+  revoking?: boolean;
   // The reverse of onCancel: only offered to an HOD/Principal browsing
   // someone ELSE's history (see AdjustCoverageDialog) - the requester can't
   // adjust their own coverage after the fact, only their approver can. Only
@@ -518,6 +525,7 @@ export function LeaveHistoryRow({
   // RESIGNED/RETIRED: history is view-only - nothing that changes a request is offered.
   const readOnly = useReadOnlyAccess();
   const canCancel = !readOnly && !!onCancel && isCancellable(request);
+  const canRevoke = !readOnly && !!onRevoke && request.status === "APPROVED" && !request.isLateAttendancePenalty && isLeavePeriodUnfinished(request.toDate);
   const canEdit = !readOnly && !!applyHref && isLeaveRequestEditable(request);
   const canAdjustCoverage = !readOnly && !!onAdjustCoverage && request.status === "APPROVED";
   // On Duty proof (see lib/leave/odProof.ts). Returns NOT_APPLICABLE for every
@@ -581,6 +589,14 @@ export function LeaveHistoryRow({
         {request.status === "CANCELLED" && request.cancelReason && (
           <p className="text-xs text-muted-foreground mt-0.5">
             <span className="font-medium text-foreground/80">Cancellation reason:</span> {request.cancelReason}
+          </p>
+        )}
+        {request.status === "REVOKED" && (
+          <p className="text-xs text-red-700 dark:text-red-400 mt-0.5">
+            <span className="font-medium">
+              Revoked{request.revokedByName ? ` by ${request.revokedByName}` : ""}:
+            </span>{" "}
+            {request.revokeReason || "Revoked by approver"}
           </p>
         )}
         {odProof.state === "REJECTED_REUPLOAD" && request.odProofRejectionReason && (
@@ -710,6 +726,18 @@ export function LeaveHistoryRow({
             onClick={() => onCancel!(request)}
           >
             Cancel
+          </Button>
+        )}
+        {canRevoke && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+            disabled={revoking}
+            loading={revoking}
+            onClick={() => onRevoke!(request)}
+          >
+            Revoke
           </Button>
         )}
       </div>

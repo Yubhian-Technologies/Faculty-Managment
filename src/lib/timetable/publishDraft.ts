@@ -5,6 +5,7 @@ import type { DraftSlot, TimetableDraft, TimetableSlot } from "@/types";
 import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 import { draftFacultyIds } from "@/lib/timetable/draftAccess";
 import type { SlotIdentity } from "@/lib/timetable/liveSlots";
+import { describeCell, findOverlap, type TimedCell, type TimingLookup } from "@/lib/timetable/facultyOverlap";
 import { splitCapLifted } from "@/lib/openElectives/splitCap";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
 
@@ -29,7 +30,7 @@ import { isOverlaySlot } from "@/lib/timetable/overlay";
 
 export type PublishOutcome =
   | { ok: true; published: number; replaced: number; droppedStaleAssignments: number; droppedSubjects: string[]; slotIds: string[] }
-  | { ok: false; status: number; error: string; issues?: string[] };
+  | { ok: false; status: number; error: string; issues?: string[]; code?: "FACULTY_OVERLAP"; warning?: true };
 
 export interface PublishInput {
   db: Firestore;
@@ -40,6 +41,9 @@ export interface PublishInput {
   currentAcademicYear: string;
   /** Whether ANOTHER section's slot is part of the live timetable (its own course-year's semester + session). */
   isLiveSlot: (slot: SlotIdentity) => boolean;
+  /** Optional timing resolver; when provided without `confirmOverlap`, warns on wall-clock overlaps across sections. */
+  timingLookup?: TimingLookup;
+  confirmOverlap?: boolean;
   publishedByName: string;
   writer: string;
   /** "w.e.f" date (YYYY-MM-DD) printed on the timetable; stored on the slots and the draft. */
@@ -170,9 +174,38 @@ async function publishSectionDraftUnwrapped(input: PublishInput): Promise<Publis
       }
     }
 
-    // No faculty double-booking check: years run their own period timings, so
-    // the same faculty member may hold the same period in two sections (same
-    // rule as draftPlacement.ts and pinSlot.ts, which never reject it either).
+    // Check wall-clock faculty overlap across OTHER sections unless the user already confirmed the warning.
+    if (input.timingLookup && !input.confirmOverlap) {
+      const pubFacultyIds = draftFacultyIds(publishable);
+      const facultySnaps = await Promise.all(pubFacultyIds.map((fId) => tx.get(slotsCol.where("facultyId", "==", fId))));
+      const otherByFaculty = new Map<string, (TimetableSlot & { id: string })[]>();
+      pubFacultyIds.forEach((fId, idx) => {
+        otherByFaculty.set(
+          fId,
+          facultySnaps[idx].docs
+            .map((d) => ({ id: d.id, ...(d.data() as object) }) as TimetableSlot & { id: string })
+            .filter((s) => s.sectionId !== section.id && input.isLiveSlot(s) && !isOverlaySlot(s as { kind?: string })),
+        );
+      });
+      const overlapIssues: string[] = [];
+      for (const s of publishable) {
+        const candidate: TimedCell = { day: s.day, periodNumber: s.periodNumber, courseId: section.courseId, year: Number(section.year) };
+        const clash = findOverlap(candidate, otherByFaculty.get(s.facultyId) ?? [], input.timingLookup);
+        if (clash) {
+          overlapIssues.push(`${s.facultyName || s.facultyId}: overlaps existing class at ${describeCell(clash, input.timingLookup)} (${describeCell(candidate, input.timingLookup)}).`);
+        }
+      }
+      if (overlapIssues.length > 0) {
+        return {
+          ok: false,
+          status: 409,
+          warning: true,
+          code: "FACULTY_OVERLAP",
+          error: "Some faculty have overlapping class timings in other sections. Publish anyway?",
+          issues: [...new Set(overlapIssues)],
+        };
+      }
+    }
 
     if (issues.length > 0) {
       return { ok: false, status: 409, error: "Conflicts appeared since this draft was generated", issues: [...new Set(issues)] };

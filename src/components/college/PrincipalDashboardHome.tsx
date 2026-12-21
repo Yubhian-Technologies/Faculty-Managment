@@ -932,7 +932,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
               <div className="space-y-1.5">
                 <Link href="/principal/attendance" className="flex justify-between rounded-lg bg-muted/50 px-3 py-2 text-xs">
                   <span>Today&apos;s Attendance</span>
-                  <span className="font-medium">{faculty?.me?.checkIn ? `Checked in ${hhmm12(faculty.me.checkIn)}` : faculty?.me?.status === "ON_LEAVE" ? "On leave" : "Attendance Not Yet Marked"}</span>
+                  <span className="font-medium">{faculty?.me?.checkIn ? `Checked in ${hhmm12(faculty.me.checkIn)}` : faculty?.me?.status === "ON_LEAVE" ? `On leave${faculty.me.leaveTypeLabel ? ` (${faculty.me.leaveTypeLabel})` : ""}` : "Attendance Not Yet Marked"}</span>
                 </Link>
                 <Link href="/principal/attendance" className="flex justify-between rounded-lg bg-muted/50 px-3 py-2 text-xs"><span>My Attendance History</span><span>View Details →</span></Link>
               </div>

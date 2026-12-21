@@ -33,7 +33,7 @@ export interface DayData {
   adjustments: DayAdjustment[];
   permissions: DayPermission[];
 }
-export interface RosterRow { uid?: string; name?: string; department?: string; designation?: string; status: string; checkIn: string | null; checkOut: string | null; permittedCheckInTime: string | null; lateAfter?: string | null; lateReason: string | null; remarks: string | null; earlyOut?: { reason: string; closingTime: string | null; withPermission: boolean; adjusted: boolean } | null }
+export interface RosterRow { uid?: string; name?: string; department?: string; designation?: string; status: string; checkIn: string | null; checkOut: string | null; permittedCheckInTime: string | null; lateAfter?: string | null; lateReason: string | null; remarks: string | null; leaveTypeCode?: string | null; leaveTypeLabel?: string | null; earlyOut?: { reason: string; closingTime: string | null; withPermission: boolean; adjusted: boolean } | null }
 
 const BADGES: { key: keyof NonNullable<ClassCell["flags"]>; mark: string; label: string; cls: string }[] = [
   { key: "late", mark: "L", label: "Marked late", cls: "bg-amber-100 text-amber-900" },
@@ -140,11 +140,12 @@ export function DayTab({ data, loading, error, onRetry, department = "" }: { dat
         <Panel title="Faculty Check-In" sub={roster.data ? `${present} of ${checkIn.length} checked in` : undefined} loading={loading || roster.isLoading} error={roster.isError} onRetry={() => void roster.refetch()}>
           {roster.data && (checkIn.length ? (
             <div className="max-h-[420px] overflow-auto"><table className="w-full text-sm">
-              <thead className="sticky top-0 bg-card text-left text-xs text-muted-foreground"><tr>{["Name", "In", "Out", "Status", "Note"].map((h) => <th key={h} className="px-2 py-1.5 font-medium">{h}</th>)}</tr></thead>
+              <thead className="sticky top-0 bg-card text-left text-xs text-muted-foreground"><tr>{["Name", "In", "Leave Type", "Out", "Status", "Note"].map((h) => <th key={h} className="px-2 py-1.5 font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y">{checkIn.map((r, i) => (
                 <tr key={r.uid ?? i}>
                   <td className="px-2 py-1.5">{r.name}</td>
                   <td className="px-2 py-1.5 tabular-nums">{r.checkIn ? hhmm12(r.checkIn) : "-"}</td>
+                  <td className="px-2 py-1.5">{r.leaveTypeLabel ? <Tag tone="info">{r.leaveTypeLabel}</Tag> : r.status === "ON_LEAVE" ? <Tag tone="info">Leave</Tag> : "-"}</td>
                   <td className="px-2 py-1.5 tabular-nums">{r.checkOut ? hhmm12(r.checkOut) : "-"}</td>
                   <td className="px-2 py-1.5">{r.checkIn
                     ? (r.late ? <Tag tone="warn">Late</Tag> : r.earlyOut ? <Tag tone="warn">Early Out</Tag> : <Tag tone="good">Present</Tag>)

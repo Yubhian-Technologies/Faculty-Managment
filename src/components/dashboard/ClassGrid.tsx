@@ -33,7 +33,9 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
   // viewer can narrow it to the sections with a period not posted yet (and, college-wide, to one department).
   const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [dept, setDept] = useState("");
-  // A posted cell clicked: its absentees are listed under the grid.
+  const [selectedSectionId, setSelectedSectionId] = useState("");
+  const [showAllOverdue, setShowAllOverdue] = useState(false);
+  // A cell clicked (posted, not-posted, running, upcoming): details are listed under the grid.
   const [picked, setPicked] = useState<string | null>(null);
   // A student with no Regd. No yet is still shown by name, so nobody is a blank line.
   const absentee = (a: { name: string; rollNumber: string }) => hodDetail
@@ -41,11 +43,13 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
     : <li key={a.rollNumber + a.name} className="truncate"><span className="tabular-nums text-muted-foreground">{a.rollNumber}</span> {a.name}</li>;
   if (data.total === 0) return <p className="py-6 text-center text-sm text-muted-foreground">No Classes Scheduled Today</p>;
   const inDept = dept ? data.sections.filter((s) => s.department === dept) : data.sections;
-  const overdueIds = new Set(inDept.filter((s) => data.periods.some((p) => data.cells[`${s.id}|${p}`]?.status === "OVERDUE")).map((s) => s.id));
-  const rows = onlyOverdue ? inDept.filter((s) => overdueIds.has(s.id)) : inDept;
+  const activeSection = selectedSectionId && inDept.some((s) => s.id === selectedSectionId) ? selectedSectionId : "";
+  const inSection = activeSection ? inDept.filter((s) => s.id === activeSection) : inDept;
+  const overdueIds = new Set(inSection.filter((s) => data.periods.some((p) => data.cells[`${s.id}|${p}`]?.status === "OVERDUE")).map((s) => s.id));
+  const rows = onlyOverdue ? inSection.filter((s) => overdueIds.has(s.id)) : inSection;
   const many = data.sections.length > 5;
   const chips = (departments ?? []).filter((d) => data.sections.some((s) => s.department === d.name));
-  const deptOverdue = dept ? data.overdue.filter((o) => inDept.some((s) => s.label === o.section)) : data.overdue;
+  const deptOverdue = data.overdue.filter((o) => inSection.some((s) => s.label === o.section));
   // One section's period cells, and each period's head-count - the same for both layouts below.
   const renderCells = (s: { id: string }) => data.periods.map((p) => {
     const c = data.cells[`${s.id}|${p}`];
@@ -69,14 +73,20 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
       );
     }
     return (
-      <td key={p}
-        className={cn("rounded-md text-center font-semibold", roomy ? "h-9 min-w-16" : "h-7 min-w-12", covered ? "bg-amber-400 text-amber-950" : look.cls)}>
-        {covered ? "⇄" : look.mark}
+      <td key={p} className="p-0">
+        <button
+          type="button"
+          onClick={() => setPicked(picked === key ? null : key)}
+          title={`${c.subject}${c.faculty ? ` · ${cellFacultyLabel(c)}` : ""} (${look.label})`}
+          className={cn("w-full rounded-md text-center font-semibold", roomy ? "h-9 min-w-16 text-xs" : "h-7 min-w-12 text-[11px]", covered ? "bg-amber-400 text-amber-950" : look.cls, picked === key && "ring-2 ring-inset ring-primary")}
+        >
+          {covered ? "⇄" : look.mark}
+        </button>
       </td>
     );
   });
   const renderTotals = (cls: string) => data.periods.map((p) => {
-    const cs = inDept.map((sec) => data.cells[`${sec.id}|${p}`]).filter((c) => c?.status === "POSTED" && c.total);
+    const cs = inSection.map((sec) => data.cells[`${sec.id}|${p}`]).filter((c) => c?.status === "POSTED" && c.total);
     const pr = cs.reduce((n, c) => n + (c!.present ?? 0), 0), tot = cs.reduce((n, c) => n + (c!.total ?? 0), 0);
     return <td key={p} className={cls}>{tot ? `${pr}/${tot}` : "–"}</td>;
   });
@@ -92,9 +102,22 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
           ))}
         </div>
       )}
-      {many && (
+      {inDept.length > 1 && (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>{rows.length} of {inDept.length} sections</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Select section"
+              value={activeSection}
+              onChange={(e) => { setSelectedSectionId(e.target.value); setPicked(null); }}
+              className="h-7 rounded-md border bg-background px-2 text-xs text-foreground"
+            >
+              <option value="">All Sections ({inDept.length})</option>
+              {inDept.map((s) => (
+                <option key={s.id} value={s.id}>{s.label}</option>
+              ))}
+            </select>
+            <span>{rows.length} of {inDept.length} sections</span>
+          </div>
           <div className="inline-flex rounded-lg border bg-muted/40 p-0.5" role="tablist" aria-label="Which sections">
             {([[false, "All Sections"], [true, `Only Not Posted (${overdueIds.size})`]] as const).map(([v, label]) => (
               <button key={label} type="button" role="tab" aria-selected={onlyOverdue === v} onClick={() => setOnlyOverdue(v)}
@@ -159,15 +182,23 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
         </table>
       </div>
       )}
-      {picked && data.cells[picked]?.total ? (() => {
+      {picked && data.cells[picked] ? (() => {
         const c = data.cells[picked];
         const [sid, p] = picked.split("|");
         const sec = data.sections.find((x) => x.id === sid);
         const absent = c.absent ?? [];
+        const isPosted = c.status === "POSTED" && !!c.total;
         return (
           <div className="mt-2 rounded-lg border bg-muted/30 p-2.5 text-xs">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-              {hodDetail ? (
+              {!isPosted ? (
+                <div className="space-y-0.5">
+                  <p className="font-semibold">{sec?.label} | P{p} | {c.subject} | {cellFacultyLabel(c) || "Faculty not assigned"}</p>
+                  <p className={cn("font-medium", c.status === "OVERDUE" ? "text-red-600" : "text-muted-foreground")}>
+                    Status: {CELL[c.status].label}
+                  </p>
+                </div>
+              ) : hodDetail ? (
                 <div className="space-y-1">
                   <p className="font-semibold">{sec?.label} | P{p} | {c.subject} | {cellFacultyLabel(c)}</p>
                   <p className="font-medium">Present: {c.present} | Absent: {(c.total ?? 0) - (c.present ?? 0)}{c.onDuty ? <> | Permissions: {c.onDuty}</> : null} | Total: {c.total} students</p>
@@ -177,7 +208,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
               )}
               <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setPicked(null)}>Close</button>
             </div>
-            {c.parts ? (
+            {!isPosted ? null : c.parts ? (
               <div className="space-y-1.5">
                 {c.parts.map((x, i) => (
                   <div key={i}>
@@ -204,16 +235,23 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
       ]} />
       {deptOverdue.length > 0 && (
         <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-2.5">
-          <p className="mb-1.5 text-xs font-semibold text-red-700">Not posted yet</p>
+          <p className="mb-1.5 text-xs font-semibold text-red-700">Not posted yet ({deptOverdue.length})</p>
           <ul className="grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
-            {deptOverdue.slice(0, 8).map((o, i) => (
+            {(showAllOverdue ? deptOverdue : deptOverdue.slice(0, 8)).map((o, i) => (
               <li key={i} className="truncate"><span className="font-medium">P{o.period} · {o.section}</span> <span className="text-muted-foreground" title={o.subject}>{acronym(o.subject)} · {o.faculty}</span></li>
             ))}
           </ul>
           {deptOverdue.length > 8 && (
-            <button type="button" onClick={onMore} className="mt-1.5 text-xs font-medium text-red-700 hover:underline">
-              and {deptOverdue.length - 8} more - see all →
-            </button>
+            <div className="mt-1.5 flex flex-wrap items-center gap-3">
+              <button type="button" onClick={() => setShowAllOverdue((v) => !v)} className="text-xs font-medium text-red-700 hover:underline">
+                {showAllOverdue ? "Show fewer" : `Show all ${deptOverdue.length} classes`}
+              </button>
+              {onMore && (
+                <button type="button" onClick={onMore} className="text-xs font-medium text-red-700 hover:underline">
+                  Open full table →
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}

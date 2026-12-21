@@ -7,6 +7,8 @@ import { hasOpenDraftToday } from "@/lib/studentAttendance/openDraft";
 import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 import { draftFacultyIds } from "@/lib/timetable/draftAccess";
 import { allocationFields, requestAllocations } from "@/lib/teaching/requestAllocations";
+import { loadCompletedSemesterLockError } from "@/lib/teaching/assignmentSemester";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { isFacultyAvailable } from "@/types";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import type { ClassAdjustment, DraftSlot, FacultyAssignmentRequest, PeriodSubstitution, RequestAllocation, StudentAttendanceSession, TeachingAssignment } from "@/types";
@@ -134,7 +136,11 @@ async function replaceAssignmentFacultyUnwrapped(input: ReplaceFacultyInput): Pr
   const before = peek.data() as TeachingAssignment;
   if (!before.sectionId) return fail(400, "Only a section's teaching assignment can have its faculty replaced.");
   if (before.isPast) return fail(409, "This is a record of past teaching. It cannot be changed here.");
+  const completedError = await loadCompletedSemesterLockError(db, collegeId, before, now);
+  if (completedError) return fail(409, completedError);
   if (before.facultyId === newFacultyId) return fail(400, "Select a different faculty member.");
+  const officeOnly = await officeOnlyBlock(db, collegeId, { facultyId: newFacultyId });
+  if (officeOnly) return fail(409, officeOnly);
 
   // Everything that has to wait for something in flight, before locking anything.
   const slotIds = (await college.collection("timetableSlots").where("assignmentId", "==", assignmentId).get()).docs.map((d) => d.id);
@@ -150,7 +156,8 @@ async function replaceAssignmentFacultyUnwrapped(input: ReplaceFacultyInput): Pr
     await lockGuards(tx, guards);
 
     // ── reads ──
-    const [assignmentSnap, newFacultySnap, oldFacultySnap, sameSubject, slots, drafts, marksSnap, ceaSnap, midSnap, allocSnap, batchSnap, windowSnap, reqByList, reqByFirst, viaSnap] = await Promise.all([
+    const today = istDateKey(now);
+    const [assignmentSnap, newFacultySnap, oldFacultySnap, sameSubject, slots, drafts, marksSnap, ceaSnap, midSnap, allocSnap, batchSnap, windowSnap, reqByList, reqByFirst, viaSnap, todayAttSnap] = await Promise.all([
       tx.get(assignmentRef),
       tx.get(newFacultyRef),
       tx.get(college.collection("facultyMembers").doc(before.facultyId)),
@@ -166,7 +173,11 @@ async function replaceAssignmentFacultyUnwrapped(input: ReplaceFacultyInput): Pr
       tx.get(college.collection("facultyAssignmentRequests").where("teachingAssignmentIds", "array-contains", assignmentId)),
       tx.get(college.collection("facultyAssignmentRequests").where("teachingAssignmentId", "==", assignmentId)),
       via ? tx.get(college.collection("facultyAssignmentRequests").doc(via.requestId)) : Promise.resolve(null),
+      tx.get(college.collection("studentAttendance").where("assignmentId", "==", assignmentId).where("date", "==", today)),
     ]);
+    if (todayAttSnap.docs.some((d) => d.get("status") === "DRAFT")) {
+      return fail(409, REPLACE_BLOCKED.openClass);
+    }
 
     if (!assignmentSnap.exists) return fail(404, "Teaching assignment not found. It may have been deleted.");
     const current = assignmentSnap.data() as TeachingAssignment;
@@ -218,7 +229,7 @@ async function replaceAssignmentFacultyUnwrapped(input: ReplaceFacultyInput): Pr
     const history = [...(current.facultyHistory ?? []), {
       facultyId: current.facultyId, facultyName: current.facultyName ?? "", replacedBy: writer.uid, replacedByName: writer.name,
       at: now.toISOString(), ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}),
-    }].slice(-20);
+    }];
     tx.update(assignmentRef, { facultyId: newFacultyId, facultyName: toName, facultyHistory: history, ...stamp });
 
     for (const d of slots.docs) tx.update(d.ref, { facultyId: newFacultyId, facultyName: toName, ...stamp });

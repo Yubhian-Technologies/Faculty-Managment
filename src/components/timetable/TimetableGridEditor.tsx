@@ -176,6 +176,12 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [overlapPrompt, setOverlapPrompt] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
   // Manual timetabling: the section's assignments feed the add-subject picker,
   // and `addingAt` holds the empty cell the HOD clicked.
   const [assignments, setAssignments] = useState<TeachingAssignment[]>([]);
@@ -726,18 +732,50 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
    * already in the cell (another faculty of it); `allowSplit`: it joins a different lab.
    * Returns an error message, or null once placed.
    */
-  async function placeOne(assignment: TeachingAssignment, flags: { coTeach: boolean; allowSplit: boolean }, displayCode?: string): Promise<string | null> {
+  async function placeOne(
+    assignment: TeachingAssignment,
+    flags: { coTeach: boolean; allowSplit: boolean },
+    displayCode?: string,
+    confirmOverlap = false,
+  ): Promise<string | null> {
     if (!addingAt) return "No cell selected";
+    const cell = addingAt;
     // An elective batch is placed once for EVERY section its students sit in, as a pinned period carrying the elective
     // tags attendance and the student timetable read - never through the draft (which would reach this section only).
     if (assignment.electiveGroupId && assignment.electiveBatch) {
       const pinRes = await fetch("/api/college/timetable-slots", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ assignmentId: assignment.id, day: addingAt.day, periodNumber: addingAt.period }),
+        body: JSON.stringify({
+          assignmentId: assignment.id,
+          day: cell.day,
+          periodNumber: cell.period,
+          ...(confirmOverlap ? { confirmOverlap: true } : {}),
+        }),
       });
-      const pinJson = (await pinRes.json().catch(() => ({}))) as { error?: string };
-      if (!pinRes.ok) return pinJson.error ?? "Cannot add here";
+      const pinJson = (await pinRes.json().catch(() => ({}))) as { error?: string; code?: string; warning?: boolean };
+      if (!pinRes.ok) {
+        if (pinJson.code === "FACULTY_OVERLAP") {
+          setOverlapPrompt({
+            title: "Faculty timing overlap",
+            description: pinJson.error ?? "This faculty already has an overlapping class in another section.",
+            confirmLabel: "Save anyway",
+            onConfirm: async () => {
+              setBusy("move");
+              try {
+                const retryErr = await placeOne(assignment, flags, displayCode, true);
+                if (retryErr) toast({ variant: "destructive", title: "Cannot add here", description: retryErr });
+                else setAddingAt(null);
+              } finally {
+                setBusy(null);
+                setOverlapPrompt(null);
+              }
+            },
+          });
+          return "__OVERLAP_PROMPT__";
+        }
+        return pinJson.error ?? "Cannot add here";
+      }
       await loadAll();
       toast({ title: "Elective period placed", description: "It is placed in every section of this batch and is live now." });
       return null;
@@ -750,15 +788,37 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         ...semesterBody,
         action: "add",
         assignmentId: assignment.id,
-        toDay: addingAt.day,
-        toPeriod: addingAt.period,
+        toDay: cell.day,
+        toPeriod: cell.period,
         allowSplit: flags.allowSplit,
         ...(flags.coTeach ? { coTeach: true } : {}),
         ...(displayCode ? { displayCode } : {}),
+        ...(confirmOverlap ? { confirmOverlap: true } : {}),
       }),
     });
-    const json = (await res.json()) as { slots?: DraftSlot[]; error?: string; adjustedNote?: string | null };
-    if (!res.ok) return json.error ?? "Cannot add here";
+    const json = (await res.json()) as { slots?: DraftSlot[]; error?: string; code?: string; adjustedNote?: string | null };
+    if (!res.ok) {
+      if (json.code === "FACULTY_OVERLAP") {
+        setOverlapPrompt({
+          title: "Faculty timing overlap",
+          description: json.error ?? "This faculty already has an overlapping class in another section.",
+          confirmLabel: "Save anyway",
+          onConfirm: async () => {
+            setBusy("move");
+            try {
+              const retryErr = await placeOne(assignment, flags, displayCode, true);
+              if (retryErr) toast({ variant: "destructive", title: "Cannot add here", description: retryErr });
+              else setAddingAt(null);
+            } finally {
+              setBusy(null);
+              setOverlapPrompt(null);
+            }
+          },
+        });
+        return "__OVERLAP_PROMPT__";
+      }
+      return json.error ?? "Cannot add here";
+    }
     setDraft((d) => (d ? { ...d, slots: json.slots ?? d.slots, status: "DRAFT" } : d));
     if (json.adjustedNote) toast({ title: "Lab spans a break", description: json.adjustedNote });
     return null;
@@ -800,6 +860,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
       for (let i = 0; i < list.length; i++) {
         const flags = i === 0 ? flagsForCell(list[i]) : { coTeach: true, allowSplit: false };
         const problem = await placeOne(list[i], flags, displayCode);
+        if (problem === "__OVERLAP_PROMPT__") return;
         if (problem) {
           toast({
             variant: "destructive",
@@ -894,17 +955,29 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
     }
   }
 
-  async function handlePublish() {
+  async function handlePublish(confirmOverlap = false) {
     if (isCrossDepartment) return handleNotify();
     setBusy("publish");
     try {
       const res = await fetch("/api/college/timetable/publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sectionId, effectiveDate, ...semesterBody }),
+        body: JSON.stringify({ sectionId, effectiveDate, ...semesterBody, ...(confirmOverlap ? { confirmOverlap: true } : {}) }),
       });
-      const json = (await res.json()) as { issues?: string[]; error?: string; published?: number; droppedStaleAssignments?: number; droppedSubjects?: string[] };
+      const json = (await res.json()) as { issues?: string[]; error?: string; code?: string; published?: number; droppedStaleAssignments?: number; droppedSubjects?: string[] };
       if (!res.ok) {
+        if (json.code === "FACULTY_OVERLAP") {
+          setOverlapPrompt({
+            title: "Faculty timing overlap",
+            description: json.issues?.join(" ") || json.error || "Some faculty have overlapping timings in other sections. Publish anyway?",
+            confirmLabel: "Publish anyway",
+            onConfirm: async () => {
+              setOverlapPrompt(null);
+              await handlePublish(true);
+            },
+          });
+          return;
+        }
         toast({ variant: "destructive", title: json.error ?? "Publish failed", description: json.issues?.slice(0, 2).join(" ") });
         return;
       }
@@ -973,8 +1046,9 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
     }
   }
 
-  async function moveSelectedTo(day: DayOfWeek, period: number) {
+  async function moveSelectedTo(day: DayOfWeek, period: number, confirmOverlap = false) {
     if (!selected) return;
+    const movingSlot = selected;
     setBusy("move");
     try {
       const res = await fetch("/api/college/timetable/draft", {
@@ -983,15 +1057,28 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         body: JSON.stringify({
           sectionId,
           ...semesterBody,
-          assignmentId: selected.assignmentId,
-          fromDay: selected.day,
-          fromPeriod: selected.periodNumber,
+          assignmentId: movingSlot.assignmentId,
+          fromDay: movingSlot.day,
+          fromPeriod: movingSlot.periodNumber,
           toDay: day,
           toPeriod: period,
+          ...(confirmOverlap ? { confirmOverlap: true } : {}),
         }),
       });
-      const json = (await res.json()) as { slots?: DraftSlot[]; error?: string; adjustedNote?: string | null };
+      const json = (await res.json()) as { slots?: DraftSlot[]; error?: string; code?: string; adjustedNote?: string | null };
       if (!res.ok) {
+        if (json.code === "FACULTY_OVERLAP") {
+          setOverlapPrompt({
+            title: "Faculty timing overlap",
+            description: json.error ?? "This faculty already has an overlapping class in another section.",
+            confirmLabel: "Save anyway",
+            onConfirm: async () => {
+              setOverlapPrompt(null);
+              await moveSelectedTo(day, period, true);
+            },
+          });
+          return;
+        }
         // The server refuses moves that would break a hard constraint, and says why.
         toast({ variant: "destructive", title: "Cannot move here", description: json.error });
         return;
@@ -1946,7 +2033,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         confirmLabel={isCrossDepartment ? "Notify" : "Publish"}
         loading={busy === "publish"}
         confirmDisabled={!isCrossDepartment && !effectiveDate}
-        onConfirm={handlePublish}
+        onConfirm={() => void handlePublish()}
       >
         {!isCrossDepartment && (
           <div className="space-y-1.5">
@@ -1956,6 +2043,15 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
           </div>
         )}
       </ConfirmDialog>
+      <ConfirmDialog
+        open={overlapPrompt !== null}
+        onOpenChange={(o) => { if (!o && busy === null) setOverlapPrompt(null); }}
+        title={overlapPrompt?.title ?? "Faculty timing overlap"}
+        description={overlapPrompt?.description ?? ""}
+        confirmLabel={overlapPrompt?.confirmLabel ?? "Save anyway"}
+        loading={busy !== null}
+        onConfirm={() => { if (overlapPrompt) void overlapPrompt.onConfirm(); }}
+      />
       <ConfirmDialog
         open={confirmDiscard}
         onOpenChange={setConfirmDiscard}
