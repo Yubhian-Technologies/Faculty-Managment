@@ -59,9 +59,19 @@ async function dayContext(db: Firestore, collegeId: string, uid: string, dateISO
   return { leavePart, permissions, checkedIn: !!(record.data() as { checkIn?: string } | undefined)?.checkIn };
 }
 
-function blockFor(p: FacultyPeriodOnDate, dateISO: string, today: string, nowMinutes: number, days: number, ctx: DayContext): string | null {
+/** This person's periods of one date that a substitute holds (slot id -> substitute's name): an accepted pick of a
+ *  pending or expired leave, an approved leave's, or an office adjustment. One date per call - the lookup keeps one
+ *  date per slot. A failed read blocks nothing. */
+async function coveredPeriods(db: Firestore, collegeId: string, uid: string, dateISO: string, periods: FacultyPeriodOnDate[], fresh = false): Promise<Map<string, string>> {
+  const sectionIds = periods.map((p) => p.slot.sectionId).filter((v): v is string => !!v);
+  const subs = await getActiveSubstitutionsForDates(db, collegeId, [dateISO], { sectionIds, fresh }).catch(() => []);
+  return new Map(subs.filter((s) => s.requesterUid === uid).map((s) => [s.timetableSlotId, s.substituteFacultyName]));
+}
+
+function blockFor(p: FacultyPeriodOnDate, dateISO: string, today: string, nowMinutes: number, days: number, ctx: DayContext, substitute?: string): string | null {
   // The class's semester has ended (Semester End passed): its attendance is history.
   if (p.postingClosed) return p.postingClosed;
+  if (substitute) return `${substitute} is taking this class as your substitute.`;
   return lateMarkBlock({
     date: dateISO, today, nowMinutes, days, closeTime: p.closeTime,
     onLeave: partCovers(ctx.leavePart, p.startTime),
@@ -91,7 +101,8 @@ export async function checkLatePeriod(
   const p = periods.find((x) => x.slot.assignmentId === assignmentId && x.slot.periodNumber === periodNumber && !x.unavailableReason);
   if (!p) return { ok: false, message: "This class was not on your timetable that day." };
   const ctx = await dayContext(db, collegeId, who.uid, dateISO);
-  const block = blockFor(p, dateISO, today, toMin(istTimeHHMM(now)), days, ctx);
+  const covered = await coveredPeriods(db, collegeId, who.uid, dateISO, [p], true);
+  const block = blockFor(p, dateISO, today, toMin(istTimeHHMM(now)), days, ctx, covered.get(p.slot.id));
   if (block) return { ok: false, message: block };
   return { ok: true, slot: p.slot, startTime: p.startTime, endTime: p.endTime, notCheckedIn: !ctx.checkedIn };
 }
@@ -172,6 +183,7 @@ export async function missedPeriods(
       const gate = await checkMarkGate(db, collegeId, { uid: who.uid, role: who.role }, date, "LATE", null, now);
       if (!gate.ok) dayBlock = gate.message;
     }
+    const covered = unsubmitted.length > 0 ? await coveredPeriods(db, collegeId, who.uid, date, unsubmitted) : new Map<string, string>();
     const mine: MissedPeriod[] = [];
     const counsellingCover = coveredCounsellingKeys(periods);
     periods.forEach((p, i) => {
@@ -187,7 +199,7 @@ export async function missedPeriods(
         labBatch,
         electiveBatch: (p.slot as { electiveBatch?: string }).electiveBatch,
       }, sharedSubmitted)) return;
-      const blocked = blockFor(p, date, today, nowMinutes, days, ctx) ?? dayBlock;
+      const blocked = blockFor(p, date, today, nowMinutes, days, ctx, covered.get(p.slot.id)) ?? dayBlock;
       mine.push({
         date, assignmentId: p.slot.assignmentId, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
         subjectId: p.slot.subjectId ?? "", subjectName: p.slot.subjectName ?? "", sectionId: p.slot.sectionId ?? "",
