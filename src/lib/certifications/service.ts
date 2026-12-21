@@ -2,7 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import type { CertificateRequest, CertificateSectionOverviewRow } from "@/types";
 import { loadStudentByUid } from "@/lib/studentPermissions/service";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { getCertificateTypeDef } from "./certificateTypes";
 import { resolveRecipientUids } from "./configStore";
@@ -310,8 +310,16 @@ export async function listDepartmentOverview(db: Firestore, user: ActingUser): P
 /** The same department-wide set, with the requests themselves - so the HOD sees where each one stands. */
 export async function listDepartmentRequests(db: Firestore, user: ActingUser): Promise<{ rows: CertificateSectionOverviewRow[]; requests: CertificateRequest[] }> {
   const scope = await getHodDepartmentScope(db, user.collegeId, user.uid, { activeOnly: false });
-  const snap = await CERTIFICATE_REQUESTS_COL(db, user.collegeId).get();
-  const all = snap.docs.map(row);
+  // Read only the requests of the departments this HOD may see (the same names `canHodEditDepartment` accepts, so the
+  // set is identical to filtering the whole college afterwards) - the year rule below still runs on each one.
+  const departments = [...new Set(editableDepartmentNames(scope))];
+  if (departments.length === 0) return { rows: [], requests: [] };
+  const col = CERTIFICATE_REQUESTS_COL(db, user.collegeId);
+  const parts = await Promise.all(
+    Array.from({ length: Math.ceil(departments.length / 30) }, (_, i) => departments.slice(i * 30, i * 30 + 30))
+      .map((names) => col.where("studentDepartment", "in", names).get())
+  );
+  const all = parts.flatMap((p) => p.docs).map(row);
   const owned = await Promise.all(all.map((r) => hodOwnsYear(db, user.collegeId, scope, { department: r.studentDepartment, year: r.studentYear })));
   const mine = all.filter((_, i) => owned[i]);
 
