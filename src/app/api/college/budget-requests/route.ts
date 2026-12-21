@@ -4,10 +4,10 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
 import { NextResponse } from "next/server";
-import { requireCollegeContext } from "@/lib/auth/verifySession";
+import { isCollegeAdmin, requireCollegeContext } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { normalizeBudgetRequest, type BudgetCategoryGroup, type BudgetRequest } from "@/types";
-import { resolveUserProfile, scopeBudgetQueryByDepartment } from "@/lib/budget/departmentScope";
+import { resolveHodDepartments, resolveUserProfile, scopeBudgetQueryByDepartment } from "@/lib/budget/departmentScope";
 import { applySalaryStructurePricing } from "@/lib/budget/applySalaryStructurePricing";
 import { emitWorkflowNotification } from "@/lib/notifications/workflowNotifications";
 
@@ -70,6 +70,12 @@ export async function POST(request: Request) {
 
     const isEmergencyRequester = session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL";
 
+    if (isEmergencyRequester && isCollegeAdmin(session)) {
+      return NextResponse.json(
+        { error: "Only Principal or Vice Principal can raise an emergency budget request." },
+        { status: 403 }
+      );
+    }
     if (isEmergencyRequester && !body.isEmergency) {
       return NextResponse.json(
         { error: "Only emergency budget requests can be raised from this role." },
@@ -160,10 +166,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ id: ref.id }, { status: 201 });
     }
 
-    const { name: hodName, department } = await resolveUserProfile(db, session.collegeId, session.uid);
+    const { name: hodName } = await resolveUserProfile(db, session.collegeId, session.uid);
+    const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
+    const department =
+      body.department && hodDepts.includes(body.department.trim())
+        ? body.department.trim()
+        : (hodDepts[0] ?? "");
     if (!department) {
       return NextResponse.json(
-        { error: "Your profile has no department set. Contact your administrator before submitting a budget request." },
+        { error: "Your profile has no HOD department assigned. Contact your administrator before submitting a budget request." },
         { status: 400 }
       );
     }

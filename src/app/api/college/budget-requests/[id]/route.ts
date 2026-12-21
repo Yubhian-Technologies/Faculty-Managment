@@ -7,9 +7,9 @@ import { NextResponse } from "next/server";
 import { isCollegeAdmin, requireCollegeContext } from "@/lib/auth/verifySession";
 import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
-import type { BudgetCategoryGroup, BudgetRequest } from "@/types";
-import { budgetRequestTotal, normalizeBudgetRequest } from "@/types";
-import { resolveUserName } from "@/lib/budget/departmentScope";
+import type { BudgetCategoryGroup, BudgetCycle, BudgetRequest } from "@/types";
+import { budgetRequestTotal, daysRemaining, normalizeBudgetRequest } from "@/types";
+import { resolveHodDepartments, resolveUserName } from "@/lib/budget/departmentScope";
 import { applySalaryStructurePricing } from "@/lib/budget/applySalaryStructurePricing";
 import { notify, notifyRole } from "@/lib/notify";
 import { emitWorkflowNotification, resolveWorkflowNotifications } from "@/lib/notifications/workflowNotifications";
@@ -19,7 +19,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "SUPER_ADMIN");
+    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "MANAGEMENT", "SUPER_ADMIN");
     const { id } = await params;
 
     const db = getAdminDb();
@@ -35,11 +35,11 @@ export async function GET(
     }
 
     const req = normalizeBudgetRequest({ id: snap.id, ...snap.data() } as BudgetRequest);
-    // Ownership (hodUid === session.uid) is strictly narrower than department
-    // membership - an HOD can only ever view a request they authored, so this
-    // already fully prevents cross-department access without a separate check.
     if (session.role === "HOD" && req.hodUid !== session.uid) {
-      return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+      const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
+      if (!hodDepts.includes(req.department)) {
+        return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+      }
     }
 
     return NextResponse.json({ request: req });
@@ -89,13 +89,21 @@ export async function PATCH(
     // ── HOD edits and resubmits a returned request ─────────────────────────
 
     if (session.role === "HOD") {
-      // Ownership check (same rationale as GET above): strictly narrower than
-      // department membership, so no separate department check is needed.
       if (req.hodUid !== session.uid) {
-        return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+        const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
+        if (!hodDepts.includes(req.department)) {
+          return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+        }
       }
       if (req.status !== "RETURNED_TO_HOD" && req.status !== "PENDING_SUBMISSION") {
         return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
+      }
+      if (req.status === "PENDING_SUBMISSION" && req.budgetCycleId) {
+        const cycleSnap = await db.collection("colleges").doc(session.collegeId).collection("budgetCycles").doc(req.budgetCycleId).get();
+        const cycle = cycleSnap.data() as BudgetCycle | undefined;
+        if (cycle && !cycle.allowLateSubmission && daysRemaining(cycle.submissionDeadline) < 0) {
+          return NextResponse.json({ error: "The submission deadline for this budget cycle has closed." }, { status: 409 });
+        }
       }
       const submittedNonRecurring = Array.isArray(body.nonRecurring) ? body.nonRecurring : [];
       const submittedRecurring = Array.isArray(body.recurring) ? body.recurring : [];
@@ -121,6 +129,8 @@ export async function PATCH(
       };
 
       await ref.update({
+        hodUid: session.uid,
+        hodName,
         academicYear: (body.academicYear ?? req.academicYear).trim(),
         title: (body.title ?? req.title).trim(),
         requestDate: body.requestDate ?? req.requestDate ?? now.toISOString(),

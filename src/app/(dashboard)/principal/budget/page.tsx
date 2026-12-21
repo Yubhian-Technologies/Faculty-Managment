@@ -9,33 +9,43 @@ import { BudgetCycleApprovalCard } from "./BudgetCycleApprovalCard";
 import { BudgetSummaryCards } from "./BudgetSummaryCards";
 import { BudgetRequestsList } from "./BudgetRequestsList";
 import { toast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
 import type { BudgetCycle, BudgetRequest } from "@/types";
 
 export default function PrincipalBudgetPage() {
   const router = useRouter();
+  const { user } = useAuth();
+  const isCollegeAdmin = user?.realRole === "COLLEGE_ADMIN";
   const [requests, setRequests] = useState<BudgetRequest[]>([]);
-  const [pendingCycle, setPendingCycle] = useState<BudgetCycle | null>(null);
+  const [pendingCycles, setPendingCycles] = useState<BudgetCycle[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  function load() {
+  async function load() {
     setIsLoading(true);
-    Promise.all([
-      fetch("/api/college/budget-requests").then((r) => r.json() as Promise<{ requests: BudgetRequest[] }>),
-      fetch("/api/college/budget-cycles?status=PENDING_APPROVAL").then((r) => r.json() as Promise<{ cycles: BudgetCycle[] }>),
-    ])
-      .then(([reqData, cycleData]) => {
-        setRequests(reqData.requests ?? []);
-        setPendingCycle(cycleData.cycles?.[0] ?? null);
-      })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load budget data" }))
-      .finally(() => setIsLoading(false));
+    try {
+      const [reqRes, cycleRes] = await Promise.all([
+        fetch("/api/college/budget-requests"),
+        fetch("/api/college/budget-cycles?status=PENDING_APPROVAL"),
+      ]);
+      const reqData = (await reqRes.json()) as { requests?: BudgetRequest[]; error?: string };
+      const cycleData = (await cycleRes.json()) as { cycles?: BudgetCycle[]; error?: string };
+      if (!reqRes.ok) throw new Error(reqData.error ?? "Unable to load budget requests");
+      if (!cycleRes.ok) throw new Error(cycleData.error ?? "Unable to load budget cycles");
+      setRequests(reqData.requests ?? []);
+      setPendingCycles(cycleData.cycles ?? []);
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to load budget data", description: err instanceof Error ? err.message : undefined });
+    } finally {
+      setIsLoading(false);
+    }
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    void (async () => { await load(); })();
+  }, []);
 
-  async function actOnCycle(action: "APPROVE" | "REJECT" | "RETURN", remarks?: string) {
-    if (!pendingCycle) return;
-    const res = await fetch(`/api/college/budget-cycles/${pendingCycle.id}`, {
+  async function actOnCycle(cycleId: string, action: "APPROVE" | "REJECT" | "RETURN", remarks?: string) {
+    const res = await fetch(`/api/college/budget-cycles/${cycleId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, remarks }),
@@ -46,7 +56,7 @@ export default function PrincipalBudgetPage() {
       return;
     }
     toast({ variant: "success", title: `Budget cycle ${action === "APPROVE" ? "approved" : action === "REJECT" ? "rejected" : "returned"}` });
-    load();
+    void load();
   }
 
   const terminal = new Set(["PRINCIPAL_REJECTED", "FINANCE_REJECTED", "MANAGEMENT_REJECTED"]);
@@ -65,16 +75,24 @@ export default function PrincipalBudgetPage() {
         description="Department budget requests, approvals and fund tracking."
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={load} loading={isLoading}>
+            <Button variant="outline" size="sm" onClick={() => void load()} loading={isLoading}>
               <RefreshCw className="h-4 w-4 mr-1" />
               Refresh
             </Button>
-            <Button onClick={() => router.push("/principal/budget/new")}>Raise Emergency Request</Button>
+            {!isCollegeAdmin && (
+              <Button onClick={() => router.push("/principal/budget/new")}>Raise Emergency Request</Button>
+            )}
           </div>
         }
       />
 
-      {pendingCycle && <BudgetCycleApprovalCard cycle={pendingCycle} onAct={actOnCycle} />}
+      {pendingCycles.map((cycle) => (
+        <BudgetCycleApprovalCard
+          key={cycle.id}
+          cycle={cycle}
+          onAct={(action, remarks) => actOnCycle(cycle.id, action, remarks)}
+        />
+      ))}
 
       <BudgetSummaryCards {...counts} />
 

@@ -15,9 +15,18 @@ export async function resolveUserProfile(
   uid: string
 ): Promise<{ name: string; department: string }> {
   try {
-    const snap = await db.collection("colleges").doc(collegeId).collection("users").doc(uid).get();
-    const data = snap.data() as { name?: string; department?: string } | undefined;
-    return { name: data?.name ?? "Unknown", department: data?.department ?? "" };
+    if (collegeId) {
+      const snap = await db.collection("colleges").doc(collegeId).collection("users").doc(uid).get();
+      if (snap.exists) {
+        const data = snap.data() as { name?: string; department?: string } | undefined;
+        return { name: data?.name ?? "Unknown", department: data?.department ?? "" };
+      }
+    }
+    // Global roles (FINANCE, MANAGEMENT, SUPER_ADMIN) live in systemUsers/{uid},
+    // not colleges/{collegeId}/users/{uid}.
+    const sysSnap = await db.collection("systemUsers").doc(uid).get();
+    const sysData = sysSnap.data() as { name?: string } | undefined;
+    return { name: sysData?.name ?? "Unknown", department: "" };
   } catch {
     return { name: "Unknown", department: "" };
   }

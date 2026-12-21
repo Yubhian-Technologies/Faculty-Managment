@@ -28,9 +28,9 @@ export default function PurchaseDashboard() {
       .then((d) => d.indents ?? [])
       .then((requests) => {
         setStats({
-          pendingReview: requests.filter((r) => r.status === "PENDING_PURCHASE_REVIEW" || r.status === "RETURNED_TO_PURCHASE").length,
-          awaitingFinance: requests.filter((r) => r.status === "PENDING_FINANCE_REVIEW").length,
-          readyToPurchase: requests.filter((r) => r.status === "APPROVED").length,
+          pendingReview: requests.filter((r) => r.status === "PENDING_PURCHASE_REVIEW" || r.status === "PURCHASE_ACCEPTED" || r.status === "RETURNED_TO_PURCHASE" || r.status === "PO_RETURNED_TO_PURCHASE").length,
+          awaitingFinance: requests.filter((r) => r.status === "PENDING_FINANCE_REVIEW" || r.status === "PO_PENDING_FINANCE").length,
+          readyToPurchase: requests.filter((r) => r.status === "APPROVED" || r.status === "PO_APPROVED" || r.status === "GOODS_PURCHASED").length,
           completed: requests.filter((r) => r.status === "COMPLETED").length,
         });
       })
@@ -108,7 +108,7 @@ export default function PurchaseDashboard() {
             </p>
             <p className="flex items-center gap-2">
               <span className="h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">4</span>
-              Buy the goods and upload the receipt to close the indent.
+              Buy the goods, upload the receipt, issue the Gate Pass, and track HOD verification &amp; GRN acceptance.
             </p>
           </CardContent>
         </Card>
