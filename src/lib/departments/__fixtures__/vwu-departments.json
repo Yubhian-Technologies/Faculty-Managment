@@ -1,0 +1,360 @@
+[
+ {
+  "id": "1hNozR1a6ODlB8ZIv2T1",
+  "name": "MASTER OF BUSINESS ADMINISTRATION",
+  "code": "MBA",
+  "isActive": true,
+  "isFreshman": false,
+  "courseScopes": {
+   "A8o1eQYjTlUb896tz6pw": {
+    "assignedYears": [
+     1,
+     2
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ },
+ {
+  "id": "5uo2Tj2wHYwqdzMgWTBV",
+  "name": "BASIC SCIENCE - PHYSICS",
+  "code": "BSP",
+  "isActive": true,
+  "isFreshman": true,
+  "assignedYears": [
+   1
+  ],
+  "managedDepartments": [
+   "INFORMATION TECHNOLOGY",
+   "MECHANICAL ENGINEERING"
+  ],
+  "secondaryDepartments": [
+   "INFORMATION TECHNOLOGY",
+   "MECHANICAL ENGINEERING"
+  ],
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1
+    ],
+    "secondaryDepartments": [
+     "INFORMATION TECHNOLOGY",
+     "MECHANICAL ENGINEERING"
+    ]
+   }
+  }
+ },
+ {
+  "id": "613qYRCdDcpxLZk0fqA3",
+  "name": "ELECTRICAL & ELECTRONICS ENGINEERING",
+  "code": "EEE",
+  "isActive": true,
+  "isFreshman": false,
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ },
+ {
+  "id": "8WkSBR26wFYi6v8IyNGk",
+  "name": "INFORMATION TECHNOLOGY",
+  "code": "IT",
+  "isActive": true,
+  "hasSubDepartments": false,
+  "isFreshman": false,
+  "secondaryDepartments": [],
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ },
+ {
+  "id": "BGTbQ55j2y8Re8c6MJHb",
+  "name": "COMPUTER SCIENCE AND ENGINEERING",
+  "code": "CSE",
+  "isActive": true,
+  "hasSubDepartments": true,
+  "parentRunsOwnSections": true,
+  "isFreshman": false,
+  "secondaryDepartments": [],
+  "courseScopes": {
+   "ZpfLYnAGpAsovxCYewvN": {
+    "assignedYears": [
+     1,
+     2
+    ],
+    "secondaryDepartments": []
+   },
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ },
+ {
+  "id": "H4lOcoaqROi3DwuQLevo",
+  "name": "CSE [CYBER SECURITY]",
+  "code": "CS",
+  "isActive": true,
+  "parentDepartmentId": "BGTbQ55j2y8Re8c6MJHb",
+  "hasSubDepartments": false,
+  "secondaryDepartments": [],
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ },
+ {
+  "id": "Hd9MdL3VQEv9vPz2Jchn",
+  "name": "BASIC SCIENCE - ENGLISH",
+  "code": "BSE",
+  "isActive": true,
+  "isFreshman": true,
+  "assignedYears": [
+   1
+  ],
+  "managedDepartments": [
+   "COMPUTER SCIENCE AND ENGINEERING"
+  ],
+  "secondaryDepartments": [
+   "CSE [CYBER SECURITY]",
+   "COMPUTER SCIENCE AND ENGINEERING"
+  ],
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1
+    ],
+    "secondaryDepartments": [
+     "CSE [CYBER SECURITY]",
+     "COMPUTER SCIENCE AND ENGINEERING"
+    ]
+   }
+  }
+ },
+ {
+  "id": "PAqUGxifZxGH2akpYNMd",
+  "name": "MECHANICAL ENGINEERING",
+  "code": "ME",
+  "isActive": true,
+  "isFreshman": false,
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ },
+ {
+  "id": "SNZIAiro7ww3jQ5kqfMK",
+  "name": "CSE[ARTIFICIAL INTELLIGENCE & MACHINE LEARNING]",
+  "code": "CSM",
+  "isActive": true,
+  "parentDepartmentId": "hYLHc2eAZ826zvRG6gcp",
+  "hasSubDepartments": false,
+  "secondaryDepartments": [],
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ },
+ {
+  "id": "cddfetitVzFKCzaMrbTU",
+  "name": "ELECTRONICS ENGINEERING [VLSI DESIGN & TECHNOLOGY]",
+  "code": "EVT",
+  "isActive": true,
+  "parentDepartmentId": "zqUVjq9ubwPAtmsD7dHz",
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ },
+ {
+  "id": "hYLHc2eAZ826zvRG6gcp",
+  "name": "ARTIFICIAL INTELLIGENCE",
+  "code": "AI",
+  "isActive": true,
+  "hasSubDepartments": true,
+  "parentRunsOwnSections": false,
+  "isFreshman": false,
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ },
+ {
+  "id": "jKIVmDIEdRtwJhfdY75O",
+  "name": "CIVIL ENGINEERING",
+  "code": "CE",
+  "isActive": true,
+  "isFreshman": false,
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ },
+ {
+  "id": "jZNonS5ktRMm9rD9prqh",
+  "name": "CSE[ARTIFICIAL INTELLIGENCE & DATA SCIENCE]",
+  "code": "CAD",
+  "isActive": true,
+  "parentDepartmentId": "hYLHc2eAZ826zvRG6gcp",
+  "hasSubDepartments": false,
+  "secondaryDepartments": [],
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ },
+ {
+  "id": "kDCbHa25Lu8k0jgH471J",
+  "name": "BASIC SCIENCE - CHEMISTRY",
+  "code": "BSC",
+  "isActive": true,
+  "hasSubDepartments": false,
+  "isFreshman": true,
+  "assignedYears": [
+   1
+  ],
+  "managedDepartments": [
+   "CIVIL ENGINEERING",
+   "ELECTRICAL & ELECTRONICS ENGINEERING",
+   "ELECTRONICS & COMMUNICATION ENGINEERING"
+  ],
+  "secondaryDepartments": [
+   "ELECTRONICS & COMMUNICATION ENGINEERING",
+   "CIVIL ENGINEERING",
+   "ELECTRONICS ENGINEERING [VLSI DESIGN & TECHNOLOGY]",
+   "ELECTRICAL & ELECTRONICS ENGINEERING"
+  ],
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1
+    ],
+    "secondaryDepartments": [
+     "ELECTRONICS & COMMUNICATION ENGINEERING",
+     "CIVIL ENGINEERING",
+     "ELECTRONICS ENGINEERING [VLSI DESIGN & TECHNOLOGY]",
+     "ELECTRICAL & ELECTRONICS ENGINEERING"
+    ]
+   }
+  }
+ },
+ {
+  "id": "qnNNeckLEPbWtbugrRCU",
+  "name": "BASIC SCIENCE - MATHS",
+  "code": "BSM",
+  "isActive": true,
+  "hasSubDepartments": false,
+  "isFreshman": true,
+  "assignedYears": [
+   1
+  ],
+  "managedDepartments": [
+   "ARTIFICIAL INTELLIGENCE"
+  ],
+  "secondaryDepartments": [
+   "CSE[ARTIFICIAL INTELLIGENCE & DATA SCIENCE]",
+   "CSE[ARTIFICIAL INTELLIGENCE & MACHINE LEARNING]"
+  ],
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1
+    ],
+    "secondaryDepartments": [
+     "CSE[ARTIFICIAL INTELLIGENCE & DATA SCIENCE]",
+     "CSE[ARTIFICIAL INTELLIGENCE & MACHINE LEARNING]"
+    ]
+   }
+  }
+ },
+ {
+  "id": "zqUVjq9ubwPAtmsD7dHz",
+  "name": "ELECTRONICS & COMMUNICATION ENGINEERING",
+  "code": "ECE",
+  "isActive": true,
+  "hasSubDepartments": true,
+  "parentRunsOwnSections": true,
+  "isFreshman": false,
+  "secondaryDepartments": [],
+  "courseScopes": {
+   "dnpJOUfTa7MF1BMHUsIt": {
+    "assignedYears": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "secondaryDepartments": []
+   }
+  }
+ }
+]

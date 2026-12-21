@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { notify, notifyRole, getDepartmentHeadUids } from "@/lib/notify";
+import { parentHeadUids } from "@/lib/departments/hodTree";
 import type { AdjustmentPeriodStatus, AdjustmentRequest, AdjustmentResponseStatus, LeaveRequest, LeaveRequestStatus, PeriodSubstitution } from "@/types/leave";
 
 // Builds one PENDING AdjustmentRequest per distinct substitute named in
@@ -150,7 +151,8 @@ export async function notifyPendingApprover(
   const title = "Leave Request Awaiting Approval";
   const message = `${req.employeeName}'s leave request for ${req.totalDays} day(s) needs your decision.`;
   if (status === "PENDING_HOD") {
-    for (const uid of await getDepartmentHeadUids(db, collegeId, req.department)) {
+    const heads = new Set([...(await getDepartmentHeadUids(db, collegeId, req.department)), ...(await parentHeadUids(db, collegeId, req.department ?? ""))]);
+    for (const uid of heads) {
       await notify(db, collegeId, uid, "LEAVE_PENDING_APPROVAL", title, message, "/hod/leave-approvals");
     }
   } else if (status === "PENDING_PRINCIPAL") {

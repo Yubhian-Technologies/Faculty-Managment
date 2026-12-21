@@ -8,7 +8,7 @@ import { designationLabel } from "@/lib/designations/config";
 import { normalizeAcademicProfile } from "@/lib/faculty/academicProfileCompat";
 import { PublicationsSection } from "@/components/faculty/PublicationsModuleView";
 import { awardYear } from "@/lib/faculty/awardYear";
-import { sortLatestFirst, dateSortKey } from "@/lib/faculty/latestFirst";
+import { sortResponsibilities, sortMemberships, sortAwards } from "@/lib/faculty/profileListOrder";
 import { totalYearsOfExperience, formatDuration, durationBetween, allPreviousExperienceEntries, sortExperienceLatestFirst } from "@/lib/faculty/experienceCalc";
 import { toDate, formatDate } from "@/lib/utils";
 import {
@@ -283,9 +283,9 @@ export function MentorshipModule({
   // Lift legacy key names on un-migrated docs (see academicProfileCompat.ts).
   const p = normalizeAcademicProfile(profile) ?? {};
   // Every list below shows the most recent first (rows with no date last).
-  const responsibilities = sortLatestFirst(p.academicResponsibilities, (r) => dateSortKey(r.fromDate, r.fromYear));
-  const memberships = sortLatestFirst(p.professionalMemberships, (m) => dateSortKey(m.validFrom ?? m.memberSince ?? m.sinceMonthYear, m.sinceYear));
-  const awards = sortLatestFirst(p.awardsRecognition, (a) => dateSortKey(a.dateOfAward, awardYear(a)));
+  const responsibilities = sortResponsibilities(p.academicResponsibilities);
+  const memberships = sortMemberships(p.professionalMemberships);
+  const awards = sortAwards(p.awardsRecognition);
   return (
     <Section number={5} title={PROFILE_MODULES.mentorship.label} hideHeader={hideHeader}>
       <MentorshipJumpBar profile={p} />

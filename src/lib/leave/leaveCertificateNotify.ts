@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { parentHeadUids } from "@/lib/departments/hodTree";
 import { notify, notifyRole } from "@/lib/notify";
 import { emitWorkflowNotification, resolveWorkflowNotifications } from "@/lib/notifications/workflowNotifications";
 import { LEAVE_TYPE_LABELS } from "@/types/leave";
@@ -39,10 +40,10 @@ export async function notifyCertificateSubmitted(
       .where("name", "==", request.department).limit(1).get();
     const hodUid = (deptSnap.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
     if (hodUid) {
-      await emitWorkflowNotification({
+      for (const toUid of [hodUid, ...(await parentHeadUids(db, collegeId, request.department)).filter((u) => u !== hodUid)]) await emitWorkflowNotification({
         db,
         collegeId,
-        toUid: hodUid,
+        toUid,
         type: "LEAVE_CERTIFICATE_PENDING_VERIFICATION",
         title,
         message,
