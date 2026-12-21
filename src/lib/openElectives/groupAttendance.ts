@@ -3,10 +3,15 @@ import type { StudentAttendanceEntry } from "@/types";
 // Group elective attendance: the faculty marks ONE list (the batch's students, from several sections). It is saved as
 // one ordinary session per section, so every report, percentage and student view reads it unchanged.
 
-export interface BatchStudent { id: string; rollNumber: string; name: string; sectionId: string }
+export interface BatchStudent { id: string; rollNumber: string; name: string; sectionId: string; sectionName?: string }
 export type GroupMark = "PRESENT" | "ABSENT";
 
 const DAY_CODES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+
+/** The batch's one list: section by section (A, B, C ... - by section name), keeping the given Regd. No order inside each. */
+export function bySectionThenGiven<T extends BatchStudent>(students: readonly T[]): T[] {
+  return [...students].sort((a, b) => (a.sectionName ?? "").localeCompare(b.sectionName ?? "", undefined, { numeric: true }));
+}
 
 /** Weekday code ("MON"...) of a YYYY-MM-DD date. */
 export function dayCodeOf(date: string): string {

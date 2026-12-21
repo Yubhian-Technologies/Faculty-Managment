@@ -21,6 +21,9 @@ import { SEAT_BLURB } from "@/components/dashboard/MyDashboardOverview";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import { deadlineLabel } from "@/lib/midBank/deadline";
 import type { MidBankListItem } from "@/lib/midBank/clientTypes";
+import { approverOf, awaitingApprovalText, decideByText } from "@/lib/leave/approvalWaiting";
+import type { LeaveRequest } from "@/types/leave";
+import { weeklyPeriodCount } from "@/lib/timetable/weeklyPeriodCount";
 
 // The faculty member's home: today first. Who they are and whether they've checked in; today's classes with what is
 // still to mark; only the things waiting on them; real numbers (attendance this month, leave, teaching load); what is
@@ -53,6 +56,7 @@ interface Balance { code: string; label: string; remaining?: number; unlimited?:
 interface CeaAssignment { subjectName: string; section: string; units: { unit: number; status: string | null }[] }
 interface Duty { id: string; date: string; from: string; to: string; room: string; status: string; category: string }
 interface MidTimetable { midNumber: number; courseName: string; slots: { date: string; subjectName: string }[] }
+interface WeekSlot { id: string; day: string; periodNumber: number }
 interface TeachingAssignment { subjectId: string; hoursPerWeek?: number; isPast?: boolean; accessLevel?: string; sectionName?: string }
 
 function recordDate(d: unknown): string | null {
@@ -90,6 +94,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const periods = useHomeQuery<{ periods?: Period[]; noClassReason?: string }>(uid, "periods", "/api/college/student-attendance/today-periods", show.classes);
   const myAtt = useHomeQuery<AttendanceMonth>(uid, "attendance", `/api/college/attendance?year=${y}&month=${m}`, show.attendance);
   const balances = useHomeQuery<{ leaveTypes?: Balance[] }>(uid, "leave", "/api/leave/balances", show.leave);
+  const myLeave = useHomeQuery<{ requests?: LeaveRequest[] }>(uid, "my-leave", "/api/leave/applications", show.leave);
   const adjustments = useHomeQuery<{ items?: unknown[] }>(uid, "adjustments", "/api/leave/adjustment-requests", show.adjustments);
   const assignReq = useHomeQuery<{ requests?: { status?: string; incomingForMe?: boolean }[] }>(uid, "assign-req", "/api/college/faculty-assignment-requests",
     user?.role === "PANEL_MEMBER" && !hidden("/panel/assignment-requests")); // faculty only: an HOD / Principal in "My Work" has no Incharge duties here
@@ -101,7 +106,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const midMarks = useHomeQuery<{ classes?: { subjectName: string; sectionName: string; midNumber: number; status: string; state: { canEdit: boolean; lastDate: string | null } }[] }>(uid, "mid-marks", "/api/college/mid-marks-sheets", true);
   const duties = useHomeQuery<{ duties?: Duty[] }>(uid, "duties", "/api/college/invigilation/my", true);
   const mids = useHomeQuery<{ timetables?: MidTimetable[] }>(uid, "mids", "/api/college/mid-timetables/published", true);
-  const teaching = useHomeQuery<{ assignments?: TeachingAssignment[] }>(uid, "teaching", `/api/college/teaching-assignments?week=${monday}`, show.teaching);
+  const teaching = useHomeQuery<{ assignments?: TeachingAssignment[]; timetableSlots?: WeekSlot[]; electiveSlots?: WeekSlot[] }>(uid, "teaching", `/api/college/teaching-assignments?week=${monday}`, show.teaching);
 
   const todays = [...(periods.data?.periods ?? [])].sort((a, b) => a.startTime.localeCompare(b.startTime));
   const nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
@@ -126,6 +131,11 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const cieDraft =(cie.data?.assignments ?? []).flatMap((a) => a.units.filter((u) => u.status === "DRAFT").map((u) => `${a.subjectName} ${a.section} Unit ${u.unit}`));
   if (cieDraft.length) attention.push({ key: "cie", tone: "amber", href: "/panel/cea", action: "Submit",
     text: <>CIE marks not submitted: {cieDraft.slice(0, 3).join(", ")}{cieDraft.length > 3 ? ` +${cieDraft.length - 3} more` : ""}</> });
+  // Their own leave still to be decided (a substitute accepting is not an approval).
+  for (const r of (myLeave.data?.requests ?? []).filter((x) => approverOf(x.status)).slice(0, 2)) {
+    attention.push({ key: `leave-${r.id}`, tone: "amber", href: "/panel/leave", action: "View",
+      text: <>Leave from {decideByText(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate)}</> });
+  }
   const adj = adjustments.data?.items?.length ?? 0;
   if (adj) attention.push({ key: "adj", tone: "blue", href: "/leave/adjustments", action: "Review", title: "Work Adjustments", count: adj, sub: `Class cover / swap request${adj === 1 ? "" : "s"} waiting on you` });
   const permsWaiting = studentPerms.data?.requests?.length ?? 0;
@@ -154,7 +164,9 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const presentDays = sum?.present ?? (myAtt.data?.records ?? []).reduce((n, r) => n + (r.status === "PRESENT" ? 1 : r.status === "HALF_DAY" ? 0.5 : 0), 0);
   const lateCount = (myAtt.data?.records ?? []).filter((r) => r.status === "PRESENT" && r.checkIn && !r.permittedCheckInTime && minutesOf(r.checkIn) > minutesOf(r.lateAfter || "09:05")).length;
   const current = (teaching.data?.assignments ?? []).filter((a) => !a.isPast && a.accessLevel !== "secondary");
-  const hours = current.reduce((n, a) => n + (a.hoursPerWeek ?? 0), 0);
+  // The load is what the timetable holds (a 2-period lab is 2); the subjects' own hours only when the week has no timetable.
+  const periodsInWeek = weeklyPeriodCount([...(teaching.data?.timetableSlots ?? []), ...(teaching.data?.electiveSlots ?? [])]);
+  const hours = periodsInWeek || current.reduce((n, a) => n + (a.hoursPerWeek ?? 0), 0);
   const subjects = new Set(current.map((a) => a.subjectId)).size;
   const seatRoles = user ? (user.roles ?? user.seatRoles ?? []).filter((r) => r !== user.role) : [];
   const hour = now.getUTCHours();

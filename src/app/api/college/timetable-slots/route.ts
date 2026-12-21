@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { pinSlotWithChecks } from "@/lib/timetable/pinSlot";
 import { openLendDepartment } from "@/lib/teaching/requestAllocations";
+import { resolveLabForSlot } from "@/lib/labs/labService";
 import { loadTimingLookup } from "@/lib/timetable/facultyOverlap";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -200,6 +201,9 @@ export async function POST(request: Request) {
       // doc-comment. Set only at creation time from the row's "Lab Batch"
       // field in TeachingAssignmentsEditor.
       labBatch?: string;
+      // The lab this period is held in (colleges/{id}/labs/{labId}); see TimetableSlot.labId. `classroom` is then
+      // set from the lab's name, so a typed room and a lab are never both stored.
+      labId?: string;
     };
 
     const { assignmentId, day, periodNumber } = body;
@@ -245,6 +249,15 @@ export async function POST(request: Request) {
       if (!ok) {
         return NextResponse.json({ error: "You are not the Timetable Incharge for this course and year." }, { status: 403 });
       }
+    }
+
+    // The lab, when one was picked: it must exist, be active and be usable by the department scheduling the period.
+    let lab: { labId: string; classroom: string } | null = null;
+    if (body.labId) {
+      if (typeof body.labId !== "string") return NextResponse.json({ error: "Select a lab from the list." }, { status: 400 });
+      const resolved = await resolveLabForSlot(db, session.collegeId, body.labId, assignment.department);
+      if (!resolved.ok) return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+      lab = resolved.value;
     }
 
     // A faculty lent in through an Assignment Request can't be placed until the lending
@@ -313,7 +326,8 @@ export async function POST(request: Request) {
         department: a.department,
         day,
         periodNumber: Number(periodNumber),
-        classroom: body.classroom ?? null,
+        classroom: lab ? lab.classroom : (body.classroom ?? null),
+        ...(lab ? { labId: lab.labId } : {}),
         labBatch: body.labBatch,
         allowSplit: tag ? true : body.allowSplit,
         semester: assignmentSemester,

@@ -55,6 +55,12 @@ export const pageUpdateSchema = pageMetaSchema.extend({
 export const orderSchema = z.object({
   role: z.string().refine((r) => (VALID_ROLES as string[]).includes(r), "Unknown role"),
   order: z.array(z.string().min(1).max(200).startsWith("/")).max(400),
+  // Optional: per-tab label / section overrides (sent whole; replaces the role's earlier edits).
+  edits: z.array(z.object({
+    href: z.string().min(1).max(200).startsWith("/"),
+    label: short(60).optional(),
+    section: short(40).optional(),
+  })).max(400).optional(),
 });
 
 export function isValidRole(role: string): role is UserRole {

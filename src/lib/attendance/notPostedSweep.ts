@@ -6,6 +6,7 @@ import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { DAY_BY_JS_DAY, getFacultyPeriodsForDate, type TimingCache } from "@/lib/timetable/currentPeriod";
 import { blockEffectiveEndTimes, resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
 import { getNoClassReason, getTimetableDay } from "@/lib/studentAttendance/classDay";
+import { findColleagueMarks } from "@/lib/studentAttendance/labClash";
 import { emitWorkflowNotification } from "@/lib/notifications/workflowNotifications";
 import type { FacultyMember, StudentAttendanceSession } from "@/types";
 
@@ -97,13 +98,17 @@ export async function sweepCollege(db: Firestore, collegeId: string, now: Date):
           periodEndTime: p.endTime,
         }))
       );
-      const missed = periods.filter((p, i) => {
+      const ended = periods.filter((p, i) => {
         const snap = sessionSnaps[i];
         const session = snap.exists ? (snap.data() as StudentAttendanceSession) : null;
         const status = resolvePeriodCompletionStatus({ dateISO: today, endTime: effectiveEnds[i] ?? p.endTime, session, now });
         if (status === "PENDING") stillToCome = true;
         return status === "NOT_MARKED";
       });
+      if (ended.length === 0) continue;
+      // A class several faculty teach together is marked once: whoever did not mark it has nothing to post.
+      const byColleague = await findColleagueMarks(db, collegeId, today, ended, ended.map(() => false));
+      const missed = ended.filter((_, i) => !byColleague[i]);
       if (missed.length === 0) continue;
 
       // Only the periods not already reported.

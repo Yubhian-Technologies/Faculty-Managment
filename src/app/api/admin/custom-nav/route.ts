@@ -22,8 +22,8 @@ export async function GET(request: Request) {
     const pages: CustomPageSummary[] = pagesSnap.docs
       .map((d) => toSummary(serializePage(d.id, d.data())))
       .sort((a, b) => a.title.localeCompare(b.title));
-    const stored = layoutSnap.exists ? (layoutSnap.data() as { order?: CustomNavLayout["order"]; updatedAt?: unknown }) : undefined;
-    const layout: CustomNavLayout = { order: stored?.order ?? {}, updatedAt: toIso(stored?.updatedAt as Date | undefined) };
+    const stored = layoutSnap.exists ? (layoutSnap.data() as { order?: CustomNavLayout["order"]; edits?: CustomNavLayout["edits"]; updatedAt?: unknown }) : undefined;
+    const layout: CustomNavLayout = { order: stored?.order ?? {}, edits: stored?.edits ?? {}, updatedAt: toIso(stored?.updatedAt as Date | undefined) };
     return NextResponse.json({ pages, layout });
   } catch (err) {
     if (err instanceof Error && err.message === "UNAUTHORIZED") return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
@@ -41,13 +41,18 @@ export async function PUT(request: Request) {
     if (!body?.collegeId || !parsed.success) {
       return NextResponse.json({ error: parsed.success ? "collegeId is required" : parsed.error.issues[0]?.message ?? "Invalid body" }, { status: 400 });
     }
-    const { role, order } = parsed.data;
+    const { role, order, edits } = parsed.data;
+    if (edits && new Set(edits.map((e) => e.href)).size !== edits.length) return NextResponse.json({ error: "Duplicate tab edits" }, { status: 400 });
     if (new Set(order).size !== order.length) return NextResponse.json({ error: "Order has duplicate tabs" }, { status: 400 });
 
     const db = getAdminDb();
     const now = new Date();
     const updatedByName = session.email || "Super Admin";
-    await layoutRef(db, body.collegeId).set({ order: { [role]: order }, updatedAt: now, updatedByName }, { merge: true });
+    // An array value replaces the role's earlier list outright (a nested map would merge and keep removed edits).
+    await layoutRef(db, body.collegeId).set(
+      { order: { [role]: order }, ...(edits ? { edits: { [role]: edits } } : {}), updatedAt: now, updatedByName },
+      { merge: true }
+    );
     await db.collection("auditLogs").add({
       action: "NAV_LAYOUT_UPDATED", performedBy: session.uid, performedByName: updatedByName,
       details: { collegeId: body.collegeId, role, count: order.length }, timestamp: now,

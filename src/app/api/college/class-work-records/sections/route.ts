@@ -5,6 +5,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { countSectionStudents } from "@/lib/students/sectionRoster";
+import { loadEffectiveTiming, resolveCurrentSemester, writableSemester } from "@/lib/college/semester";
 import type { Section, TeachingAssignment } from "@/types";
 
 // The Section tiles for the Faculty Attendance Report's first step - every
@@ -19,9 +20,13 @@ import type { Section, TeachingAssignment } from "@/types";
 // drift after a section is renamed; Section.studentCount turned out to never
 // be kept in sync at all - see countSectionStudents). This guarantees a
 // tile's count can never disagree with what actually loads once picked.
-export async function GET() {
+//
+// `?report=1` (the Class Attendance tab) adds what the section attendance
+// report needs: courseId, batch and the section's current semester.
+export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("PANEL_MEMBER");
+    const forReport = new URL(request.url).searchParams.get("report") === "1";
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const facultyMemberId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
@@ -56,6 +61,13 @@ export async function GET() {
         department: s.department,
         courseName: s.courseName ?? "",
         year: s.year,
+        ...(forReport ? {
+          courseId: s.courseId ?? "",
+          batch: s.batch ?? "",
+          currentSemester: s.courseId
+            ? writableSemester(resolveCurrentSemester(await loadEffectiveTiming(db, session.collegeId, s.courseId, s.year)))
+            : null,
+        } : {}),
       }))
     );
 

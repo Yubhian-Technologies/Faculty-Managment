@@ -59,7 +59,7 @@ export function CircularViewer({ circularId }: { circularId?: string }) {
           <Button variant="outline" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
           {circular.attachments?.[0] && <a href={circular.attachments[0].fileUrl} download><Button variant="outline"><Download className="h-4 w-4" /> Download</Button></a>}
           <Button variant="outline" onClick={() => {
-            const html = `<!doctype html><html><head><meta charset="utf-8"><title>${circular.subject}</title></head><body style="font-family:Inter,system-ui;padding:40px"><h1>${circular.subject}</h1><p>From: ${circular.messageFrom} · ${dateStr}</p><pre style="white-space:pre-wrap">${circular.body}</pre></body></html>`;
+            const html = `<!doctype html><html><head><meta charset="utf-8"><title>${circular.subject}</title></head><body style="font-family:system-ui;padding:40px"><h1>${circular.subject}</h1><p>From: ${circular.messageFrom} · ${dateStr}</p><pre style="white-space:pre-wrap">${circular.body}</pre></body></html>`;
             const w = window.open("", "_blank");
             if (w) { w.document.write(html); w.document.close(); w.print(); }
           }}>Download as PDF (Print)</Button>

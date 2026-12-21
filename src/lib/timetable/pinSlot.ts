@@ -34,6 +34,8 @@ export interface PinSlotInput {
   periodNumber: number;
   classroom?: string | null;
   labBatch?: string;
+  /** A lab the route has already checked; `classroom` then carries its display name (see TimetableSlot.labId). */
+  labId?: string;
   allowSplit?: boolean;
   semester: number | null;
   currentAcademicYear: string;
@@ -125,6 +127,7 @@ async function pinSlotWithChecksUnwrapped(input: PinSlotInput): Promise<PinSlotO
       periodNumber,
       classroom: input.classroom ?? null,
       ...(input.labBatch ? { labBatch: input.labBatch } : {}),
+      ...(input.labId ? { labId: input.labId } : {}),
       // This route backs the per-faculty "Weekly Schedule" picker, so anything
       // created here was placed deliberately by a human. Marking it MANUAL/pinned
       // makes the generator schedule around it and stops publish from replacing

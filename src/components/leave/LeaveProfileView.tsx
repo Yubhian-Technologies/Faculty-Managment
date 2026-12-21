@@ -1,5 +1,6 @@
 "use client";
 
+import { approverOf, awaitingApprovalText } from "@/lib/leave/approvalWaiting";
 import { halfEndsNote } from "@/lib/leave/leaveDayParts";
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
@@ -578,6 +579,9 @@ export function LeaveHistoryRow({
           </p>
         )}
         {!!request.adjustmentRequests?.length && <SubstituteStatus request={request} />}
+        {isOwnHistory && !!approverOf(request.status) && (
+          <p className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">{awaitingApprovalText(request.status, request.fromDate)}</p>
+        )}
         {request.status === "CANCELLED" && request.cancelReason && (
           <p className="text-xs text-muted-foreground mt-0.5">
             <span className="font-medium text-foreground/80">Cancellation reason:</span> {request.cancelReason}

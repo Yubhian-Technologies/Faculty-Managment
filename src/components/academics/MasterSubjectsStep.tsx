@@ -35,7 +35,7 @@ export function MasterSubjectsStep({ picker }: { picker: ReturnType<typeof useRe
           <div>
             <p className="text-sm font-medium">{courseName} · {regulation}</p>
             <p className="text-xs text-muted-foreground">
-              Every subject here has a unique Subject Code and a unique Subject Name within this course and regulation.
+              Every subject here has a unique Subject Code within this course and regulation (a repeated name shows a warning).
               Define extra categories under <Link href="/academics/categories" className="underline">Categories</Link>.
             </p>
           </div>

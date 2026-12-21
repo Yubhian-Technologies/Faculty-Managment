@@ -18,10 +18,14 @@ import {
   SubjectRangeSummaryTables, type SubjectColumn, type SubjectRangeStudentRow,
 } from "@/components/attendance/SubjectRangeSummaryTables";
 import type { StudentAttendanceMark } from "@/types";
+import { mergeRange, mergeRegister } from "@/lib/studentAttendance/allSections";
 import { toRoman, yearSemesterLabel } from "@/lib/academic/format";
 import { FacultyPeriodRegisterTables, shortDate, type RegisterData } from "@/components/attendance/FacultyPeriodRegisterTables";
 
 type View = "day" | "month" | "period" | "register" | "semester" | "tillnow";
+
+/** The Section list's "All Sections" choice: every section of the picked department and year. */
+const ALL = "ALL";
 
 interface FacultySection {
   sectionId: string;
@@ -109,7 +113,9 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
   const { collegeInfo } = useCollegeInfo();
   const { user } = useAuth();
 
-  const sectionLabel = sections.find((s) => s.sectionId === sectionId)?.label ?? "";
+  const allSections = sectionId === ALL;
+  const picked = allSections ? shown : shown.filter((s) => s.sectionId === sectionId);
+  const sectionLabel = allSections ? "All Sections" : sections.find((s) => s.sectionId === sectionId)?.label ?? "";
   const yearOptions = [now.getFullYear(), now.getFullYear() - 1, now.getFullYear() - 2, now.getFullYear() - 3];
 
   function reset() {
@@ -124,10 +130,15 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
     setSemester("");
     setSemesters([]);
     reset();
+    // The Day view is one section at a time.
+    if (id === ALL && view === "day") setView("month");
     try {
-      const res = await fetch(`/api/college/class-work-records?sectionId=${encodeURIComponent(id)}&optionsOnly=true`);
-      const json = (await res.json()) as { availableSemesters?: number[] };
-      setSemesters(json.availableSemesters ?? []);
+      const lists = await Promise.all((id === ALL ? shown.map((s) => s.sectionId) : [id]).map(async (sid) => {
+        const res = await fetch(`/api/college/class-work-records?sectionId=${encodeURIComponent(sid)}&optionsOnly=true`);
+        const json = (await res.json()) as { availableSemesters?: number[] };
+        return json.availableSemesters ?? [];
+      }));
+      setSemesters([...new Set(lists.flat())].sort((a, b) => a - b));
     } catch {
       /* the Semester view just stays hidden */
     }
@@ -159,11 +170,15 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
       if (registerOptions.length > 1 && !registerSubject) { toast({ variant: "destructive", title: "Pick the subject" }); return; }
       setIsLoading(true);
       try {
-        const subjectQuery = registerSubject ? `&assignmentId=${encodeURIComponent(registerSubject)}` : "";
-        const res = await fetch(`/api/college/class-work-records/register?sectionId=${encodeURIComponent(sectionId)}&from=${from}&to=${to}${subjectQuery}`);
-        const json = (await res.json()) as RegisterData & { error?: string };
-        if (!res.ok) throw new Error(json.error ?? "Unable to load the register");
-        setRegisterData({ subjects: json.subjects ?? [] });
+        // All Sections: the subject is picked by its subject id and filtered here (each section has its own assignment).
+        const subjectQuery = registerSubject && !allSections ? `&assignmentId=${encodeURIComponent(registerSubject)}` : "";
+        const parts = await Promise.all(picked.map(async (s) => {
+          const res = await fetch(`/api/college/class-work-records/register?sectionId=${encodeURIComponent(s.sectionId)}&from=${from}&to=${to}${subjectQuery}`);
+          const json = (await res.json()) as RegisterData & { error?: string };
+          if (!res.ok) throw new Error(json.error ?? "Unable to load the register");
+          return { section: s.label, data: { subjects: json.subjects ?? [] } };
+        }));
+        setRegisterData(allSections ? mergeRegister(parts) : parts[0].data);
         setDayData(null);
         setRangeData(null);
         setLoaded({ view, label: `${ddmmyyyy(from)} to ${ddmmyyyy(to)}` });
@@ -205,9 +220,15 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
 
     setIsLoading(true);
     try {
-      const res = await fetch(`/api/college/class-work-records?${params.toString()}`);
-      const json = (await res.json()) as Record<string, unknown> & { error?: string };
-      if (!res.ok) throw new Error(json.error ?? "Unable to load report");
+      // One request per section; any failure fails the report, so a list is never silently short of a section.
+      const parts = await Promise.all(picked.map(async (s) => {
+        params.set("sectionId", s.sectionId);
+        const res = await fetch(`/api/college/class-work-records?${params.toString()}`);
+        const data = (await res.json()) as Record<string, unknown> & { error?: string };
+        if (!res.ok) throw new Error(data.error ?? "Unable to load report");
+        return { section: s.label, data };
+      }));
+      const json = parts[0].data;
       if (view === "day") {
         setDayData({
           classWork: (json.classWork as ClassWorkEntry[]) ?? [],
@@ -217,9 +238,10 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
         });
         setRangeData(null);
       } else {
-        setRangeData({ subjects: (json.subjects as SubjectColumn[]) ?? [], students: (json.students as SubjectRangeStudentRow[]) ?? [] });
+        const ranges = parts.map((p) => ({ section: p.section, data: { subjects: (p.data.subjects as SubjectColumn[]) ?? [], students: (p.data.students as SubjectRangeStudentRow[]) ?? [] } }));
+        setRangeData(allSections ? mergeRange(ranges) : ranges[0].data);
         setDayData(null);
-        if (Array.isArray(json.availableSemesters)) setSemesters(json.availableSemesters as number[]);
+        if (!allSections && Array.isArray(json.availableSemesters)) setSemesters(json.availableSemesters as number[]);
       }
       setLoaded({ view, label });
     } catch (e) {
@@ -249,11 +271,14 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
     if (view !== "register" || !sectionId) { setRegisterOptions([]); return; }
     let live = true;
     setOptionsLoading(true);
-    fetch(`/api/college/class-work-records/register?sectionId=${encodeURIComponent(sectionId)}&optionsOnly=true`)
-      .then((r) => (r.ok ? r.json() : { subjects: [] }))
-      .then((d: { subjects?: { assignmentId: string; subjectName: string; subjectCode: string }[] }) => {
+    type Option = { assignmentId: string; subjectId: string; subjectName: string; subjectCode: string };
+    const ids = sectionId === ALL ? shown.map((s) => s.sectionId) : [sectionId];
+    Promise.all(ids.map((id) => fetch(`/api/college/class-work-records/register?sectionId=${encodeURIComponent(id)}&optionsOnly=true`)
+      .then((r) => (r.ok ? r.json() as Promise<{ subjects?: Option[] }> : { subjects: [] as Option[] }))))
+      .then((answers) => {
         if (!live) return;
-        const list = d.subjects ?? [];
+        const every = answers.flatMap((d) => d.subjects ?? []);
+        const list = sectionId === ALL ? [...new Map(every.map((x) => [x.subjectId, { ...x, assignmentId: x.subjectId }])).values()] : every;
         setRegisterOptions(list);
         // One subject: nothing to choose. Several: the faculty picks (a pick that is no longer offered is dropped).
         setRegisterSubject((cur) => (list.length === 1 ? list[0].assignmentId : list.some((x) => x.assignmentId === cur) ? cur : ""));
@@ -261,6 +286,8 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
       .catch(() => { if (live) setRegisterOptions([]); })
       .finally(() => { if (live) setOptionsLoading(false); });
     return () => { live = false; };
+    // `shown` follows the picked department and year, which clear sectionId when they change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, sectionId]);
 
   const shownRegister = useMemo<RegisterData | null>(
@@ -269,7 +296,7 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
   );
 
   const views: { key: View; label: string }[] = [
-    { key: "day", label: "Day" },
+    ...(allSections ? [] : [{ key: "day" as View, label: "Day" }]),
     { key: "month", label: "Month" },
     { key: "period", label: "Period" },
     { key: "register", label: "Register (period-wise)" },
@@ -293,7 +320,7 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
       : undefined;
     const metaLines: [string, string][] = [
       ["Department", branch || "-"],
-      ["Year / Section", `${classYear ? `${toRoman(Number(classYear))} Year ` : ""}${sectionLabel || "-"}`],
+      ["Year / Section", `${classYear ? `${toRoman(Number(classYear))} Year ` : ""}${sectionLabel || "-"}${allSections ? ` (${picked.map((s) => s.label).join(", ")})` : ""}`],
       ["View", `${viewTitle} (${loaded.label})`],
       ["Generated", `${new Date().toLocaleString("en-IN")}${user?.name ? ` by ${user.name}` : ""}`],
     ];
@@ -306,11 +333,11 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
         landscape: true,
         sections: shownRegister.subjects.filter((x) => x.students.length > 0).map((sub) => ({
           heading: `${sub.subjectName}${sub.subjectCode ? ` (${sub.subjectCode})` : ""}`,
-          headers: ["Sl.No", "Roll.No", "Student Name", ...sub.columns.map((c) => `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`)],
-          rows: sub.students.map((st, idx) => [idx + 1, st.rollNumber, st.name, ...st.cells]),
+          headers: ["Sl.No", "Roll.No", "Student Name", ...(allSections ? ["Section"] : []), ...sub.columns.map((c) => `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`)],
+          rows: sub.students.map((st, idx) => [idx + 1, st.rollNumber, st.name, ...(allSections ? [st.section ?? ""] : []), ...st.cells]),
           leftCols: [2],
           notes: ["A = absent, a number = classes attended so far, OD = on duty (not counted), - = not on that class's list"],
-          isRedCell: (v, col) => col >= 3 && v === "A",
+          isRedCell: (v, col) => col >= (allSections ? 4 : 3) && v === "A",
         })),
         signatures: ["Faculty", "HOD", "Principal"],
       };
@@ -375,20 +402,21 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
         metaLines,
         sections: rangeData.subjects.map((sub) => ({
           heading: sub.subjectName,
-          headers: ["S.No", "Registration No.", "Name", "Held", "Attend", "%"],
-          rows: rangeData.students.map((s, idx) => {
+          headers: ["S.No", "Registration No.", "Name", ...(allSections ? ["Section"] : []), "Held", "Attend", "%"],
+          rows: rangeData.students.filter((s) => !allSections || s.bySubject[sub.assignmentId]).map((s, idx) => {
             const stat = s.bySubject[sub.assignmentId];
             return [
               idx + 1,
               s.rollNumber,
               s.name,
+              ...(allSections ? [s.section ?? ""] : []),
               stat?.held ?? 0,
               stat?.attend ?? 0,
               stat?.percent != null ? Number(stat.percent.toFixed(2)) : "-",
             ];
           }),
           leftCols: [2],
-          isRedCell: (v, col) => col === 5 && v !== "-" && Number(v) < 75,
+          isRedCell: (v, col) => col === (allSections ? 6 : 5) && v !== "-" && Number(v) < 75,
         })),
         signatures: ["Faculty", "HOD", "Principal"],
       };
@@ -445,6 +473,7 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
               <Select value={sectionId} onValueChange={(v) => void changeSection(v)} disabled={shown.length === 0}>
                 <SelectTrigger><SelectValue placeholder={classYear ? "Select a section" : "Select a year first"} /></SelectTrigger>
                 <SelectContent>
+                  {shown.length > 1 && <SelectItem value={ALL}>All Sections</SelectItem>}
                   {shown.map((s) => (
                     <SelectItem key={s.sectionId} value={s.sectionId}>{s.label} · {s.studentCount} students</SelectItem>
                   ))}

@@ -85,6 +85,7 @@ export async function POST(request: Request) {
         ...(s.labBatch ? { labBatch: s.labBatch } : {}),
         ...(s.batchPinned ? { batchPinned: true } : {}),
         ...(s.midScope != null ? { midScope: s.midScope } : {}),
+        ...(s.labId ? { labId: s.labId } : {}),
       });
 
       if (draftSnap.exists) {

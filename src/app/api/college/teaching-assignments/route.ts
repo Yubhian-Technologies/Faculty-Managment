@@ -11,6 +11,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { midEndedAssignmentIds, midWindowsOf, slotActiveOn } from "@/lib/timetable/slotScope";
 import { createAssignmentWithSlots } from "@/lib/teaching/createAssignment";
+import { resolveLabForSlot } from "@/lib/labs/labService";
 import { deleteAssignmentWithSlots } from "@/lib/teaching/deleteAssignment";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { FieldPath } from "firebase-admin/firestore";
@@ -550,7 +551,7 @@ export async function POST(request: Request) {
       // subjects/faculty sharing one section+day+period). Only set by a
       // deliberate "add another subject to this period" action; omitted
       // (the default) keeps today's section-conflict rejection below.
-      slots?: { day: string; periodNumber: number; classroom?: string; allowSplit?: boolean; labBatch?: string }[];
+      slots?: { day: string; periodNumber: number; classroom?: string; allowSplit?: boolean; labBatch?: string; labId?: string }[];
       // Course/section-scoped only - which of the course-year's configured
       // semesters (see lib/college/semester.ts) this assignment and its
       // slots are for. Omitted when the course-year has none configured, or
@@ -840,6 +841,20 @@ export async function POST(request: Request) {
         } : {}),
       }, deptIndex);
 
+      // A lab named on a slot must exist, be active and be usable by this section's department. Each distinct lab
+      // is resolved once; the slot then stores its id and the lab's display name as `classroom`.
+      const requestedSlots = body.isPast ? [] : (body.slots ?? []);
+      const labsResolved = new Map<string, { labId: string; classroom: string }>();
+      for (const labId of new Set(requestedSlots.map((s) => s.labId).filter((id): id is string => typeof id === "string" && id !== ""))) {
+        const resolved = await resolveLabForSlot(db, session.collegeId, labId, section.department);
+        if (!resolved.ok) return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+        labsResolved.set(labId, resolved.value);
+      }
+      const slotsToCreate = requestedSlots.map((s) => {
+        const lab = s.labId ? labsResolved.get(s.labId) : undefined;
+        return lab ? { ...s, labId: lab.labId, classroom: lab.classroom } : s;
+      });
+
       const created = await createAssignmentWithSlots({
         db,
         collegeId: session.collegeId,
@@ -856,7 +871,7 @@ export async function POST(request: Request) {
         timetableSemester,
         isPast: !!body.isPast,
         isLab: (subject as unknown as { type?: string }).type === "PRACTICAL",
-        slots: body.isPast ? [] : (body.slots ?? []),
+        slots: slotsToCreate,
         currentAcademicYear,
         writer: session.uid,
         now,

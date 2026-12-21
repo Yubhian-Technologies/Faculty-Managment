@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanTerm, enrollmentId, inchargeCovers, studentBlock } from "./enrollmentRules";
+import { batchLockBlock, cleanTerm, enrollmentId, inchargeCovers, studentBlock } from "./enrollmentRules";
 
 describe("open elective enrollment rules", () => {
   it("id is per group, so another subject of the group reuses it", () => {
@@ -21,5 +21,15 @@ describe("open elective enrollment rules", () => {
     expect(inchargeCovers(cells, { department: "CSE", year: 3 })).toBe(true);
     expect(inchargeCovers(cells, { department: "CSE", year: 2 })).toBe(false);
     expect(inchargeCovers(cells, { department: "ECE", year: 3 })).toBe(false);
+  });
+  it("a batch with a faculty cannot gain, lose or swap students", () => {
+    const locked = new Set(["B1"]);
+    expect(batchLockBlock("", "B1", locked)).toMatch(/B1/);
+    expect(batchLockBlock("B1", "", locked)).toMatch(/B1/);
+    expect(batchLockBlock("B1", "B2", locked)).toMatch(/B1/);
+    expect(batchLockBlock("B2", "B1", locked)).toMatch(/B1/);
+    expect(batchLockBlock("", "B2", locked)).toBeNull();
+    expect(batchLockBlock("B2", "B3", locked)).toBeNull();
+    expect(batchLockBlock("B1", "B1", locked)).toBeNull();
   });
 });

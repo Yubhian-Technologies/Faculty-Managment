@@ -28,6 +28,7 @@ export function toReport(id: string, d: FirebaseFirestore.DocumentData): Monthly
   return {
     id, month: d.month, departmentId: d.departmentId, departmentName: d.departmentName ?? "",
     status: d.status === "SUBMITTED" ? "SUBMITTED" : "DRAFT", entries: d.entries ?? {}, rev: d.rev ?? 0,
+    autoEntries: d.autoEntries ?? {}, hidden: d.hidden ?? [],
     updatedAt: iso(d.updatedAt), updatedByName: d.updatedByName, submittedAt: iso(d.submittedAt), submittedByName: d.submittedByName,
     reopenedAt: iso(d.reopenedAt), reopenedByName: d.reopenedByName, reopenReason: d.reopenReason,
   };

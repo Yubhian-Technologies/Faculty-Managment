@@ -134,3 +134,54 @@ describe("a later period of the same assignment that is NOT continuous stays on 
     expect(await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("16:15"), 5)).toMatchObject({ ok: false, reason: "OUTSIDE_WINDOW", phase: "AFTER" });
   });
 });
+
+// Hour 1 is running (09:30) and the faculty submits the whole block: may hour n be posted with it?
+describe("which later hours belong to the block of hour 1", () => {
+  type Hour = { assignmentId?: string; subjectId?: string; labBatch?: string; crt?: boolean };
+  async function at0930(hours: Hour[], settings: Record<string, object> = {}, closeWithPeriod = false) {
+    const docs: Record<string, Record<string, unknown>> = {
+      [`${C}/courseYearTimings/co1_year2`]: {
+        courseId: "co1", year: 2, ...(closeWithPeriod ? {} : { collegeEndTime: "16:00" }),
+        periods: [
+          { period: 1, startTime: "09:00", endTime: "10:00" },
+          { period: 2, startTime: "10:00", endTime: "11:00" },
+          { period: 3, startTime: "11:00", endTime: "12:00" },
+        ],
+      },
+    };
+    for (const [id, data] of Object.entries(settings)) docs[`${C}/sectionLabBatchSettings/${id}`] = data as Record<string, unknown>;
+    hours.forEach((h, i) => {
+      docs[`${C}/timetableSlots/s${i + 1}`] = {
+        facultyId: "f1", assignmentId: "a1", day: "TUE", periodNumber: i + 1,
+        sectionId: "sec1", subjectId: "sub1", subjectName: "Python", courseId: "co1", year: 2, ...h,
+        ...(h.crt ? { kind: "CRT" } : {}),
+      };
+    });
+    const db = new FakeFirestore(docs) as unknown as FirebaseFirestore.Firestore;
+    const results = await Promise.all(hours.map((h, i) =>
+      checkFacultyPeriodWindow(db, "c1", "f1", h.assignmentId ?? "a1", DATE, nowAtIST("09:30"), i + 1)));
+    return { db, ok: results.map((r) => r.ok) };
+  }
+
+  it("No batch lab, a stale batch label on hour 1 only", async () => {
+    expect((await at0930([{ labBatch: "B1" }, {}, {}])).ok).toEqual([true, true, true]);
+  });
+  it("No batch lab, different stale batch labels on each hour", async () => {
+    expect((await at0930([{ labBatch: "B1" }, { labBatch: "B2" }, { labBatch: "B1" }])).ok).toEqual([true, true, true]);
+  });
+  it("same subject and section under two teaching assignments", async () => {
+    expect((await at0930([{}, { assignmentId: "a2" }, { assignmentId: "a2" }])).ok).toEqual([true, true, true]);
+  });
+  it("another subject right after stays on its own clock", async () => {
+    expect((await at0930([{}, { assignmentId: "a2", subjectId: "sub2" }])).ok).toEqual([true, false]);
+  });
+  it("hours that really take different batches stay apart", async () => {
+    const setting = { sec1_sub1: { batchWise: true, batchByPeriod: { TUE_1: "B1", TUE_2: "B2" } } };
+    expect((await at0930([{}, {}], setting)).ok).toEqual([true, false]);
+  });
+  it("without a college end time, every hour of the block closes with the last one", async () => {
+    const { db } = await at0930([{ labBatch: "B1" }, {}, { assignmentId: "a2" }], {}, true);
+    const list = await getFacultyPeriodsForDate(db, "c1", "f1", DATE);
+    expect(list.map((p) => p.closeTime)).toEqual(["12:00", "12:00", "12:00"]);
+  });
+});

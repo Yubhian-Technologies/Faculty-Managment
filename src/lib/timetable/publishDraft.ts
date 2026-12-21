@@ -7,6 +7,7 @@ import { draftFacultyIds } from "@/lib/timetable/draftAccess";
 import type { SlotIdentity } from "@/lib/timetable/liveSlots";
 import { splitCapLifted } from "@/lib/openElectives/splitCap";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
+import { labDisplayName } from "@/lib/labs/labRules";
 
 // Publishing a draft = replacing a section's GENERATED slots with the draft's.
 //
@@ -185,6 +186,18 @@ async function publishSectionDraftUnwrapped(input: PublishInput): Promise<Publis
     }
     const keep = new Set(newIds);
     const toDelete = stale.filter((s) => !keep.has(s.id));
+
+    // A placement may name a lab (flexible-cell dialog). The draft keeps only the id; the lab's CURRENT name is read
+    // here, so a lab renamed while the draft was open publishes under its new name. A lab that no longer exists
+    // is dropped from the placement rather than failing the publish. All reads stay ahead of the writes below.
+    const labIds = Array.from(new Set(publishable.map((s) => s.labId).filter((id): id is string => !!id)));
+    const labDisplay = new Map<string, string>();
+    if (labIds.length > 0) {
+      const labSnaps = await tx.getAll(...labIds.map((id) => collegeRef.collection("labs").doc(id)));
+      for (const l of labSnaps) {
+        if (l.exists) labDisplay.set(l.id, labDisplayName(l.data() as { name: string; roomCode?: string }));
+      }
+    }
     const writes = publishable.length + toDelete.length + 1 + guards.length;
     if (writes > MAX_PUBLISH_WRITES) {
       return {
@@ -220,6 +233,9 @@ async function publishSectionDraftUnwrapped(input: PublishInput): Promise<Publis
         ...(s.labBatch ? { labBatch: s.labBatch } : {}),
         ...(s.batchPinned ? { batchPinned: true } : {}),
         ...(s.midScope != null ? { midScope: s.midScope } : {}),
+        // The lab, when the placement named one that still exists: `classroom` carries its display name so every
+        // timetable view shows it with no other change (see TimetableSlot.labId).
+        ...(s.labId && labDisplay.has(s.labId) ? { labId: s.labId, classroom: labDisplay.get(s.labId) } : {}),
         createdAt: now,
         updatedAt: now,
       });

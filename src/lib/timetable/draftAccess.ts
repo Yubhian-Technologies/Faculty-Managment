@@ -146,6 +146,8 @@ export async function buildSeededDraft(
     ...(s.labBatch ? { labBatch: s.labBatch } : {}),
     ...(s.batchPinned ? { batchPinned: true } : {}),
     ...(s.midScope != null ? { midScope: s.midScope } : {}),
+    // The lab stays with the period too, or republishing would silently take it off the timetable.
+    ...(s.labId ? { labId: s.labId } : {}),
   }));
 
   return {

@@ -8,11 +8,13 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { notify, notifyRole } from "@/lib/notify";
-import { cleanEntries, isReportMonth, monthLabel, pointCount } from "@/lib/monthlyReport/rules";
+import { cleanEntries, cleanHidden, freezeAutoPoints, isReportMonth, monthLabel, pointCount } from "@/lib/monthlyReport/rules";
+import { loadAutoPoints } from "@/lib/monthlyReport/autoServer";
 import { actorName, loadSections, reportId, reportsCol, toReport } from "@/lib/monthlyReport/server";
 
 // Save / submit one department's Monthly Report (HOD of that department).
-// PUT { entries: { sectionId: string[] }, rev, submit? } -> { report }
+// PUT { entries: { sectionId: string[] }, hidden?: [{ key, text, reason }], rev, submit? } -> { report }
+// Submit reads the automatic points again (never the browser's copy) and freezes them in autoEntries.
 // A submitted report is read-only (later saves 409) until the Principal / VP use Allow Edit (POST below).
 
 export async function PUT(request: Request, { params }: { params: Promise<{ month: string; departmentId: string }> }) {
@@ -20,7 +22,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ mont
     const session = await requireCollegeMember("HOD");
     const { month, departmentId } = await params;
     if (!isReportMonth(month, istDateKey().slice(0, 7))) return NextResponse.json({ error: "Select a month." }, { status: 400 });
-    const body = (await readJsonBody(request)) as { entries?: unknown; rev?: unknown; submit?: unknown };
+    const body = (await readJsonBody(request)) as { entries?: unknown; hidden?: unknown; rev?: unknown; submit?: unknown };
     const db = getAdminDb();
     const scope = await getHodDepartmentScope(db, session.collegeId, session.uid, { activeOnly: false });
     const index = scope.ownDepartmentIds.indexOf(departmentId);
@@ -29,8 +31,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ mont
     const { sections } = await loadSections(db, session.collegeId);
     const entries = cleanEntries(body.entries, sections);
     if (typeof entries === "string") return NextResponse.json({ error: entries }, { status: 400 });
+    const hidden = cleanHidden(body.hidden);
+    if (typeof hidden === "string") return NextResponse.json({ error: hidden }, { status: 400 });
     const submit = body.submit === true;
-    if (submit && pointCount(entries) === 0) return NextResponse.json({ error: "Add at least one point before submitting." }, { status: 400 });
+    const autoEntries = submit
+      ? freezeAutoPoints(await loadAutoPoints(db, session.collegeId, { id: departmentId, name: departmentName }, month), hidden, sections)
+      : {};
+    const points = pointCount(entries) + pointCount(autoEntries);
+    if (submit && points === 0) return NextResponse.json({ error: "Add at least one point before submitting." }, { status: 400 });
 
     const name = await actorName(db, session.collegeId, session.uid);
     const ref = reportsCol(db, session.collegeId).doc(reportId(month, departmentId));
@@ -42,13 +50,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ mont
       if (body.rev !== rev) return { stale: true as const };
       const now = new Date();
       const doc = {
-        month, departmentId, departmentName, entries, rev: rev + 1,
+        month, departmentId, departmentName, entries, autoEntries, hidden, rev: rev + 1,
         status: submit ? "SUBMITTED" : "DRAFT",
         updatedAt: now, updatedBy: session.uid, updatedByName: name,
         ...(submit ? { submittedAt: now, submittedBy: session.uid, submittedByName: name } : {}),
         ...(snap.exists ? {} : { createdAt: now }),
       };
-      tx.set(ref, doc, { merge: true });
+      // Not { merge: true }: that deep-merges `entries`, bringing back the points of an emptied section.
+      tx.set(ref, { ...d, ...doc });
       return { report: toReport(ref.id, { ...d, ...doc }) };
     });
     if ("locked" in result) return NextResponse.json({ error: "This report is already submitted and can't be changed." }, { status: 409 });
@@ -62,7 +71,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ mont
         notifyRole(db, session.collegeId, "VICE_PRINCIPAL", "MONTHLY_REPORT_SUBMITTED", title, message, "/principal/monthly-report"),
         writeAuditLogSafe(db, session.collegeId, {
           action: "MONTHLY_REPORT_SUBMITTED", performedBy: session.uid, performedByName: name, targetId: ref.id,
-          details: { month, departmentName, points: pointCount(entries) },
+          details: { month, departmentName, points, hidden: hidden.length },
         }),
       ]);
     }
