@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { parentHeadUids } from "@/lib/departments/hodTree";
 import { notify, notifyRole } from "@/lib/notify";
 import type { PermissionRequestStatus } from "@/types/permission";
 import { dmy } from "@/lib/utils";
@@ -43,7 +44,7 @@ export async function notifyPermissionRequested(
       .where("name", "==", request.department).limit(1).get();
     const hodUid = (deptSnap.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
     if (hodUid) {
-      await notify(db, collegeId, hodUid, "PERMISSION_REQUESTED", title, message, "/hod/leave-approvals");
+      for (const uid of new Set([hodUid, ...(await parentHeadUids(db, collegeId, request.department))])) await notify(db, collegeId, uid, "PERMISSION_REQUESTED", title, message, "/hod/leave-approvals");
       return;
     }
     // No sitting HOD - fall through so it still reaches someone.
