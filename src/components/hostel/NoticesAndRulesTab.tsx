@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/utils";
 import { useMemo, useState } from "react";
 import { BookOpen, ChevronDown, Megaphone, Pin, Plus, Trash2, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,14 +25,7 @@ const fail = (e: unknown) => toast({ title: e instanceof Error ? e.message : "Un
 const RULE_CATEGORIES = ["General", "Timings & Outing", "Discipline", "Room & Mess", "Visitors", "Safety"];
 
 function fmtDateTime(ms: number): string {
-  return new Date(ms).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDateTime(new Date(ms));
 }
 
 export function NoticesAndRulesTab({ mode }: { mode: "dcw" | "warden" }) {

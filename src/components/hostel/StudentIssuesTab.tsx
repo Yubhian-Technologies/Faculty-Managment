@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/utils";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
@@ -18,14 +19,7 @@ import type { HostelIssueReport, HostelIssueStatus } from "@/types/hostel";
 const fail = (e: unknown) => toast({ title: e instanceof Error ? e.message : "Unable to update the issue.", variant: "destructive" });
 
 function fmtDateTime(ms: number): string {
-  return new Date(ms).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDateTime(new Date(ms));
 }
 
 export function StudentIssuesTab({ mode }: { mode: "dcw" | "warden" }) {

@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/utils";
 import { SUBJECT_CATEGORY_LABELS, SUBJECT_TYPE_LABELS, type SubjectCategory, type SubjectType } from "@/types";
 
 export type MatrixViewMode = "dept-wise" | "year-wise";
@@ -253,7 +254,7 @@ export function buildSubjectMatrixReport(params: {
     logoUrl: params.logoUrl,
     title: modeLabel.toUpperCase(),
     subtitle: `${params.courseName || "All Courses"}${regPart}`,
-    generatedAt: params.generatedAt ?? new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
+    generatedAt: params.generatedAt ?? formatDate(new Date()),
     viewMode: params.viewMode,
     layoutMode: params.layoutMode,
     columns,

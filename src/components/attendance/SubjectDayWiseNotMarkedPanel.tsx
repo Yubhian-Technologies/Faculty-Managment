@@ -68,7 +68,7 @@ export function SubjectDayWiseNotMarkedPanel({
   });
 
   const data = query.data;
-  const chronoDates = useMemo(() => (data?.dates ? [...data.dates].sort() : []), [data?.dates]);
+  const chronoDates = useMemo(() => (data?.dates ? [...data.dates].sort() : []), [data]);
   const sectionOptions = data?.sections ?? [];
   const visibleRows = useMemo(() => {
     const list = data?.rows ?? [];

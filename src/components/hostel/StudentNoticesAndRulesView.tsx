@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate, formatDateTime } from "@/lib/utils";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { BookOpen, CalendarDays, Megaphone, Pin } from "lucide-react";
@@ -31,23 +32,11 @@ function fmtDate(iso: string): string {
 }
 
 function fmtDateTime(ms: number): string {
-  return new Date(ms).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDateTime(new Date(ms));
 }
 
 function fmtDateShort(ms: number): string {
-  return new Date(ms).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDate(new Date(ms));
 }
 
 export function StudentNoticesAndRulesView({ defaultTab = "notices" }: { defaultTab?: "notices" | "rules" }) {

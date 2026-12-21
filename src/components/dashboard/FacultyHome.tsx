@@ -191,7 +191,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   if (unack.length) attention.push({ key: "duty", tone: "blue", href: "/panel/invigilation", action: "Acknowledge",
     text: <>Invigilation duty {dayText(unack[0].date)} {unack[0].from}{unack[0].room ? ` · Room ${unack[0].room}` : ""}{unack.length > 1 ? ` (+${unack.length - 1} more)` : ""}</> });
   const recentLeaves = (leaveRequests.data?.requests ?? []).filter((r) => !r.isLateAttendancePenalty);
-  const sevenDaysAgoMs = Date.now() - 7 * 24 * 3600e3;
+  const sevenDaysAgoMs = now.getTime() - 330 * 60_000 - 7 * 24 * 3600e3; // `now` is IST-shifted
   // Their own leave still to be decided (a substitute accepting is not an approval).
   for (const r of recentLeaves.filter((l) => approverOf(l.status)).slice(0, 2)) {
     attention.push({ key: `leave-${r.id}`, tone: "amber", href: "/panel/leave", action: "View",
