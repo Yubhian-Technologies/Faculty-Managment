@@ -1,5 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { getHodDepartmentScope, type HodDepartmentScope } from "@/lib/departments/scope";
+import { facultyManageableDepartmentNames, getHodDepartmentScope, type HodDepartmentScope } from "@/lib/departments/scope";
 import { canHodEditDepartmentYear, canHodExclusivelyOwnDepartmentYear, type DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import type { StudentRecord } from "@/types";
@@ -66,6 +66,38 @@ export async function loadHodStudentScope(db: Firestore, collegeId: string, hodU
       (section.secondaryDepartments ?? []).some((n) => scope.ownDepartmentNames.includes(n) || scope.childDepartmentNames.includes(n)) ||
       judge(section, canHodEditDepartmentYear),
   };
+}
+
+/**
+ * Department names whose faculty may act as counsellors under `scope`:
+ * the HOD's own + child sub-departments (`facultyManageableDepartmentNames`),
+ * plus any parent department (`scope.parentDepartmentIds` / `parentDepartmentId`)
+ * so a sub-department (e.g. CSBS under IT) can assign parent-department faculty too.
+ */
+export async function mentorDepartmentNames(
+  db: Firestore,
+  collegeId: string,
+  scope: HodDepartmentScope
+): Promise<string[]> {
+  const names = new Set(facultyManageableDepartmentNames(scope));
+  const parentIds = new Set((scope.parentDepartmentIds ?? []).filter(Boolean));
+  if (parentIds.size > 0 || scope.ownDepartmentNames.length > 0) {
+    const docs = await cachedCollectionDocs(db, collegeId, "departments");
+    const byId = new Map<string, { name?: string; parentDepartmentId?: string }>();
+    for (const d of docs) {
+      const data = d.data() as { name?: string; parentDepartmentId?: string };
+      byId.set(d.id, data);
+      const docName = (data.name ?? "").trim();
+      if (docName && scope.ownDepartmentNames.includes(docName) && data.parentDepartmentId) {
+        parentIds.add(data.parentDepartmentId);
+      }
+    }
+    for (const pid of parentIds) {
+      const parentName = (byId.get(pid)?.name ?? "").trim();
+      if (parentName) names.add(parentName);
+    }
+  }
+  return [...names];
 }
 
 export type MentoringAccess =
