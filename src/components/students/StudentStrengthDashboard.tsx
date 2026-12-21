@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, LayoutGrid, Loader2, Printer, RefreshCw, Search, Table2, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { toCSV, downloadCSV } from "@/lib/utils/csv";
 import { romanYear, UNSET_LABELS } from "@/lib/students/strength/config";
+import type { StrengthStudentItem } from "@/lib/students/strength/drilldown";
 import { cellKey, columnTotal, compareYears, groupSections, sectionMatcher, yearTotal, type DeptSections } from "@/lib/students/strength/sectionPivot";
 import {
   courseYearSummary,
@@ -325,7 +327,13 @@ export function StudentStrengthDashboard() {
           </div>
 
           {/* Section-wise */}
-          <SectionBreakdown rows={report.sections} total={report.total} search={search} onSearch={setSearch} />
+          <SectionBreakdown
+            rows={report.sections}
+            total={report.total}
+            search={search}
+            onSearch={setSearch}
+            filters={f}
+          />
 
           {/* Data checks */}
           <DataChecks health={data.health} />
@@ -472,14 +480,67 @@ function MatrixTable({
   );
 }
 
+interface SectionDrilldownTarget {
+  title: string;
+  subtitle: string;
+  program: string;
+  branch: string;
+  year?: number;
+  unplaced: boolean;
+  sectionNames?: string[];
+}
+
 /** Section-wise strength, condensed: one small Year x Section table per department. */
 function SectionBreakdown({
-  rows, total, search, onSearch,
-}: { rows: SectionRow[]; total: number; search: string; onSearch: (v: string) => void }) {
+  rows, total, search, onSearch, filters,
+}: { rows: SectionRow[]; total: number; search: string; onSearch: (v: string) => void; filters: StrengthFilters }) {
   const q = search.trim();
   const match = q ? sectionMatcher(rows, q) : undefined;
   const courses = groupSections(rows, { includeEmpty: true, match });
   const visibleTotal = match ? rows.filter(match).reduce((n, r) => n + r.count, 0) : total;
+
+  const [drill, setDrill] = useState<SectionDrilldownTarget | null>(null);
+  const [drillStudents, setDrillStudents] = useState<StrengthStudentItem[]>([]);
+  const [drillLoading, setDrillLoading] = useState(false);
+  const [drillError, setDrillError] = useState<string | null>(null);
+  const [drillSearch, setDrillSearch] = useState("");
+
+  async function openDrilldown(target: SectionDrilldownTarget) {
+    setDrill(target);
+    setDrillStudents([]);
+    setDrillError(null);
+    setDrillSearch("");
+    setDrillLoading(true);
+    try {
+      const sp = new URLSearchParams();
+      sp.set("program", target.program);
+      sp.set("branch", target.branch);
+      if (target.year !== undefined) sp.set("year", String(target.year));
+      if (target.unplaced) sp.set("unplaced", "1");
+      else if (target.sectionNames?.length) {
+        for (const n of target.sectionNames) sp.append("section", n);
+      }
+      sp.set("status", filters.status);
+      if (filters.batch !== undefined) sp.set("batch", filters.batch);
+      const res = await fetch(`/api/college/student-strength/students?${sp.toString()}`, { cache: "no-store" });
+      const json = (await res.json()) as { students?: StrengthStudentItem[]; error?: string };
+      if (!res.ok) throw new Error(json.error ?? "Unable to load students");
+      setDrillStudents(json.students ?? []);
+    } catch (err) {
+      setDrillError(err instanceof Error ? err.message : "Unable to load students");
+    } finally {
+      setDrillLoading(false);
+    }
+  }
+
+  const drillQuery = drillSearch.trim().toLowerCase();
+  const shownStudents = drillQuery
+    ? drillStudents.filter((s) =>
+        s.rollNumber.toLowerCase().includes(drillQuery) ||
+        s.name.toLowerCase().includes(drillQuery) ||
+        s.department.toLowerCase().includes(drillQuery)
+      )
+    : drillStudents;
 
   return (
     <div className="space-y-3">
@@ -496,8 +557,19 @@ function SectionBreakdown({
         <div key={course.program || NONE} className="space-y-2">
           <h3 className="border-b pb-1 text-xs font-bold tracking-wide">{course.label.toUpperCase()}</h3>
           <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
-            {course.multi.map((d) => <DeptSectionTable key={d.branch || NONE} dept={d} />)}
-            {course.single.length > 0 && <SingleSectionTable depts={course.single} />}
+            {course.multi.map((d) => (
+              <DeptSectionTable
+                key={d.branch || NONE}
+                dept={d}
+                onInspect={(target) => void openDrilldown({ ...target, program: course.program })}
+              />
+            ))}
+            {course.single.length > 0 && (
+              <SingleSectionTable
+                depts={course.single}
+                onInspect={(target) => void openDrilldown({ ...target, program: course.program })}
+              />
+            )}
           </div>
         </div>
       ))}
@@ -505,6 +577,69 @@ function SectionBreakdown({
         <span>{q ? "TOTAL (shown)" : "TOTAL"}</span>
         <span className="tabular-nums">{fmt(visibleTotal)}</span>
       </div>
+
+      <Dialog open={!!drill} onOpenChange={(open) => { if (!open) setDrill(null); }}>
+        <DialogContent className="flex max-h-[86vh] w-[calc(100vw-2rem)] flex-col gap-3 sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>{drill?.title ?? "Students"}</DialogTitle>
+            {drill?.subtitle && <DialogDescription>{drill.subtitle}</DialogDescription>}
+          </DialogHeader>
+          {drillStudents.length > 8 && (
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={drillSearch}
+                onChange={(e) => setDrillSearch(e.target.value)}
+                placeholder="Search Regd. No, name, department..."
+                className="h-9 pl-8"
+              />
+            </div>
+          )}
+          <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
+            {drillLoading ? (
+              <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading students…
+              </div>
+            ) : drillError ? (
+              <p className="py-10 text-center text-sm text-destructive">{drillError}</p>
+            ) : shownStudents.length === 0 ? (
+              <p className="py-10 text-center text-sm text-muted-foreground">No matching students found.</p>
+            ) : (
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 z-[1] bg-muted text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 font-medium whitespace-nowrap">S.No</th>
+                    <th className="px-3 py-2 font-medium whitespace-nowrap">Regd. No</th>
+                    <th className="px-3 py-2 font-medium whitespace-nowrap">Name</th>
+                    <th className="px-3 py-2 font-medium whitespace-nowrap">Department</th>
+                    <th className="px-3 py-2 font-medium whitespace-nowrap">Year</th>
+                    <th className="px-3 py-2 font-medium whitespace-nowrap">Section</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {shownStudents.map((s, idx) => (
+                    <tr key={s.id} className="hover:bg-muted/30">
+                      <td className="px-3 py-2 tabular-nums text-muted-foreground">{idx + 1}</td>
+                      <td className="px-3 py-2 font-semibold tabular-nums whitespace-nowrap">{s.rollNumber || "-"}</td>
+                      <td className="px-3 py-2">{s.name || "-"}</td>
+                      <td className="px-3 py-2">
+                        <span>{s.department || "-"}</span>
+                        {s.filedDepartment && (
+                          <span className="block text-[11px] text-muted-foreground">Filed: {s.filedDepartment}</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap">{s.year ? romanYear(s.year) : "-"}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        {s.section || <span className="text-amber-700 font-medium">No Section</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -547,8 +682,14 @@ function SectionCard({ title, subtitle, total, children }: { title: string; subt
   );
 }
 
-/** Years as rows, sections as columns. Hovering a count shows the section's name as recorded. */
-function DeptSectionTable({ dept }: { dept: DeptSections }) {
+/** Years as rows, sections as columns. Hovering a count shows the section's name as recorded; clicking opens the student list. */
+function DeptSectionTable({
+  dept, onInspect,
+}: {
+  dept: DeptSections;
+  onInspect: (target: Omit<SectionDrilldownTarget, "program">) => void;
+}) {
+  const deptTitle = dept.code && dept.code !== dept.label ? `${dept.code} (${dept.label})` : dept.label;
   return (
     <SectionCard title={dept.code || dept.label} subtitle={dept.code && dept.code !== dept.label ? dept.label : undefined} total={dept.total}>
       <thead>
@@ -564,9 +705,29 @@ function DeptSectionTable({ dept }: { dept: DeptSections }) {
             <td className="px-3 py-1">{y ? romanYear(y) : "-"}</td>
             {dept.columns.map((c) => {
               const cell = dept.cells.get(cellKey(y, c.key));
+              const yrLabel = y ? `${romanYear(y)} Year` : "Year not set";
               return (
                 <td key={c.key || NONE} className={td} title={cell && !c.unplaced ? `Section ${cell.names.join(", ")}` : undefined}>
-                  {cell ? fmt(cell.count) : noSection}
+                  {cell && cell.count > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onInspect({
+                        title: `${deptTitle} · ${yrLabel} · ${c.unplaced ? "No Section" : `Section ${cell.names.join(", ")}`}`,
+                        subtitle: `${fmt(cell.count)} student${cell.count === 1 ? "" : "s"}`,
+                        branch: dept.branch,
+                        year: y,
+                        unplaced: c.unplaced,
+                        sectionNames: c.unplaced ? undefined : cell.names,
+                      })}
+                      className={
+                        c.unplaced
+                          ? "cursor-pointer font-semibold text-amber-700 underline decoration-dotted underline-offset-2 hover:text-amber-900 hover:decoration-solid"
+                          : "cursor-pointer underline-offset-2 hover:text-primary hover:underline"
+                      }
+                    >
+                      {fmt(cell.count)}
+                    </button>
+                  ) : cell ? fmt(cell.count) : noSection}
                 </td>
               );
             })}
@@ -575,7 +736,35 @@ function DeptSectionTable({ dept }: { dept: DeptSections }) {
         ))}
         <tr className="bg-muted/40 font-bold">
           <td className="px-3 py-1">Total</td>
-          {dept.columns.map((c) => <td key={c.key || NONE} className={td}>{fmt(columnTotal(dept, c.key))}</td>)}
+          {dept.columns.map((c) => {
+            const colTotal = columnTotal(dept, c.key);
+            const allColNames = c.unplaced
+              ? undefined
+              : Array.from(new Set(dept.years.flatMap((y) => dept.cells.get(cellKey(y, c.key))?.names ?? [])));
+            return (
+              <td key={c.key || NONE} className={td}>
+                {colTotal > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => onInspect({
+                      title: `${deptTitle} · All Years · ${c.unplaced ? "No Section" : `Section ${c.label}`}`,
+                      subtitle: `${fmt(colTotal)} student${colTotal === 1 ? "" : "s"}`,
+                      branch: dept.branch,
+                      unplaced: c.unplaced,
+                      sectionNames: allColNames,
+                    })}
+                    className={
+                      c.unplaced
+                        ? "cursor-pointer font-bold text-amber-700 underline decoration-dotted underline-offset-2 hover:text-amber-900 hover:decoration-solid"
+                        : "cursor-pointer underline-offset-2 hover:text-primary hover:underline"
+                    }
+                  >
+                    {fmt(colTotal)}
+                  </button>
+                ) : fmt(colTotal)}
+              </td>
+            );
+          })}
           <td className={td}>{fmt(dept.total)}</td>
         </tr>
       </tbody>
@@ -584,7 +773,12 @@ function DeptSectionTable({ dept }: { dept: DeptSections }) {
 }
 
 /** Departments with one section each share a Department x Year table. */
-function SingleSectionTable({ depts }: { depts: DeptSections[] }) {
+function SingleSectionTable({
+  depts, onInspect,
+}: {
+  depts: DeptSections[];
+  onInspect: (target: Omit<SectionDrilldownTarget, "program">) => void;
+}) {
   const years = [...new Set(depts.flatMap((d) => d.years))].sort(compareYears);
   return (
     <SectionCard title="Departments with a single section">
@@ -599,7 +793,28 @@ function SingleSectionTable({ depts }: { depts: DeptSections[] }) {
         {depts.map((d) => (
           <tr key={d.branch || NONE} className="hover:bg-muted/30">
             <td className="px-3 py-1 font-semibold">{d.name}</td>
-            {years.map((y) => <td key={y} className={td}>{d.years.includes(y) ? fmt(yearTotal(d, y)) : noSection}</td>)}
+            {years.map((y) => {
+              const count = d.years.includes(y) ? yearTotal(d, y) : 0;
+              return (
+                <td key={y} className={td}>
+                  {d.years.includes(y) && count > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onInspect({
+                        title: `${d.label} · ${y ? `${romanYear(y)} Year` : "Year not set"}`,
+                        subtitle: `${fmt(count)} student${count === 1 ? "" : "s"}`,
+                        branch: d.branch,
+                        year: y,
+                        unplaced: false,
+                      })}
+                      className="cursor-pointer underline-offset-2 hover:text-primary hover:underline"
+                    >
+                      {fmt(count)}
+                    </button>
+                  ) : d.years.includes(y) ? fmt(count) : noSection}
+                </td>
+              );
+            })}
             <td className={`${td} bg-muted/40 font-semibold`}>{fmt(d.total)}</td>
           </tr>
         ))}

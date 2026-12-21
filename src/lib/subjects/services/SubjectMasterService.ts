@@ -463,7 +463,10 @@ export class SubjectMasterService {
     if (loadFlag != null && !taProbe.empty) {
       const tas = await college.collection("teachingAssignments").where("subjectId", "==", id).get();
       const flagPatch = loadFlag ? { isNonTeachingLoad: true, excludeFromResume: true } : { isNonTeachingLoad: FieldValue.delete(), excludeFromResume: FieldValue.delete() };
-      for (const t of tas.docs) batch.update(t.ref, { ...flagPatch, updatedAt: now });
+      for (const t of tas.docs) {
+        if (t.get("isPast") === true || t.get("semesterStatus") === "ENDED") continue;
+        batch.update(t.ref, { ...flagPatch, updatedAt: now });
+      }
     }
     await batch.commit();
 
@@ -729,8 +732,11 @@ export class SubjectMasterService {
     if (assignmentIds.length > 400 || Object.keys(first).length > 400) throw new SubjectRequestError("Too many changes at once.");
     for (const v of Object.values(p.assignmentParts ?? {})) if (v !== null && !isPartKey(v)) throw new SubjectRequestError("Pick the part each faculty member teaches.");
     const aSnaps = assignmentIds.length ? await this.db.getAll(...assignmentIds.map((id) => college.collection("teachingAssignments").doc(id))) : [];
+    const { loadCompletedSemesterLockError } = await import("@/lib/teaching/assignmentSemester");
     for (const a of aSnaps) {
       if (!a.exists || (a.data() as { subjectId?: string }).subjectId !== snap.id) throw new SubjectRequestError("A teaching assignment was not found for this subject. Reload and try again.", 404);
+      const lockError = await loadCompletedSemesterLockError(this.db, p.collegeId, a.data() as Record<string, unknown>);
+      if (lockError) throw new SubjectRequestError(lockError, 409);
     }
 
     // A section's order decides which part's paper it writes in each Mid: once a part's paper is printed for this

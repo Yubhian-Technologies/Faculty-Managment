@@ -19,6 +19,8 @@ import {
 } from "@/lib/leave/submissionGuard";
 import { countWorkingDays, todayISODate, yearsOfService, isoDateKey } from "@/lib/leave/dayCounter";
 import { expireLeaveRequests, expireStaleLeaves, isExpiredPending, withExpiry } from "@/lib/leave/expiry";
+import { checkApproverRevokePermission } from "@/lib/leave/revocation";
+import { istDateKey } from "@/lib/attendance/istTime";
 import { clashMessage, findLeaveClash } from "@/lib/leave/overlap";
 import { loadUnavailability, coverClashes, describeCoverClashes } from "@/lib/leave/availability";
 import { getHolidayDateKeys } from "@/lib/leave/holidaysCount";
@@ -282,6 +284,70 @@ export async function GET(request: Request) {
       return NextResponse.json({ requests: [] });
     }
 
+    // Approved, not-yet-ended leaves that this approver can revoke.
+    if (url.searchParams.get("scope") === "approved-revocable") {
+      if (session.role !== "HOD" && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
+        return NextResponse.json({ requests: [] });
+      }
+      const hodDepts = session.role === "HOD"
+        ? await resolveHodDepartments(db, session.collegeId, session.uid)
+        : [];
+      const todayISO = istDateKey();
+      const since = new Date(new Date(`${todayISO}T00:00:00+05:30`).getTime() - 24 * 3600e3);
+      let snap;
+      try {
+        snap = await REQUESTS_COL(session.collegeId, db)
+          .where("status", "==", "APPROVED")
+          .where("toDate", ">=", since)
+          .get();
+      } catch (err) {
+        if (!(/FAILED_PRECONDITION|requires an index/i.test(String((err as Error)?.message ?? "")) || (err as { code?: number })?.code === 9)) throw err;
+        snap = await REQUESTS_COL(session.collegeId, db).where("status", "==", "APPROVED").get();
+      }
+      const eligible = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
+        .filter((r) => checkApproverRevokePermission(r, { uid: session.uid, role: session.role, hodDepts }, todayISO).ok);
+      const cats = await categoriesByUid(db, session.collegeId, eligible.map((r) => r.uid));
+      const ms = (v: unknown) => (v && typeof (v as { toMillis?: () => number }).toMillis === "function" ? (v as { toMillis: () => number }).toMillis() : 0);
+      const requests = eligible
+        .map((r) => ({ ...r, category: cats.get(r.uid) ?? "vacation" }))
+        .sort((a, b) => ms(a.fromDate) - ms(b.fromDate));
+      return NextResponse.json({ requests });
+    }
+
+    // Recently revoked (by HOD/Principal) or cancelled (by faculty) leaves so
+    // Faculty Leave Approvals also reflects revocations cleanly.
+    if (url.searchParams.get("scope") === "revoked-recent") {
+      if (session.role !== "HOD" && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
+        return NextResponse.json({ requests: [] });
+      }
+      const hodDepts = session.role === "HOD"
+        ? await resolveHodDepartments(db, session.collegeId, session.uid)
+        : [];
+      const snap = await REQUESTS_COL(session.collegeId, db)
+        .where("status", "in", ["REVOKED", "CANCELLED"])
+        .get();
+      const ms = (v: unknown) => (v && typeof (v as { toMillis?: () => number }).toMillis === "function" ? (v as { toMillis: () => number }).toMillis() : 0);
+      const cutoff = Date.now() - 30 * 24 * 3600e3;
+      const filtered = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
+        .filter((r) => {
+          if (r.uid === session.uid) return false;
+          const ts = ms(r.revokedAt) || ms(r.updatedAt) || ms(r.createdAt);
+          if (ts && ts < cutoff) return false;
+          if (session.role === "HOD") {
+            return !!r.department && hodDepts.includes(r.department);
+          }
+          return !r.managementAction;
+        })
+        .sort((a, b) => (ms(b.revokedAt) || ms(b.updatedAt) || ms(b.createdAt)) - (ms(a.revokedAt) || ms(a.updatedAt) || ms(a.createdAt)))
+        .slice(0, 25);
+      const cats = await categoriesByUid(db, session.collegeId, filtered.map((r) => r.uid));
+      return NextResponse.json({
+        requests: filtered.map((r) => ({ ...r, category: cats.get(r.uid) ?? "vacation" })),
+      });
+    }
+
     const targetUid = url.searchParams.get("uid") || session.uid;
     if (!(await canAccessLeaveProfile(db, session.collegeId, session.role, session.uid, targetUid))) {
       return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
@@ -512,7 +578,7 @@ export async function POST(request: Request) {
     if (leaveType?.rules.maxRequestsPerMonth) {
       const sameMonthCount = existingSnap.docs.filter((d) => {
         const r = d.data() as LeaveRequest;
-        if (r.leaveTypeCode !== body.leaveTypeCode || r.status === "REJECTED" || r.status === "CANCELLED") return false;
+        if (r.leaveTypeCode !== body.leaveTypeCode || r.status === "REJECTED" || r.status === "CANCELLED" || r.status === "REVOKED" || r.status === "EXPIRED") return false;
         const rFrom = (r.fromDate as unknown as { toDate(): Date }).toDate();
         return rFrom.getFullYear() === fromDate.getFullYear() && rFrom.getMonth() === fromDate.getMonth();
       }).length;

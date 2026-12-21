@@ -5,7 +5,8 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import { deleteAssignmentWithSlots } from "@/lib/teaching/deleteAssignment";
+import { AssignmentHasHistoryError, deleteAssignmentWithSlots } from "@/lib/teaching/deleteAssignment";
+import { loadCompletedSemesterLockError, type CompletedSemesterCheckInput } from "@/lib/teaching/assignmentSemester";
 import { hasOpenDraftToday, OPEN_DRAFT_DELETE_MESSAGE } from "@/lib/studentAttendance/openDraft";
 import { getHodDepartmentScope, canHodManageAssignment } from "@/lib/departments/scope";
 import type { Department } from "@/types";
@@ -58,9 +59,12 @@ export async function PATCH(
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
 
+    const existing = snap.data() as CompletedSemesterCheckInput & { department?: string; year?: number; courseId?: string; facultyId?: string };
+    const completedError = await loadCompletedSemesterLockError(db, session.collegeId, existing);
+    if (completedError) return NextResponse.json({ error: completedError }, { status: 409 });
+
     if (session.role === "HOD") {
-      const assignmentData = snap.data() as { department?: string; year?: number; courseId?: string; facultyId?: string };
-      if (!(await assertHodOwnsAssignment(db, session.collegeId, session.uid, assignmentData))) {
+      if (!(await assertHodOwnsAssignment(db, session.collegeId, session.uid, existing))) {
         return NextResponse.json({ error: "You can only edit assignments in your own department, its sub-departments, a year your department manages, or one of your own faculty's assignments elsewhere" }, { status: 403 });
       }
     }
@@ -84,6 +88,9 @@ export async function PATCH(
     });
     return NextResponse.json({ success: true });
   } catch (err) {
+    if (err instanceof AssignmentHasHistoryError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
@@ -108,9 +115,14 @@ export async function DELETE(
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
 
+    const existing = snap.data() as CompletedSemesterCheckInput & { department?: string; year?: number; courseId?: string; facultyId?: string };
+    if (!existing.isPast) {
+      const completedError = await loadCompletedSemesterLockError(db, session.collegeId, existing);
+      if (completedError) return NextResponse.json({ error: completedError }, { status: 409 });
+    }
+
     if (session.role === "HOD") {
-      const assignmentData = snap.data() as { department?: string; year?: number; courseId?: string; facultyId?: string };
-      if (!(await assertHodOwnsAssignment(db, session.collegeId, session.uid, assignmentData))) {
+      if (!(await assertHodOwnsAssignment(db, session.collegeId, session.uid, existing))) {
         return NextResponse.json({ error: "You can only remove assignments in your own department, its sub-departments, a year your department manages, or one of your own faculty's assignments elsewhere" }, { status: 403 });
       }
     }
@@ -137,6 +149,9 @@ export async function DELETE(
 
     return NextResponse.json({ success: true });
   } catch (err) {
+    if (err instanceof AssignmentHasHistoryError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

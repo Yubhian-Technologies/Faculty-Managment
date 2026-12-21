@@ -194,6 +194,24 @@ describe("publishSectionDraft - faculty in two sections at the same time is allo
     liveSlot(fake, "other", { sectionId: "s2", courseId: "co1", year: 2, facultyId: "f1", assignmentId: "x", day: "MON", periodNumber: 2 });
     expect(await publishSectionDraft(input(fake, "s1", 1))).toMatchObject({ ok: true, published: 1 });
   });
+
+  it("warns on wall-clock overlap when timingLookup is provided unless confirmOverlap is true, and allows non-overlapping years", async () => {
+    const fake = new FakeFirestore();
+    // Y1 P3 (10:40-11:30) overlaps Y2 P2 (10:20-11:10)
+    section(fake, "s1", 1, [ds("a1", "f1", "MON", 3)]);
+    liveSlot(fake, "other", { sectionId: "s2", courseId: "co1", year: 2, facultyId: "f1", assignmentId: "x", day: "MON", periodNumber: 2 });
+    const warn = await publishSectionDraft({ ...input(fake, "s1", 1), timingLookup: lookup });
+    expect(warn).toMatchObject({ ok: false, status: 409, warning: true, code: "FACULTY_OVERLAP" });
+
+    // Confirmed publish succeeds
+    expect(await publishSectionDraft({ ...input(fake, "s1", 1), timingLookup: lookup, confirmOverlap: true })).toMatchObject({ ok: true, published: 1 });
+
+    // Non-overlapping Y3 P1 (14:00-14:50) vs Y1 P1 (09:00-09:50) publishes with no warning
+    const okFake = new FakeFirestore();
+    section(okFake, "s3", 3, [ds("a3", "f1", "MON", 1)]);
+    liveSlot(okFake, "y1p1", { sectionId: "s1", courseId: "co1", year: 1, facultyId: "f1", assignmentId: "x", day: "MON", periodNumber: 1 });
+    expect(await publishSectionDraft({ ...input(okFake, "s3", 3), timingLookup: lookup })).toMatchObject({ ok: true, published: 1 });
+  });
 });
 
 describe("publishSectionDraft - concurrency (F-21)", () => {

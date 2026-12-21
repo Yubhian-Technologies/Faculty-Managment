@@ -47,9 +47,12 @@ describe("slotActiveOn", () => {
     expect(slotActiveOn({ midScope: 2 }, "2026-11-20", windows)).toBe(false);
   });
 
-  it("stays open for a mid with no published dates (parked until the Exam Cell publishes them)", () => {
+  it("stays open for a mid with no published dates (parked until the Exam Cell publishes them), but keeps Mid 2 closed while Mid 1 has not started yet", () => {
     expect(slotActiveOn({ midScope: 3 }, "2026-11-20", windows)).toBe(true);
     expect(slotActiveOn({ midScope: 1 }, "2026-08-30", {})).toBe(true);
+    const onlyMid1 = buildMidWindows("2026-07-01", [{ midNumber: 1, fromDate: "2026-08-24", toDate: "2026-08-28" }]);
+    expect(slotActiveOn({ midScope: 2 }, "2026-07-15", onlyMid1)).toBe(false);
+    expect(slotActiveOn({ midScope: 2 }, "2026-08-29", onlyMid1)).toBe(true);
   });
 });
 

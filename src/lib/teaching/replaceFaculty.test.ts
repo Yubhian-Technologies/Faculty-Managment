@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DraftSlot } from "@/types";
 import type { Firestore } from "firebase-admin/firestore";
 import { FakeFirestore } from "@/test-support/fakeFirestore";
+import { toStored } from "@/lib/college/semesterDates";
 import { allocationFields } from "@/lib/teaching/requestAllocations";
 import { moveKey, reassignAllocation, reassignDraftSlots, replaceAssignmentFaculty } from "./replaceFaculty";
 
@@ -103,5 +104,55 @@ describe("replaceAssignmentFaculty", () => {
     const again = await replaceAssignmentFaculty({ db, collegeId: "c1", assignmentId: "ta1", newFacultyId: "fS", writer: { uid: "hod", name: "HOD" }, via });
     expect(again).toMatchObject({ ok: false, status: 409 });
     expect(fake.read(`${c}/teachingAssignments/ta1`)).toMatchObject({ facultyId: "fY" });
+  });
+
+  it("rejects changing the faculty on Dec 5 when the semester ended on Nov 30, even with isPast = false", async () => {
+    const fake = new FakeFirestore();
+    const c = "colleges/c1";
+    fake.seed(`${c}/facultyMembers/fX`, { legalName: "X", userUid: "uX", department: "CSE", status: "ACTIVE" });
+    fake.seed(`${c}/facultyMembers/fY`, { legalName: "Y", userUid: "uY", department: "CSE", status: "ACTIVE" });
+    fake.seed(`${c}/courseYearTimings/co1_year1`, {
+      courseId: "co1",
+      year: 1,
+      semesters: toStored([{ semester: 1, start: "2026-07-01", classWorkStart: "2026-07-01", classWorkEnd: "2026-11-15", end: "2026-11-30" }]),
+    });
+    fake.seed(`${c}/teachingAssignments/ta1`, {
+      facultyId: "fX", facultyName: "X", sectionId: "s1", subjectId: "sub1", courseId: "co1", year: 1,
+      department: "CSE", timetableSemester: 1, isPast: false,
+    });
+
+    const db = fake as unknown as Firestore;
+    const res = await replaceAssignmentFaculty({
+      db, collegeId: "c1", assignmentId: "ta1", newFacultyId: "fY",
+      writer: { uid: "admin", name: "Admin" },
+      now: new Date("2026-12-05T06:00:00Z"),
+    });
+    expect(res).toMatchObject({ ok: false, status: 409 });
+    expect(fake.read(`${c}/teachingAssignments/ta1`)).toMatchObject({ facultyId: "fX", facultyName: "X" });
+  });
+
+  it("blocks replacing with an Office-Only faculty member and preserves full history past 20 swaps", async () => {
+    const fake = new FakeFirestore();
+    const c = "colleges/c1";
+    fake.seed(`${c}/facultyMembers/fX`, { legalName: "X", userUid: "uX", department: "CSE", status: "ACTIVE" });
+    fake.seed(`${c}/facultyMembers/fOff`, { legalName: "Office Clerk", userUid: "uO", department: "CSE", status: "ACTIVE", officeOnly: { reason: "Admin deputation" } });
+    fake.seed(`${c}/facultyMembers/fY`, { legalName: "Y", userUid: "uY", department: "CSE", status: "ACTIVE" });
+    const prior = Array.from({ length: 22 }, (_, i) => ({
+      facultyId: `fOld${i}`, facultyName: `Old ${i}`, replacedBy: "admin", replacedByName: "Admin", at: "2026-01-01T00:00:00Z",
+    }));
+    fake.seed(`${c}/teachingAssignments/ta1`, {
+      facultyId: "fX", facultyName: "X", sectionId: "s1", subjectId: "sub1", courseId: "co1", year: 1, department: "CSE",
+      facultyHistory: prior,
+    });
+
+    const db = fake as unknown as Firestore;
+    const blocked = await replaceAssignmentFaculty({ db, collegeId: "c1", assignmentId: "ta1", newFacultyId: "fOff", writer: { uid: "hod", name: "HOD" } });
+    expect(blocked).toMatchObject({ ok: false, status: 409 });
+    expect(fake.read(`${c}/teachingAssignments/ta1`)).toMatchObject({ facultyId: "fX" });
+
+    const ok = await replaceAssignmentFaculty({ db, collegeId: "c1", assignmentId: "ta1", newFacultyId: "fY", writer: { uid: "hod", name: "HOD" } });
+    expect(ok).toMatchObject({ ok: true });
+    const storedHistory = (fake.read(`${c}/teachingAssignments/ta1`) as { facultyHistory?: unknown[] }).facultyHistory ?? [];
+    expect(storedHistory).toHaveLength(23);
   });
 });

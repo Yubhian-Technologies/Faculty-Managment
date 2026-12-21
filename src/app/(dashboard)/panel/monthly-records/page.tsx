@@ -8,6 +8,7 @@ import { toast } from "@/hooks/useToast";
 import { FacultyAttendanceReportView } from "@/components/attendance/FacultyAttendanceReportView";
 import { StudentAttendanceReportView } from "@/components/attendance/StudentAttendanceReportView";
 import { ClassDayRegister } from "@/components/attendance/ClassDayRegister";
+import { SubjectDayWiseNotMarkedPanel } from "@/components/attendance/SubjectDayWiseNotMarkedPanel";
 
 interface FacultySection {
   sectionId: string;
@@ -86,11 +87,25 @@ export default function FacultyAttendanceReportPage() {
           ]}
         />
       )}
-      {showDay
-        ? <ClassDayRegister />
-        : showClass
-        ? <StudentAttendanceReportView title="My Class Attendance" scoped onlyOwnYears inchargeOnly />
-        : <FacultyAttendanceReportView sections={sections} />}
+      {showDay ? (
+        <ClassDayRegister />
+      ) : showClass ? (
+        <div className="space-y-4">
+          <SubjectDayWiseNotMarkedPanel
+            mode="incharge"
+            title="Class Teacher — Section Subjects Day-Wise Attendance"
+          />
+          <StudentAttendanceReportView title="My Class Attendance" scoped onlyOwnYears inchargeOnly />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <SubjectDayWiseNotMarkedPanel
+            mode="faculty"
+            title="My Subjects — Day-Wise Attendance Not Marked"
+          />
+          <FacultyAttendanceReportView sections={sections} />
+        </div>
+      )}
     </div>
   );
 }

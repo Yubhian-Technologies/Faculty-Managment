@@ -55,7 +55,15 @@ export function buildMidWindows(
 export function slotActiveOn(slot: Pick<TimetableSlot, "midScope">, date: string, windows: MidWindows): boolean {
   if (slot.midScope == null) return true;
   const w = windows[slot.midScope];
-  if (!w) return true;
+  if (!w) {
+    // If an earlier mid's dates ARE published and have not ended yet, Mid k (> 1) hasn't started yet.
+    const earlier = Object.keys(windows).map(Number).filter((k) => Number.isFinite(k) && k < slot.midScope!);
+    if (earlier.length > 0) {
+      const prevEnd = windows[Math.max(...earlier)].to;
+      if (date <= prevEnd) return false;
+    }
+    return true;
+  }
   return (w.from == null || date >= w.from) && date <= w.to;
 }
 

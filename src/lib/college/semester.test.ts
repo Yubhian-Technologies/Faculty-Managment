@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { computeSemesterOptions, resolveDisplaySemester, resolveYearsForSemesterChoice, SEMESTERS_ENDED, semesterOnDate } from "./semester";
+import { computeSemesterOptions, resolveDisplaySemester, resolveRequestedSemester, resolveYearsForSemesterChoice, SEMESTERS_ENDED, semesterOnDate } from "./semester";
+import { toStored } from "@/lib/college/semesterDates";
+import { FakeFirestore, asFirestore } from "@/test-support/fakeFirestore";
 import type { CourseYearTiming } from "@/types";
 
 // Only `semester` matters to either function under test - startDate/endDate
@@ -91,5 +93,21 @@ describe("semester boundaries follow IST midnight", () => {
     const ist = { semesters: [{ semester: 5, startDate: new Date("2026-06-30T18:30:00Z"), endDate: new Date("2026-10-30T18:30:00Z") }] } as unknown as Pick<CourseYearTiming, "semesters">;
     expect(semesterOnDate(ist, new Date("2026-06-30T18:31:00Z"))).toBe(5);
     expect(semesterOnDate(ist, new Date("2026-10-31T18:31:00Z"))).toBeNull();
+  });
+});
+
+describe("resolveRequestedSemester write protection after Semester End", () => {
+  it("rejects writes on Dec 5 when the semester ended on Nov 30 (with or without explicit semester)", async () => {
+    const fake = new FakeFirestore();
+    fake.seed("colleges/c1/courseYearTimings/co1_year1", {
+      courseId: "co1",
+      year: 1,
+      semesters: toStored([{ semester: 1, start: "2026-07-01", classWorkStart: "2026-07-01", classWorkEnd: "2026-11-15", end: "2026-11-30" }]),
+    });
+    const dec5 = new Date("2026-12-05T06:00:00Z");
+    const explicit = await resolveRequestedSemester(asFirestore(fake), "c1", "co1", 1, 1, dec5, { forWrite: true });
+    expect(explicit.ok).toBe(false);
+    const omitted = await resolveRequestedSemester(asFirestore(fake), "c1", "co1", 1, null, dec5, { forWrite: true });
+    expect(omitted.ok).toBe(false);
   });
 });

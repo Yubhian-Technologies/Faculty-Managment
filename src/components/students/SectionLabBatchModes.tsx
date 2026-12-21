@@ -114,7 +114,7 @@ export function SectionLabBatchModes({ sectionId, onSaved }: { sectionId: string
     setDraft((d) => d && ({ ...d, faculty: d.faculty.map((f) => (f.facultyId === facultyId ? { ...f, batch } : f)) }));
   }
 
-  async function save() {
+  async function save(confirmTodaySubmitted = false) {
     if (!draft) return;
     setSaving(true);
     try {
@@ -130,10 +130,17 @@ export function SectionLabBatchModes({ sectionId, onSaved }: { sectionId: string
             : {}),
           // Each faculty's teaching dates (empty = throughout), saved with the rest.
           windowByFaculty: Object.fromEntries(draft.faculty.map((f) => [f.facultyId, f.window])),
+          ...(confirmTodaySubmitted ? { confirmTodaySubmitted: true } : {}),
         }),
       });
-      const json = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(json.error ?? "Unable to save");
+      const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+      if (!res.ok) {
+        if (json.code === "SUBMITTED_TODAY" && !confirmTodaySubmitted && window.confirm(json.error ?? "Attendance already submitted today. Switch anyway?")) {
+          await save(true);
+          return;
+        }
+        throw new Error(json.error ?? "Unable to save");
+      }
       setLabs((prev) => prev.map((l) => (l.subjectId === draft.subjectId ? draft : l)));
       toast({ variant: "success", title: "Saved", description: draft.subjectName });
       cancelEdit();

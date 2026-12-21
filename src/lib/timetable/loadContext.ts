@@ -9,6 +9,7 @@ import { resolveCurrentSemester, matchesCurrentSemester, writableSemester } from
 import { declaredBusyByFaculty } from "@/lib/timetable/declaredBusy";
 import { requestAssignmentIds } from "@/lib/teaching/requestAllocations";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
+import { timingLookupFrom, type TimedCell, type TimingLookup } from "@/lib/timetable/facultyOverlap";
 import { chunkValues, getInChunks } from "@/lib/firestore/inQuery";
 import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import type { Course, Department } from "@/types";
@@ -42,6 +43,9 @@ export interface TimetableContext {
    * every faculty member in the college.
    */
   busyFaculty: Map<string, Set<string>>;
+  /** Timing-aware cells per faculty in OTHER sections (live slots + drafts) for wall-clock overlap checks. */
+  busyTimingCells?: Map<string, TimedCell[]>;
+  timingLookup?: TimingLookup;
   /**
    * Cells a lending department declared busy (see
    * FacultyAssignmentRequest.busyPeriods). Advisory only: NOT part of
@@ -144,12 +148,18 @@ export async function loadTimetableContext(
 
   const allTimings = allTimingsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as unknown as CourseYearTiming);
   let timing = allTimings.find((t) => t.courseId === section.courseId && Number(t.year) === Number(section.year)) ?? null;
+  const inheritedTimings = new Map<string, CourseYearTiming>();
+  const ensureTimingFor = (cId: string, yr: number, courses: Course[], departments: (Department & { id: string })[]): CourseYearTiming | null => {
+    const direct = allTimings.find((t) => t.courseId === cId && Number(t.year) === yr);
+    if (direct) return direct;
+    const ownCourse = courses.find((c) => c.id === cId);
+    const inheritedId = ownCourse ? inheritedTimingCourseId(ownCourse, yr, departments, courses) : null;
+    if (!inheritedId) return null;
+    const found = allTimings.find((t) => t.courseId === inheritedId && Number(t.year) === yr) ?? null;
+    if (found) inheritedTimings.set(`${cId}_${yr}`, found);
+    return found;
+  };
 
-  // A shared first year is configured once, on the common department that runs
-  // it - but a section routed to a managed branch stores the BRANCH's course
-  // id, so the exact match above misses it. Fall back to the course doc that
-  // actually owns this year (see inheritedTimingCourseId, which returns null
-  // for any year the department owns itself, so nothing else is affected).
   if (!timing) {
     const [courseDocs, deptDocs] = await Promise.all([
       cachedCollectionDocs(db, collegeId, "courses"),
@@ -157,14 +167,9 @@ export async function loadTimetableContext(
     ]);
     const courses = courseDocs.map((d) => ({ id: d.id, ...d.data() })) as Course[];
     const departments = deptDocs.map((d) => ({ id: d.id, ...d.data() })) as (Department & { id: string })[];
-    const ownCourse = courses.find((c) => c.id === section.courseId);
-    const inheritedId = ownCourse
-      ? inheritedTimingCourseId(ownCourse, Number(section.year), departments, courses)
-      : null;
-    if (inheritedId) {
-      timing = allTimings.find((t) => t.courseId === inheritedId && Number(t.year) === Number(section.year)) ?? null;
-    }
+    timing = ensureTimingFor(section.courseId, Number(section.year), courses, departments);
   }
+  const timingLookup = timingLookupFrom(allTimings, inheritedTimings);
 
   const now = new Date();
   // Every distinct course-year's OWN current semester, keyed the same way a
@@ -244,34 +249,30 @@ export async function loadTimetableContext(
   const pinnedSlots = allSlots.filter((s) => s.sectionId === sectionId && isPinned(s));
 
   const busyFaculty = new Map<string, Set<string>>();
-  const markBusy = (facultyId: string, p: { day: string; periodNumber: number }) => {
+  const busyTimingCells = new Map<string, TimedCell[]>();
+  const markBusy = (facultyId: string, p: { day: string; periodNumber: number; courseId?: string; year?: number }, trackClock = false) => {
     let cells = busyFaculty.get(facultyId);
     if (!cells) { cells = new Set(); busyFaculty.set(facultyId, cells); }
     cells.add(`${p.day}:${p.periodNumber}`);
+    if (trackClock && p.courseId && p.year != null) {
+      let list = busyTimingCells.get(facultyId);
+      if (!list) { list = []; busyTimingCells.set(facultyId, list); }
+      list.push({ day: p.day, periodNumber: p.periodNumber, courseId: p.courseId, year: Number(p.year) });
+    }
   };
   for (const s of allSlots) {
     if (s.sectionId === sectionId) continue;   // this section's own slots are being replaced
-    markBusy(s.facultyId, s);
+    markBusy(s.facultyId, s, true);
   }
   // A faculty is equally unavailable during this section's own pinned slots.
-  for (const s of pinnedSlots) markBusy(s.facultyId, s);
-  // And during whatever ANOTHER section's own still-unpublished draft has
-  // already placed them into - see the draft query above.
-  // Same current-semester narrowing as allSlots, but resolved from each
-  // draft doc's own courseId/year (a draft can predate the section doc being
-  // reloaded, so this doesn't reuse `section`'s course-year). Every status
-  // is included, not just "DRAFT" - a draft doc flips to "PUBLISHED" in
-  // place and is reused for the next edit (see TimetableDraft.id's own
-  // doc-comment), so its slots stay just as real a commitment either way;
-  // double-counting a published one already covered by allSlots above is
-  // harmless (busyFaculty cells are a Set).
+  for (const s of pinnedSlots) markBusy(s.facultyId, s, false);
   for (const d of draftDocs) {
     const otherDraft = d.data() as TimetableDraft;
     if (otherDraft.sectionId === sectionId) continue; // this section's own draft - handled via pinnedSlots/the caller's own `draft` argument
     const draftCurrentSemester = currentSemesterByCourseYear.get(`${otherDraft.courseId}_${otherDraft.year}`) ?? null;
     if (!matchesCurrentSemester(otherDraft.semester ?? null, draftCurrentSemester)) continue;
     for (const s of otherDraft.slots ?? []) {
-      markBusy(s.facultyId, s);
+      markBusy(s.facultyId, { day: s.day, periodNumber: s.periodNumber, courseId: otherDraft.courseId, year: Number(otherDraft.year) }, true);
     }
   }
   // What the lending department declared busy for an allocated faculty member
@@ -289,7 +290,7 @@ export async function loadTimetableContext(
 
   return {
     section, timing, rules, assignments, courseYearSubjects, subjectsById, pinnedSlots,
-    busyFaculty, declaredBusyFaculty, currentSemester,
+    busyFaculty, busyTimingCells, timingLookup, declaredBusyFaculty, currentSemester,
     // Only a lent-in subject nobody has placed yet is held back: one already on the timetable (placed
     // before this rule, or by the lending department) stays editable.
     lentNotReady: new Map(

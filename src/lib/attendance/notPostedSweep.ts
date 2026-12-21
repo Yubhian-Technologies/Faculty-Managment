@@ -5,6 +5,7 @@ import { getNotPostedSettings, markSweptToday } from "@/lib/attendance/notPosted
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { DAY_BY_JS_DAY, getFacultyPeriodsForDate, type TimingCache } from "@/lib/timetable/currentPeriod";
 import { blockEffectiveEndTimes, resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
+import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { getNoClassReason, getTimetableDay } from "@/lib/studentAttendance/classDay";
 import { emitWorkflowNotification } from "@/lib/notifications/workflowNotifications";
 import type { FacultyMember, StudentAttendanceSession } from "@/types";
@@ -83,14 +84,17 @@ export async function sweepCollege(db: Firestore, collegeId: string, now: Date):
       const periods = await getFacultyPeriodsForDate(db, collegeId, facultyId, today, timingCache);
       if (periods.length === 0) continue;
 
-      const sessionSnaps = await Promise.all(
-        periods.map((p) => collegeRef.collection(isOverlaySlot(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(`${p.slot.assignmentId}_${today}_${p.slot.periodNumber}`).get())
-      );
+      const [sessionSnaps, labModes] = await Promise.all([
+        Promise.all(
+          periods.map((p) => collegeRef.collection(isOverlaySlot(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(`${p.slot.assignmentId}_${today}_${p.slot.periodNumber}`).get())
+        ),
+        loadLabBatchModes(db, collegeId, periods.map((p) => ({ sectionId: p.slot.sectionId, subjectId: p.slot.subjectId }))),
+      ]);
       const effectiveEnds = blockEffectiveEndTimes(
         periods.map((p) => ({
           assignmentId: p.slot.assignmentId,
           sectionId: p.slot.sectionId,
-          labBatch: p.slot.labBatch,
+          labBatch: effectiveLabBatch(p.slot.labBatch, labModes, p.slot.sectionId, p.slot.subjectId, p.slot.facultyId, p.slot.batchPinned, p.slot) ?? null,
           periodNumber: p.slot.periodNumber,
           endTime: p.endTime,
           startTime: p.startTime,

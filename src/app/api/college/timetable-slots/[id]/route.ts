@@ -1,6 +1,5 @@
 export const dynamic = "force-dynamic";
 
-import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { stampTimetableAdminUpdate } from "@/lib/timetable/adminStamp";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -8,7 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
-import { hasOpenDraftToday, OPEN_DRAFT_DELETE_MESSAGE } from "@/lib/studentAttendance/openDraft";
+import { deleteTimetableSlotAtomically } from "@/lib/timetable/deleteSlot";
 
 export async function DELETE(
   _request: Request,
@@ -41,33 +40,23 @@ export async function DELETE(
       }
     }
 
-    // A faculty member with this exact period open today would be left unable to save it.
-    const slotKey = snap.data() as { assignmentId?: string; periodNumber?: number };
-    if (slotKey.assignmentId && await hasOpenDraftToday(db, session.collegeId, slotKey.assignmentId, slotKey.periodNumber)) {
-      return NextResponse.json({ error: OPEN_DRAFT_DELETE_MESSAGE }, { status: 409 });
-    }
-
-    // An elective batch's period sits in every section of the batch: removing it removes them all (same group, batch, day, period).
+    // An elective batch's period sits in every section of the batch: removing it removes them all atomically.
     const elective = snap.data() as { electiveGroupId?: string; electiveBatch?: string; day?: string; periodNumber?: number; semester?: number | null };
-    const siblings = elective.electiveGroupId && elective.electiveBatch
+    const siblingIds = elective.electiveGroupId && elective.electiveBatch
       ? (await db.collection("colleges").doc(session.collegeId).collection("timetableSlots").where("electiveGroupId", "==", elective.electiveGroupId).get()).docs
           .filter((d) => d.id !== id && d.get("electiveBatch") === elective.electiveBatch && d.get("day") === elective.day
             && d.get("periodNumber") === elective.periodNumber && (d.get("semester") ?? null) === (elective.semester ?? null))
+          .map((d) => d.id)
       : [];
-    for (const sib of siblings) {
-      const key = sib.data() as { assignmentId?: string; periodNumber?: number };
-      if (key.assignmentId && await hasOpenDraftToday(db, session.collegeId, key.assignmentId, key.periodNumber)) {
-        return NextResponse.json({ error: OPEN_DRAFT_DELETE_MESSAGE }, { status: 409 });
-      }
+
+    const outcome = await deleteTimetableSlotAtomically(db, session.collegeId, id, siblingIds, session.uid);
+    if (!outcome.ok) {
+      return NextResponse.json({ error: outcome.error }, { status: outcome.status });
     }
 
-    await ref.delete();
-    await stampTimetableAdminUpdate(db, session.collegeId, (snap.data() as { sectionId?: string } | undefined)?.sectionId, session);
-    for (const sib of siblings) {
-      await sib.ref.delete();
-      await stampTimetableAdminUpdate(db, session.collegeId, sib.get("sectionId"), session);
-    }
-    expireFacultySlots(session.collegeId);
+    await Promise.all(
+      outcome.deletedSectionIds.map((sId) => stampTimetableAdminUpdate(db, session.collegeId, sId, session)),
+    );
     return NextResponse.json({ success: true });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
