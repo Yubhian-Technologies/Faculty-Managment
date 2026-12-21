@@ -2552,13 +2552,16 @@ export const TRAINING_ENTRY_TYPE_LABELS: Record<TrainingEntryType, string> = {
   OFFICE_AUTOMATION: "Office Automation Training",
   OTHER: "Other",
 };
-export type TrainingParticipationRole = "PARTICIPATED" | "CONDUCTED";
+// RESOURCE_PERSON: spoke at a program another institution ran (FDP, workshop, guest lecture ...). Profile only - a leave
+// event request is still Participated or Conducted.
+export type TrainingParticipationRole = "PARTICIPATED" | "CONDUCTED" | "RESOURCE_PERSON";
 export const TRAINING_PARTICIPATION_ROLE_LABELS: Record<
   TrainingParticipationRole,
   string
 > = {
   PARTICIPATED: "Participated",
   CONDUCTED: "Conducted",
+  RESOURCE_PERSON: "Resource Person",
 };
 export type CertificationType = "INDUSTRY" | "VEDIC";
 export const CERTIFICATION_TYPE_LABELS: Record<CertificationType, string> = {

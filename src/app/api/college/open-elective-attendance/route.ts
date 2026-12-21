@@ -16,7 +16,7 @@ import { sortStudentsForList } from "@/lib/students/listOrder";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
 import { enrolledStudentIds } from "@/lib/openElectives/rosterFilter";
 import { electiveSessionId } from "@/lib/openElectives/groupPeriods";
-import { marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
+import { bySectionThenGiven, marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
 import type { Firestore } from "firebase-admin/firestore";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
@@ -29,6 +29,8 @@ import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory
 // and corrections read it like any other class. Re-submitting replaces the earlier marks (the tally is corrected).
 // ponytail: no Late Marking / offline queue from this combined card - a missed period is marked per section through
 // Missed Classes, which uses the same normal sessions.
+
+const MAX_CLASS_NOTES = 5000;
 
 type SectionAssignment = {
   id: string; sectionId: string; sectionName: string; department: string; year: number; courseId: string;
@@ -50,7 +52,8 @@ async function load(
   let assignments = mine.docs
     .filter((d) => d.get("electiveBatch") === batch && !!d.get("sectionId"))
     .map((d) => ({ id: d.id, ...(d.data() as object) }) as SectionAssignment);
-  if (assignments.length === 0) {
+  const covering = assignments.length === 0;
+  if (covering) {
     // A leave substitute for this batch's period marks it under the absent faculty's assignments.
     const covered = (await substituteDay(db, session.collegeId, facultyId, date, { fresh: true })).attendanceOnly
       .filter((s) => s.electiveGroupId === groupId && s.electiveBatch === batch && s.periodNumber === periodNumber);
@@ -81,11 +84,11 @@ async function load(
     const roster = sortStudentsForList(await fetchSectionStudentsCached(collegeRef, { department: a.department, sectionName: a.sectionName, year: a.year, courseId: a.courseId }));
     for (const s of roster as StudentRecord[]) {
       if (!enrolled?.has(s.id) || !joinedBy(s, date)) continue;
-      students.push({ id: s.id, rollNumber: s.rollNumber ?? "", name: s.name, sectionId: a.sectionId });
+      students.push({ id: s.id, rollNumber: s.rollNumber ?? "", name: s.name, sectionId: a.sectionId, sectionName: a.sectionName });
     }
   }
   if (students.length === 0) return { error: `No students are in batch ${batch} for this period.`, status: 400 as const };
-  return { db, collegeRef, assignments, assignmentOfSection, students: sortStudentsForList(students), now, academicYear, subject: assignments[0] };
+  return { db, collegeRef, assignments, assignmentOfSection, students: bySectionThenGiven(sortStudentsForList(students)), now, academicYear, subject: assignments[0], covering };
 }
 
 /**
@@ -116,13 +119,17 @@ export async function GET(request: Request) {
     if ("error" in ctx) return NextResponse.json({ error: ctx.error, code: "code" in ctx ? ctx.code : undefined }, { status: ctx.status });
     const locked = await lockedMarks(ctx.db, session.collegeId, date, periodNumber, ctx.students);
     const saved = new Map<string, string | null>();
+    let classNotes = "";
     for (const a of ctx.assignments) {
       const snap = await ctx.collegeRef.collection("studentAttendance").doc(electiveSessionId(a.id, date, periodNumber)).get();
       for (const e of ((snap.get("entries") ?? []) as { studentId: string; status: string | null }[])) saved.set(e.studentId, e.status);
+      classNotes ||= String(snap.get("classNotes") ?? "");
     }
     return NextResponse.json({
       subjectName: ctx.subject.subjectName, subjectCode: ctx.subject.subjectCode, periodNumber,
       submitted: saved.size > 0,
+      classNotes,
+      covering: ctx.covering,
       students: ctx.students.map((s) => ({ ...s, status: locked.get(s.id) ? locked.get(s.id)!.status : (saved.get(s.id) ?? null), onDuty: locked.has(s.id), ...(locked.get(s.id) ? { lock: locked.get(s.id)!.lock } : {}) })),
     });
   } catch (err) {
@@ -130,7 +137,8 @@ export async function GET(request: Request) {
   }
 }
 
-// { groupId, batch, periodNumber, date, marks: { [studentId]: "PRESENT" | "ABSENT" } } - every student of the batch.
+// { groupId, batch, periodNumber, date, marks: { [studentId]: "PRESENT" | "ABSENT" }, classNotes } - every student of the
+// batch, and the Record of the Class Work (optional for a leave substitute, who only takes attendance).
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
@@ -151,6 +159,13 @@ export async function POST(request: Request) {
     if (bad) return NextResponse.json({ error: bad }, { status: 400 });
 
     const bySection = splitBySection(ctx.students, { ...Object.fromEntries([...onDuty].map((id) => [id, null])), ...marks } as unknown as Record<string, GroupMark>);
+    let classNotes = String(body.classNotes ?? "").trim();
+    if (classNotes.length > MAX_CLASS_NOTES) return NextResponse.json({ error: `The Record of the Class Work can be at most ${MAX_CLASS_NOTES} characters.` }, { status: 400 });
+    if (!classNotes) {
+      if (!ctx.covering) return NextResponse.json({ error: "Enter the Record of the Class Work." }, { status: 400 });
+      classNotes = `Attendance only - substitute: ${ctx.subject.facultyName || "covering faculty"}`;
+    }
+
     const writer = ctx.db.batch();
     for (const [sectionId, plain] of bySection) {
       const a = ctx.assignmentOfSection.get(sectionId)!;
@@ -166,7 +181,7 @@ export async function POST(request: Request) {
         facultyId: session.uid, facultyName: a.facultyName,
         date, periodNumber,
         status: "SUBMITTED" as const, entries, totalStudents: entries.length, presentCount: presentCountOf(entries),
-        classNotes: "", submittedAt: ctx.now, createdAt: before.exists ? before.get("createdAt") : ctx.now, updatedAt: ctx.now,
+        classNotes, submittedAt: ctx.now, createdAt: before.exists ? before.get("createdAt") : ctx.now, updatedAt: ctx.now,
       };
       writer.set(ref, doc);
       applyTallyDeltaInTx(writer, ctx.db, session.collegeId, before.exists ? (before.data() as StudentAttendanceSession) : null, doc as unknown as StudentAttendanceSession);
