@@ -16,7 +16,7 @@ import type { DayData, RosterRow } from "./DayTab";
 //   3. Faculty - the department's own faculty: check-in / out, status, classes in these sections, leave / permission,
 //      remarks (late check-in reason, early check-out). Adjustments and cover are not repeated here.
 //   4. Adjustments and Cover - the only place for adjustments, swaps, leave substitutes and cover missing.
-//   5. Students - per section, absent all day and on duty.
+//   5. Students - per section, absent all day and on approved permission all day.
 // Page breaks (lib/pdf/htmlToPdf.ts): a table splits only between rows, repeats its header row, and its heading stays
 // with its first rows; continuation pages carry a slim running header, and every page "Page x of y".
 
@@ -121,7 +121,8 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
   const tiles = `<div class="tiles">
     ${tile("Classes Posted", `${c.posted}<small> of ${c.due}</small>`, c.notPosted ? `${c.notPosted} not posted` : "All posted", c.notPosted > 0)}
     ${tile("Attendance", e(pct(d.students.pct)), `${presentMarks.toLocaleString("en-IN")} of ${counted.toLocaleString("en-IN")} present`)}
-    ${tile("Absent All Day", String(d.students.absentAllDay), `${d.students.onDuty.length} on duty`)}
+    ${tile("Absent All Day", String(d.students.absentAllDay), "in every class")}
+    ${tile("On Permissions", String(d.students.onDuty.length), "students, all day")}
     ${tile("Checked In", roster ? `${checkedIn}<small> of ${people.length}</small>` : "-", roster ? `${lateIn} late` : "Not loaded", lateIn > 0)}
     ${tile("On Leave", String(d.onLeave.length), `${d.permissions.length} permission${d.permissions.length === 1 ? "" : "s"}`)}
     ${tile("Adjustments", String(liveAdjustments.length + covers), uncovered ? `${uncovered} without cover` : "All covered", uncovered > 0)}
@@ -224,9 +225,9 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
 
   // ── 5. Students: per section ───────────────────────────────────────────────────────────────────────────────────
   const studentSecs = Array.from(new Set([...d.students.absentees.map((x) => x.section), ...d.students.onDuty.map((x) => x.section)])).sort();
-  const studentsTable = studentSecs.length === 0 ? none("Nobody was absent all day and nobody was on duty.") : `<table class="g" cellspacing="0" cellpadding="0">
+  const studentsTable = studentSecs.length === 0 ? none("Nobody was absent all day and nobody was on approved permission all day.") : `<table class="g" cellspacing="0" cellpadding="0">
     <colgroup><col style="width:10%"><col style="width:60%"><col style="width:30%"></colgroup>
-    <thead><tr><th>Section</th><th>Absent All Day (Regd. No)</th><th>On Duty (Regd. No)</th></tr></thead>
+    <thead><tr><th>Section</th><th>Absent All Day (Regd. No)</th><th>On Permissions (Regd. No)</th></tr></thead>
     <tbody>${studentSecs.map((s) => {
       const ab = d.students.absentees.filter((x) => x.section === s);
       const od = d.students.onDuty.filter((x) => x.section === s);
@@ -242,7 +243,7 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
     ${heading("Classes and Attendance", `${c.posted} of ${c.due} periods posted`)}${grid}
     ${heading("Faculty", roster ? `${checkedIn} of ${people.length} checked in · ${d.onLeave.length} on leave · ${d.permissions.length} permission${d.permissions.length === 1 ? "" : "s"}` : "")}${facultyTable}
     ${heading("Adjustments and Cover", `${moves.length} period${moves.length === 1 ? "" : "s"}${uncovered ? ` · ${uncovered} without cover` : ""}`)}${movesTable}
-    ${heading("Students", `${d.students.absentees.length} absent all day · ${d.students.onDuty.length} on duty`)}${studentsTable}
+    ${heading("Students", `${d.students.absentees.length} absent all day · ${d.students.onDuty.length} on permissions`)}${studentsTable}
     <div class="sign"><span>Printed on ${e(dmy(new Date().toISOString().slice(0, 10)))}</span><span style="font-weight:700">Head of the Department</span></div>
   </div>`;
   return buildReportPdfHtml({ college, title: "DAY REPORT", subtitle: when, bodyHtml, landscape: true, runningHeader: `DAY REPORT · ${when}` });

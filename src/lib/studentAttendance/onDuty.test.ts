@@ -185,3 +185,24 @@ describe("mergeMarkUpdates (ON_DUTY is locked)", () => {
     expect(mergeMarkUpdates(entries, new Map()).map((x) => x.status)).toEqual(["ON_DUTY", null, "PRESENT", "ABSENT"]);
   });
 });
+
+describe("present: coverage (proof-after-event)", () => {
+  const day = { byStudent: { a: { "present:permission:p1": [2] } } };
+
+  it("marks covered periods PRESENT and updates presentCount, while ON_DUTY still outranks it", () => {
+    expect(coverOf(day.byStudent.a, 2)).toBe("PRESENT");
+    expect(coverOf({ "present:permission:p1": [2], "permission:p2": [2] }, 2)).toBe("ON_DUTY");
+    const out = applyOnDutyToEntries([e("a", "ABSENT"), e("b", "ABSENT")], day, 2);
+    expect(out[0]).toMatchObject({ status: "PRESENT", previousStatus: "ABSENT" });
+    expect(out[1].status).toBe("ABSENT");
+    expect(presentCountOf(out)).toBe(1);
+  });
+
+  it("lifts a gate pass lock when present: covers the period", () => {
+    const locked = applyOnDutyToEntries([e("a", "ABSENT")], { byStudent: { a: { "gatepass:g1": [2] } } }, 2);
+    expect(locked[0].locked).toBe("GATE_PASS");
+    const out = applyOnDutyToEntries(locked, day, 2);
+    expect(out[0].status).toBe("PRESENT");
+    expect("locked" in out[0]).toBe(false);
+  });
+});

@@ -1,15 +1,18 @@
 "use client";
 
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Check,
   ChevronDown,
   ExternalLink,
+  FileUp,
   Inbox,
+  Loader2,
   RefreshCw,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +32,7 @@ import { toast } from "@/hooks/useToast";
 import {
   actOnRequest,
   listRequests,
+  uploadProof,
   type ListView,
   type PermissionRequestView,
   type RequestAction,
@@ -284,6 +288,55 @@ function RequestCard({
           </div>
         )}
 
+        {request.status === "APPROVED" && p.proofLater && (
+          <div className="space-y-2 rounded-md border bg-muted/30 p-2.5 text-xs">
+            {p.afterProof?.status === "VERIFIED" ? (
+              <p className="text-emerald-800 font-medium">
+                {p.afterProof.markedReceived
+                  ? `Documents marked received by ${p.afterProof.decidedBy?.name ?? "approver"}`
+                  : `Proof verified by ${p.afterProof.decidedBy?.name ?? "approver"}`}{" "}
+                · Attendance marked Present
+                {p.afterProof.remark ? ` — "${p.afterProof.remark}"` : ""}
+              </p>
+            ) : p.afterProof?.status === "REJECTED" ? (
+              <p className="text-red-800 font-medium">
+                Proof rejected{p.afterProof.decidedBy?.name ? ` by ${p.afterProof.decidedBy.name}` : ""}
+                {p.afterProof.remark ? `: "${p.afterProof.remark}"` : ""} · Attendance marked Absent
+              </p>
+            ) : p.afterProof?.status === "RETURNED" ? (
+              <p className="text-amber-900">
+                Proof returned{p.afterProof.decidedBy?.name ? ` by ${p.afterProof.decidedBy.name}` : ""}
+                {p.afterProof.remark ? `: "${p.afterProof.remark}"` : ""}. Attendance remains On Duty while you re-upload.
+              </p>
+            ) : p.afterProof?.status === "SUBMITTED" ? (
+              <p className="text-blue-800 font-medium">
+                Post-event proof submitted — awaiting HOD review. Attendance is On Duty until verified or rejected.
+              </p>
+            ) : (
+              <p className="text-amber-800">
+                Awaiting post-event proof upload. Attendance is On Duty (Permission) until proof is verified.
+              </p>
+            )}
+            {!!p.afterProof?.files?.length && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-muted-foreground">Submitted proof:</span>
+                {p.afterProof.files.map((f) => (
+                  <a
+                    key={f.url}
+                    href={f.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded text-primary hover:underline"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <span className="truncate max-w-[14rem]">{f.name}</span>
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {request.effectStatus === "FAILED" && (
           <div
             className="flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-800"
@@ -370,13 +423,72 @@ function RequestCard({
                   </Button>
                 </>
               )}
-            {view === "oversight" && request.status === "APPROVED" && !mine && request.payload.fromDate >= todayIST() && (
+            {mine && request.status === "APPROVED" && p.proofLater && p.afterProof?.status !== "VERIFIED" && p.afterProof?.status !== "REJECTED" && (
+              <>
+                <Button
+                  size="sm"
+                  onClick={() => onAct({ request, action: "SUBMIT_PROOF", needsRemark: false })}
+                >
+                  <FileUp className="h-3.5 w-3.5 mr-1" aria-hidden />
+                  {p.afterProof?.status === "SUBMITTED" || p.afterProof?.status === "RETURNED" ? "Re-upload Proof" : "Upload Proof"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onAct({ request, action: "CANCEL", needsRemark: false })}
+                >
+                  Withdraw
+                </Button>
+              </>
+            )}
+            {(view === "inbox" || view === "oversight") &&
+              request.status === "APPROVED" &&
+              p.proofLater &&
+              p.afterProof?.status !== "VERIFIED" &&
+              p.afterProof?.status !== "REJECTED" &&
+              !mine && (
+                <>
+                  {p.afterProof?.status === "SUBMITTED" && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-destructive"
+                        onClick={() => onAct({ request, action: "REJECT_PROOF", needsRemark: true })}
+                      >
+                        Reject Proof
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onAct({ request, action: "RETURN_PROOF", needsRemark: true })}
+                      >
+                        Return Proof
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => onAct({ request, action: "VERIFY_PROOF", needsRemark: false })}
+                      >
+                        Verify Proof
+                      </Button>
+                    </>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onAct({ request, action: "MARK_DOCS_RECEIVED", needsRemark: false })}
+                  >
+                    Mark Docs Received
+                  </Button>
+                </>
+              )}
+            {view === "oversight" && request.status === "APPROVED" && !mine && request.payload.toDate >= todayIST() && (
               <Button
                 size="sm"
                 variant="outline"
                 className="col-span-2"
                 onClick={() =>
-                  onAct({ request, action: "REVOKE", needsRemark: true })
+                  onAct({ request, action: "REVOKE", needsRemark: false })
                 }
               >
                 Revoke
@@ -441,16 +553,51 @@ const COPY: Record<
   REVOKE: {
     title: "Revoke this approval?",
     confirm: "Revoke",
-    done: "Approval revoked - attendance restored",
-    remarkLabel: "Reason (required)",
+    done: "Approval revoked",
+    remarkLabel: "Reason (optional)",
     warning:
-      "Revoking restores the original attendance marks and lifts the coverage.",
+      "The permission ends from the next period. Attendance already taken stays as marked.",
   },
   RETRY: {
     title: "Retry the attendance update?",
     confirm: "Retry",
     done: "Attendance updated",
     remarkLabel: "",
+  },
+  SUBMIT_PROOF: {
+    title: "Upload post-event proof",
+    confirm: "Submit Proof",
+    done: "Proof submitted for review",
+    remarkLabel: "",
+    warning: "Upload your certificate or participation proof (PDF, PNG, or JPEG).",
+  },
+  VERIFY_PROOF: {
+    title: "Verify proof & mark Present?",
+    confirm: "Verify & Mark Present",
+    done: "Proof verified — attendance marked Present",
+    remarkLabel: "Note (optional)",
+    warning: "Covered periods will be marked Present (counting toward attendance percentage).",
+  },
+  RETURN_PROOF: {
+    title: "Return proof to student?",
+    confirm: "Return Proof",
+    done: "Proof returned for re-upload",
+    remarkLabel: "Reason (required)",
+    warning: "The student will be asked to upload the correct document. Attendance stays On Duty.",
+  },
+  REJECT_PROOF: {
+    title: "Reject proof & mark Absent?",
+    confirm: "Reject & Mark Absent",
+    done: "Proof rejected — attendance marked Absent",
+    remarkLabel: "Reason (required)",
+    warning: "Removes On Duty permission and marks covered periods Absent.",
+  },
+  MARK_DOCS_RECEIVED: {
+    title: "Mark documents as received?",
+    confirm: "Mark Received & Present",
+    done: "Documents marked received — attendance marked Present",
+    remarkLabel: "Note (optional)",
+    warning: "Closes proof collection without an upload and marks covered periods Present.",
   },
 };
 
@@ -511,7 +658,33 @@ export function RequestList({
   });
   const [pending, setPending] = useState<Pending>(null);
   const [remark, setRemark] = useState("");
+  const [proofLaterOverride, setProofLaterOverride] = useState(false);
+  const [proofFiles, setProofFiles] = useState<{ url: string; name: string }[]>([]);
+  const [uploadingProof, setUploadingProof] = useState(false);
   const [busy, setBusy] = useState(false);
+  const proofFileRef = useRef<HTMLInputElement>(null);
+
+  async function onProofFile(files: FileList | null) {
+    if (!files?.length) return;
+    if (proofFiles.length + files.length > 5) {
+      toast({ variant: "destructive", title: "At most 5 proof files" });
+      return;
+    }
+    setUploadingProof(true);
+    try {
+      const uploaded: { url: string; name: string }[] = [];
+      for (const f of Array.from(files)) uploaded.push(await uploadProof(f));
+      setProofFiles((cur) => [...cur, ...uploaded]);
+    } catch (e) {
+      toast({
+        variant: "destructive",
+        title: e instanceof Error ? e.message : "Upload failed",
+      });
+    } finally {
+      setUploadingProof(false);
+      if (proofFileRef.current) proofFileRef.current.value = "";
+    }
+  }
 
   async function confirm() {
     if (!pending) return;
@@ -519,16 +692,27 @@ export function RequestList({
       toast({ variant: "destructive", title: "Add a reason" });
       return;
     }
+    if (pending.action === "SUBMIT_PROOF" && proofFiles.length === 0) {
+      toast({ variant: "destructive", title: "Upload at least one proof file" });
+      return;
+    }
     setBusy(true);
     try {
+      const extra = pending.action === "APPROVE"
+        ? { proofLater: proofLaterOverride }
+        : pending.action === "SUBMIT_PROOF"
+          ? { files: proofFiles }
+          : undefined;
       await actOnRequest(
         pending.request.id,
         pending.action,
         remark.trim() || undefined,
+        extra,
       );
       toast({ variant: "success", title: COPY[pending.action].done });
       setPending(null);
       setRemark("");
+      setProofFiles([]);
       await qc.invalidateQueries({ queryKey: ["student-permissions"] });
     } catch (e) {
       toast({
@@ -598,6 +782,8 @@ export function RequestList({
               overseer={overseer}
               onAct={(p) => {
                 setRemark("");
+                setProofLaterOverride(!!p.request.payload.proofLater);
+                setProofFiles([]);
                 setPending(p);
               }}
             />
@@ -619,6 +805,68 @@ export function RequestList({
               {pending?.request.requesterName}
             </DialogDescription>
           </DialogHeader>
+          {pending?.action === "APPROVE" && (
+            <label className="flex items-start gap-2.5 rounded-md border bg-muted/30 p-3 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0"
+                checked={proofLaterOverride}
+                onChange={(e) => setProofLaterOverride(e.target.checked)}
+              />
+              <span className="space-y-0.5">
+                <span className="block font-medium text-foreground">
+                  Collect proof after return (On Duty now, Present on verify)
+                </span>
+                <span className="block text-muted-foreground">
+                  When checked, attendance stays On Duty (Permission) until the student uploads proof and you verify it (Present) or reject it (Absent).
+                </span>
+              </span>
+            </label>
+          )}
+          {pending?.action === "SUBMIT_PROOF" && (
+            <div className="space-y-2">
+              <input
+                ref={proofFileRef}
+                type="file"
+                accept="application/pdf,image/png,image/jpeg"
+                multiple
+                className="hidden"
+                onChange={(e) => void onProofFile(e.target.files)}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={uploadingProof || proofFiles.length >= 5}
+                onClick={() => proofFileRef.current?.click()}
+              >
+                {uploadingProof ? (
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden />
+                ) : (
+                  <FileUp className="h-4 w-4 mr-2" aria-hidden />
+                )}
+                {uploadingProof ? "Uploading…" : "Choose Proof File(s)"}
+              </Button>
+              {proofFiles.map((f, i) => (
+                <div
+                  key={f.url}
+                  className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 pl-3 text-xs"
+                >
+                  <span className="min-w-0 truncate py-1.5">{f.name}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 shrink-0"
+                    aria-label={`Remove ${f.name}`}
+                    onClick={() => setProofFiles((cur) => cur.filter((_, j) => j !== i))}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
           {copy?.remarkLabel ? (
             <div className="space-y-1.5">
               <Label htmlFor="act-remark">
@@ -662,12 +910,12 @@ export function RequestList({
             </Button>
             <Button
               variant={
-                pending?.action === "REJECT" || pending?.action === "REVOKE"
+                pending?.action === "REJECT" || pending?.action === "REVOKE" || pending?.action === "REJECT_PROOF"
                   ? "destructive"
                   : "default"
               }
               loading={busy}
-              disabled={busy && !!pending?.needsRemark && !remark.trim()}
+              disabled={busy || uploadingProof || (!!pending?.needsRemark && !remark.trim()) || (pending?.action === "SUBMIT_PROOF" && proofFiles.length === 0)}
               onClick={() => void confirm()}
             >
               {copy?.confirm}

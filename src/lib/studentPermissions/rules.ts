@@ -77,12 +77,13 @@ export function hasEarlierPendingOverlap(
 }
 
 /** Where an uploaded proof lives (see api/upload/student-permission-proof): only links to our own upload are accepted. */
-export function isOwnProofUrl(url: string, collegeId: string): boolean {
+export function isOwnProofUrl(url: string, collegeId: string, uid?: string): boolean {
   try {
     const u = new URL(url);
     if (u.protocol !== "https:" || u.hostname !== "firebasestorage.googleapis.com") return false;
     const object = decodeURIComponent(u.pathname.split("/o/")[1] ?? "");
-    return object.startsWith(`student-permission-proofs/${collegeId}/`) && !object.includes("..");
+    const prefix = uid ? `student-permission-proofs/${collegeId}/${uid}/` : `student-permission-proofs/${collegeId}/`;
+    return object.startsWith(prefix) && !object.includes("..");
   } catch { return false; }
 }
 
@@ -97,6 +98,14 @@ export function resolveProofRequired(layers: readonly (Partial<PermissionLimits>
     if (typeof l?.proofRequired === "boolean") return l.proofRequired;
   }
   return DEFAULT_LIMITS.proofRequired;
+}
+
+/** Is proof collected after the event for this type? Department before college, item before group. Missing = false. */
+export function resolveProofLater(layers: readonly (Partial<PermissionLimits> | undefined)[], typeKeys: readonly string[]): boolean {
+  for (const l of layers) {
+    for (const k of typeKeys) if (typeof l?.proofLaterByType?.[k] === "boolean") return l.proofLaterByType[k];
+  }
+  return false;
 }
 
 /** The roles allowed to raise this type (department's setting first, then the college's); null = no restriction. */
@@ -225,6 +234,10 @@ export function clampLimits(l: Partial<PermissionLimits> | undefined): Partial<P
   if (l.proofByType !== undefined) {
     const byType = Object.fromEntries(Object.entries(l.proofByType ?? {}).filter(([k, v]) => typeKeyKnown(k) && typeof v === "boolean"));
     if (Object.keys(byType).length > 0) out.proofByType = byType;
+  }
+  if (l.proofLaterByType !== undefined) {
+    const byType = Object.fromEntries(Object.entries(l.proofLaterByType ?? {}).filter(([k, v]) => typeKeyKnown(k) && typeof v === "boolean"));
+    if (Object.keys(byType).length > 0) out.proofLaterByType = byType;
   }
   if (l.stageHours !== undefined) {
     const hours: Record<string, number> = {};

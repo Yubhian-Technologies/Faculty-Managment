@@ -10,6 +10,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
+import { queryClient } from "@/lib/queryClient";
 
 function todayISO(): string {
   const d = new Date();
@@ -56,12 +57,15 @@ export function PermissionRequestDialog({ onSubmitted, preset }: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ date, fromTime, toTime, reason: reason.trim() }),
       });
-      const json = await res.json() as { error?: string };
+      const json = await res.json() as { error?: string; alreadyExists?: boolean };
       if (!res.ok) {
         toast({ variant: "destructive", title: json.error ?? "Unable to send the request" });
         return;
       }
-      toast({ variant: "success", title: "Permission requested", description: "Sent to your approver." });
+      toast(json.alreadyExists
+        ? { title: "Request already submitted", description: "See its status under My Permission Requests." }
+        : { variant: "success", title: "Permission requested", description: "Sent to your approver." });
+      void queryClient.invalidateQueries({ queryKey: ["my-permissions"] });
       setOpen(false);
       onSubmitted?.();
     } catch {

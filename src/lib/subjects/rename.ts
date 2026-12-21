@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { FieldPath, type DocumentSnapshot, type Firestore, type Query } from "firebase-admin/firestore";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { getInChunks } from "@/lib/firestore/inQuery";
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 
 // Renaming a subject that is already in use (new Code and / or Name): every record that keeps its own copy of the
 // subject's name / code is brought to the new one - curriculum, teaching, timetable, attendance (past included),
@@ -52,6 +53,7 @@ async function flatStep(ctx: RenameCtx, col: string, cursor: string | null): Pro
     if (p) { batch.update(d.ref, p); updated++; }
   }
   await batch.commit();
+  if (col === "timetableSlots" && updated > 0) expireFacultySlots(ctx.collegeId); // the new name on each faculty's shared timetable list
   return { updated, scanned: snap.size, cursor: snap.size < PAGE ? null : snap.docs[snap.docs.length - 1].id };
 }
 
@@ -145,7 +147,7 @@ export const RENAME_STEPS: RenameStep[] = [
   flat("teaching", "teachingAssignments", "Teaching assignments"),
   flat("timetable", "timetableSlots", "Timetable periods"),
   { key: "timetableDrafts", label: "Timetable drafts", run: (ctx, c) => arrayScanStep(ctx, "timetableDrafts", "slots", "subjectId", "subjectName", "subjectCode", c) },
-  flat("assignmentRequests", "facultyAssignmentRequests", "Faculty assignment requests"),
+  flat("assignmentRequests", "facultyAssignmentRequests", "Faculty allocation requests"),
   flat("labAllocations", "labAttendanceAllocations", "Lab attendance allocations"),
   flat("attendance", "studentAttendance", "Class attendance records"),
   flat("marks", "internalExamMarks", "Internal marks"),

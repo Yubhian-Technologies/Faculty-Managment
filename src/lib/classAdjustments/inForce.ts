@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { ClassAdjustment } from "@/types";
 import type { LegInForce } from "./rules";
+import { isLabSubjectType } from "@/lib/students/labBatchMode";
 
 // The class adjustments in force (ACCEPTED) on a date - read by lib/timetable/currentPeriod.ts so a faculty
 // member's day (Mark Attendance, completion reports, the not-posted sweep) and the attendance write gate follow
@@ -26,6 +27,13 @@ async function load(db: Firestore, collegeId: string, date: string): Promise<Leg
     const a = d.data() as ClassAdjustment;
     if (a.status !== "ACCEPTED") continue;
     for (const leg of a.legs ?? []) out.push({ ...leg, adjustmentId: d.id });
+  }
+  // A lab handed over stays the giver's lab (their assignment and batch); the taker only marks attendance.
+  const subjectIds = [...new Set(out.map((l) => l.fromSubjectId).filter((id) => /^[A-Za-z0-9_-]{1,200}$/.test(id ?? "")))];
+  if (subjectIds.length) {
+    const subjects = await db.getAll(...subjectIds.map((id) => db.collection("colleges").doc(collegeId).collection("subjects").doc(id)));
+    const labs = new Set(subjects.filter((s) => s.exists && isLabSubjectType(s.get("type"))).map((s) => s.id));
+    for (const leg of out) if (labs.has(leg.fromSubjectId)) leg.giverLab = true;
   }
   return out;
 }

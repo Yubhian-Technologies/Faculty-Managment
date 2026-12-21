@@ -131,7 +131,7 @@ async function reopenAllocatedRequests(db: Firestore, collegeId: string, assignm
       if (hodUid) {
         await notify(
           db, collegeId, hodUid, "FACULTY_ASSIGNMENT_REQUESTED",
-          "Faculty assignment request reopened",
+          "Faculty allocation request reopened",
           `The assignment for ${r.subjectName} (Section ${r.sectionName}) was removed, so ${r.requestedByName ?? "the requester"}'s request to ${r.targetDepartmentName} is pending again`,
           "/hod/assignment-requests",
         );

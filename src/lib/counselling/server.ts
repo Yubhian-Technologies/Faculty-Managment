@@ -9,6 +9,7 @@ import { createAssignmentWithSlots } from "@/lib/teaching/createAssignment";
 import { loadTimingLookup } from "@/lib/timetable/facultyOverlap";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { pinSlotWithChecks } from "@/lib/timetable/pinSlot";
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { draftFacultyIds } from "@/lib/timetable/draftAccess";
 import type { DraftSlot } from "@/types";
@@ -229,6 +230,7 @@ export async function syncCounsellingSlots(db: Firestore, collegeId: string, sec
 
   // Removals: the slots, and a counsellor with nothing left in this section no longer has a Counselling assignment here.
   for (const id of plan.remove) await col.collection("timetableSlots").doc(id).delete();
+  if (plan.remove.length > 0) expireFacultySlots(collegeId); // the counsellors' shared timetable lists (lib/timetable/facultySlots.ts)
   const slotAssignment = new Map(slots.map((s) => [s.id, s.assignmentId]));
   for (const uid of plan.droppedCounsellors) {
     const ids = new Set(slots.filter((s) => s.counsellorUid === uid).map((s) => slotAssignment.get(s.id)).filter(Boolean) as string[]);
@@ -390,6 +392,7 @@ export async function convertOldCounselling(
     cells, updatedBy: opts.actor.uid, updatedAt: new Date(),
   });
   for (const s of old) await col.collection("timetableSlots").doc(s.id).delete();
+  if (old.length > 0) expireFacultySlots(collegeId);
   for (const id of assignmentIds) await col.collection("teachingAssignments").doc(id).update({ isPast: true, updatedAt: new Date() });
   // A draft that still places the old subject would clash with the new period when published.
   const drafts = await col.collection("timetableDrafts").where("sectionId", "==", sectionId).get();

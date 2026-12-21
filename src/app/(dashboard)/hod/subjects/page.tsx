@@ -3,7 +3,10 @@
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
-import { BookOpen, FileText, Search } from "lucide-react";
+import { BookOpen, FileText, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { AddSubjectsDialog, EditHoursDialog, RemoveSubjectDialog } from "@/components/hod/HodSubjectManager";
+import { SubjectsMatrixExplorer } from "@/components/academics/SubjectsMatrixExplorer";
+import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -79,6 +82,11 @@ export default function HODSubjectsPage() {
   // different curriculum regulations when a year has more than one active
   // (e.g. a transition batch).
   const [pickedRegulation, setPickedRegulation] = useState("");
+  // "semester" = this page's semester list (manage); "matrix" = the department / year-wise matrix (view + export).
+  const [view, setView] = useState<"semester" | "matrix">("semester");
+  const [addOpen, setAddOpen] = useState(false);
+  const [editRow, setEditRow] = useState<SubjectSemesterAssignment | null>(null);
+  const [removeRow, setRemoveRow] = useState<SubjectSemesterAssignment | null>(null);
 
   // What the Load button last asked for. Course/Year only choose WHAT to load;
   // Semester and Regulation are filters over the loaded course-year (their
@@ -121,12 +129,12 @@ export default function HODSubjectsPage() {
         subjectIds: new Set((d.subjects ?? []).map((x) => x.id)), branches: d.branches ?? [], placements: d.placements ?? [],
         syllabusStatus: new Map((d.subjects ?? []).map((x) => [x.id, x.syllabusStatus ?? null])),
       }))
-      .catch(() => { /* the own-department view still works */ });
+      .catch(() => { toast({ variant: "destructive", title: "Unable to load subject ownership details" }); });
 
     fetch("/api/college/course-catalog")
       .then((r) => r.json() as Promise<{ items?: CourseCatalogItem[] }>)
       .then((d) => setCatalogItems(d.items ?? []))
-      .catch(() => {});
+      .catch(() => { toast({ variant: "destructive", title: "Unable to load course catalog regulations" }); });
 
     fetch("/api/college/academic-sessions")
       .then((r) => r.json() as Promise<{ academicSessions?: { label: string; isCurrent: boolean }[] }>)
@@ -417,6 +425,14 @@ export default function HODSubjectsPage() {
   }
   // Changing Semester or Regulation also invalidates the loaded view.
 
+  // Own department (not a branch shown read-only), a loaded semester: the HOD may add / edit / remove here.
+  const canManage = !!applied && !taughtBranch && effectiveSemester != null;
+  const reload = () => setApplied((p) => (p ? { ...p } : p));
+  const assignedSubjectIds = useMemo(
+    () => new Set(assignments.filter((a) => a.semester === effectiveSemester).map((a) => a.subjectId)),
+    [assignments, effectiveSemester]
+  );
+
   function selectDept(deptId: string) {
     // Not clearLoaded(): the semesters come from the course + year, which a department change keeps - clearing them
     // here left Semester "Not configured" (nothing re-reads them while course and year stay the same).
@@ -448,8 +464,22 @@ export default function HODSubjectsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Department Subjects"
-        description="Manage department subjects, along with their credits and weekly teaching hours, organised by course, academic year, and semester."
+        description="Choose your department's subjects from the regulation, set their credits and weekly teaching hours, and remove subjects you no longer teach, by course, year and semester."
       />
+
+      <div className="inline-flex rounded-lg border bg-muted/40 p-1" role="tablist">
+        {([["semester", "Semester Subjects"], ["matrix", "Subjects Matrix"]] as const).map(([k, label]) => (
+          <button
+            key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+            className={cn("rounded-md px-3 py-1.5 text-sm font-medium transition-colors", view === k ? "bg-background shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground")}
+          >{label}</button>
+        ))}
+      </div>
+
+      {view === "matrix" ? (
+        <SubjectsMatrixExplorer hideHeader linkSubjects={false} />
+      ) : (
+        <>
 
       {isLoading ? (
         <div className="h-28 rounded-lg border bg-muted/30 animate-pulse" />
@@ -558,10 +588,17 @@ export default function HODSubjectsPage() {
           {applied && effectiveSemester != null && (
             <Card>
               <CardContent className="p-4 space-y-4">
-                <h2 className="font-semibold text-sm flex items-center gap-2">
-                  <BookOpen className="h-4 w-4" />
-                  {selectedCourse?.name ?? ""} · {selectedDeptName} · {ordinalYear(Number(selectedYear))} · Semester {yearSemesterLabelIn(Number(selectedYear), semesterOptions, Number(effectiveSemester))}
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-semibold text-sm flex items-center gap-2">
+                    <BookOpen className="h-4 w-4" />
+                    {selectedCourse?.name ?? ""} · {selectedDeptName} · {ordinalYear(Number(selectedYear))} · Semester {yearSemesterLabelIn(Number(selectedYear), semesterOptions, Number(effectiveSemester))}
+                  </h2>
+                  {canManage && (
+                    <Button size="sm" onClick={() => setAddOpen(true)} disabled={catalogRegulations.length === 0} title={catalogRegulations.length === 0 ? regulationEmptyReason ?? undefined : undefined}>
+                      <Plus className="h-4 w-4 mr-1.5" />Add Subjects
+                    </Button>
+                  )}
+                </div>
 
                 {isLoadingAssignments ? (
                   <div className="space-y-2">
@@ -589,6 +626,7 @@ export default function HODSubjectsPage() {
                             <th className="px-4 py-3 text-center">T</th>
                             <th className="px-4 py-3 text-center">P</th>
                             <th className="px-4 py-3 text-center">Credits</th>
+                            {canManage && <th className="px-4 py-3 text-right">Actions</th>}
                           </tr>
                         </thead>
                         <tbody className="divide-y">
@@ -629,6 +667,16 @@ export default function HODSubjectsPage() {
                                 <td className="px-4 py-2.5 text-center">{a.tutorialHours ?? subject?.tutorialHours ?? "—"}</td>
                                 <td className="px-4 py-2.5 text-center">{a.practicalHours ?? subject?.practicalHours ?? "—"}</td>
                                 <td className="px-4 py-2.5 text-center">{a.credits ?? subject?.credits ?? "—"}</td>
+                                {canManage && (
+                                  <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                    {!a.id.startsWith("owned__") && a.departmentId && (
+                                      <>
+                                        <Button variant="ghost" size="icon" aria-label={`Edit ${a.subjectCode}`} onClick={() => setEditRow(a)}><Pencil className="h-4 w-4" /></Button>
+                                        <Button variant="ghost" size="icon" aria-label={`Remove ${a.subjectCode}`} onClick={() => setRemoveRow(a)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                      </>
+                                    )}
+                                  </td>
+                                )}
                               </tr>
                             );
                           })}
@@ -640,6 +688,22 @@ export default function HODSubjectsPage() {
               </CardContent>
             </Card>
           )}
+        </>
+      )}
+
+      {addOpen && canManage && applied && effectiveSemester != null && (
+        <AddSubjectsDialog
+          open={addOpen} onOpenChange={setAddOpen}
+          masters={subjects} assignedSubjectIds={assignedSubjectIds}
+          courseId={applied.courseId} departmentId={applied.deptId} departmentName={selectedDeptName}
+          year={Number(applied.year)} semester={effectiveSemester}
+          semesterLabel={String(yearSemesterLabelIn(Number(applied.year), semesterOptions, effectiveSemester))}
+          regulations={catalogRegulations} defaultRegulation={pickedRegulation}
+          onDone={reload}
+        />
+      )}
+      <EditHoursDialog row={editRow} onClose={() => setEditRow(null)} onDone={reload} />
+      <RemoveSubjectDialog row={removeRow} onClose={() => setRemoveRow(null)} onDone={reload} />
         </>
       )}
     </div>

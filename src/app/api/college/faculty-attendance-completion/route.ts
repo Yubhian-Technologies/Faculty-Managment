@@ -69,6 +69,8 @@ function formatISTTime(ts: Timestamp | null | undefined): string | null {
 }
 
 type Periods = Awaited<ReturnType<typeof getFacultyPeriodsForDate>>;
+// A report: each person's slots come from the fleet-shared list (lib/timetable/facultySlots.ts), not a query per day.
+const SHARED = { sharedSlots: true } as const;
 
 /** Every section with the departments that run it; an HOD gets only the classes of their own departments. */
 async function loadClassRows(collegeRef: FirebaseFirestore.DocumentReference, hodScope: Awaited<ReturnType<typeof getHodDepartmentScope>> | null) {
@@ -261,7 +263,7 @@ export async function GET(request: Request) {
         // await per date (an allTime request spans up to 365 dates, which
         // serialized into hundreds of round trips otherwise).
         const perDateResults = await Promise.all(dates.map(async (d) => {
-          const slotsR = await getFacultyPeriodsForDate(db, session.collegeId, facultyId, d);
+          const slotsR = await getFacultyPeriodsForDate(db, session.collegeId, facultyId, d, undefined, SHARED);
           if (slotsR.length === 0) return null;
           const snaps = await Promise.all(slotsR.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${d}_${p.slot.periodNumber}`).get()));
           const effectiveEnds = blockEndTimesFor(slotsR);
@@ -293,7 +295,7 @@ export async function GET(request: Request) {
         });
       }
 
-      const slots = await getFacultyPeriodsForDate(db, session.collegeId, facultyId, date);
+      const slots = await getFacultyPeriodsForDate(db, session.collegeId, facultyId, date, undefined, SHARED);
       const all = await periodRows(db, collegeRef, date, slots);
       const periods = onlyHodClasses ? all.filter((r) => onlyHodClasses!(r)) : all;
 
@@ -381,7 +383,7 @@ export async function GET(request: Request) {
           const statuses: PeriodSlotWithStatus[] = [];
           const only = limitTo(f);
           for (const d of dates) {
-            const slots = (await getFacultyPeriodsForDate(db, session.collegeId, f.id, d, timingCache))
+            const slots = (await getFacultyPeriodsForDate(db, session.collegeId, f.id, d, timingCache, SHARED))
               .filter((p) => !only || only.has(p.slot.assignmentId))
               .filter((p) => !classes || classes.assignmentIds.has(p.slot.assignmentId) || (!!p.slot.sectionId && classes.sectionIds.has(p.slot.sectionId)));
             const snaps = await Promise.all(slots.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${d}_${p.slot.periodNumber}`).get()));
@@ -422,7 +424,7 @@ export async function GET(request: Request) {
       const people = await Promise.all(facultyIds.map((id) => collegeRef.collection("facultyMembers").doc(id).get()));
       const timingCache = new Map();
       const perFaculty = await Promise.all(people.filter((f) => f.exists).map(async (f) => {
-        const slots = (await getFacultyPeriodsForDate(db, session.collegeId, f.id, date, timingCache)).filter((p) => p.slot.sectionId === sectionIdParam);
+        const slots = (await getFacultyPeriodsForDate(db, session.collegeId, f.id, date, timingCache, SHARED)).filter((p) => p.slot.sectionId === sectionIdParam);
         return slots.length ? periodRows(db, collegeRef, date, slots, { id: f.id, name: facultyDisplayName(f.data() as FacultyMember) }) : [];
       }));
       const periods = perFaculty.flat().sort((a, b) => a.periodNumber - b.periodNumber || String(a.facultyName).localeCompare(String(b.facultyName)));
