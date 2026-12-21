@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Pencil, RotateCcw, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, FileText, Pencil, RotateCcw, XCircle } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategory
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
-import { budgetRequestTotal, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
+import { budgetRequestTotal, BUDGET_REQUEST_STATUS_LABELS, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
 
 function ReadOnlyField({ label, value }: { label: string; value: string }) {
   return (
@@ -134,6 +134,31 @@ export default function PrincipalBudgetDetailPage() {
         </CardContent>
       </Card>
 
+      {request.reportFileUrl && (
+        <Card className="border-emerald-300/60">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Finance Report</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <a
+              href={request.reportFileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+            >
+              <FileText className="h-4 w-4" />
+              {request.reportFileName ?? "View Report"}
+            </a>
+            {(request.reportUploadedByName || request.reportUploadedAt) && (
+              <p className="text-xs text-muted-foreground">
+                Uploaded{request.reportUploadedByName ? ` by ${request.reportUploadedByName}` : ""}
+                {request.reportUploadedAt ? ` on ${formatDate(request.reportUploadedAt)}` : ""}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {canReview && (
         <Card className="border-primary/30">
           <CardHeader className="pb-3">
@@ -208,7 +233,7 @@ export default function PrincipalBudgetDetailPage() {
             {request.history.map((h, i) => (
               <div key={i} className="rounded-md border p-3 text-sm space-y-1">
                 <div className="flex justify-between font-medium">
-                  <span>{h.action}</span>
+                  <span>{BUDGET_REQUEST_STATUS_LABELS[h.action] ?? h.action}</span>
                   <span className="text-xs text-muted-foreground">{formatDate(h.at)}</span>
                 </div>
                 <p className="text-xs text-muted-foreground">by {h.byName} ({h.byRole})</p>

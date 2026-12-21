@@ -17,7 +17,7 @@ export function BudgetCycleSummaryCards({ cycle, totalDepartments, submitted, pe
     return (
       <Card>
         <CardContent className="p-4 text-sm text-muted-foreground">
-          No budget cycle released yet. Use &quot;New Budget&quot; to release one for approval.
+          No budget cycle released yet. Use &quot;Release Budget Cycle&quot; to release one for approval.
         </CardContent>
       </Card>
     );

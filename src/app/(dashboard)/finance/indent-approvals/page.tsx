@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { IndentItemsTable } from "@/components/shared/indent/IndentItemsTable";
 import { QuotationsForm } from "@/components/shared/indent/QuotationsForm";
+import { NonGoodsTrackingPanel } from "./NonGoodsTrackingPanel";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { useAuthStore } from "@/store/authStore";
@@ -206,7 +207,7 @@ export default function FinanceIndentApprovalsPage() {
                   <CardContent className="pt-0 space-y-4">
                     <p className="text-xs text-muted-foreground">
                       {item.requestType === "NON_GOODS"
-                        ? `Raised directly by ${item.hodName} on ${formatDate(item.createdAt)}`
+                        ? `Raised by ${item.hodName} and verified by Principal / VP on ${formatDate(item.updatedAt)}`
                         : `Raised by ${item.hodName}, forwarded by Purchase Department on ${formatDate(item.updatedAt)}`}
                     </p>
                     <IndentItemsTable items={item.items} readOnly />
@@ -243,7 +244,7 @@ export default function FinanceIndentApprovalsPage() {
                           onClick={() => setMode("return")}
                         >
                           <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                          Return for Correction
+                          {item.requestType === "NON_GOODS" ? "Return to Principal / VP" : "Return to Purchase Dept"}
                         </Button>
                         <Button
                           size="sm"
@@ -288,6 +289,8 @@ export default function FinanceIndentApprovalsPage() {
           })}
         </div>
       )}
+
+      <NonGoodsTrackingPanel collegeId={selectedCollegeId || undefined} />
     </div>
   );
 }
