@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -144,33 +143,6 @@ export function GrnForm({ request, isSubmitting, onSubmit }: GrnFormProps) {
     );
   }
 
-  function addItem() {
-    setItems((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        sNo: prev.length + 1,
-        itemCode: "",
-        itemName: "",
-        itemSpecification: "",
-        uom: "Nos",
-        dcQty: 1,
-        receivedQty: 1,
-        acceptedQty: 1,
-        unitPrice: 0,
-        value: 0,
-      },
-    ]);
-  }
-
-  function removeItem(id: string) {
-    setItems((prev) =>
-      prev
-        .filter((row) => row.id !== id)
-        .map((row, idx) => ({ ...row, sNo: idx + 1 }))
-    );
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const validItems = items.filter((it) => it.itemName.trim().length > 0);
@@ -280,12 +252,7 @@ export function GrnForm({ request, isSubmitting, onSubmit }: GrnFormProps) {
 
       {/* Line Items Table */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label className="text-sm font-semibold">GRN Item Details</Label>
-          <Button type="button" size="sm" variant="outline" onClick={addItem} disabled={isSubmitting}>
-            <Plus className="h-3.5 w-3.5 mr-1" /> Add Row
-          </Button>
-        </div>
+        <Label className="text-sm font-semibold block">GRN Item Details</Label>
 
         <div className="overflow-x-auto rounded-md border bg-background">
           <table className="w-full text-xs">
@@ -301,7 +268,6 @@ export function GrnForm({ request, isSubmitting, onSubmit }: GrnFormProps) {
                 <th className="p-2 w-24">Accepted Qty</th>
                 <th className="p-2 w-24">UnitPrice</th>
                 <th className="p-2 w-28 text-right">Value</th>
-                <th className="p-2 w-9" />
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -390,19 +356,6 @@ export function GrnForm({ request, isSubmitting, onSubmit }: GrnFormProps) {
                   </td>
                   <td className="p-1.5 text-right font-medium whitespace-nowrap">
                     {formatCurrency(row.value)}
-                  </td>
-                  <td className="p-1.5 text-center">
-                    {items.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeItem(row.id)}
-                        disabled={isSubmitting}
-                        className="text-muted-foreground hover:text-destructive p-1"
-                        title="Remove row"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
                   </td>
                 </tr>
               ))}

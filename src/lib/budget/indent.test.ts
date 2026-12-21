@@ -160,9 +160,33 @@ describe("Indent Raising & Goods / Non-Goods Workflow", () => {
     expect(((await res.json()) as { request: { status: string } }).request.status).toBe("PURCHASE_ACCEPTED");
 
     const quotes = [
-      { id: "q1", vendorName: "Vendor A", termsAndConditions: "Net 30", price: 48000, expectedDeliveryDate: "2027-01-10" },
-      { id: "q2", vendorName: "Vendor B", termsAndConditions: "Net 15", price: 50000, expectedDeliveryDate: "2027-01-12" },
-      { id: "q3", vendorName: "Vendor C", termsAndConditions: "Advance", price: 52000, expectedDeliveryDate: "2027-01-15" },
+      {
+        id: "q1",
+        vendorName: "Vendor A",
+        vendorAddress: "Hyderabad",
+        quotationNumber: "Q-1 / 20/12/2026",
+        termsAndConditions: "Net 30",
+        price: 0, // recomputed from itemPrices (2 * 23000 = 46000)
+        expectedDeliveryDate: "2027-01-10",
+        itemPrices: [{ itemId: "i1", description: "Digital Oscilloscope 100MHz", quantity: 2, unitRate: 23000, total: 46000 }],
+      },
+      {
+        id: "q2",
+        vendorName: "Vendor B",
+        vendorAddress: "Vijayawada",
+        quotationNumber: "Q-2 / 20/12/2026",
+        termsAndConditions: "Net 15",
+        price: 0, // recomputed from itemPrices (2 * 24000 = 48000)
+        expectedDeliveryDate: "2027-01-12",
+        itemPrices: [{ itemId: "i1", description: "Digital Oscilloscope 100MHz", quantity: 2, unitRate: 24000, total: 48000 }],
+      },
+      {
+        id: "q3",
+        vendorName: "Vendor C",
+        termsAndConditions: "Advance",
+        price: 52000,
+        expectedDeliveryDate: "2027-01-15",
+      },
     ];
     res = await patchIndent(
       makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", {
@@ -199,23 +223,186 @@ describe("Indent Raising & Goods / Non-Goods Workflow", () => {
     expect(res.status).toBe(200);
 
     setActor("fin1", "FINANCE");
+    // Finance selects alternate quotation q2 (Vendor B, 50000) or could enter newQuotation
     res = await patchIndent(
-      makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", { action: "APPROVE" }),
+      makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", {
+        action: "APPROVE",
+        selectedQuotationId: "q2",
+      }),
       { params: Promise.resolve({ id }) }
     );
     expect(res.status).toBe(200);
-    const finApproved = (await res.json()) as { request: { status: string; financePaymentId?: string } };
+    const finApproved = (await res.json()) as {
+      request: { status: string; financePaymentId?: string; selectedQuotationId?: string };
+    };
     expect(finApproved.request.status).toBe("APPROVED");
+    expect(finApproved.request.selectedQuotationId).toBe("q2");
     expect(finApproved.request.financePaymentId).toBeTruthy();
 
-    // 5. Purchase uploads receipt -> GOODS_PURCHASED -> issues Gate Pass -> GATE_PASS_ISSUED
+    // 5. Purchase fills PO -> PO_PENDING_FINANCE -> Finance returns PO -> Purchase corrects & resends -> Finance accepts PO (PO_APPROVED) -> Purchase issues Gate Pass
+    const poPayload = {
+      address: "YEC Campus, Tadepalligudem",
+      supplierAddress: "Vendor A, Hyderabad",
+      reqNoWithDate: "REQ-1 / 21-12-2026",
+      enqWithDate: "ENQ-2 / 18-12-2026",
+      qutNoWithDate: "QUT-9 / 19-12-2026",
+      pqNoWithDate: "PO-2026-041 / 21-12-2026",
+      consigneeAddress: "CSE Block, YEC",
+      phNo: "",
+      contactNo: "9876543210",
+      phNoAndContactNo: "9876543210",
+      items: [
+        {
+          id: "po1",
+          sNo: 1,
+          description: "Digital Oscilloscope 100MHz",
+          itemSpecification: "Dual Channel",
+          uom: "Nos",
+          qty: 2,
+          rate: 24000,
+          value: 0,
+          discountPercent: 0,
+          sgst: 0,
+          cgst: 0,
+        },
+      ],
+      rupeesInWords: "",
+      basicPrice: 0,
+      discount: 1000,
+      sgstPercent: 9,
+      cgstPercent: 9,
+      igstPercent: 0,
+      sgstAmount: 0,
+      cgstAmount: 0,
+      igstAmount: 0,
+      freight: 500,
+      otherCharges: 200,
+      netWorth: 0,
+      termsAndConditions: {
+        usageAt: "CSE Lab",
+        paymentTerms: "Net 30",
+        deliveryPeriod: "10 Days",
+        warranty: "2 Years",
+        taxes: "18% GST Extra",
+        transport: "F.O.R Destination",
+        otherTerms: "Installation included",
+      },
+    };
+
     setActor("pur1", "PURCHASE_DEPT");
+    // Cannot issue Gate Pass directly before PO is approved by Finance
+    const blockedGp = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", {
+        action: "ISSUE_GATE_PASS",
+        gatePassNumber: "GP-101",
+        gatePassDispatchDate: "2026-12-22",
+        gatePassSupplierName: "Vendor A",
+        gatePassMaterialName: "Digital Oscilloscope 100MHz",
+        gatePassQuantity: "2",
+        gatePassVehicleNumber: "AP 39 AB 1234",
+        gatePassUnloadingPoint: "Main Store",
+      }),
+      { params: Promise.resolve({ id }) }
+    );
+    expect(blockedGp.status).toBe(400);
+
+    res = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", {
+        action: "SUBMIT_PO",
+        purchaseOrder: poPayload,
+      }),
+      { params: Promise.resolve({ id }) }
+    );
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { request: { status: string } }).request.status).toBe("PO_PENDING_FINANCE");
+
+    // Finance returns PO with reason -> Purchase corrects & resends -> Finance approves PO -> PO_APPROVED
+    setActor("fin1", "FINANCE");
+    res = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", {
+        action: "RETURN_PO",
+        remarks: "Update warranty clause to 3 Years",
+      }),
+      { params: Promise.resolve({ id }) }
+    );
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { request: { status: string; poReturnedReason: string } }).request).toMatchObject({
+      status: "PO_RETURNED_TO_PURCHASE",
+      poReturnedReason: "Update warranty clause to 3 Years",
+    });
+
+    setActor("pur1", "PURCHASE_DEPT");
+    res = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", {
+        action: "SUBMIT_PO",
+        purchaseOrder: {
+          ...poPayload,
+          termsAndConditions: { ...poPayload.termsAndConditions, warranty: "3 Years" },
+        },
+      }),
+      { params: Promise.resolve({ id }) }
+    );
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { request: { status: string } }).request.status).toBe("PO_PENDING_FINANCE");
+
+    setActor("fin1", "FINANCE");
+    res = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", { action: "APPROVE_PO" }),
+      { params: Promise.resolve({ id }) }
+    );
+    expect(res.status).toBe(200);
+    // PO_APPROVED preserves Finance's selected quotation snapshot & requires Purchase Receipt before Gate Pass
+    expect(
+      ((await res.json()) as {
+        request: {
+          status: string;
+          poApprovedAt?: unknown;
+          purchaseOrder?: {
+            basicPrice: number;
+            sgstAmount: number;
+            cgstAmount: number;
+            netWorth: number;
+            rupeesInWords: string;
+            selectedQuotation?: { id: string; vendorName: string };
+          };
+        };
+      }).request
+    ).toMatchObject({
+      status: "PO_APPROVED",
+      purchaseOrder: {
+        basicPrice: 48000,
+        sgstAmount: 4230,
+        cgstAmount: 4230,
+        netWorth: 56160,
+        rupeesInWords: "Rupees Fifty Six Thousand One Hundred Sixty Only",
+        selectedQuotation: { id: "q2", vendorName: "Vendor B" },
+      },
+    });
+
+    // Receipt must be uploaded before Gate Pass can be issued
+    setActor("pur1", "PURCHASE_DEPT");
+    const blockedBeforeReceipt = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", {
+        action: "ISSUE_GATE_PASS",
+        gatePassNumber: "GP-101",
+        gatePassDispatchDate: "2026-12-22",
+        gatePassSupplierName: "Vendor B",
+        gatePassMaterialName: "Digital Oscilloscope 100MHz",
+        gatePassQuantity: "2",
+        gatePassVehicleNumber: "AP 39 AB 1234",
+        gatePassUnloadingPoint: "Main Store",
+      }),
+      { params: Promise.resolve({ id }) }
+    );
+    expect(blockedBeforeReceipt.status).toBe(400);
+
+    // Upload Purchase Receipt -> GOODS_PURCHASED -> then Issue Gate Pass -> GATE_PASS_ISSUED
     res = await patchIndent(
       makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", {
         action: "UPLOAD_RECEIPT",
         receiptUrl: "https://example.com/bill.pdf",
         receiptFileName: "bill.pdf",
-        receiptAmount: 48000,
+        receiptAmount: 56160,
       }),
       { params: Promise.resolve({ id }) }
     );
@@ -225,55 +412,9 @@ describe("Indent Raising & Goods / Non-Goods Workflow", () => {
     res = await patchIndent(
       makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", {
         action: "ISSUE_GATE_PASS",
-        purchaseOrder: {
-          address: "YEC Campus, Tadepalligudem",
-          supplierAddress: "Vendor A, Hyderabad",
-          reqNoWithDate: "REQ-1 / 21-12-2026",
-          enqWithDate: "ENQ-2 / 18-12-2026",
-          qutNoWithDate: "QUT-9 / 19-12-2026",
-          pqNoWithDate: "PO-2026-041 / 21-12-2026",
-          consigneeAddress: "CSE Block, YEC",
-          phNoAndContactNo: "9876543210",
-          items: [
-            {
-              id: "po1",
-              sNo: 1,
-              description: "Digital Oscilloscope 100MHz",
-              itemSpecification: "Dual Channel",
-              uom: "Nos",
-              qty: 2,
-              rate: 24000,
-              value: 0,
-              discountPercent: 0,
-              sgst: 0,
-              cgst: 0,
-            },
-          ],
-          rupeesInWords: "",
-          basicPrice: 0,
-          discount: 1000,
-          sgstPercent: 9,
-          cgstPercent: 9,
-          igstPercent: 0,
-          sgstAmount: 0,
-          cgstAmount: 0,
-          igstAmount: 0,
-          freight: 500,
-          otherCharges: 200,
-          netWorth: 0,
-          termsAndConditions: {
-            usageAt: "CSE Lab",
-            paymentTerms: "Net 30",
-            deliveryPeriod: "10 Days",
-            warranty: "2 Years",
-            taxes: "18% GST Extra",
-            transport: "F.O.R Destination",
-            otherTerms: "Installation included",
-          },
-        },
         gatePassNumber: "GP-101",
         gatePassDispatchDate: "2026-12-22",
-        gatePassSupplierName: "Vendor A",
+        gatePassSupplierName: "Vendor B",
         gatePassMaterialName: "Digital Oscilloscope 100MHz",
         gatePassQuantity: "2",
         gatePassVehicleNumber: "AP 39 AB 1234",
@@ -287,22 +428,11 @@ describe("Indent Raising & Goods / Non-Goods Workflow", () => {
     expect(res.status).toBe(200);
     expect(
       ((await res.json()) as {
-        request: {
-          status: string;
-          gatePassVehicleNumber: string;
-          purchaseOrder?: { basicPrice: number; sgstAmount: number; cgstAmount: number; netWorth: number; rupeesInWords: string };
-        };
+        request: { status: string; gatePassVehicleNumber: string };
       }).request
     ).toMatchObject({
       status: "GATE_PASS_ISSUED",
       gatePassVehicleNumber: "AP 39 AB 1234",
-      purchaseOrder: {
-        basicPrice: 48000,
-        sgstAmount: 4230,
-        cgstAmount: 4230,
-        netWorth: 56160,
-        rupeesInWords: "Rupees Fifty Six Thousand One Hundred Sixty Only",
-      },
     });
 
     // 6. HOD sequential checkpoints: cannot skip Installed before Received

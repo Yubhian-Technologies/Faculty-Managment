@@ -31,9 +31,18 @@ function formatDisplayDate(iso: string): string {
   return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
-function parseCombined(value: string): { numberPart: string; isoDate: string; displayDate: string } {
+export function parseNumberAndDate(value: string): { numberPart: string; isoDate: string; displayDate: string } {
   const v = value ?? "";
-  // Detect trailing " / DD/MM/YYYY" or " / YYYY-MM-DD" or " / "
+  // Bare date-only value (e.g. "08/12/2026" or "2026-12-08" when user picks date before typing number)
+  const bareIso = toIsoDate(v);
+  if (bareIso) {
+    return {
+      numberPart: "",
+      isoDate: bareIso,
+      displayDate: formatDisplayDate(bareIso),
+    };
+  }
+  // Trailing " / DD/MM/YYYY" or " / YYYY-MM-DD" or " / "
   const trailSlashDate = v.match(/^(.*?)\s*\/\s*(\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}|\d{2}-\d{2}-\d{4}|)$/);
   if (trailSlashDate) {
     const numberPart = trailSlashDate[1];
@@ -53,7 +62,7 @@ function combine(numberPart: string, isoDate: string): string {
   if (!num && !isoDate) return "";
   if (!isoDate) return num;
   const disp = formatDisplayDate(isoDate);
-  return num ? `${num} / ${disp}` : disp;
+  return `${num} / ${disp}`;
 }
 
 export function NumberAndDateField({
@@ -65,7 +74,7 @@ export function NumberAndDateField({
   disabled,
 }: NumberAndDateFieldProps) {
   const dateInputRef = useRef<HTMLInputElement>(null);
-  const { numberPart, isoDate, displayDate } = parseCombined(value);
+  const { numberPart, isoDate, displayDate } = parseNumberAndDate(value);
 
   function handleNumberChange(nextNum: string) {
     onChange(combine(nextNum, isoDate));
