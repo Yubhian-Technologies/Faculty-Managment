@@ -1,6 +1,7 @@
 "use client";
 
 import { checkRegistration } from "@/lib/attendance/registrationCheck";
+import { MyPermissionRequests } from "@/components/leave/MyPermissionRequests";
 import { useAppliedFilters } from "@/hooks/useAppliedFilters";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { useEffect, useState, useCallback } from "react";
@@ -264,6 +265,7 @@ export default function HODAttendancePage() {
       </div>
 
       <MyAttendancePermissionList state={myPermissions} />
+      <MyPermissionRequests />
 
       {/* Not-yet-recorded banner */}
       {noData && (

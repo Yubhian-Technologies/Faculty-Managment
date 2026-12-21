@@ -1,6 +1,7 @@
 "use client";
 
 import { useAppliedFilters } from "@/hooks/useAppliedFilters";
+import { MyPermissionRequests } from "@/components/leave/MyPermissionRequests";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { useEffect, useState, useCallback } from "react";
 import { CalendarDays, Info, LogIn, ScanFace } from "lucide-react";
@@ -222,6 +223,7 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
       </div>
 
       <MyAttendancePermissionList state={myPermissions} />
+      <MyPermissionRequests />
 
       {noData && (
         <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
