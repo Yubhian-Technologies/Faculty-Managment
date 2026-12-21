@@ -441,7 +441,7 @@ export async function POST(request: Request) {
           session.collegeId,
           targetDept.hodUid,
           "FACULTY_ASSIGNMENT_REQUESTED",
-          "Faculty assignment requested",
+          "Faculty allocation requested",
           `${requesterName} asked ${targetDept.name} to lend a faculty member for ${subject.name} (${course.name}, Section ${section.name})`,
           "/hod/assignment-requests"
         );

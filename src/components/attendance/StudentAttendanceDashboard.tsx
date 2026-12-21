@@ -42,6 +42,7 @@ const RANGES: { key: Range; label: string }[] = [
 ];
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ALL = "all";
+const WATCH_PAGE = 10;
 
 export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college" }) {
   const router = useRouter();
@@ -53,6 +54,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
   const [sectionId, setSectionId] = useState(ALL);
   const [watchKey, setWatchKey] = useState<WatchKey>("critical");
   const [panel, setPanel] = useState<WatchRow | null>(null);
+  const [limit, setLimit] = useState(WATCH_PAGE);
   const [fresh, setFresh] = useState(0);
 
   const customReady = range !== "custom" || (!!from && !!to && from <= to);
@@ -97,6 +99,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
   const showToday = !!d && d.to === d.today;
   const k = d?.kpis;
   const loading = dash.isLoading || !customReady;
+  const openWatch = (key: WatchKey) => { setWatchKey(key); setLimit(WATCH_PAGE); };
   const pickSection = (id: string) => { setSectionId((cur) => (cur === id ? ALL : id)); };
 
   const exportWatch = async () => {
@@ -166,7 +169,6 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
           <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", dash.isFetching && "animate-spin")} />Refresh
         </Button>
       </div>
-      {d && <p className="px-1 text-xs text-muted-foreground">{d.from ? `${dmy(d.from)} to ${dmy(d.to)}` : `Up to ${dmy(d.to)}`} · counted the same way as the reports (from each student&apos;s Date of Joining, on duty left out)</p>}
       {dash.isError && <p className="text-sm text-destructive">Unable to load the dashboard. Try again; if it continues, contact the administrator.</p>}
 
       <section aria-label="Key numbers" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
@@ -174,7 +176,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
           <Kpi icon={CalendarClock} label="Today So Far" loading={loading || todayQ.isLoading} value={fmtPct(k?.todayPct)} sub={today ? `${posted} of ${due} classes posted` : undefined} />
         ) : null}
         <Kpi icon={Percent} label={RANGES.find((r) => r.key === range)?.label ?? "Period"} loading={loading} value={fmtPct(k?.rangePct)} sub={k ? `${k.students} students` : undefined} />
-        <Kpi icon={AlertTriangle} tone="crit" label="Student Attendance" loading={loading} onOpen={() => setWatchKey("below")}
+        <Kpi icon={AlertTriangle} tone="crit" label="Student Attendance" loading={loading} onOpen={() => openWatch("below")}
           value={k ? (
             <span className="mt-1 block space-y-1">
               {[{ label: "Below 75%", n: k.below }, { label: "Below 65%", n: k.critical }].map((r) => (
@@ -188,12 +190,12 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
               ))}
             </span>
           ) : "-"} />
-        {(showToday || loading) && <Kpi icon={CalendarX2} label="Absent All Day" loading={loading} value={k?.absentToday ?? "-"} sub="absent in every period so far" />}
-        <Kpi icon={UserX} label="Absent for 3 Continuous Days" loading={loading} value={k?.streaks ?? "-"} onOpen={() => setWatchKey("streak")} />
+        {(showToday || loading) && <Kpi icon={CalendarX2} label="Absent All Day" loading={loading} value={k?.absentToday ?? "-"} />}
+        <Kpi icon={UserX} label="Absent for 3 Continuous Days" loading={loading} value={k?.streaks ?? "-"} onOpen={() => openWatch("streak")} />
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Daily Attendance" sub="each class day · dashed line at 75%" loading={loading}>
+        <Panel title="Day-Wise Attendance Analysis" loading={loading}>
           <TrendChart points={d?.trend ?? []} />
           <div className="mt-3 grid grid-cols-6 gap-1.5">
             {(d?.weekdays ?? []).map((w) => {
@@ -208,7 +210,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
         </Panel>
 
         {showToday ? (
-          <Panel title="Today by Period" sub="present out of marked, on duty left out" loading={loading}>
+          <Panel title="Today by Period" loading={loading}>
             {d && d.periods.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">No attendance posted yet today.</p> : (
               <div className="space-y-2">
                 {(d?.periods ?? []).map((p) => {
@@ -219,13 +221,13 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
             )}
           </Panel>
         ) : (
-          <Panel title="Subjects Compared" sub="lowest first" loading={loading}>
+          <Panel title="Subjects Compared" sub="Lowest to highest attendance" loading={loading}>
             <SubjectList subjects={d?.subjects ?? []} />
           </Panel>
         )}
       </div>
 
-      <Panel title="Sections Compared" sub="Sections ranked from lowest to highest attendance. Select a section to filter the dashboard." loading={loading}>
+      <Panel title="Sections Compared" sub="Lowest to highest attendance. Select a section to view subject-wise." loading={loading}>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead><tr className="text-left text-xs text-muted-foreground">
@@ -235,7 +237,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
             </tr></thead>
             <tbody className="divide-y">
               {(d?.sections ?? []).filter((s) => s.classes > 0).map((s) => (
-                <tr key={s.id} className={cn("cursor-pointer hover:bg-muted/40", sectionId === s.id && "bg-primary/5")} onClick={() => pickSection(s.id)}>
+                <tr key={s.id} className={cn("cursor-pointer transition-colors", sectionId === s.id ? "bg-primary/5 hover:bg-primary/10" : "hover:bg-muted/40")} onClick={() => pickSection(s.id)}>
                   <td className="px-2 py-2.5"><button type="button" className="font-semibold hover:underline">{s.label}</button><span className="ml-1.5 text-xs text-muted-foreground">{s.strength}</span></td>
                   {showToday && <td className="px-2 py-2.5 tabular-nums">{fmtPct(s.todayPct)}</td>}
                   <td className="px-2 py-2.5"><div className="w-56 max-w-full"><Bar label="" value={s.pct ?? 0} text={fmtPct(s.pct)} refLine={75} low={(s.pct ?? 100) < 75} /></div></td>
@@ -257,18 +259,17 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
 
       <div className="grid gap-4 lg:grid-cols-2">
         {showToday && (
-          <Panel title="Subjects Compared" sub="lowest first" loading={loading}>
+          <Panel title="Subjects Compared" sub="Lowest to highest attendance" loading={loading}>
             <SubjectList subjects={d?.subjects ?? []} />
           </Panel>
         )}
         {showToday && (
-          <Panel title="Not Posted Today" sub="classes that ended without attendance" loading={todayQ.isLoading}>
+          <Panel title="Not Posted Today" loading={todayQ.isLoading}>
             <p className="text-3xl font-bold tabular-nums text-amber-700 dark:text-amber-400">{overdue.length}</p>
             <ul className="mt-2 max-h-64 space-y-1.5 overflow-y-auto text-sm">
               {overdue.map((o, i) => (
                 <li key={i} className="flex justify-between gap-2"><span>{o.section} · P{o.period} · {o.subject}<span className="text-muted-foreground"> · {o.faculty}</span></span><span className="shrink-0 text-xs text-muted-foreground">ended {o.end}</span></li>
               ))}
-              {today && overdue.length === 0 && <li className="text-muted-foreground">Every class that has ended is posted.</li>}
             </ul>
           </Panel>
         )}
@@ -277,7 +278,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
       <Panel title="Attendance Statistics" loading={loading}>
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
           {([["critical", "Below 65%", d?.watch.critical.length], ["streak", "Absent for 3 Continuous Days", d?.watch.streak.length], ["dropped", "Decreased by 10% or More", d?.watch.dropped.length], ["below", "Below 75%", d?.watch.below.length]] as [WatchKey, string, number | undefined][]).map(([key, label, n]) => (
-            <button key={key} type="button" onClick={() => setWatchKey(key)}
+            <button key={key} type="button" onClick={() => openWatch(key)}
               className={cn("rounded-full border px-3 py-1 text-xs font-medium", watchKey === key ? "border-foreground bg-foreground text-background" : "bg-card hover:border-primary")}>
               {label} <span className="opacity-70">({n ?? 0})</span>
             </button>
@@ -290,7 +291,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
               {["Regd. No", "Name", "Section", "Attendance", "Last 2 Weeks", "Absent Continuous Days", "Counsellor", "Mobile"].map((h) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y">
-              {watch.slice(0, 200).map((w) => (
+              {watch.slice(0, limit).map((w) => (
                 <tr key={w.studentId} className="cursor-pointer hover:bg-muted/40" onClick={() => setPanel(w)}>
                   <td className="px-2 py-2 tabular-nums">{w.rollNumber || "-"}</td>
                   <td className="px-2 py-2"><button type="button" className="font-medium hover:underline">{w.name}</button></td>
@@ -305,7 +306,15 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
             </tbody>
           </table>
           {d && watch.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No students in this list.</p>}
-          {watch.length > 200 && <p className="pt-2 text-xs text-muted-foreground">Showing 200 of {watch.length}. The Excel download has every student below 75%.</p>}
+          {watch.length > WATCH_PAGE && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 text-xs text-muted-foreground">
+              <span>Showing {Math.min(limit, watch.length)} of {watch.length}</span>
+              <span className="flex gap-2">
+                {limit < watch.length && <Button size="sm" variant="outline" onClick={() => setLimit((n) => n + WATCH_PAGE * 2)}>See More</Button>}
+                {limit > WATCH_PAGE && <Button size="sm" variant="ghost" onClick={() => setLimit(WATCH_PAGE)}>Show Less</Button>}
+              </span>
+            </div>
+          )}
         </div>
       </Panel>
 

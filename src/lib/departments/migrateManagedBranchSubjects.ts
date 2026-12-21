@@ -29,6 +29,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import type { SubjectSemesterAssignment, TeachingAssignment, Section } from "@/types";
 import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 
 type Db = FirebaseFirestore.Firestore;
 
@@ -637,6 +638,7 @@ async function run(
       action: "update" as const,
       data: { department: branchName },
     })));
+    expireFacultySlots(collegeId); // the department on each faculty's shared timetable list
   }
 
   return {

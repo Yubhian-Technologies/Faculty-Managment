@@ -50,6 +50,8 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
   const [exportOpen, setExportOpen] = useState(false);
   const [layoutMode, setLayoutMode] = useState<ExportLayoutMode>("grouped");
   const [includeTotals, setIncludeTotals] = useState(true);
+  // Non-teaching / attendance-only subjects (Honors/Minors, Library, Mentoring, Seminar ...): shown, and downloaded, only when ticked.
+  const [includeNonTeaching, setIncludeNonTeaching] = useState(true);
   const [selectedCols, setSelectedCols] = useState<SubjectMatrixColumnKey[]>(DEFAULT_MATRIX_COLUMNS);
   const [exportBusy, setExportBusy] = useState<"pdf" | "docx" | null>(null);
 
@@ -145,6 +147,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
       if (selectedDeptId !== ALL && r.departmentId !== selectedDeptId) return false;
       if (selectedYear !== ALL && r.year !== Number(selectedYear)) return false;
       if (selectedSem !== ALL && r.semester !== Number(selectedSem)) return false;
+      if (!includeNonTeaching && r.type === "NON_TEACHING") return false;
       if (q) {
         const match = [r.code, r.name, r.shortCode ?? "", r.departmentName, r.category ?? "", r.type].some((v) =>
           v.toLowerCase().includes(q),
@@ -153,7 +156,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
       }
       return true;
     });
-  }, [rows, selectedDeptId, selectedYear, selectedSem, search]);
+  }, [rows, selectedDeptId, selectedYear, selectedSem, search, includeNonTeaching]);
 
   const previewReport = useMemo(
     () =>
@@ -344,6 +347,10 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
               </div>
             </div>
           </div>
+          <label className="mt-3 flex w-fit items-center gap-2 text-sm">
+            <Checkbox checked={includeNonTeaching} onCheckedChange={(c) => setIncludeNonTeaching(c === true)} />
+            Include non-teaching subjects (attendance only - Library, Mentoring, Seminar, Honors/Minors ...)
+          </label>
         </CardContent>
       </Card>
 
@@ -450,6 +457,12 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox checked={includeTotals} onCheckedChange={(c) => setIncludeTotals(c === true)} />
                   Include L-T-P &amp; Credits Totals
+                </label>
+              </div>
+              <div className="flex items-end pb-1.5 sm:col-span-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={includeNonTeaching} onCheckedChange={(c) => setIncludeNonTeaching(c === true)} />
+                  Include non-teaching subjects in the download
                 </label>
               </div>
             </div>

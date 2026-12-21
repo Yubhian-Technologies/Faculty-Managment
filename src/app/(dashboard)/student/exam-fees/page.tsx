@@ -37,6 +37,8 @@ function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
   const chosen = n.subjects.filter((s) => !s.paid && ticked.includes(s.subjectId));
   const fees = chosen.reduce((t, s) => t + s.fee, 0);
   const total = chosen.length ? fees + n.fineDue : 0;
+  const att = new Map((n.attendance?.subjects ?? []).map((a) => [a.subjectId, a]));
+  const pctText = (p: number | null) => (p == null ? "-" : `${p.toFixed(2)}%`);
 
   async function pay() {
     setBusy(true);
@@ -60,12 +62,24 @@ function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
         {n.instructions && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{n.instructions}</p>}
         {n.blocked && <p className="text-sm text-destructive">Payment is blocked by the Exam Cell: {n.blocked}</p>}
         {n.subjects.length === 0 && <p className="text-sm text-muted-foreground">No subjects found. Contact the Exam Cell.</p>}
+        {n.attendance && (
+          <p className="text-sm">
+            Your attendance in these subjects ({dmy(n.attendance.from)} to {dmy(n.attendance.to)}):{" "}
+            <span className="font-semibold">{pctText(n.attendance.total.percent)}</span>{" "}
+            <span className="text-muted-foreground">({n.attendance.total.attended} of {n.attendance.total.held} classes)</span>
+          </p>
+        )}
         <div className="divide-y">
           {n.subjects.map((s) => (
             <label key={s.subjectId} className="flex items-center gap-3 py-2 text-sm">
               <Checkbox checked={s.paid || ticked.includes(s.subjectId)} disabled={s.paid || !n.open}
                 onCheckedChange={(v) => setTicked((cur) => (v ? [...cur, s.subjectId] : cur.filter((x) => x !== s.subjectId)))} />
               <span className="flex-1"><span className="font-medium">{s.code}</span> {s.name}{s.elective && <span className="ml-1 text-xs text-muted-foreground">(Elective)</span>}</span>
+              {n.attendance && (
+                <span className="w-32 text-right text-xs text-muted-foreground" title="Classes attended of classes held">
+                  {att.get(s.subjectId)?.attended ?? 0}/{att.get(s.subjectId)?.held ?? 0} · {pctText(att.get(s.subjectId)?.percent ?? null)}
+                </span>
+              )}
               {s.paid && <Badge variant="outline">Paid</Badge>}
               <span className="w-20 text-right">{rupees(s.fee)}</span>
             </label>

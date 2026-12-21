@@ -2,6 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { deleteInOrder } from "@/lib/firestore/orderedCommit";
 import { MAX_OPS_PER_BATCH } from "@/lib/firestore/chunkedBatch";
 import { getInChunks } from "@/lib/firestore/inQuery";
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 
 // Deleting a section. Two separate concerns:
 //
@@ -86,6 +87,7 @@ export async function cascadeDeleteSection(db: Firestore, collegeId: string, sec
   const [slots2, drafts2, assignments2] = await loadChildren();
   const stragglers = [...slots2.docs, ...drafts2.docs, ...assignments2.docs].map((d) => d.ref);
   if (stragglers.length > 0) await deleteInOrder(db, stragglers);
+  if (slots.size > 0 || slots2.size > 0) expireFacultySlots(collegeId); // its periods leave their faculty's shared timetable lists
 
   return {
     teachingAssignments: assignments.size,

@@ -17,7 +17,7 @@ interface Missed extends MissedPeriodLike {
   sectionName: string;
 }
 
-const keyOf = (g: MissedClassGroup<Missed>) => `${g.assignmentId}_${g.date}_${g.periodNumbers.join("-")}`;
+const keyOf = (g: MissedClassGroup<Missed>) => `${g.assignmentId}_${g.date}_${g.periodNumbers.join("-")}_${g.labBatch ?? ""}`;
 const periodLabelOf = (g: Pick<MissedClassGroup<Missed>, "periodNumbers">) =>
   g.periodNumbers.length > 1 ? `Periods ${g.periodNumbers.join(", ")}` : `Period ${g.periodNumbers[0]}`;
 
@@ -52,8 +52,8 @@ export function MissedClassesCard() {
       </CardHeader>
       <CardContent className="p-0">
         <ul className="divide-y text-sm">
-          {groups.map((g) => (
-            <li key={keyOf(g)} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+          {groups.map((g, idx) => (
+            <li key={`${keyOf(g)}_${idx}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
               <div className="min-w-0">
                 <p className="font-medium">
                   {dmy(g.date)} · {periodLabelOf(g)} · {g.startTime}–{g.endTime}
