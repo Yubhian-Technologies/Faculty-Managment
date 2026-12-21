@@ -15,6 +15,8 @@ export interface SubjectRangeStudentRow {
   rollNumber: string;
   name: string;
   bySubject: Record<string, SubjectStat>;
+  /** Set in the "All Sections" report only: adds the Section column. */
+  section?: string;
 }
 
 export function PercentCell({ value }: { value: number | null }) {
@@ -36,7 +38,11 @@ export function SubjectRangeSummaryTables({ subjects, students }: {
 }) {
   return (
     <div className="space-y-4">
-      {subjects.map((sub) => (
+      {subjects.map((sub) => {
+        // All Sections: only the sections that take this subject.
+        const rows = students.filter((s) => !s.section || s.bySubject[sub.assignmentId]);
+        const showSection = rows.some((s) => s.section);
+        return (
         <Card key={sub.assignmentId} className="overflow-hidden">
           <p className="border-b bg-muted/50 px-4 py-2.5 text-sm font-semibold uppercase tracking-wide text-foreground">
             {sub.subjectName}
@@ -47,18 +53,20 @@ export function SubjectRangeSummaryTables({ subjects, students }: {
                 <tr>
                   <th className="px-4 py-3">Registration No.</th>
                   <th className="px-4 py-3">Name</th>
+                  {showSection && <th className="px-4 py-3">Section</th>}
                   <th className="px-4 py-3 text-center">Held</th>
                   <th className="px-4 py-3 text-center">Attend</th>
                   <th className="px-4 py-3 text-center">%</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {students.map((s) => {
+                {rows.map((s) => {
                   const stat = s.bySubject[sub.assignmentId];
                   return (
                     <tr key={s.id}>
                       <td className="px-4 py-2.5">{s.rollNumber}</td>
                       <td className="px-4 py-2.5 font-medium">{s.name}</td>
+                      {showSection && <td className="whitespace-nowrap px-4 py-2.5">{s.section}</td>}
                       <td className="px-4 py-2.5 text-center">{stat?.held ?? 0}</td>
                       <td className="px-4 py-2.5 text-center">{stat?.attend ?? 0}</td>
                       <td className="px-4 py-2.5 text-center"><PercentCell value={stat?.percent ?? null} /></td>
@@ -69,7 +77,8 @@ export function SubjectRangeSummaryTables({ subjects, students }: {
             </table>
           </div>
         </Card>
-      ))}
+        );
+      })}
     </div>
   );
 }

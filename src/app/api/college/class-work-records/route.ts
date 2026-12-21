@@ -345,16 +345,19 @@ export async function GET(request: Request) {
         const totalPossibleMarks = sessionsForAssignment.reduce((sum, s) => sum + s.totalStudents, 0);
         const overallPercentage = totalPossibleMarks > 0 ? Math.round((totalPresentMarks / totalPossibleMarks) * 100) : 0;
 
-        const presentByStudent = new Map<string, number>();
-        for (const s of sessionsForAssignment) {
-          for (const e of s.entries) {
-            if (e.status === "PRESENT") presentByStudent.set(e.studentId, (presentByStudent.get(e.studentId) ?? 0) + 1);
-          }
-        }
+        // Each student out of the classes whose list carries them: a batch lab the student is not in (or an elective
+        // they did not take) is not a class they missed. On-duty periods are left out, as in the range summary.
         const percentageByStudent: Record<string, number> = {};
         for (const row of students) {
-          percentageByStudent[row.studentId] =
-            totalClasses > 0 ? Math.round(((presentByStudent.get(row.studentId) ?? 0) / totalClasses) * 100) : 0;
+          let held = 0;
+          let attended = 0;
+          for (const s of sessionsForAssignment) {
+            const entry = s.entries.find((e) => e.studentId === row.studentId);
+            if (!entry || isOnDutyMark(entry.status)) continue;
+            held += 1;
+            if (entry.status === "PRESENT") attended += 1;
+          }
+          percentageByStudent[row.studentId] = held > 0 ? Math.round((attended / held) * 100) : 0;
         }
 
         return {

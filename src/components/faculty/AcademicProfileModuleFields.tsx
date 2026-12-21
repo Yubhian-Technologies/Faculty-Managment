@@ -473,7 +473,7 @@ export function MentorshipFields({
         empty={() => ({ ...EMPTY_TRAINING, id: crypto.randomUUID() })}
         onChange={(v) => set("fdpsWorkshopsMoocsCertifications", v)}
         renderRow={(item, update) => (
-          <TrainingEntryFields item={item} update={update} ownerFacultyId={ownerFacultyId} ownerFacultyName={ownerFacultyName} />
+          <TrainingEntryFields item={item} update={update} ownerFacultyId={ownerFacultyId} ownerFacultyName={ownerFacultyName} allowResourcePerson />
         )}
       />
       <RepeatingGroup

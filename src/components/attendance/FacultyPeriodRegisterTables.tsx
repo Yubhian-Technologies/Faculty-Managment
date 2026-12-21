@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 // of classes the student has attended so far in the subject. "OD" = on duty (not counted), "-" = not on that list.
 
 export interface RegisterColumn { date: string; periodNumber: number | null; hours: number }
-export interface RegisterStudent { id: string; rollNumber: string; name: string; cells: string[]; attended: number }
+export interface RegisterStudent { id: string; rollNumber: string; name: string; cells: string[]; attended: number; section?: string }
 export interface RegisterSubject {
   assignmentId: string; subjectId: string; subjectName: string; subjectCode?: string;
   classes: number; columns: RegisterColumn[]; students: RegisterStudent[];
@@ -50,6 +50,7 @@ export function FacultyPeriodRegisterTables({ data }: { data: RegisterData }) {
                       <th className="h-14 border-b border-r bg-muted/50 px-2 text-left font-semibold">Sl.No</th>
                       <th className="h-14 border-b border-r bg-muted/50 px-2 text-left font-semibold">Roll.No</th>
                       <th className="h-14 border-b border-r bg-muted/50 px-2 text-left font-semibold">Student Name</th>
+                      {sub.students.some((s) => s.section) && <th className="h-14 border-b border-r bg-muted/50 px-2 text-left font-semibold">Section</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -58,6 +59,7 @@ export function FacultyPeriodRegisterTables({ data }: { data: RegisterData }) {
                         <td className="h-9 border-b border-r px-2 tabular-nums">{i + 1}</td>
                         <td className="h-9 whitespace-nowrap border-b border-r px-2 font-medium">{s.rollNumber || "-"}</td>
                         <td className="h-9 max-w-[11rem] truncate whitespace-nowrap border-b border-r px-2" title={s.name}>{s.name}</td>
+                        {s.section && <td className="h-9 whitespace-nowrap border-b border-r px-2">{s.section}</td>}
                       </tr>
                     ))}
                   </tbody>

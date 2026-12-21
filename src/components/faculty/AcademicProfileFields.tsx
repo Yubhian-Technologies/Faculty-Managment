@@ -304,7 +304,7 @@ export function AcademicProfileFields({ value: rawValue, onChange, includeTeachi
           // wizard is submitted, so co-conductor sync can't apply here (see
           // syncTrainingEntryCoConductors); it starts working once this entry
           // is next edited via the Mentorship module edit page.
-          <TrainingEntryFields item={item} update={update} />
+          <TrainingEntryFields item={item} update={update} allowResourcePerson />
         )}
       />
       <RepeatingGroup

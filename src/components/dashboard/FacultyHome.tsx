@@ -26,6 +26,7 @@ import { dmy } from "@/lib/utils";
 import { groupMissedPeriods, type MissedPeriodLike } from "@/lib/studentAttendance/lateMark";
 import { SubjectDayWiseNotMarkedPanel } from "@/components/attendance/SubjectDayWiseNotMarkedPanel";
 import { useTodayHoliday } from "@/components/timetable/TodayHolidayBanner";
+import { weeklyPeriodCount } from "@/lib/timetable/weeklyPeriodCount";
 import { SEAT_BLURB } from "@/components/dashboard/MyDashboardOverview";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import { deadlineLabel } from "@/lib/midBank/deadline";
@@ -87,6 +88,7 @@ interface Balance { code: string; label: string; remaining?: number; unlimited?:
 interface CeaAssignment { subjectName: string; section: string; units: { unit: number; status: string | null }[] }
 interface Duty { id: string; date: string; from: string; to: string; room: string; status: string; category: string }
 interface MidTimetable { midNumber: number; courseName: string; slots: { date: string; subjectName: string }[] }
+interface WeekSlot { id: string; day: string; periodNumber: number }
 interface TeachingAssignment { subjectId: string; hoursPerWeek?: number; isPast?: boolean; accessLevel?: string; sectionName?: string }
 
 function recordDate(d: unknown): string | null {
@@ -145,7 +147,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const duties = useHomeQuery<{ duties?: Duty[] }>(uid, "duties", "/api/college/invigilation/my", true);
   const mids = useHomeQuery<{ timetables?: MidTimetable[] }>(uid, "mids", "/api/college/mid-timetables/published", true);
   const myDuties = useHomeQuery<{ sectionIncharge?: boolean }>(uid, "my-duties", "/api/college/faculty/my-assignments", show.classes);
-  const teaching = useHomeQuery<{ assignments?: TeachingAssignment[] }>(uid, "teaching", `/api/college/teaching-assignments?week=${monday}`, show.teaching);
+  const teaching = useHomeQuery<{ assignments?: TeachingAssignment[]; timetableSlots?: WeekSlot[]; electiveSlots?: WeekSlot[] }>(uid, "teaching", `/api/college/teaching-assignments?week=${monday}`, show.teaching);
 
   const todays = [...(periods.data?.periods ?? [])].sort((a, b) => a.startTime.localeCompare(b.startTime));
   const nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
@@ -231,7 +233,9 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const presentDays = sum?.present ?? (myAtt.data?.records ?? []).reduce((n, r) => n + (r.status === "PRESENT" ? 1 : r.status === "HALF_DAY" ? 0.5 : 0), 0);
   const lateCount = (myAtt.data?.records ?? []).filter((r) => r.status === "PRESENT" && r.checkIn && !r.permittedCheckInTime && minutesOf(r.checkIn) > minutesOf(r.lateAfter || "09:05")).length;
   const current = (teaching.data?.assignments ?? []).filter((a) => !a.isPast && a.accessLevel !== "secondary");
-  const hours = current.reduce((n, a) => n + (a.hoursPerWeek ?? 0), 0);
+  // The load is what the timetable holds (a 2-period lab is 2); the subjects' own hours only when the week has no timetable.
+  const periodsInWeek = weeklyPeriodCount([...(teaching.data?.timetableSlots ?? []), ...(teaching.data?.electiveSlots ?? [])]);
+  const hours = periodsInWeek || current.reduce((n, a) => n + (a.hoursPerWeek ?? 0), 0);
   const subjects = new Set(current.map((a) => a.subjectId)).size;
   const seatRoles = user ? (user.roles ?? user.seatRoles ?? []).filter((r) => r !== user.role) : [];
   const hour = now.getUTCHours();
