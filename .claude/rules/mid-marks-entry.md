@@ -1,0 +1,17 @@
+---
+paths:
+  - "src/app/*/exam-cell/mid-marks/**"
+  - "src/app/api/college/mid-marks-entry/**"
+  - "src/app/api/college/mid-marks/layout/**"
+  - "src/app/api/college/mid-marks/open/**"
+  - "src/lib/exams/midMarksUploadRows*"
+---
+
+# Mid marks: who enters, questions, Exam Cell upload, opening entry
+
+- **Who enters** (Exam Cell > Mid Configuration > Marks > "Marks Entry", per course + Mid, `midMarksEntry/{courseKey}__m{mid}`, `PUT /api/college/mid-marks-entry`): FACULTY (default) | EXAM_CELL; refused once that Mid has marks for the course (`midMarksExist`). Server guard in `internal-exam-marks/[id]` PATCH: a faculty can write a Mid-linked component only when `midEntryFor(...).states[cid].facultyCanEdit`, and only question-wise (a typed total is dropped).
+- **Question columns** (`questionSheetsFor`, stricter now): FACULTY mode - the paper the Exam Cell FINALIZED (printed) for the subject + branch, else the Exam Cell's layout; EXAM_CELL mode - always the Exam Cell's layout. No more fallback to an unprinted chosen paper or the course pattern. Layout = `midMarksLayouts/{subjectId}__{branch}__m{mid}` {questions [{label, max}], paperMax} (`cleanLayout`, `sheetFromLayout`, source "LAYOUT": entered marks add up, total <= paperMax, scaled to the component max); set on Exam Cell > Mid Exams > **Mid Marks** (`/exam-cell/mid-marks`, "Set Questions", `PUT /api/college/mid-marks/layout`), refused once marks exist (`subjectMidMarksExist`).
+- **Faculty entry opens per subject, after its exam**: `midMarksOpen/{planId}__{subjectId}` {open}; `POST /api/college/mid-marks/open {planId, subjectIds, open}` (a subject can't be opened before its exam day = its latest date across the branches' Mid timetables, else the Mid's last day; several at once open only the ones whose exam is over; notifies the faculty teaching them). Mid Marks page: "Faculty Entry" column (Open / Closed + exam day, Open / Close) and "Open All of Them" for subjects already written. A section matches by subject + course + year + the assignment's `timetableSemester`. Until open the faculty Mid column is read-only with a note.
+- **Exam Cell upload** (EXAM_CELL mode, Mid Marks > "Upload Marks", `lib/exams/midMarksUploadRows.ts` pure + `midMarksUploadServer.ts`): template = Regd. No | Name | Section | Absent | questions..., a "Max Marks" row and a "Paper Max" row filled by the Exam Cell; `POST mid-marks/upload` (apply false = check only; apply refused while any row has a problem; must keep the same layout once marks exist) writes each student into their own section's `internalExamMarks` batch (created via `ensureBatch` if the faculty never opened it), `questionMarks[cid]` keyed L1.., `componentMarks[cid]` scaled, `absentIn[cid]` (shown "AB", counts 0), `examCellEntered[cid]`. `POST mid-marks/submit` locks per section (`examCellLocks[cid]`) when every student has marks. The faculty still submit the whole batch as before.
+
+- **Faculty page extras**: an "AB" toggle per student on each open Mid column (PATCH `absent: {cid: true}` -> component 0, question marks cleared, `absentIn[cid]`), and Excel download / upload of the section's open columns (fills the screen only; Save / Submit and the server checks follow). **Exam Cell progress**: the Mid Marks overview shows each section's state for the Mid (`midProgress`: not started / n of N entered / submitted / locked); "Remind Pending Faculty" (`POST mid-marks/remind`) notifies faculty of open subjects whose section isn't submitted.
