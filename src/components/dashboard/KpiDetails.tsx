@@ -214,10 +214,10 @@ export function FacultyTodayDetail({ roster, showDepartment, reportingLabels }: 
   const [search, setSearch] = useState("");
   const q = search.trim().toLowerCase();
   const shown = rows.filter(({ r, state }) =>
-    (tab === "ALL" || (tab === "PRESENT" ? state === "IN" || state === "LATE" : state === tab)) && matches(q, r.name, r.designation, r.department));
+    (tab === "ALL" || (tab === "PRESENT" ? state === "IN" || state === "LATE" : state === tab)) && matches(q, r.name, r.designation, r.department, r.leaveTypeLabel, r.leaveTypeCode));
   return (
     <>
-      <Toolbar search={search} onSearch={setSearch} placeholder="Search name, designation...">
+      <Toolbar search={search} onSearch={setSearch} placeholder="Search name, designation, leave type...">
         <Tabs value={tab} onChange={setTab} options={[
           { key: "NOT_IN", label: "Not Checked In", count: count("NOT_IN") },
           { key: "LATE", label: reportingLabels ? "Delayed Reporting" : "Late", count: count("LATE") },
@@ -226,13 +226,14 @@ export function FacultyTodayDetail({ roster, showDepartment, reportingLabels }: 
           { key: "ALL", label: "All", count: rows.length },
         ]} />
       </Toolbar>
-      <Table empty={shown.length === 0} head={<tr><th className={th}>Name</th><th className={th}>Designation</th>{showDepartment && <th className={th}>Department</th>}<th className={th}>Check-In</th><th className={th}>Status</th></tr>}>
+      <Table empty={shown.length === 0} head={<tr><th className={th}>Name</th><th className={th}>Designation</th>{showDepartment && <th className={th}>Department</th>}<th className={th}>Check-In</th><th className={th}>Leave Type</th><th className={th}>Status</th></tr>}>
         {shown.map(({ r, state }, i) => (
           <tr key={r.uid ?? i}>
             <td className={cn(td, "font-medium")}>{r.name ?? "-"}</td>
             <td className={td}>{r.designation || "-"}</td>
             {showDepartment && <td className={td}>{r.department || "-"}</td>}
             <td className={cn(td, "tabular-nums")}>{r.checkIn ? hhmm12(r.checkIn) : "-"}</td>
+            <td className={td}>{r.leaveTypeLabel ? <Tag tone="info">{r.leaveTypeLabel}</Tag> : r.status === "ON_LEAVE" ? <Tag tone="info">Leave</Tag> : "-"}</td>
             <td className={td}>{reportingLabels && state === "LATE" ? <Tag tone="warn">Delayed</Tag> : reportingLabels && state === "LEAVE" ? <Tag tone="info">Leave</Tag> : STATE_TAG[state](r)}</td>
           </tr>
         ))}

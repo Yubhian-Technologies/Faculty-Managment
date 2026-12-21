@@ -186,7 +186,7 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
       : r.status === "ABSENT" ? ["no", "Absent"] : ["no", "Not Checked In"];
     const ps = (classesOf.get(k) ?? []).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
     const away = [
-      leave ? `${leaveLabel(leave.leaveType)}, ${halfLabel(leave.halfDay)}${leave.handoverTo ? ` - charge to ${leave.handoverTo}` : ""}` : "",
+      leave ? `${leaveLabel(leave.leaveType)}, ${halfLabel(leave.halfDay)}${leave.handoverTo ? ` - charge to ${leave.handoverTo}` : ""}` : (r.leaveTypeLabel ? r.leaveTypeLabel : ""),
       ...(permsOf.get(k) ?? []).map((p) => `Permission ${t12(p.from)} - ${t12(p.to)}: ${p.reason} (${p.statusLabel})`),
     ].filter(Boolean);
     const remarks = [

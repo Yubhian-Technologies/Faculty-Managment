@@ -1,485 +1,1417 @@
 export const dynamic = "force-dynamic";
 
-import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
-import { NextResponse } from "next/server";
-import { requireCollegeContext } from "@/lib/auth/verifySession";
+import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
-import type { Firestore } from "firebase-admin/firestore";
-import type { IndentItem, IndentQuotation, IndentRequest } from "@/types";
-import { indentItemsTotal } from "@/types";
+import { requireCollegeContext } from "@/lib/auth/verifySession";
+import { actingName } from "@/lib/auth/adminActor";
+import { resolveHodDepartments, resolveUserName } from "@/lib/budget/departmentScope";
+import { isIndentVisibleToRole } from "@/lib/budget/indentVisibility";
 import { notify, notifyRole } from "@/lib/notify";
+import { numberToIndianRupeesWords } from "@/lib/budget/rupeesInWords";
+import {
+  indentItemsTotal,
+  type IndentGrnDetails,
+  type IndentGrnItem,
+  type IndentItem,
+  type IndentPurchaseOrder,
+  type IndentPurchaseOrderItem,
+  type IndentQuotation,
+  type IndentRequest,
+  type IndentRequestType,
+  type IndentStatus,
+} from "@/types";
+import { formatCurrency } from "@/lib/utils";
 
-async function getUserName(db: Firestore, collegeId: string, uid: string): Promise<string> {
-  try {
-    const snap = await db.collection("colleges").doc(collegeId).collection("users").doc(uid).get();
-    return (snap.data() as { name?: string } | undefined)?.name ?? "Unknown";
-  } catch {
-    return "Unknown";
+class ConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConflictError";
   }
 }
 
+function cleanItems(raw: unknown): IndentItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) => {
+      const item = entry as Partial<IndentItem>;
+      return {
+        id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : crypto.randomUUID(),
+        description: String(item.description ?? "").trim(),
+        quantity: Number(item.quantity) || 0,
+        estimatedUnitPrice: Number(item.estimatedUnitPrice) || 0,
+      };
+    })
+    .filter((i) => i.description.length > 0);
+}
+
+function cleanQuotations(raw: unknown): IndentQuotation[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) => {
+      const q = entry as Partial<IndentQuotation>;
+      return {
+        id: typeof q.id === "string" && q.id.trim() ? q.id.trim() : crypto.randomUUID(),
+        vendorName: String(q.vendorName ?? "").trim(),
+        termsAndConditions: String(q.termsAndConditions ?? "").trim(),
+        price: Number(q.price) || 0,
+        expectedDeliveryDate: String(q.expectedDeliveryDate ?? "").trim(),
+      };
+    })
+    .filter((q) => q.vendorName.length > 0);
+}
+
+function cleanPurchaseOrder(raw: unknown): IndentPurchaseOrder | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const p = raw as Partial<IndentPurchaseOrder>;
+  const rawItems = Array.isArray(p.items) ? p.items : [];
+  const items: IndentPurchaseOrderItem[] = rawItems
+    .map((entry, idx) => {
+      const it = entry as Partial<IndentPurchaseOrderItem>;
+      const qty = Number(it.qty) || 0;
+      const rate = Number(it.rate) || 0;
+      const value = Math.round(qty * rate * 100) / 100;
+      return {
+        id: typeof it.id === "string" && it.id.trim() ? it.id.trim() : crypto.randomUUID(),
+        sNo: Number(it.sNo) > 0 ? Number(it.sNo) : idx + 1,
+        description: String(it.description ?? "").trim(),
+        itemSpecification: String(it.itemSpecification ?? "").trim(),
+        uom: String(it.uom ?? "").trim() || "Nos",
+        qty,
+        rate,
+        value,
+        discountPercent: Number(it.discountPercent) || 0,
+        sgst: Number(it.sgst) || 0,
+        cgst: Number(it.cgst) || 0,
+      };
+    })
+    .filter((it) => it.description.length > 0);
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const basicPrice = round2(items.reduce((sum, it) => sum + it.value, 0));
+  const computedItemDiscount = round2(
+    items.reduce((sum, it) => sum + (it.value * it.discountPercent) / 100, 0)
+  );
+  const discount =
+    typeof p.discount === "number" && Number.isFinite(p.discount) && p.discount >= 0
+      ? round2(p.discount)
+      : computedItemDiscount;
+  const taxable = Math.max(0, round2(basicPrice - discount));
+  const sgstPercent = Number(p.sgstPercent) || 0;
+  const cgstPercent = Number(p.cgstPercent) || 0;
+  const igstPercent = Number(p.igstPercent) || 0;
+  const itemSgstSum = round2(items.reduce((sum, it) => sum + it.sgst, 0));
+  const itemCgstSum = round2(items.reduce((sum, it) => sum + it.cgst, 0));
+  const sgstAmount = sgstPercent > 0 ? round2((taxable * sgstPercent) / 100) : itemSgstSum;
+  const cgstAmount = cgstPercent > 0 ? round2((taxable * cgstPercent) / 100) : itemCgstSum;
+  const igstAmount = igstPercent > 0 ? round2((taxable * igstPercent) / 100) : 0;
+  const freight = Number(p.freight) || 0;
+  const otherCharges = Number(p.otherCharges) || 0;
+  const netWorth = round2(taxable + sgstAmount + cgstAmount + igstAmount + freight + otherCharges);
+  const rupeesInWords = String(p.rupeesInWords ?? "").trim() || numberToIndianRupeesWords(netWorth);
+
+  const terms = (p.termsAndConditions ?? {}) as Partial<IndentPurchaseOrder["termsAndConditions"]>;
+
+  return {
+    address: String(p.address ?? "").trim(),
+    supplierAddress: String(p.supplierAddress ?? "").trim(),
+    reqNoWithDate: String(p.reqNoWithDate ?? "").trim(),
+    enqWithDate: String(p.enqWithDate ?? "").trim(),
+    qutNoWithDate: String(p.qutNoWithDate ?? "").trim(),
+    pqNoWithDate: String(p.pqNoWithDate ?? "").trim(),
+    consigneeAddress: String(p.consigneeAddress ?? "").trim(),
+    phNoAndContactNo: String(p.phNoAndContactNo ?? "").trim(),
+    items,
+    rupeesInWords,
+    basicPrice,
+    discount,
+    sgstPercent,
+    cgstPercent,
+    igstPercent,
+    sgstAmount,
+    cgstAmount,
+    igstAmount,
+    freight,
+    otherCharges,
+    netWorth,
+    termsAndConditions: {
+      usageAt: String(terms.usageAt ?? "").trim(),
+      paymentTerms: String(terms.paymentTerms ?? "").trim(),
+      deliveryPeriod: String(terms.deliveryPeriod ?? "").trim(),
+      warranty: String(terms.warranty ?? "").trim(),
+      taxes: String(terms.taxes ?? "").trim(),
+      transport: String(terms.transport ?? "").trim(),
+      otherTerms: String(terms.otherTerms ?? "").trim(),
+    },
+  };
+}
+
+function cleanGrnDetails(raw: unknown): IndentGrnDetails | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const g = raw as Partial<IndentGrnDetails>;
+  const rawItems = Array.isArray(g.items) ? g.items : [];
+  const items: IndentGrnItem[] = rawItems
+    .map((entry, idx) => {
+      const it = entry as Partial<IndentGrnItem>;
+      const dcQty = Number(it.dcQty) || 0;
+      const receivedQty = Number(it.receivedQty) || 0;
+      const acceptedQty = Number(it.acceptedQty) || 0;
+      const unitPrice = Number(it.unitPrice) || 0;
+      const value = Math.round(acceptedQty * unitPrice * 100) / 100;
+      return {
+        id: typeof it.id === "string" && it.id.trim() ? it.id.trim() : crypto.randomUUID(),
+        sNo: Number(it.sNo) > 0 ? Number(it.sNo) : idx + 1,
+        itemCode: String(it.itemCode ?? "").trim(),
+        itemName: String(it.itemName ?? "").trim(),
+        itemSpecification: String(it.itemSpecification ?? "").trim(),
+        uom: String(it.uom ?? "").trim() || "Nos",
+        dcQty,
+        receivedQty,
+        acceptedQty,
+        unitPrice,
+        value,
+      };
+    })
+    .filter((it) => it.itemName.length > 0);
+
+  const gross = Math.round(items.reduce((sum, it) => sum + it.value, 0) * 100) / 100;
+  const discount = Number(g.discount) || 0;
+  const sgst = Number(g.sgst) || 0;
+  const cgst = Number(g.cgst) || 0;
+  const igst = Number(g.igst) || 0;
+  const otherCharges = Number(g.otherCharges) || 0;
+  const freight = Number(g.freight) || 0;
+  const roundoff = Number(g.roundoff) || 0;
+  const grandTotal =
+    Math.round((gross - discount + sgst + cgst + igst + otherCharges + freight + roundoff) * 100) / 100;
+
+  return {
+    lrNo: String(g.lrNo ?? "").trim(),
+    gpNo: String(g.gpNo ?? "").trim(),
+    gpDt: String(g.gpDt ?? "").trim(),
+    invoiceNo: String(g.invoiceNo ?? "").trim(),
+    invoiceDt: String(g.invoiceDt ?? "").trim(),
+    supplierAddress: String(g.supplierAddress ?? "").trim(),
+    grnNo: String(g.grnNo ?? "").trim(),
+    date: String(g.date ?? "").trim(),
+    reqNoAndDt: String(g.reqNoAndDt ?? "").trim(),
+    poNoAndDt: String(g.poNoAndDt ?? "").trim(),
+    items,
+    narration: String(g.narration ?? "").trim(),
+    gross,
+    discount,
+    sgst,
+    cgst,
+    igst,
+    otherCharges,
+    freight,
+    roundoff,
+    grandTotal,
+  };
+}
+
+async function notifyPrincipalAndVp(
+  db: FirebaseFirestore.Firestore,
+  collegeId: string,
+  type: string,
+  title: string,
+  message: string,
+  link: string
+) {
+  await Promise.all([
+    notifyRole(db, collegeId, "PRINCIPAL", type, title, message, link),
+    notifyRole(db, collegeId, "VICE_PRINCIPAL", type, title, message, link),
+  ]);
+}
+
 export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await requireCollegeContext(request, "HOD", "PURCHASE_DEPT", "FINANCE", "SUPER_ADMIN");
-    const { id } = await params;
-
+    const { id } = await context.params;
+    const session = await requireCollegeContext(
+      request,
+      "HOD",
+      "PRINCIPAL",
+      "VICE_PRINCIPAL",
+      "PURCHASE_DEPT",
+      "FINANCE",
+      "MANAGEMENT",
+      "SUPER_ADMIN"
+    );
     const db = getAdminDb();
-    const snap = await db.collection("colleges").doc(session.collegeId).collection("indentRequests").doc(id).get();
+
+    const snap = await db
+      .collection("colleges")
+      .doc(session.collegeId)
+      .collection("indentRequests")
+      .doc(id)
+      .get();
+
     if (!snap.exists) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
+      return NextResponse.json({ error: "Indent request not found" }, { status: 404 });
     }
 
     const req = { id: snap.id, ...snap.data() } as IndentRequest;
-    if (session.role === "HOD" && req.hodUid !== session.uid) {
-      return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+
+    if (session.role === "HOD") {
+      const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
+      if (req.hodUid !== session.uid && !hodDepts.includes(req.department)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    } else if (!isIndentVisibleToRole(req, session.role)) {
+      return NextResponse.json(
+        { error: "This indent has not been forwarded to your department yet." },
+        { status: 403 }
+      );
     }
 
-    return NextResponse.json({ request: req });
+    return NextResponse.json({ request: req }, { status: 200 });
   } catch (err) {
-    const badBody = badBodyResponse(err);
-    if (badBody) return badBody;
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
-      return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    console.error("[college/indent-requests/[id] GET]", err);
-    return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+    console.error("[indent-requests/[id] GET]", err);
+    return NextResponse.json({ error: "Failed to load indent request" }, { status: 500 });
   }
 }
 
 export async function PATCH(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await requireCollegeContext(request, "HOD", "PURCHASE_DEPT", "FINANCE", "SUPER_ADMIN");
-    const { id } = await params;
-    const body = (await readJsonBody(request)) as {
-      action?: "REJECT" | "RETURN" | "SEND_TO_FINANCE" | "APPROVE" | "UPLOAD_RECEIPT" | "UPLOAD_GRN";
+    const { id } = await context.params;
+    const session = await requireCollegeContext(
+      request,
+      "HOD",
+      "PRINCIPAL",
+      "VICE_PRINCIPAL",
+      "PURCHASE_DEPT",
+      "FINANCE",
+      "SUPER_ADMIN"
+    );
+    const db = getAdminDb();
+    const docRef = db
+      .collection("colleges")
+      .doc(session.collegeId)
+      .collection("indentRequests")
+      .doc(id);
+
+    const snap = await docRef.get();
+    if (!snap.exists) {
+      return NextResponse.json({ error: "Indent request not found" }, { status: 404 });
+    }
+
+    const existing = { id: snap.id, ...snap.data() } as IndentRequest;
+    const body = (await request.json().catch(() => ({}))) as {
+      action?: string;
       remarks?: string;
-      items?: IndentItem[];
-      quotations?: IndentQuotation[];
+      title?: string;
+      category?: string;
+      requestType?: string;
+      items?: unknown;
+      quotations?: unknown;
       selectedQuotationId?: string;
       receiptUrl?: string;
       receiptFileName?: string;
       receiptAmount?: number;
-      grnUrl?: string;
-      grnFileName?: string;
+      gatePassNumber?: string;
+      gatePassDispatchDate?: string;
+      gatePassSupplierName?: string;
+      gatePassMaterialName?: string;
+      gatePassQuantity?: string;
+      gatePassVehicleNumber?: string;
+      gatePassUnloadingPoint?: string;
+      gatePassInTime?: string;
+      gatePassOutTime?: string;
+      gatePassRemarks?: string;
+      gatePassUrl?: string;
+      gatePassFileName?: string;
+      purchaseOrder?: unknown;
       grnNumber?: string;
       grnMessage?: string;
+      grnDetails?: unknown;
+      grnUrl?: string;
+      grnFileName?: string;
     };
 
-    const db = getAdminDb();
-    const ref = db.collection("colleges").doc(session.collegeId).collection("indentRequests").doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-
-    const req = { id: snap.id, ...snap.data() } as IndentRequest;
+    const action = String(body.action ?? "").trim();
+    const remarks = String(body.remarks ?? "").trim();
     const now = new Date();
+    const rawName = await resolveUserName(db, session.collegeId, session.uid);
 
-    // ── HOD edits and resubmits a returned indent, or uploads a GRN once a
-    // GOODS indent's purchase is completed ─────────────────────────────────
-
-    if (session.role === "HOD") {
-      if (req.hodUid !== session.uid) {
-        return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+    // Allow SUPER_ADMIN to operate at any workflow stage (matching GET + legacy indent route)
+    let effectiveRole = session.role;
+    if (effectiveRole === "SUPER_ADMIN") {
+      if (
+        !action ||
+        action === "RESUBMIT" ||
+        action === "MARK_RECEIVED" ||
+        action === "MARK_INSTALLED" ||
+        action === "MARK_DEMONSTRATED" ||
+        action === "MARK_SATISFIED" ||
+        action === "MARK_NOT_SATISFIED" ||
+        action === "UPLOAD_GRN"
+      ) {
+        effectiveRole = "HOD";
+      } else if (
+        action === "ACCEPT" ||
+        action === "SEND_TO_FINANCE" ||
+        action === "UPLOAD_RECEIPT" ||
+        action === "ISSUE_GATE_PASS" ||
+        ((action === "RETURN" || action === "REJECT") &&
+          (existing.status === "PENDING_PURCHASE_REVIEW" ||
+            existing.status === "PURCHASE_ACCEPTED" ||
+            existing.status === "RETURNED_TO_PURCHASE"))
+      ) {
+        effectiveRole = "PURCHASE_DEPT";
+      } else if (action === "APPROVE" || ((action === "RETURN" || action === "REJECT") && existing.status === "PENDING_FINANCE_REVIEW")) {
+        effectiveRole = "FINANCE";
+      } else {
+        effectiveRole = "PRINCIPAL";
       }
-
-      if (body.action === "UPLOAD_GRN") {
-        if (req.status !== "COMPLETED" || req.requestType === "NON_GOODS") {
-          return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
-        }
-        if (req.grnUrl) {
-          return NextResponse.json({ error: "GRN already uploaded" }, { status: 409 });
-        }
-        if (!body.grnUrl || !body.grnNumber || !body.grnMessage) {
-          return NextResponse.json({ error: "grnUrl, grnNumber, and grnMessage are all required" }, { status: 400 });
-        }
-
-        const hodName = await getUserName(db, session.collegeId, session.uid);
-        const historyEntry = {
-          action: "COMPLETED" as const,
-          byRole: "HOD" as const,
-          byUid: session.uid,
-          byName: hodName,
-          at: now,
-          remarks: `GRN #${body.grnNumber} uploaded`,
-        };
-
-        await ref.update({
-          grnUrl: body.grnUrl,
-          grnFileName: body.grnFileName ?? null,
-          grnNumber: body.grnNumber,
-          grnMessage: body.grnMessage,
-          grnUploadedBy: session.uid,
-          grnUploadedByName: hodName,
-          grnUploadedAt: now,
-          history: [...(req.history ?? []), historyEntry],
-          updatedAt: now,
-        });
-
-        await writeAuditLogSafe(db, session.collegeId, { action: "INDENT_GRN_UPLOADED", performedBy: session.uid, performedByName: hodName, targetId: id, details: { title: req.title, department: req.department, grnNumber: body.grnNumber } });
-
-        const notifMessage = `${hodName} confirmed goods received for "${req.title}" (${req.department}). GRN #${body.grnNumber}.`;
-        await notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_GRN_UPLOADED", "GRN Uploaded", notifMessage, "/purchase/indents");
-        await notifyRole(db, session.collegeId, "FINANCE", "INDENT_GRN_UPLOADED", "GRN Uploaded", notifMessage, "/finance/receipts");
-
-        return NextResponse.json({ ok: true });
-      }
-
-      if (req.status !== "RETURNED_TO_HOD") {
-        return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
-      }
-      const items = Array.isArray(body.items) ? body.items : [];
-      if (items.length === 0 || items.some((i) => !i.description || !(i.quantity > 0) || i.estimatedUnitPrice < 0)) {
-        return NextResponse.json(
-          { error: "Every item needs a description, a quantity greater than 0, and a non-negative estimated price" },
-          { status: 400 }
-        );
-      }
-      const hodName = await getUserName(db, session.collegeId, session.uid);
-      const isGoods = req.requestType !== "NON_GOODS";
-      const nextStatus = isGoods ? "PENDING_PURCHASE_REVIEW" : "PENDING_FINANCE_REVIEW";
-      const historyEntry = {
-        action: nextStatus,
-        byRole: "HOD" as const,
-        byUid: session.uid,
-        byName: hodName,
-        at: now,
-      };
-
-      await ref.update({
-        items,
-        status: nextStatus,
-        history: [...(req.history ?? []), historyEntry],
-        updatedAt: now,
-      });
-
-      await notifyRole(
-        db, session.collegeId, isGoods ? "PURCHASE_DEPT" : "FINANCE",
-        "INDENT_SUBMITTED", "Indent Resubmitted",
-        `${hodName} resubmitted the indent "${req.title}" for ${req.department}.`,
-        isGoods ? "/purchase/indents" : "/finance/indent-approvals"
-      );
-
-      return NextResponse.json({ ok: true });
     }
 
-    // ── Purchase Department: reject / return to HOD, or forward to Finance ───────
-
-    if (session.role === "PURCHASE_DEPT") {
-      const purchaseName = await getUserName(db, session.collegeId, session.uid);
-
-      if (body.action === "REJECT" || body.action === "RETURN") {
-        if (req.status !== "PENDING_PURCHASE_REVIEW") {
-          return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
+    // ─── HOD ──────────────────────────────────────────────────────────────────
+    if (effectiveRole === "HOD") {
+      if (session.role !== "SUPER_ADMIN") {
+        const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
+        if (existing.hodUid !== session.uid && !hodDepts.includes(existing.department)) {
+          return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
-        if (!body.remarks) {
-          return NextResponse.json({ error: "Enter remarks." }, { status: 400 });
-        }
-        const nextStatus = body.action === "REJECT" ? "REJECTED_BY_PURCHASE" : "RETURNED_TO_HOD";
-        const historyEntry = {
-          action: nextStatus,
-          byRole: "PURCHASE_DEPT" as const,
-          byUid: session.uid,
-          byName: purchaseName,
-          at: now,
-          remarks: body.remarks,
-        };
-
-        await ref.update({
-          status: nextStatus,
-          history: [...(req.history ?? []), historyEntry],
-          updatedAt: now,
-        });
-
-        await writeAuditLogSafe(db, session.collegeId, { action: nextStatus === "REJECTED_BY_PURCHASE" ? "INDENT_REJECTED_BY_PURCHASE" : "INDENT_RETURNED_TO_HOD", performedBy: session.uid, performedByName: purchaseName, targetId: id, details: { title: req.title, department: req.department } });
-
-        await notify(
-          db, session.collegeId, req.hodUid,
-          nextStatus === "REJECTED_BY_PURCHASE" ? "INDENT_REJECTED" : "INDENT_RETURNED",
-          nextStatus === "REJECTED_BY_PURCHASE" ? "Indent Rejected" : "Indent Returned",
-          `Purchase Department ${nextStatus === "REJECTED_BY_PURCHASE" ? "rejected" : "returned"} your indent "${req.title}". Remarks: ${body.remarks}`,
-          "/hod/indents"
-        );
-
-        return NextResponse.json({ ok: true });
       }
 
-      if (body.action === "SEND_TO_FINANCE") {
-        if (req.status !== "PENDING_PURCHASE_REVIEW" && req.status !== "RETURNED_TO_PURCHASE") {
-          return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
-        }
-        const quotations = Array.isArray(body.quotations) ? body.quotations : [];
-        if (quotations.length < 3) {
-          return NextResponse.json({ error: "At least 3 quotations are required" }, { status: 400 });
-        }
-        if (quotations.some((q) => !q.vendorName || !q.termsAndConditions || !(q.price > 0) || !q.expectedDeliveryDate)) {
+      // Edit & resubmit returned indent
+      if (!action || action === "RESUBMIT") {
+        if (existing.status !== "RETURNED_TO_HOD") {
           return NextResponse.json(
-            { error: "Every quotation needs a vendor name, terms & conditions, price, and expected delivery date" },
+            { error: "Only an indent returned to HOD can be edited and resubmitted." },
             { status: 400 }
           );
         }
-        if (!body.selectedQuotationId || !quotations.some((q) => q.id === body.selectedQuotationId)) {
-          return NextResponse.json({ error: "Select one quotation to recommend to Finance" }, { status: 400 });
+        const title = String(body.title ?? existing.title).trim();
+        const category = String(body.category ?? existing.category).trim();
+        const requestType = (body.requestType ?? existing.requestType) as IndentRequestType;
+        const items = body.items !== undefined ? cleanItems(body.items) : existing.items;
+
+        if (!title || !category || (requestType !== "GOODS" && requestType !== "NON_GOODS")) {
+          return NextResponse.json({ error: "Valid title, category, and type are required." }, { status: 400 });
+        }
+        if (items.length === 0 || items.some((i) => i.quantity <= 0 || i.estimatedUnitPrice < 0)) {
+          return NextResponse.json({ error: "Provide at least one valid line item." }, { status: 400 });
         }
 
-        const historyEntry = {
-          action: "PENDING_FINANCE_REVIEW" as const,
-          byRole: "PURCHASE_DEPT" as const,
-          byUid: session.uid,
-          byName: purchaseName,
-          at: now,
-        };
+        const nextStatus: IndentStatus = "PENDING_PRINCIPAL_VERIFICATION";
+        const history = [
+          ...(existing.history ?? []),
+          {
+            action: nextStatus,
+            byRole: "HOD" as const,
+            byUid: session.uid,
+            byName: rawName,
+            at: now,
+            ...(remarks ? { remarks } : {}),
+          },
+        ];
 
-        await ref.update({
-          quotations,
-          selectedQuotationId: body.selectedQuotationId,
-          status: "PENDING_FINANCE_REVIEW",
-          history: [...(req.history ?? []), historyEntry],
+        await docRef.update({
+          title,
+          category,
+          requestType,
+          items,
+          hodUid: session.uid,
+          hodName: rawName,
+          status: nextStatus,
+          history,
           updatedAt: now,
         });
 
-        await writeAuditLogSafe(db, session.collegeId, { action: "INDENT_SENT_TO_FINANCE", performedBy: session.uid, performedByName: purchaseName, targetId: id, details: { title: req.title, department: req.department } });
-
-        await notifyRole(
-          db, session.collegeId, "FINANCE",
-          "INDENT_SENT_TO_FINANCE", "Indent Ready for Review",
-          `${req.title} (${req.department}) was forwarded by ${purchaseName} with vendor quotations and is ready for Finance review.`,
-          "/finance/indent-approvals"
+        await notifyPrincipalAndVp(
+          db,
+          session.collegeId,
+          "INDENT_RESUBMITTED",
+          "Indent Resubmitted by HOD",
+          `${rawName} (${existing.department}) revised and resubmitted "${title}" for verification.`,
+          `/principal/indents/${id}`
         );
 
-        return NextResponse.json({ ok: true });
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
       }
 
-      if (body.action === "UPLOAD_RECEIPT") {
-        if (req.status !== "APPROVED") {
-          return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
+      // Sequential Goods checkpoints
+      if (action === "MARK_RECEIVED") {
+        if (existing.requestType !== "GOODS" || existing.status !== "GATE_PASS_ISSUED") {
+          return NextResponse.json(
+            { error: "Goods can be marked Received only after the Gate Pass is issued." },
+            { status: 400 }
+          );
         }
-        if (!body.receiptUrl) {
-          return NextResponse.json({ error: "receiptUrl required" }, { status: 400 });
-        }
-
-        const selected = (req.quotations ?? []).find((q) => q.id === req.selectedQuotationId);
-        const amount = body.receiptAmount ?? selected?.price ?? 0;
-
-        const historyEntry = {
-          action: "COMPLETED" as const,
-          byRole: "PURCHASE_DEPT" as const,
-          byUid: session.uid,
-          byName: purchaseName,
-          at: now,
-        };
-
-        await ref.update({
-          status: "COMPLETED",
-          receiptUrl: body.receiptUrl,
-          receiptFileName: body.receiptFileName ?? null,
-          receiptAmount: amount,
-          receiptUploadedBy: session.uid,
-          receiptUploadedByName: purchaseName,
-          receiptUploadedAt: now,
-          history: [...(req.history ?? []), historyEntry],
-          updatedAt: now,
-        });
-
-        await db.collection("colleges").doc(session.collegeId).collection("financeReceipts").add({
-          collegeId: session.collegeId,
-          relatedType: "INDENT",
-          relatedId: id,
-          amount,
-          description: req.title,
-          fileUrl: body.receiptUrl,
-          verified: false,
-          createdBy: session.uid,
-          createdByName: purchaseName,
-          createdAt: now,
-          updatedAt: now,
-        });
-
-        await db.collection("colleges").doc(session.collegeId).collection("financeAuditLogs").add({
-          collegeId: session.collegeId,
-          action: "RECEIPT_RECORDED",
-          performedBy: session.uid,
-          performedByName: purchaseName,
-          targetId: id,
-          details: { relatedType: "INDENT", relatedId: id, amount },
-          timestamp: now,
-        });
-
-        await writeAuditLogSafe(db, session.collegeId, { action: "INDENT_RECEIPT_UPLOADED", performedBy: session.uid, performedByName: purchaseName, targetId: id, details: { title: req.title, department: req.department, amount } });
-
-        const notifMessage = `${purchaseName} uploaded the purchase receipt for "${req.title}" (${req.department}).`;
-        await notify(db, session.collegeId, req.hodUid, "INDENT_RECEIPT_UPLOADED", "Indent Completed", notifMessage, "/hod/indents");
-        await notifyRole(db, session.collegeId, "FINANCE", "INDENT_RECEIPT_UPLOADED", "Purchase Receipt Uploaded", notifMessage, "/finance/receipts");
-
-        return NextResponse.json({ ok: true });
-      }
-
-      return NextResponse.json({ error: "action must be REJECT, RETURN, SEND_TO_FINANCE, or UPLOAD_RECEIPT" }, { status: 400 });
-    }
-
-    // ── Finance approves (auto-creates FinancePayment) / rejects / returns ──
-
-    if (session.role === "FINANCE") {
-      if (req.status !== "PENDING_FINANCE_REVIEW") {
-        return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
-      }
-      if ((body.action === "REJECT" || body.action === "RETURN") && !body.remarks) {
-        return NextResponse.json({ error: "Enter remarks." }, { status: 400 });
-      }
-
-      // GOODS indents were sourced by Purchase Department and return there / carry a
-      // vendor quotation. NON_GOODS indents came straight from the HOD (no
-      // Purchase Department involvement), so approval completes the indent outright
-      // and returns go straight back to the HOD, not Purchase Department.
-      const isGoods = req.requestType !== "NON_GOODS";
-      const isApproving = body.action === "APPROVE";
-
-      const financeName = await getUserName(db, session.collegeId, session.uid);
-      const nextStatus =
-        isApproving ? (isGoods ? "APPROVED" : "COMPLETED")
-        : body.action === "REJECT" ? "REJECTED"
-        : body.action === "RETURN" ? (isGoods ? "RETURNED_TO_PURCHASE" : "RETURNED_TO_HOD")
-        : null;
-
-      if (!nextStatus) {
-        return NextResponse.json({ error: "Choose Approve, Reject or Return." }, { status: 400 });
-      }
-
-      if (isApproving && isGoods) {
-        const selected = (req.quotations ?? []).find((q) => q.id === req.selectedQuotationId);
-        if (!selected) {
-          return NextResponse.json({ error: "No selected quotation found on this indent" }, { status: 400 });
-        }
-      }
-
-      const historyEntry = {
-        action: nextStatus,
-        byRole: "FINANCE" as const,
-        byUid: session.uid,
-        byName: financeName,
-        at: now,
-        ...(body.remarks ? { remarks: body.remarks } : {}),
-      };
-
-      const paymentRef = db.collection("colleges").doc(session.collegeId).collection("financePayments").doc();
-      const financeAuditRef = db.collection("colleges").doc(session.collegeId).collection("financeAuditLogs").doc();
-      const auditRef = db.collection("colleges").doc(session.collegeId).collection("auditLogs").doc();
-      let financePaymentId: string | undefined;
-
-      await db.runTransaction(async (tx) => {
-        const freshSnap = await tx.get(ref);
-        const freshReq = freshSnap.data() as IndentRequest | undefined;
-        if (!freshSnap.exists || freshReq?.status !== "PENDING_FINANCE_REVIEW") {
-          throw new Error("STALE_STATUS");
-        }
-
-        if (isApproving) {
-          financePaymentId = paymentRef.id;
-
-          if (isGoods) {
-            const selected = (freshReq.quotations ?? []).find((q) => q.id === freshReq.selectedQuotationId);
-            if (!selected) throw new Error("STALE_STATUS");
-
-            tx.set(paymentRef, {
-              collegeId: session.collegeId,
-              type: "VENDOR",
-              payeeName: selected.vendorName,
-              amount: selected.price,
-              purpose: req.title,
-              relatedIndentId: id,
-              status: "PENDING",
-              createdBy: session.uid,
-              createdByName: financeName,
-              createdAt: now,
-              updatedAt: now,
-            });
-
-            tx.set(financeAuditRef, {
-              collegeId: session.collegeId,
-              action: "PAYMENT_CREATED",
-              performedBy: session.uid,
-              performedByName: financeName,
-              targetId: paymentRef.id,
-              details: { department: req.department, relatedIndentId: id, vendorName: selected.vendorName, amount: selected.price },
-              timestamp: now,
-            });
-          } else {
-            const amount = indentItemsTotal(freshReq.items);
-            tx.set(paymentRef, {
-              collegeId: session.collegeId,
-              type: "STAFF_REIMBURSEMENT",
-              payeeName: freshReq.hodName,
-              amount,
-              purpose: req.title,
-              relatedIndentId: id,
-              status: "PENDING",
-              createdBy: session.uid,
-              createdByName: financeName,
-              createdAt: now,
-              updatedAt: now,
-            });
-
-            tx.set(financeAuditRef, {
-              collegeId: session.collegeId,
-              action: "PAYMENT_CREATED",
-              performedBy: session.uid,
-              performedByName: financeName,
-              targetId: paymentRef.id,
-              details: { department: req.department, relatedIndentId: id, amount },
-              timestamp: now,
-            });
-          }
-        }
-
-        tx.update(ref, {
+        const nextStatus: IndentStatus = "GOODS_RECEIVED";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: "HOD" as const, byUid: session.uid, byName: rawName, at: now },
+        ];
+        await docRef.update({
           status: nextStatus,
-          history: [...(freshReq.history ?? []), historyEntry],
-          ...(financePaymentId ? { financePaymentId } : {}),
+          receivedAt: now,
+          receivedBy: session.uid,
+          receivedByName: rawName,
+          history,
           updatedAt: now,
         });
 
-        tx.set(auditRef, {
-          collegeId: session.collegeId,
-          action: isApproving ? "INDENT_FINANCE_APPROVED" : "INDENT_FINANCE_REJECTED",
-          performedBy: session.uid,
-          performedByName: financeName,
-          targetId: id,
-          details: { title: req.title, department: req.department },
-          timestamp: now,
-        });
-      });
-
-      const notifType = isApproving ? "INDENT_APPROVED" : nextStatus === "REJECTED" ? "INDENT_REJECTED" : "INDENT_RETURNED";
-      const notifTitle = isApproving ? "Indent Approved" : nextStatus === "REJECTED" ? "Indent Rejected" : "Indent Returned";
-      const notifVerb = isApproving ? "approved and disbursed" : nextStatus === "REJECTED" ? "rejected" : "returned";
-      const notifMessage = `Finance ${notifVerb} the indent "${req.title}".${body.remarks ? " Remarks: " + body.remarks : ""}`;
-
-      await notify(db, session.collegeId, req.hodUid, notifType, notifTitle, notifMessage, "/hod/indents");
-      if (isGoods) {
-        await notifyRole(db, session.collegeId, "PURCHASE_DEPT", notifType, notifTitle, notifMessage, "/purchase/indents");
+        const msg = `HOD ${rawName} (${existing.department}) marked "${existing.title}" as Goods Received.`;
+        await Promise.all([
+          notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_PROGRESS", "Goods Received by Department", msg, `/purchase/indents/${id}`),
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_PROGRESS", "Goods Received by Department", msg, `/principal/indents/${id}`),
+        ]);
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
       }
 
-      return NextResponse.json({ ok: true, financePaymentId });
+      if (action === "MARK_INSTALLED") {
+        if (existing.requestType !== "GOODS" || existing.status !== "GOODS_RECEIVED") {
+          return NextResponse.json(
+            { error: "Goods can be marked Installed only after they are marked Received." },
+            { status: 400 }
+          );
+        }
+        const nextStatus: IndentStatus = "GOODS_INSTALLED";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: "HOD" as const, byUid: session.uid, byName: rawName, at: now },
+        ];
+        await docRef.update({
+          status: nextStatus,
+          installedAt: now,
+          installedBy: session.uid,
+          installedByName: rawName,
+          history,
+          updatedAt: now,
+        });
+
+        const msg = `HOD ${rawName} (${existing.department}) marked "${existing.title}" as Installed.`;
+        await Promise.all([
+          notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_PROGRESS", "Goods Installed", msg, `/purchase/indents/${id}`),
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_PROGRESS", "Goods Installed", msg, `/principal/indents/${id}`),
+        ]);
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "MARK_DEMONSTRATED") {
+        if (existing.requestType !== "GOODS" || existing.status !== "GOODS_INSTALLED") {
+          return NextResponse.json(
+            { error: "Demonstration can be marked Done only after Goods are marked Installed." },
+            { status: 400 }
+          );
+        }
+        const nextStatus: IndentStatus = "DEMO_COMPLETED";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: "HOD" as const, byUid: session.uid, byName: rawName, at: now },
+        ];
+        await docRef.update({
+          status: nextStatus,
+          demonstratedAt: now,
+          demonstratedBy: session.uid,
+          demonstratedByName: rawName,
+          history,
+          updatedAt: now,
+        });
+
+        const msg = `HOD ${rawName} (${existing.department}) marked Demonstration Completed for "${existing.title}".`;
+        await Promise.all([
+          notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_PROGRESS", "Demonstration Completed", msg, `/purchase/indents/${id}`),
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_PROGRESS", "Demonstration Completed", msg, `/principal/indents/${id}`),
+        ]);
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "MARK_SATISFIED") {
+        const validGoods = existing.requestType === "GOODS" && (existing.status === "DEMO_COMPLETED" || existing.status === "NOT_SATISFIED");
+        const validNonGoods = existing.requestType === "NON_GOODS" && (existing.status === "APPROVED" || existing.status === "NOT_SATISFIED");
+        if (!validGoods && !validNonGoods) {
+          return NextResponse.json(
+            { error: "Cannot mark Satisfied in the current indent stage." },
+            { status: 400 }
+          );
+        }
+        const nextStatus: IndentStatus = "AWAITING_GRN";
+        const history = [
+          ...(existing.history ?? []),
+          {
+            action: nextStatus,
+            byRole: "HOD" as const,
+            byUid: session.uid,
+            byName: rawName,
+            at: now,
+            ...(remarks ? { remarks } : {}),
+          },
+        ];
+        await docRef.update({
+          status: nextStatus,
+          satisfactionStatus: "SATISFIED",
+          satisfiedAt: now,
+          satisfiedBy: session.uid,
+          satisfiedByName: rawName,
+          history,
+          updatedAt: now,
+        });
+
+        const msg = `HOD ${rawName} (${existing.department}) marked "${existing.title}" as Satisfied and is preparing the GRN.`;
+        await Promise.all([
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_SATISFIED", "Department Satisfied - Awaiting GRN", msg, `/principal/indents/${id}`),
+          existing.requestType === "GOODS"
+            ? notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_SATISFIED", "Department Satisfied", msg, `/purchase/indents/${id}`)
+            : notifyRole(db, session.collegeId, "FINANCE", "INDENT_SATISFIED", "Department Satisfied", msg, `/finance/indent-approvals`),
+        ]);
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "MARK_NOT_SATISFIED") {
+        const validGoods = existing.requestType === "GOODS" && (existing.status === "DEMO_COMPLETED" || existing.status === "NOT_SATISFIED");
+        const validNonGoods = existing.requestType === "NON_GOODS" && (existing.status === "APPROVED" || existing.status === "NOT_SATISFIED");
+        if (!validGoods && !validNonGoods) {
+          return NextResponse.json(
+            { error: "Cannot mark Not Satisfied in the current indent stage." },
+            { status: 400 }
+          );
+        }
+        if (!remarks) {
+          return NextResponse.json(
+            { error: "Enter a reason explaining why you are not satisfied." },
+            { status: 400 }
+          );
+        }
+        const nextStatus: IndentStatus = "NOT_SATISFIED";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: "HOD" as const, byUid: session.uid, byName: rawName, at: now, remarks },
+        ];
+        await docRef.update({
+          status: nextStatus,
+          satisfactionStatus: "NOT_SATISFIED",
+          notSatisfiedReason: remarks,
+          notSatisfiedAt: now,
+          notSatisfiedBy: session.uid,
+          notSatisfiedByName: rawName,
+          history,
+          updatedAt: now,
+        });
+
+        const msg = `HOD ${rawName} (${existing.department}) marked "${existing.title}" Not Satisfied: ${remarks}`;
+        await Promise.all([
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_NOT_SATISFIED", "Indent Marked Not Satisfied", msg, `/principal/indents/${id}`),
+          existing.requestType === "GOODS"
+            ? notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_NOT_SATISFIED", "Indent Marked Not Satisfied", msg, `/purchase/indents/${id}`)
+            : notifyRole(db, session.collegeId, "FINANCE", "INDENT_NOT_SATISFIED", "Indent Marked Not Satisfied", msg, `/finance/indent-approvals`),
+        ]);
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "UPLOAD_GRN") {
+        if (existing.status !== "AWAITING_GRN") {
+          return NextResponse.json(
+            { error: "Mark the indent Satisfied before preparing the GRN." },
+            { status: 400 }
+          );
+        }
+        const grnDetails = cleanGrnDetails(body.grnDetails);
+        const grnNumber = grnDetails?.grnNo || String(body.grnNumber ?? "").trim();
+        const grnMessage = grnDetails?.narration || String(body.grnMessage ?? "").trim();
+        const grnUrl = typeof body.grnUrl === "string" && body.grnUrl.trim() ? body.grnUrl.trim() : undefined;
+        const grnFileName = typeof body.grnFileName === "string" && body.grnFileName.trim() ? body.grnFileName.trim() : undefined;
+
+        if (!grnNumber || !grnMessage) {
+          return NextResponse.json({ error: "GRN No. and Narration are required." }, { status: 400 });
+        }
+        if (grnDetails && grnDetails.items.length === 0) {
+          return NextResponse.json({ error: "Add at least one item row in the GRN." }, { status: 400 });
+        }
+        if (
+          grnDetails &&
+          grnDetails.items.some(
+            (it) => it.dcQty < 0 || it.receivedQty < 0 || it.acceptedQty < 0 || it.unitPrice < 0
+          )
+        ) {
+          return NextResponse.json(
+            { error: "Quantities and unit prices in GRN cannot be negative." },
+            { status: 400 }
+          );
+        }
+
+        const nextStatus: IndentStatus = "GRN_PENDING_PRINCIPAL";
+        const history = [
+          ...(existing.history ?? []),
+          {
+            action: nextStatus,
+            byRole: "HOD" as const,
+            byUid: session.uid,
+            byName: rawName,
+            at: now,
+            remarks: `GRN #${grnNumber}${
+              grnDetails ? ` · Grand Total ${formatCurrency(grnDetails.grandTotal)}` : ""
+            }: ${grnMessage}`,
+          },
+        ];
+
+        await docRef.update({
+          status: nextStatus,
+          grnNumber,
+          grnMessage,
+          ...(grnDetails ? { grnDetails } : {}),
+          ...(grnUrl ? { grnUrl, grnFileName: grnFileName ?? "grn.pdf" } : {}),
+          grnUploadedBy: session.uid,
+          grnUploadedByName: rawName,
+          grnUploadedAt: now,
+          history,
+          updatedAt: now,
+        });
+
+        await notifyPrincipalAndVp(
+          db,
+          session.collegeId,
+          "INDENT_GRN_SUBMITTED",
+          "GRN Submitted for Acceptance",
+          `HOD ${rawName} (${existing.department}) prepared GRN #${grnNumber} for "${existing.title}".`,
+          `/principal/indents/${id}`
+        );
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      return NextResponse.json({ error: "Invalid HOD action" }, { status: 400 });
     }
 
-    return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
+    // ─── PRINCIPAL / VICE_PRINCIPAL ───────────────────────────────────────────
+    if (effectiveRole === "PRINCIPAL" || effectiveRole === "VICE_PRINCIPAL") {
+      const actorRole = effectiveRole === "VICE_PRINCIPAL" ? ("VICE_PRINCIPAL" as const) : ("PRINCIPAL" as const);
+      const actorName = actingName(session, rawName);
+
+      if (action === "VERIFY" || action === "ACCEPT" || action === "RESEND") {
+        const canVerify = existing.status === "PENDING_PRINCIPAL_VERIFICATION" || existing.status === "RETURNED_TO_PRINCIPAL";
+        if (!canVerify) {
+          return NextResponse.json(
+            { error: "Indent is not awaiting Principal / VP review." },
+            { status: 400 }
+          );
+        }
+
+        const nextTitle = body.title ? String(body.title).trim() : existing.title;
+        const nextItems = body.items !== undefined ? cleanItems(body.items) : existing.items;
+        if (!nextTitle || nextItems.length === 0 || nextItems.some((i) => i.quantity <= 0 || i.estimatedUnitPrice < 0)) {
+          return NextResponse.json({ error: "Valid title and line items are required." }, { status: 400 });
+        }
+
+        const nextStatus: IndentStatus =
+          existing.requestType === "GOODS" ? "PENDING_PURCHASE_REVIEW" : "PENDING_FINANCE_REVIEW";
+        const history = [
+          ...(existing.history ?? []),
+          {
+            action: nextStatus,
+            byRole: actorRole,
+            byUid: session.uid,
+            byName: actorName,
+            at: now,
+            ...(remarks ? { remarks } : {}),
+          },
+        ];
+
+        await docRef.update({
+          title: nextTitle,
+          items: nextItems,
+          status: nextStatus,
+          history,
+          updatedAt: now,
+        });
+
+        const totalStr = formatCurrency(indentItemsTotal(nextItems));
+        if (existing.requestType === "GOODS") {
+          await notifyRole(
+            db,
+            session.collegeId,
+            "PURCHASE_DEPT",
+            "INDENT_FORWARDED_TO_PURCHASE",
+            "Indent Verified by Principal",
+            `${actorName} verified Goods indent "${nextTitle}" (${existing.department}, ${totalStr}) for Purchase Dept review.`,
+            `/purchase/indents/${id}`
+          );
+        } else {
+          await notifyRole(
+            db,
+            session.collegeId,
+            "FINANCE",
+            "INDENT_FORWARDED_TO_FINANCE",
+            "Non-Goods Indent Verified by Principal",
+            `${actorName} verified Non-Goods indent "${nextTitle}" (${existing.department}, ${totalStr}) for Finance payment approval.`,
+            `/finance/indent-approvals`
+          );
+        }
+
+        await notify(
+          db,
+          session.collegeId,
+          existing.hodUid,
+          "INDENT_VERIFIED",
+          "Indent Verified by Principal",
+          `${actorName} accepted "${nextTitle}" and forwarded it to ${existing.requestType === "GOODS" ? "Purchase Department" : "Finance"}.`,
+          `/hod/indents/${id}`
+        );
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "RETURN") {
+        if (existing.status !== "PENDING_PRINCIPAL_VERIFICATION" && existing.status !== "RETURNED_TO_PRINCIPAL") {
+          return NextResponse.json({ error: "Indent cannot be returned to HOD in this status." }, { status: 400 });
+        }
+        if (!remarks) {
+          return NextResponse.json({ error: "Remarks are required when returning to HOD." }, { status: 400 });
+        }
+        const nextStatus: IndentStatus = "RETURNED_TO_HOD";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: actorRole, byUid: session.uid, byName: actorName, at: now, remarks },
+        ];
+        await docRef.update({ status: nextStatus, history, updatedAt: now });
+        await notify(
+          db,
+          session.collegeId,
+          existing.hodUid,
+          "INDENT_RETURNED",
+          "Indent Returned by Principal / VP",
+          `${actorName} returned "${existing.title}" to you: ${remarks}`,
+          `/hod/indents/${id}`
+        );
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "REJECT") {
+        if (existing.status !== "PENDING_PRINCIPAL_VERIFICATION" && existing.status !== "RETURNED_TO_PRINCIPAL") {
+          return NextResponse.json({ error: "Indent cannot be rejected in this status." }, { status: 400 });
+        }
+        if (!remarks) {
+          return NextResponse.json({ error: "Remarks are required when rejecting." }, { status: 400 });
+        }
+        const nextStatus: IndentStatus = "PRINCIPAL_REJECTED";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: actorRole, byUid: session.uid, byName: actorName, at: now, remarks },
+        ];
+        await docRef.update({ status: nextStatus, history, updatedAt: now });
+        await notify(
+          db,
+          session.collegeId,
+          existing.hodUid,
+          "INDENT_REJECTED",
+          "Indent Cancelled by Principal / VP",
+          `${actorName} cancelled "${existing.title}": ${remarks}`,
+          `/hod/indents/${id}`
+        );
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "APPROVE_GRN") {
+        if (existing.status !== "GRN_PENDING_PRINCIPAL") {
+          return NextResponse.json({ error: "No GRN is pending Principal acceptance." }, { status: 400 });
+        }
+        const nextStatus: IndentStatus = "COMPLETED";
+        const history = [
+          ...(existing.history ?? []),
+          {
+            action: nextStatus,
+            byRole: actorRole,
+            byUid: session.uid,
+            byName: actorName,
+            at: now,
+            ...(remarks ? { remarks } : {}),
+          },
+        ];
+        await docRef.update({
+          status: nextStatus,
+          grnAcceptedBy: session.uid,
+          grnAcceptedByName: actorName,
+          grnAcceptedAt: now,
+          history,
+          updatedAt: now,
+        });
+
+        const msg = `${actorName} accepted GRN #${existing.grnNumber ?? ""} for "${existing.title}" (${existing.department}). Indent is now Completed.`;
+        await Promise.all([
+          notify(db, session.collegeId, existing.hodUid, "INDENT_COMPLETED", "GRN Accepted & Indent Completed", msg, `/hod/indents/${id}`),
+          existing.requestType === "GOODS"
+            ? notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_COMPLETED", "Department GRN Accepted & Satisfied", msg, `/purchase/indents/${id}`)
+            : notifyRole(db, session.collegeId, "FINANCE", "INDENT_COMPLETED", "Department GRN Accepted & Completed", msg, `/finance/indent-approvals`),
+        ]);
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "RETURN_GRN") {
+        if (existing.status !== "GRN_PENDING_PRINCIPAL") {
+          return NextResponse.json({ error: "No GRN is pending Principal review." }, { status: 400 });
+        }
+        if (!remarks) {
+          return NextResponse.json({ error: "Remarks are required when returning a GRN." }, { status: 400 });
+        }
+        const nextStatus: IndentStatus = "AWAITING_GRN";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: actorRole, byUid: session.uid, byName: actorName, at: now, remarks },
+        ];
+        await docRef.update({ status: nextStatus, history, updatedAt: now });
+        await notify(
+          db,
+          session.collegeId,
+          existing.hodUid,
+          "INDENT_GRN_RETURNED",
+          "GRN Returned for Revision",
+          `${actorName} returned the GRN for "${existing.title}": ${remarks}`,
+          `/hod/indents/${id}`
+        );
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      return NextResponse.json({ error: "Invalid Principal action" }, { status: 400 });
+    }
+
+    // ─── PURCHASE_DEPT ────────────────────────────────────────────────────────
+    if (effectiveRole === "PURCHASE_DEPT") {
+      if (existing.requestType !== "GOODS") {
+        return NextResponse.json({ error: "Purchase Department handles Goods indents only." }, { status: 400 });
+      }
+
+      if (action === "ACCEPT") {
+        if (existing.status !== "PENDING_PURCHASE_REVIEW") {
+          return NextResponse.json({ error: "Indent is not awaiting Purchase verification." }, { status: 400 });
+        }
+        const nextStatus: IndentStatus = "PURCHASE_ACCEPTED";
+        const history = [
+          ...(existing.history ?? []),
+          {
+            action: nextStatus,
+            byRole: "PURCHASE_DEPT" as const,
+            byUid: session.uid,
+            byName: rawName,
+            at: now,
+            ...(remarks ? { remarks } : {}),
+          },
+        ];
+        await docRef.update({ status: nextStatus, history, updatedAt: now });
+
+        const msg = `Purchase Dept (${rawName}) verified and accepted "${existing.title}". Quotations are being collected.`;
+        await Promise.all([
+          notify(db, session.collegeId, existing.hodUid, "INDENT_ACCEPTED_PURCHASE", "Accepted by Purchase Dept", msg, `/hod/indents/${id}`),
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_ACCEPTED_PURCHASE", "Accepted by Purchase Dept", msg, `/principal/indents/${id}`),
+        ]);
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "REJECT") {
+        const canReject =
+          existing.status === "PENDING_PURCHASE_REVIEW" ||
+          existing.status === "PURCHASE_ACCEPTED" ||
+          existing.status === "RETURNED_TO_PURCHASE";
+        if (!canReject) {
+          return NextResponse.json({ error: "Cannot reject indent in this status." }, { status: 400 });
+        }
+        if (!remarks) {
+          return NextResponse.json({ error: "Remarks are required when rejecting." }, { status: 400 });
+        }
+        const nextStatus: IndentStatus = "REJECTED_BY_PURCHASE";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: "PURCHASE_DEPT" as const, byUid: session.uid, byName: rawName, at: now, remarks },
+        ];
+        await docRef.update({ status: nextStatus, history, updatedAt: now });
+
+        const msg = `Purchase Dept (${rawName}) rejected "${existing.title}": ${remarks}`;
+        await Promise.all([
+          notify(db, session.collegeId, existing.hodUid, "INDENT_REJECTED_PURCHASE", "Rejected by Purchase Dept", msg, `/hod/indents/${id}`),
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_REJECTED_PURCHASE", "Rejected by Purchase Dept", msg, `/principal/indents/${id}`),
+        ]);
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "RETURN") {
+        const canReturn =
+          existing.status === "PENDING_PURCHASE_REVIEW" ||
+          existing.status === "PURCHASE_ACCEPTED" ||
+          existing.status === "RETURNED_TO_PURCHASE";
+        if (!canReturn) {
+          return NextResponse.json({ error: "Cannot return indent to Principal/VP in this status." }, { status: 400 });
+        }
+        if (!remarks) {
+          return NextResponse.json({ error: "Reason is required when returning to Principal / VP." }, { status: 400 });
+        }
+        const nextStatus: IndentStatus = "RETURNED_TO_PRINCIPAL";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: "PURCHASE_DEPT" as const, byUid: session.uid, byName: rawName, at: now, remarks },
+        ];
+        await docRef.update({ status: nextStatus, history, updatedAt: now });
+
+        await notifyPrincipalAndVp(
+          db,
+          session.collegeId,
+          "INDENT_RETURNED_TO_PRINCIPAL",
+          "Indent Returned by Purchase Dept",
+          `Purchase Dept (${rawName}) returned "${existing.title}" (${existing.department}) to Principal / VP: ${remarks}`,
+          `/principal/indents/${id}`
+        );
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "SEND_TO_FINANCE") {
+        if (existing.status !== "PURCHASE_ACCEPTED" && existing.status !== "RETURNED_TO_PURCHASE") {
+          return NextResponse.json(
+            { error: "Accept the indent first (or revise from Finance return) before sending quotations." },
+            { status: 400 }
+          );
+        }
+        const quotations = cleanQuotations(body.quotations);
+        const selectedQuotationId = String(body.selectedQuotationId ?? "").trim();
+
+        if (quotations.length < 3) {
+          return NextResponse.json({ error: "Attach at least 3 vendor quotations before sending to Finance." }, { status: 400 });
+        }
+        if (quotations.some((q) => !q.termsAndConditions || q.price <= 0 || !q.expectedDeliveryDate)) {
+          return NextResponse.json(
+            { error: "Each quotation requires vendor name, terms, price > 0, and expected delivery date." },
+            { status: 400 }
+          );
+        }
+        const selected = quotations.find((q) => q.id === selectedQuotationId);
+        if (!selected) {
+          return NextResponse.json({ error: "Select the recommended vendor quotation." }, { status: 400 });
+        }
+
+        const nextStatus: IndentStatus = "PENDING_FINANCE_REVIEW";
+        const history = [
+          ...(existing.history ?? []),
+          {
+            action: nextStatus,
+            byRole: "PURCHASE_DEPT" as const,
+            byUid: session.uid,
+            byName: rawName,
+            at: now,
+            remarks: `Recommended ${selected.vendorName} (${formatCurrency(selected.price)})`,
+          },
+        ];
+
+        await docRef.update({
+          quotations,
+          selectedQuotationId,
+          status: nextStatus,
+          history,
+          updatedAt: now,
+        });
+
+        await Promise.all([
+          notifyRole(
+            db,
+            session.collegeId,
+            "FINANCE",
+            "INDENT_FORWARDED_TO_FINANCE",
+            "Quotations Ready for Finance Approval",
+            `Purchase Dept (${rawName}) sent ${quotations.length} quotations for "${existing.title}" (${existing.department}). Recommended: ${selected.vendorName} (${formatCurrency(selected.price)}).`,
+            `/finance/indent-approvals`
+          ),
+          notifyPrincipalAndVp(
+            db,
+            session.collegeId,
+            "INDENT_FORWARDED_TO_FINANCE",
+            "Quotations Forwarded to Finance",
+            `Purchase Dept sent quotations for "${existing.title}" to Finance.`,
+            `/principal/indents/${id}`
+          ),
+        ]);
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "UPLOAD_RECEIPT") {
+        const receiptUrl = String(body.receiptUrl ?? "").trim();
+        const receiptFileName = String(body.receiptFileName ?? "").trim() || "receipt.pdf";
+        if (!receiptUrl) {
+          return NextResponse.json({ error: "Upload the purchase bill/receipt first." }, { status: 400 });
+        }
+
+        const selectedQuote = (existing.quotations ?? []).find((q) => q.id === existing.selectedQuotationId);
+        const defaultAmount = selectedQuote?.price ?? indentItemsTotal(existing.items);
+        const receiptAmount =
+          typeof body.receiptAmount === "number" && body.receiptAmount >= 0
+            ? body.receiptAmount
+            : defaultAmount;
+
+        await db.runTransaction(async (tx) => {
+          const curSnap = await tx.get(docRef);
+          if (!curSnap.exists) throw new Error("NOT_FOUND");
+          const cur = curSnap.data() as IndentRequest;
+          if (cur.status !== "APPROVED") {
+            throw new ConflictError("Indent must be Finance Approved before uploading purchase receipt.");
+          }
+
+          const receiptRef = db
+            .collection("colleges")
+            .doc(session.collegeId)
+            .collection("financeReceipts")
+            .doc();
+
+          tx.set(receiptRef, {
+            collegeId: session.collegeId,
+            relatedType: "INDENT",
+            relatedId: id,
+            amount: receiptAmount,
+            description: `Indent purchase bill: ${cur.title} (${cur.department})`,
+            fileUrl: receiptUrl,
+            verified: false,
+            createdBy: session.uid,
+            createdByName: rawName,
+            createdAt: now,
+            updatedAt: now,
+          });
+
+          const auditRef = db
+            .collection("colleges")
+            .doc(session.collegeId)
+            .collection("financeAuditLogs")
+            .doc();
+
+          tx.set(auditRef, {
+            collegeId: session.collegeId,
+            action: "RECEIPT_RECORDED",
+            performedBy: session.uid,
+            performedByName: rawName,
+            targetId: receiptRef.id,
+            details: { indentId: id, title: cur.title, amount: receiptAmount },
+            timestamp: now,
+          });
+
+          const nextStatus: IndentStatus = "GOODS_PURCHASED";
+          const history = [
+            ...(cur.history ?? []),
+            {
+              action: nextStatus,
+              byRole: "PURCHASE_DEPT" as const,
+              byUid: session.uid,
+              byName: rawName,
+              at: now,
+              remarks: `Receipt uploaded (${formatCurrency(receiptAmount)})`,
+            },
+          ];
+
+          tx.update(docRef, {
+            status: nextStatus,
+            receiptUrl,
+            receiptFileName,
+            receiptAmount,
+            receiptUploadedBy: session.uid,
+            receiptUploadedByName: rawName,
+            receiptUploadedAt: now,
+            history,
+            updatedAt: now,
+          });
+        });
+
+        const msg = `Purchase Dept (${rawName}) uploaded the bill for "${existing.title}" (${formatCurrency(receiptAmount)}). Preparing Gate Pass next.`;
+        await Promise.all([
+          notifyRole(db, session.collegeId, "FINANCE", "INDENT_RECEIPT_UPLOADED", "Purchase Receipt Uploaded", msg, `/finance/receipts`),
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_RECEIPT_UPLOADED", "Goods Purchased - Receipt Uploaded", msg, `/principal/indents/${id}`),
+          notify(db, session.collegeId, existing.hodUid, "INDENT_RECEIPT_UPLOADED", "Goods Purchased", msg, `/hod/indents/${id}`),
+        ]);
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "ISSUE_GATE_PASS") {
+        if (existing.status !== "GOODS_PURCHASED") {
+          return NextResponse.json(
+            { error: "Upload the purchase receipt before preparing the Gate Pass." },
+            { status: 400 }
+          );
+        }
+        const gatePassNumber = String(body.gatePassNumber ?? "").trim();
+        const gatePassDispatchDate =
+          String(body.gatePassDispatchDate ?? "").trim() || now.toISOString().slice(0, 10);
+        const gatePassSupplierName = String(body.gatePassSupplierName ?? "").trim();
+        const gatePassMaterialName = String(body.gatePassMaterialName ?? "").trim();
+        const gatePassQuantity = String(body.gatePassQuantity ?? "").trim();
+        const gatePassVehicleNumber = String(body.gatePassVehicleNumber ?? "").trim();
+        const gatePassUnloadingPoint = String(body.gatePassUnloadingPoint ?? "").trim();
+        const gatePassInTime = String(body.gatePassInTime ?? "").trim();
+        const gatePassOutTime = String(body.gatePassOutTime ?? "").trim();
+        const gatePassRemarks = String(body.gatePassRemarks ?? "").trim();
+        const gatePassUrl =
+          typeof body.gatePassUrl === "string" && body.gatePassUrl.trim() ? body.gatePassUrl.trim() : undefined;
+        const gatePassFileName =
+          typeof body.gatePassFileName === "string" && body.gatePassFileName.trim()
+            ? body.gatePassFileName.trim()
+            : undefined;
+        const purchaseOrder = cleanPurchaseOrder(body.purchaseOrder);
+
+        if (
+          !gatePassNumber ||
+          !gatePassSupplierName ||
+          !gatePassMaterialName ||
+          !gatePassQuantity ||
+          !gatePassVehicleNumber ||
+          !gatePassUnloadingPoint
+        ) {
+          return NextResponse.json(
+            { error: "Sl. No., Supplier, Material, Quantity, Vehicle Number, and Unloading Point are required." },
+            { status: 400 }
+          );
+        }
+
+        if (purchaseOrder && purchaseOrder.items.length === 0) {
+          return NextResponse.json(
+            { error: "Add at least one item in the Purchase Order." },
+            { status: 400 }
+          );
+        }
+
+        const nextStatus: IndentStatus = "GATE_PASS_ISSUED";
+        const history = [
+          ...(existing.history ?? []),
+          {
+            action: nextStatus,
+            byRole: "PURCHASE_DEPT" as const,
+            byUid: session.uid,
+            byName: rawName,
+            at: now,
+            remarks: `${purchaseOrder?.pqNoWithDate ? `PO ${purchaseOrder.pqNoWithDate} · ` : ""}Gate Pass Sl. No. ${gatePassNumber} · ${gatePassSupplierName} · ${gatePassMaterialName} (Qty: ${gatePassQuantity}) · Vehicle ${gatePassVehicleNumber} → ${gatePassUnloadingPoint}${gatePassRemarks ? ` — ${gatePassRemarks}` : ""}`,
+          },
+        ];
+
+        await docRef.update({
+          status: nextStatus,
+          gatePassNumber,
+          gatePassDispatchDate,
+          gatePassSupplierName,
+          gatePassMaterialName,
+          gatePassQuantity,
+          gatePassVehicleNumber,
+          gatePassUnloadingPoint,
+          ...(purchaseOrder ? { purchaseOrder } : {}),
+          ...(gatePassInTime ? { gatePassInTime } : {}),
+          ...(gatePassOutTime ? { gatePassOutTime } : {}),
+          ...(gatePassRemarks ? { gatePassRemarks } : {}),
+          ...(gatePassUrl ? { gatePassUrl, gatePassFileName: gatePassFileName ?? "gate-pass.pdf" } : {}),
+          gatePassIssuedBy: session.uid,
+          gatePassIssuedByName: rawName,
+          gatePassIssuedAt: now,
+          history,
+          updatedAt: now,
+        });
+
+        const msg = `Purchase Dept issued ${purchaseOrder?.pqNoWithDate ? `Purchase Order (${purchaseOrder.pqNoWithDate}) and ` : ""}Gate Pass #${gatePassNumber} for "${existing.title}" (${existing.department}). Track receipt and installation in your dashboard.`;
+        await Promise.all([
+          notify(db, session.collegeId, existing.hodUid, "INDENT_GATE_PASS", "Gate Pass Issued - Goods Dispatched", msg, `/hod/indents/${id}`),
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_GATE_PASS", "Gate Pass Issued", msg, `/principal/indents/${id}`),
+        ]);
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      return NextResponse.json({ error: "Invalid Purchase Dept action" }, { status: 400 });
+    }
+
+    // ─── FINANCE ──────────────────────────────────────────────────────────────
+    if (effectiveRole === "FINANCE") {
+      if (action === "APPROVE") {
+        let approvedAmount = 0;
+        let paymentType: "VENDOR" | "STAFF_REIMBURSEMENT" = "VENDOR";
+
+        await db.runTransaction(async (tx) => {
+          const curSnap = await tx.get(docRef);
+          if (!curSnap.exists) throw new Error("NOT_FOUND");
+          const cur = curSnap.data() as IndentRequest;
+          if (cur.status !== "PENDING_FINANCE_REVIEW") {
+            throw new ConflictError("Indent is not awaiting Finance review.");
+          }
+
+          const selected = (cur.quotations ?? []).find((q) => q.id === cur.selectedQuotationId);
+          approvedAmount =
+            cur.requestType === "GOODS"
+              ? selected?.price ?? indentItemsTotal(cur.items)
+              : indentItemsTotal(cur.items);
+          paymentType = cur.requestType === "GOODS" ? "VENDOR" : "STAFF_REIMBURSEMENT";
+          const payeeName = cur.requestType === "GOODS" ? (selected?.vendorName ?? "Vendor") : cur.hodName;
+
+          const paymentRef = db
+            .collection("colleges")
+            .doc(session.collegeId)
+            .collection("financePayments")
+            .doc();
+
+          tx.set(paymentRef, {
+            collegeId: session.collegeId,
+            type: paymentType,
+            payeeName,
+            amount: approvedAmount,
+            purpose: cur.title,
+            relatedIndentId: id,
+            status: "PENDING",
+            createdBy: session.uid,
+            createdByName: rawName,
+            createdAt: now,
+            updatedAt: now,
+          });
+
+          const auditRef = db
+            .collection("colleges")
+            .doc(session.collegeId)
+            .collection("financeAuditLogs")
+            .doc();
+
+          tx.set(auditRef, {
+            collegeId: session.collegeId,
+            action: "PAYMENT_CREATED",
+            performedBy: session.uid,
+            performedByName: rawName,
+            targetId: paymentRef.id,
+            details: { indentId: id, title: cur.title, amount: approvedAmount, type: paymentType },
+            timestamp: now,
+          });
+
+          const nextStatus: IndentStatus = "APPROVED";
+          const history = [
+            ...(cur.history ?? []),
+            {
+              action: nextStatus,
+              byRole: "FINANCE" as const,
+              byUid: session.uid,
+              byName: rawName,
+              at: now,
+              remarks:
+                cur.requestType === "GOODS"
+                  ? `Approved (${formatCurrency(approvedAmount)}). Vendor payment queued.`
+                  : `Approved (${formatCurrency(approvedAmount)}). Staff reimbursement payment queued.`,
+            },
+          ];
+
+          tx.update(docRef, {
+            status: nextStatus,
+            financePaymentId: paymentRef.id,
+            history,
+            updatedAt: now,
+          });
+        });
+
+        const msg =
+          existing.requestType === "GOODS"
+            ? `Finance (${rawName}) approved "${existing.title}" (${formatCurrency(approvedAmount)}). Purchase Dept can now buy and upload receipt.`
+            : `Finance (${rawName}) approved Non-Goods indent "${existing.title}" (${formatCurrency(approvedAmount)}) for Staff Reimbursement. HOD can mark Satisfied/Not Satisfied once work completes.`;
+
+        await Promise.all([
+          notify(db, session.collegeId, existing.hodUid, "INDENT_FINANCE_APPROVED", "Indent Approved by Finance", msg, `/hod/indents/${id}`),
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_FINANCE_APPROVED", "Indent Approved by Finance", msg, `/principal/indents/${id}`),
+          ...(existing.requestType === "GOODS"
+            ? [notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_FINANCE_APPROVED", "Finance Approved - Ready to Buy", msg, `/purchase/indents/${id}`)]
+            : []),
+        ]);
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "RETURN") {
+        if (existing.status !== "PENDING_FINANCE_REVIEW") {
+          return NextResponse.json({ error: "Indent is not awaiting Finance review." }, { status: 400 });
+        }
+        if (!remarks) {
+          return NextResponse.json({ error: "Remarks are required when returning an indent." }, { status: 400 });
+        }
+        const nextStatus: IndentStatus =
+          existing.requestType === "GOODS" ? "RETURNED_TO_PURCHASE" : "RETURNED_TO_PRINCIPAL";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: "FINANCE" as const, byUid: session.uid, byName: rawName, at: now, remarks },
+        ];
+        await docRef.update({ status: nextStatus, history, updatedAt: now });
+
+        if (existing.requestType === "GOODS") {
+          await notifyRole(
+            db,
+            session.collegeId,
+            "PURCHASE_DEPT",
+            "INDENT_RETURNED_FINANCE",
+            "Indent Returned by Finance",
+            `Finance (${rawName}) returned "${existing.title}" to Purchase Dept: ${remarks}`,
+            `/purchase/indents/${id}`
+          );
+        } else {
+          await notifyPrincipalAndVp(
+            db,
+            session.collegeId,
+            "INDENT_RETURNED_FINANCE",
+            "Non-Goods Indent Returned by Finance",
+            `Finance (${rawName}) returned "${existing.title}" to Principal / VP: ${remarks}`,
+            `/principal/indents/${id}`
+          );
+        }
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "REJECT") {
+        if (existing.status !== "PENDING_FINANCE_REVIEW") {
+          return NextResponse.json({ error: "Indent is not awaiting Finance review." }, { status: 400 });
+        }
+        if (!remarks) {
+          return NextResponse.json({ error: "Remarks are required when rejecting." }, { status: 400 });
+        }
+        const nextStatus: IndentStatus = "REJECTED";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: "FINANCE" as const, byUid: session.uid, byName: rawName, at: now, remarks },
+        ];
+        await docRef.update({ status: nextStatus, history, updatedAt: now });
+
+        const msg = `Finance (${rawName}) rejected "${existing.title}": ${remarks}`;
+        await Promise.all([
+          notify(db, session.collegeId, existing.hodUid, "INDENT_REJECTED", "Indent Rejected by Finance", msg, `/hod/indents/${id}`),
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_REJECTED", "Indent Rejected by Finance", msg, `/principal/indents/${id}`),
+          ...(existing.requestType === "GOODS"
+            ? [notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_REJECTED", "Indent Rejected by Finance", msg, `/purchase/indents/${id}`)]
+            : []),
+        ]);
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      return NextResponse.json({ error: "Invalid Finance action" }, { status: 400 });
+    }
+
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   } catch (err) {
-    const badBody = badBodyResponse(err);
-    if (badBody) return badBody;
+    if (err instanceof ConflictError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
-      return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    if (err instanceof Error && err.message === "STALE_STATUS") {
-      return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
-    }
-    console.error("[college/indent-requests/[id] PATCH]", err);
-    return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+    console.error("[indent-requests/[id] PATCH]", err);
+    return NextResponse.json({ error: "Failed to update indent request" }, { status: 500 });
   }
 }

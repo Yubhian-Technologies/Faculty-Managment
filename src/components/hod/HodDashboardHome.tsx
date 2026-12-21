@@ -26,6 +26,7 @@ import {
   acronym, Bar, Card, CRIT, fmtPct, getJson, GOOD, hhmm12, initials, Kpi, Legend, Panel, SectionTitle, SHORT, shortDay, Tag, TrendChart, WARN,
 } from "@/components/dashboard/DashboardParts";
 import { ClassGrid } from "@/components/dashboard/ClassGrid";
+import { DayWiseNotMarkedPanel } from "@/components/attendance/DayWiseNotMarkedPanel";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import {
   ClassesTodayDetail, FacultyTodayDetail, KpiDetailDialog, ShortageDetail, StudentsTodayDetail,
@@ -375,6 +376,8 @@ export function HodDashboardHome() {
           </Panel>
         </div>
 
+        <DayWiseNotMarkedPanel scope="hod" />
+
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           <Panel id="faculty" title="Faculty Attendance Status" sub={faculty ? `Total Faculty: ${faculty.total}${faculty.staff ? ` · ${faculty.staff} supporting staff` : ""}` : undefined}
             href="/hod/faculty-attendance" linkLabel="View Faculty Attendance" loading={roster.isLoading} error={roster.isError} onRetry={() => void roster.refetch()}>
@@ -559,7 +562,7 @@ export function HodDashboardHome() {
           <div className="space-y-1.5">
             <Link href="/hod/attendance" className="flex justify-between rounded-lg bg-muted/50 px-3 py-2 text-xs">
               <span>Today&apos;s Attendance</span>
-              <span className="font-medium">{faculty?.me?.checkIn ? `Checked in ${hhmm12(faculty.me.checkIn)}` : faculty?.me?.status === "ON_LEAVE" ? "On leave" : "Attendance Not Yet Marked"}</span>
+              <span className="font-medium">{faculty?.me?.checkIn ? `Checked in ${hhmm12(faculty.me.checkIn)}` : faculty?.me?.status === "ON_LEAVE" ? `On leave${faculty.me.leaveTypeLabel ? ` (${faculty.me.leaveTypeLabel})` : ""}` : "Attendance Not Yet Marked"}</span>
             </Link>
             <Link href="/hod/attendance" className="flex justify-between rounded-lg bg-muted/50 px-3 py-2 text-xs"><span>My Attendance History</span><span>View Details →</span></Link>
           </div>

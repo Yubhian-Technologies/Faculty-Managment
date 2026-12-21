@@ -133,4 +133,26 @@ describe("a later period of the same assignment that is NOT continuous stays on 
     // After P7 (16:15 IST), all three close together
     expect(await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("16:15"), 5)).toMatchObject({ ok: false, reason: "OUTSIDE_WINDOW", phase: "AFTER" });
   });
+
+  it("across Lunch Break (P4 11:50-12:40, P5 13:30-14:20), closeTime does not extend across lunch and P5 does not open during P4", async () => {
+    const db = new FakeFirestore({
+      [`${C}/timetableSlots/slotP4`]: { facultyId: "f1", assignmentId: "a1", day: "TUE", periodNumber: 4, sectionId: "sec1", subjectId: "sub1", subjectName: "DBMS", courseId: "co1", year: 2 },
+      [`${C}/timetableSlots/slotP5`]: { facultyId: "f1", assignmentId: "a1", day: "TUE", periodNumber: 5, sectionId: "sec1", subjectId: "sub1", subjectName: "DBMS", courseId: "co1", year: 2 },
+      [`${C}/courseYearTimings/co1_year2`]: {
+        courseId: "co1", year: 2,
+        periods: [
+          { period: 4, startTime: "11:50", endTime: "12:40" },
+          { period: 5, startTime: "13:30", endTime: "14:20" },
+        ],
+      },
+    });
+    const list = await getFacultyPeriodsForDate(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", DATE);
+    expect(list.map((p) => p.closeTime)).toEqual(["12:40", "14:20"]);
+
+    // During P4 (12:15 IST), P4 is open while post-lunch P5 is still BEFORE window
+    expect(await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("12:15"), 4)).toMatchObject({ ok: true, slot: { periodNumber: 4 } });
+    expect(await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("12:15"), 5)).toMatchObject({ ok: false, reason: "OUTSIDE_WINDOW", phase: "BEFORE" });
+    // During P5 (13:45 IST), pre-lunch P4 has closed
+    expect(await checkFacultyPeriodWindow(db as unknown as FirebaseFirestore.Firestore, "c1", "f1", "a1", DATE, nowAtIST("13:45"), 4)).toMatchObject({ ok: false, reason: "OUTSIDE_WINDOW", phase: "AFTER" });
+  });
 });

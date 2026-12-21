@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { isIndentVisibleToRole } from "@/lib/budget/indentVisibility";
 import type { FinancePurchaseClearance, IndentRequest } from "@/types";
 
 function toMillis(value: unknown): number {
@@ -27,7 +28,7 @@ function toMillis(value: unknown): number {
 // directly is a plain collection-scoped filter, indexed automatically.
 export async function GET(request: Request) {
   try {
-    await requireRole("PURCHASE_DEPT", "FINANCE", "MANAGEMENT", "SUPER_ADMIN");
+    const session = await requireRole("PURCHASE_DEPT", "FINANCE", "MANAGEMENT", "SUPER_ADMIN");
     const { searchParams } = new URL(request.url);
     const locationIdFilter = searchParams.get("locationId");
     const collegeIdFilter = searchParams.get("collegeId");
@@ -64,7 +65,9 @@ export async function GET(request: Request) {
           locationName: c.locationId ? (locationNames.get(c.locationId) ?? c.locationId) : "",
         };
 
-        let indents = indentSnap.docs.map((d) => ({ id: d.id, ...(d.data() as object), ...meta }) as IndentRequest & typeof meta);
+        let indents = indentSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as object), ...meta }) as IndentRequest & typeof meta)
+          .filter((r) => isIndentVisibleToRole(r, session.role));
         if (status) indents = indents.filter((r) => r.status === status);
         if (requestType) indents = indents.filter((r) => r.requestType === requestType);
 

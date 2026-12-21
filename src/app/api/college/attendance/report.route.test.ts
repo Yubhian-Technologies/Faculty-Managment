@@ -152,4 +152,33 @@ describe("GET /api/college/attendance/report - seat-holding HODs", () => {
     expect(data.roster.map((r) => r.uid).sort()).toEqual(["fac1", "srilakshmi"]);
     expect(data.roster.every((r) => r.role === "PANEL_MEMBER")).toBe(true);
   });
+
+  it("attaches leaveTypeCode and leaveTypeLabel when a faculty member is on approved leave", async () => {
+    h.role = "VICE_PRINCIPAL";
+    h.uid = "vp1";
+    h.db.docs.set("colleges/c1/attendanceRecords/fac1_2026-12-12", {
+      collegeId: "c1",
+      facultyId: "fac1",
+      department: "IT",
+      date: new Date("2026-12-12T00:00:00+05:30"),
+      status: "ON_LEAVE",
+      leaveApplicationId: "leave-1",
+    });
+    h.db.docs.set("colleges/c1/leaveRequests/leave-1", {
+      collegeId: "c1",
+      uid: "fac1",
+      status: "APPROVED",
+      leaveTypeCode: "CL",
+      fromDate: new Date("2026-12-12T00:00:00+05:30"),
+      toDate: new Date("2026-12-12T00:00:00+05:30"),
+    });
+
+    const res = await GET(new Request("http://localhost/api/college/attendance/report?date=2026-12-12&scope=college"));
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { roster: { uid: string; status: string; leaveTypeCode?: string | null; leaveTypeLabel?: string | null }[] };
+    const fac = data.roster.find((r) => r.uid === "fac1");
+    expect(fac?.status).toBe("ON_LEAVE");
+    expect(fac?.leaveTypeCode).toBe("CL");
+    expect(fac?.leaveTypeLabel).toBe("Casual Leave");
+  });
 });

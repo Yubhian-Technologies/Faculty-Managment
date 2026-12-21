@@ -14,6 +14,8 @@ import { unitLabelForHeadRole, isCollegeStaffUnitHead, COLLEGE_STAFF_UNIT_HEAD_R
 import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
 import { istMidnightUTC, parseISTDateParam } from "@/lib/attendance/istTime";
 import { attendanceDateKeysReady } from "@/lib/attendance/dateKeys";
+import { attachLeaveTypesToDateRoster } from "@/lib/attendance/rosterLeaveType";
+import { getInChunks } from "@/lib/firestore/inQuery";
 import type { AttendanceRecord } from "@/types";
 
 interface RosterEntry {
@@ -63,6 +65,9 @@ interface RosterEntry {
   permissionBy?: string | null;
   /** Office-Only Faculty (lib/faculty/officeOnly.ts) - badged on the college-wide report. */
   officeOnly?: boolean;
+  /** Leave type (Casual Leave, Sick Leave, On Duty, ...) when on approved leave that day. */
+  leaveTypeCode?: string | null;
+  leaveTypeLabel?: string | null;
   registered: boolean;
   // The reason an HOD/Principal/VP wrote when manually marking/correcting
   // this record (see /api/college/attendance/manual), or the auto-generated
@@ -161,11 +166,13 @@ export async function GET(request: Request) {
         entry: RosterEntry;
       }[] = [];
 
+      const staffLeaveAppIdByUid = new Map<string, string>();
       for (const doc of recordsSnap.docs) {
-        const rec = doc.data() as AttendanceRecord;
+        const rec = doc.data() as AttendanceRecord & { leaveApplicationId?: string };
         if (!rosterByUid.has(rec.facultyId)) continue;
         const d = toAttendanceDate(rec.date);
         if (!d || d < start || d >= end) continue;
+        if (rec.leaveApplicationId) staffLeaveAppIdByUid.set(rec.facultyId, rec.leaveApplicationId);
         pending.push({
           ref: doc.ref, resolvedDate: d, status: rec.status,
           checkIn: rec.checkIn ?? null, checkOut: rec.checkOut ?? null, remarks: rec.remarks ?? null,
@@ -223,6 +230,7 @@ export async function GET(request: Request) {
         }
       }
 
+      await attachLeaveTypesToDateRoster(db, session.collegeId, docSuffix, start, roster, staffLeaveAppIdByUid);
       roster.sort((a, b) => a.name.localeCompare(b.name));
       return NextResponse.json({ date: docSuffix, roster });
     }
@@ -374,11 +382,13 @@ export async function GET(request: Request) {
       entry: RosterEntry;
     }[] = [];
 
+    const leaveAppIdByUid = new Map<string, string>();
     for (const doc of recordsSnap.docs) {
-      const rec = doc.data() as AttendanceRecord;
+      const rec = doc.data() as AttendanceRecord & { leaveApplicationId?: string };
       if (!rosterByUid.has(rec.facultyId)) continue;
       const d = toAttendanceDate(rec.date);
       if (!d || d < start || d >= end) continue;
+      if (rec.leaveApplicationId) leaveAppIdByUid.set(rec.facultyId, rec.leaveApplicationId);
       pending.push({
         ref: doc.ref,
         resolvedDate: d,
@@ -449,11 +459,26 @@ export async function GET(request: Request) {
     // Course grouping is only used by the college-wide (Principal/VP/Super
     // Admin) report — skip the extra reads for HOD's department view.
     if (session.role !== "HOD") {
-      const teachingSnap = await collegeRef.collection("teachingAssignments").get();
+      const rosterFacultyIds = Array.from(
+        new Set(roster.map((e) => uidToFacultyMemberId.get(e.uid)).filter((id): id is string => !!id)),
+      );
+      const teachingDocs = rosterFacultyIds.length === 0
+        ? []
+        : rosterFacultyIds.length <= 300
+          ? await getInChunks(rosterFacultyIds, (chunk) =>
+              collegeRef
+                .collection("teachingAssignments")
+                .where("facultyId", "in", chunk)
+                .select("facultyId", "courseId", "isPast", "semesterStatus"),
+            )
+          : (await collegeRef
+              .collection("teachingAssignments")
+              .select("facultyId", "courseId", "isPast", "semesterStatus")
+              .get()).docs;
       const facultyMemberIdToCourseIds = new Map<string, Set<string>>();
-      for (const doc of teachingSnap.docs) {
-        const ta = doc.data() as { facultyId?: string; courseId?: string };
-        if (!ta.facultyId || !ta.courseId) continue;
+      for (const doc of teachingDocs) {
+        const ta = doc.data() as { facultyId?: string; courseId?: string; isPast?: boolean; semesterStatus?: string };
+        if (!ta.facultyId || !ta.courseId || ta.isPast || ta.semesterStatus === "ENDED") continue;
         if (!facultyMemberIdToCourseIds.has(ta.facultyId)) facultyMemberIdToCourseIds.set(ta.facultyId, new Set());
         facultyMemberIdToCourseIds.get(ta.facultyId)!.add(ta.courseId);
       }
@@ -464,6 +489,8 @@ export async function GET(request: Request) {
         entry.courseIds = courseIds ? Array.from(courseIds).sort() : [];
       }
     }
+
+    await attachLeaveTypesToDateRoster(db, session.collegeId, docSuffix, start, roster, leaveAppIdByUid);
 
     roster.sort((a, b) => a.name.localeCompare(b.name));
     // The department's arranged faculty order (Arrange Order on the HOD / Principal Staff Profiles page).

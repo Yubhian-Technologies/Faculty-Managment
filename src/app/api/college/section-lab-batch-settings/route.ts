@@ -9,6 +9,7 @@ import { authorizedSection } from "@/lib/students/sectionInchargeAuth";
 import { LAB_BATCH_SETTINGS, labBatchSettingId, normalizeBatch } from "@/lib/students/labBatchMode";
 import { batchesOfSection, labsOfSection, sectionLabPeriods } from "@/lib/students/sectionLabsServer";
 import { LAB_FACULTY_WINDOWS, labWindowId, normalizeWindows } from "@/lib/students/labFacultyWindow";
+import { istDateKey } from "@/lib/attendance/istTime";
 import type { SectionLabBatchSetting, SectionLabFacultyWindows } from "@/types";
 
 // The labs of one section, and whether each runs batch by batch or with no batch
@@ -76,6 +77,7 @@ export async function PUT(request: Request) {
       sectionId?: string; subjectId?: string; batchWise?: boolean; batchByFaculty?: Record<string, string | null>;
       // Each faculty's teaching dates for this lab (empty/absent = throughout). Replaced whole when sent.
       windowByFaculty?: Record<string, { from?: string | null; to?: string | null } | null>;
+      confirmTodaySubmitted?: boolean;
     };
     const sectionId = body.sectionId?.trim();
     const subjectId = body.subjectId?.trim();
@@ -152,6 +154,28 @@ export async function PUT(request: Request) {
       // dates only - the batch decision is untouched
     } else if (typeof body.batchWise === "boolean") {
       const batchWise = body.batchWise;
+      if (!body.confirmTodaySubmitted) {
+        const curSnap = await ref.get();
+        const wasBatchWise = curSnap.exists ? (curSnap.data() as SectionLabBatchSetting).batchWise !== false : false;
+        if (wasBatchWise !== batchWise) {
+          const today = istDateKey();
+          const submittedSnap = await db.collection("colleges").doc(session.collegeId).collection("studentAttendance")
+            .where("sectionId", "==", sectionId)
+            .where("date", "==", today)
+            .get();
+          const hasSubmittedToday = submittedSnap.docs.some((d) => d.get("subjectId") === subjectId && d.get("status") === "SUBMITTED");
+          if (hasSubmittedToday) {
+            return NextResponse.json(
+              {
+                error: "Attendance has already been submitted today for this lab. Switching batch mode now may mismatch today's recorded counts — switch anyway?",
+                code: "SUBMITTED_TODAY",
+                warning: true,
+              },
+              { status: 409 },
+            );
+          }
+        }
+      }
       await db.runTransaction(async (tx) => {
         const existing = (await tx.get(ref)).data() as SectionLabBatchSetting | undefined;
         const data = {

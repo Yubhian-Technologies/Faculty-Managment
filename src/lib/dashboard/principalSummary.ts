@@ -11,6 +11,8 @@ export interface RosterRow {
   checkIn: string | null;
   permittedCheckInTime: string | null;
   lateAfter?: string | null;
+  leaveTypeCode?: string | null;
+  leaveTypeLabel?: string | null;
 }
 
 export interface FacultyToday {

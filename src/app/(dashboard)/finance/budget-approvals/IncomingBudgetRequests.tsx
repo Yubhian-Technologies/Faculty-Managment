@@ -23,7 +23,7 @@ function defaultFiscalYear(): string {
   return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
 }
 
-export function IncomingBudgetRequests() {
+export function IncomingBudgetRequests({ onCountChange }: { onCountChange?: (count: number) => void } = {}) {
   const [requests, setRequests] = useState<Row[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -38,24 +38,29 @@ export function IncomingBudgetRequests() {
   // itemId -> Finance's reason that specific item can't be approved as-is.
   const [itemReasons, setItemReasons] = useState<Record<string, string>>({});
 
-  function load() {
+  async function load() {
     setIsLoading(true);
-    // FINANCE is a GLOBAL role overseeing every college - this must fan out
-    // across all of them, not just whichever college happens to be the
-    // sidebar's currently "selected" one (see /api/finance/budget-requests/overview).
-    fetch("/api/finance/budget-requests/overview?status=L1_FROZEN")
-      .then((r) => r.json() as Promise<{ requests: Row[] }>)
-      .then((d) => {
-        const sorted = [...(d.requests ?? [])].sort(
-          (a, b) => new Date(a.requestDate).getTime() - new Date(b.requestDate).getTime()
-        );
-        setRequests(sorted);
-      })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load incoming budget requests" }))
-      .finally(() => setIsLoading(false));
+    try {
+      // FINANCE is a GLOBAL role overseeing every college - this must fan out
+      // across all of them, not just whichever college happens to be the
+      // sidebar's currently "selected" one (see /api/finance/budget-requests/overview).
+      const r = await fetch("/api/finance/budget-requests/overview?status=L1_FROZEN");
+      const d = (await r.json()) as { requests?: Row[]; error?: string };
+      if (!r.ok) throw new Error(d.error ?? `Request failed (${r.status})`);
+      const sorted = [...(d.requests ?? [])].sort(
+        (a, b) => new Date(a.requestDate).getTime() - new Date(b.requestDate).getTime()
+      );
+      setRequests(sorted);
+      onCountChange?.(sorted.length);
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to load incoming budget requests", description: err instanceof Error ? err.message : undefined });
+    } finally {
+      setIsLoading(false);
+    }
   }
 
-  useEffect(() => { load(); }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- run on mount
+  useEffect(() => { void (async () => { await load(); })(); }, []);
 
   function resetAction() {
     setMode("idle");
@@ -122,11 +127,11 @@ export function IncomingBudgetRequests() {
       }
       toast({
         variant: "success",
-        title: action === "APPROVE" ? "Budget created from request" : action === "REJECT" ? "Request rejected" : "Request returned to HOD",
+        title: action === "APPROVE" ? "Budget created from request" : action === "REJECT" ? "Request rejected" : request.isEmergency ? "Request returned to requester" : "Request returned to HOD",
       });
       setExpandedId(null);
       resetAction();
-      load();
+      void load();
     } catch (err) {
       toast({ variant: "destructive", title: "Action failed", description: err instanceof Error ? err.message : undefined });
     } finally {
@@ -136,7 +141,7 @@ export function IncomingBudgetRequests() {
 
   const refreshButton = (
     <div className="flex justify-end">
-      <Button variant="outline" size="sm" onClick={load} loading={isLoading}>
+      <Button variant="outline" size="sm" onClick={() => void load()} loading={isLoading}>
         <RefreshCw className="h-3.5 w-3.5 mr-1" />
         Refresh
       </Button>
@@ -324,7 +329,7 @@ export function IncomingBudgetRequests() {
                         disabled={Object.keys(flaggedItems).length === 0 || !allFlaggedItemsHaveReasons}
                         onClick={() => void act(item, "RETURN", reconsiderRemarks())}
                       >
-                        Send Back to HOD
+                        {item.isEmergency ? "Send Back to Requester" : "Send Back to HOD"}
                       </Button>
                       <Button size="sm" variant="ghost" onClick={resetAction} disabled={isActingThis}>Cancel</Button>
                     </div>
