@@ -41,6 +41,27 @@ export function clashingSlots(
     && (isLab(mine.subjectId) || isLab(o.subjectId)));
 }
 
+/** How long an opened-but-unmarked sheet keeps a shared class to its opener; after that a colleague may take it over. */
+export const UNTOUCHED_DRAFT_GRACE_MS = 5 * 60 * 1000;
+
+/**
+ * A colleague's sheet nobody has marked: still a DRAFT, no student marked, no present count, not saved for
+ * `graceMs` (someone just opening the class keeps it a few minutes). It must not keep the class from the person
+ * meant to mark it - a co-teacher who only opened the period would lock out the leave substitute / the other
+ * co-teacher, and at check-out the class (not SUBMITTED) still counts as unmarked for both.
+ */
+export function isUntouchedDraft(
+  s: { status?: string; presentCount?: number; entries?: { status?: unknown }[]; updatedAt?: { toDate?: () => Date } | Date | null },
+  now: Date = new Date(),
+  graceMs: number = UNTOUCHED_DRAFT_GRACE_MS,
+): boolean {
+  if (s.status !== "DRAFT") return false;
+  if ((s.presentCount ?? 0) > 0) return false;
+  if ((s.entries ?? []).some((e) => e?.status)) return false;
+  const at = s.updatedAt instanceof Date ? s.updatedAt : s.updatedAt?.toDate?.();
+  return !at || now.getTime() - at.getTime() >= graceMs;
+}
+
 /** The same subject's period (whole section, or the same lab batch) already opened by another faculty: marking it again would count it twice. */
 export function sharedSessionMessage(subjectName: string, sectionName: string, byName: string): string {
   return `${subjectName || "This class"} for ${sectionName} in this period is already being marked by ${byName || "another faculty member"}. One faculty marks a class the students attend together; if each faculty should mark their own students, the class in-charge divides them on Lab Batches.`;
