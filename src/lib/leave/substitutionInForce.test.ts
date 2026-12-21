@@ -23,6 +23,11 @@ describe("substitutionInForce", () => {
     expect(substitutionInForce(req("PENDING_HOD"), { ...p, timetableSlotId: "slot5" })).toBe(false);
     expect(substitutionInForce(req("PENDING_HOD"), { ...p, substituteFacultyId: "f3" })).toBe(false);
   });
+  it("an accepted period stays with the substitute when the leave expires undecided", () => {
+    expect(substitutionInForce(req("EXPIRED"), p)).toBe(true);
+    expect(substitutionInForce(req("EXPIRED", "PENDING"), p)).toBe(false);
+    expect(substitutionInForce(req("EXPIRED", "DECLINED"), p)).toBe(false);
+  });
   it("never for a rejected or cancelled leave", () => {
     expect(substitutionInForce(req("REJECTED"), p)).toBe(false);
     expect(substitutionInForce(req("CANCELLED"), p)).toBe(false);

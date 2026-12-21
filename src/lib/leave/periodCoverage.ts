@@ -3,6 +3,7 @@ import { expireSharedPool, readSharedPool, writeSharedPool } from "@/lib/leave/s
 import { isGivenAway, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
 import type { ClassAdjustment } from "@/types/classAdjustment";
 import { leavePartOn, partCovers, type LeaveSpan } from "@/lib/leave/leaveDayParts";
+import { substitutionInForce, UNDECIDED_LEAVE_STATUSES } from "@/lib/leave/substitutionInForce";
 import type { Firestore } from "firebase-admin/firestore";
 import { LEGACY_TECHNICAL_DESIGNATIONS } from "@/lib/designations/config";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
@@ -124,6 +125,8 @@ export function currentWeekDateKeys(anchorISO: string = todayISODate(), extraWee
   }
   return keys;
 }
+
+export { substitutionInForce, UNDECIDED_LEAVE_STATUSES };
 
 export interface RequiredPeriod {
   date: string;
@@ -462,6 +465,7 @@ export async function buildPeriodCoverage(
 
   // Each department's arranged faculty order (Arrange Order on Staff Profiles), read once for every period's list.
   const arrangedOrders = await loadArrangedOrdersSafe(db, collegeId);
+  const applicantUid = deptFacultySnap.docs.find((d) => d.id === facultyMemberId)?.data().userUid as string | undefined;
   return required.map((period) => {
     const mine = slotById.get(period.timetableSlotId);
     const teachingThen = (fid: string) => (busySlots.get(`${period.day}:${period.periodNumber}:${fid}`) ?? []).filter((x) => slotActiveOn(x.slot, period.date, midWindows(x.slot)));
@@ -477,7 +481,7 @@ export async function buildPeriodCoverage(
       })
       .filter((f) =>
         !(f.userUid && unavailability.isUnavailableOn(f.userUid, period.date)) &&
-        !unavailability.isCoveringAt(f.id, period.date, period.periodNumber)
+        !unavailability.isCoveringAt(f.id, period.date, period.periodNumber, applicantUid)
       )
       .map((f) => {
         const own = period.isLab || period.isCounselling ? null : pickOwnAssignment(ownBySection.get(period.sectionId)?.get(f.id) ?? []);
@@ -687,22 +691,8 @@ export async function getActiveSubstitutionsForDates(
   return value;
 }
 
-/** Leave still being decided: a substitute who has ACCEPTED a period of it already takes that class (marks
- *  attendance) - the class happens before the HOD / Principal may get to the request. Attendance taken stays even if
- *  the leave is later rejected. */
-export const UNDECIDED_LEAVE_STATUSES = ["PENDING_ACCEPTANCE", "PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL", "PENDING_MANAGEMENT"] as const;
-
-/** Whether a period substitution of a leave is in force: every one of an APPROVED leave; of a leave still being
- *  decided, only one its substitute has ACCEPTED (that period, that date). Pure. */
-export function substitutionInForce(r: Pick<LeaveRequest, "status" | "adjustmentRequests">, p: Pick<PeriodSubstitution, "date" | "timetableSlotId" | "substituteFacultyId">): boolean {
-  if (r.status === "APPROVED") return true;
-  if (!(UNDECIDED_LEAVE_STATUSES as readonly string[]).includes(r.status)) return false;
-  return (r.adjustmentRequests ?? []).some((a) => a.kind === "SUBSTITUTE" && a.assigneeFacultyId === p.substituteFacultyId
-    && (a.periods ?? []).some((x) => x.date === p.date && x.timetableSlotId === p.timetableSlotId && x.status === "ACCEPTED"));
-}
-
 async function loadApprovedLeaves(collegeRef: FirebaseFirestore.DocumentReference, dateISOs: string[]) {
-  const leaves = collegeRef.collection("leaveRequests").where("status", "in", ["APPROVED", ...UNDECIDED_LEAVE_STATUSES]);
+  const leaves = collegeRef.collection("leaveRequests").where("status", "in", ["APPROVED", "EXPIRED", ...UNDECIDED_LEAVE_STATUSES]);
   if (dateISOs.length === 0) return leaves.get();
   const earliest = [...dateISOs].sort()[0];
   // One day of slack either side: leave dates are stored as instants whose IST/UTC
@@ -788,11 +778,12 @@ async function loadActiveRaw(db: Firestore, collegeId: string, startISO: string)
   // ACTIVE manager-assigned adjustment (the Adjustments module) - either way
   // `requester` is whoever's classes are being covered.
   const active: ActiveSubstitution[] = [];
+  const expired: ActiveSubstitution[] = [];
   for (const doc of snap.docs) {
     const r = doc.data() as LeaveRequest;
     if (!r.periodSubstitutions?.length) continue;
     for (const p of r.periodSubstitutions) {
-      if (p.date >= startISO && substitutionInForce(r, p)) active.push({ req: { uid: r.uid, employeeName: r.employeeName }, sub: p });
+      if (p.date >= startISO && substitutionInForce(r, p)) (r.status === "EXPIRED" ? expired : active).push({ req: { uid: r.uid, employeeName: r.employeeName }, sub: p });
     }
   }
   for (const doc of adjustmentsSnap.docs) {
@@ -801,7 +792,10 @@ async function loadActiveRaw(db: Firestore, collegeId: string, startISO: string)
       if (p.date >= startISO) active.push({ req: { uid: a.subjectUid, employeeName: a.subjectName }, sub: p });
     }
   }
-  return active;
+  // Applied again after a leave expired: the newer arrangement of that person's period replaces the expired one.
+  const periodKey = (a: ActiveSubstitution) => `${a.req.uid}|${a.sub.date}|${a.sub.timetableSlotId}`;
+  const arranged = new Set(active.map(periodKey));
+  return [...active, ...expired.filter((a) => !arranged.has(periodKey(a)))];
 }
 
 async function loadActiveSubstitutions(

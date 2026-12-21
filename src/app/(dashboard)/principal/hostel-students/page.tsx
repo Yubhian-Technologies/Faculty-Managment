@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate } from "@/lib/utils";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -32,12 +33,7 @@ const LIST_PATH = "/principal/hostel-students";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function fmtDate(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDate(new Date(ms));
 }
 
 function fmtDateShort(iso: string): string {

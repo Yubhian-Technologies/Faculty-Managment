@@ -20,6 +20,7 @@ import { ROLE_DASHBOARD_PATHS, ROLE_LABELS } from "@/types/core";
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
 import { isLeavePeriodUnfinished } from "@/lib/leave/revocation";
+import { approverOf, awaitingApprovalText, decideByText } from "@/lib/leave/approvalWaiting";
 import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest, type LeaveRequestStatus } from "@/types/leave";
 import { dmy } from "@/lib/utils";
 import { groupMissedPeriods, type MissedPeriodLike } from "@/lib/studentAttendance/lateMark";
@@ -198,7 +199,12 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   if (unack.length) attention.push({ key: "duty", tone: "blue", href: "/panel/invigilation", action: "Acknowledge",
     text: <>Invigilation duty {dayText(unack[0].date)} {unack[0].from}{unack[0].room ? ` · Room ${unack[0].room}` : ""}{unack.length > 1 ? ` (+${unack.length - 1} more)` : ""}</> });
   const recentLeaves = (leaveRequests.data?.requests ?? []).filter((r) => !r.isLateAttendancePenalty);
-  const sevenDaysAgoMs = Date.now() - 7 * 24 * 3600e3;
+  const sevenDaysAgoMs = now.getTime() - 330 * 60_000 - 7 * 24 * 3600e3; // `now` is IST-shifted
+  // Their own leave still to be decided (a substitute accepting is not an approval).
+  for (const r of recentLeaves.filter((l) => approverOf(l.status)).slice(0, 2)) {
+    attention.push({ key: `leave-${r.id}`, tone: "amber", href: "/panel/leave", action: "View",
+      text: <>Leave from {decideByText(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate)}</> });
+  }
   for (const r of recentLeaves.filter((l) => l.status === "REVOKED" && (isLeavePeriodUnfinished(l.toDate, today) || tsMillis(l.revokedAt ?? l.updatedAt) >= sevenDaysAgoMs)).slice(0, 2)) {
     const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";
     attention.push({
@@ -488,7 +494,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
                     ? `Cancelled${r.cancelReason ? `: ${r.cancelReason}` : ""}`
                     : r.status === "REJECTED"
                       ? (r.principalAction?.remarks || r.hodAction?.remarks || r.managementAction?.remarks || "")
-                      : "";
+                      : awaitingApprovalText(r.status, r.fromDate) ?? "";
               return (
                 <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
                   <div className="min-w-0">

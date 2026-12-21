@@ -1,3 +1,4 @@
+import { decideByText } from "@/lib/leave/approvalWaiting";
 import type { Firestore } from "firebase-admin/firestore";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { notify, notifyRole, getDepartmentHeadUids } from "@/lib/notify";
@@ -146,10 +147,11 @@ export async function notifyPendingApprover(
   db: Firestore,
   collegeId: string,
   status: LeaveRequestStatus,
-  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department">
+  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department"> & { fromDate?: unknown }
 ): Promise<void> {
   const title = "Leave Request Awaiting Approval";
-  const message = `${req.employeeName}'s leave request for ${req.totalDays} day(s) needs your decision.`;
+  const by = decideByText(req.fromDate);
+  const message = `${req.employeeName}'s leave request for ${req.totalDays} day(s) needs your decision.${by ? ` It expires if not decided by ${by}.` : ""}`;
   if (status === "PENDING_HOD") {
     const heads = new Set([...(await getDepartmentHeadUids(db, collegeId, req.department)), ...(await parentHeadUids(db, collegeId, req.department ?? ""))]);
     for (const uid of heads) {

@@ -85,7 +85,7 @@ export function DayWiseNotMarkedPanel({
   });
 
   const data = query.data;
-  const chronoDates = useMemo(() => (data?.dates ? [...data.dates].sort() : []), [data?.dates]);
+  const chronoDates = useMemo(() => (data?.dates ? [...data.dates].sort() : []), [data]);
   const sectionOptions = useMemo(() => {
     const list = data?.sections ?? [];
     return list.filter((s) => (!department || s.department === department) && (!year || s.year === year));

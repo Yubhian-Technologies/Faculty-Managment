@@ -29,7 +29,7 @@ export function FacultyTransferPage() {
   const [deptFilter, setDeptFilter] = useState("");
   const [picked, setPicked] = useState<Person | null>(null);
   const [toId, setToId] = useState("");
-  const todayStr = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+  const [todayStr] = useState(() => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10));
   const [effectiveDate, setEffectiveDate] = useState(todayStr);
   const [reason, setReason] = useState("");
   const [blockers, setBlockers] = useState<TransferBlocker[]>([]);
