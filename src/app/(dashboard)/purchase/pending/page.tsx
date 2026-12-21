@@ -22,7 +22,7 @@ import {
 // Statuses that mean "sitting in Purchase Department's own queue, waiting on them" -
 // same rule for both request types since financePurchaseClearance's PATCH route
 // mirrors indentRequests' state machine through this stage.
-const ACTIONABLE = new Set(["PENDING_PURCHASE_REVIEW", "RETURNED_TO_PURCHASE"]);
+const ACTIONABLE = new Set(["PENDING_PURCHASE_REVIEW", "PURCHASE_ACCEPTED", "RETURNED_TO_PURCHASE", "APPROVED", "GOODS_PURCHASED"]);
 
 type Row =
   | { kind: "INDENT"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string }

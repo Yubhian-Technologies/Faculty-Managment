@@ -20,14 +20,25 @@ import {
 } from "@/types";
 
 const STATUS_STYLES: Record<string, string> = {
+  PENDING_PRINCIPAL_VERIFICATION: "bg-amber-100 text-amber-800 border-amber-200",
   PENDING_PURCHASE_REVIEW: "bg-yellow-100 text-yellow-800 border-yellow-200",
+  PURCHASE_ACCEPTED: "bg-indigo-100 text-indigo-800 border-indigo-200",
   REJECTED_BY_PURCHASE: "bg-red-100 text-red-800 border-red-200",
+  PRINCIPAL_REJECTED: "bg-red-100 text-red-800 border-red-200",
   RETURNED_TO_HOD: "bg-orange-100 text-orange-800 border-orange-200",
-  PENDING_FINANCE_REVIEW: "bg-yellow-100 text-yellow-800 border-yellow-200",
+  RETURNED_TO_PRINCIPAL: "bg-orange-100 text-orange-800 border-orange-200",
+  PENDING_FINANCE_REVIEW: "bg-blue-100 text-blue-800 border-blue-200",
   RETURNED_TO_PURCHASE: "bg-orange-100 text-orange-800 border-orange-200",
   REJECTED: "bg-red-100 text-red-800 border-red-200",
   APPROVED: "bg-green-100 text-green-800 border-green-200",
-  GOODS_PURCHASED: "bg-blue-100 text-blue-800 border-blue-200",
+  GOODS_PURCHASED: "bg-cyan-100 text-cyan-800 border-cyan-200",
+  GATE_PASS_ISSUED: "bg-sky-100 text-sky-800 border-sky-200",
+  GOODS_RECEIVED: "bg-teal-100 text-teal-800 border-teal-200",
+  GOODS_INSTALLED: "bg-teal-100 text-teal-800 border-teal-200",
+  DEMO_COMPLETED: "bg-teal-100 text-teal-800 border-teal-200",
+  NOT_SATISFIED: "bg-rose-100 text-rose-800 border-rose-200",
+  AWAITING_GRN: "bg-purple-100 text-purple-800 border-purple-200",
+  GRN_PENDING_PRINCIPAL: "bg-violet-100 text-violet-800 border-violet-200",
   COMPLETED: "bg-emerald-100 text-emerald-800 border-emerald-200",
 };
 

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
+import { useAuth } from "@/hooks/useAuth";
 import { BudgetCategorySection, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
 import {
   NON_RECURRING_CATEGORIES,
@@ -20,6 +21,14 @@ function nowForDateTimeInput(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function toDateTimeLocalInput(value?: string): string {
+  if (!value) return nowForDateTimeInput();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return value;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return nowForDateTimeInput();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 function defaultAcademicYear(): string {
   const d = new Date();
   const startYear = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; // FY starts April
@@ -33,10 +42,15 @@ interface BudgetFormProps {
 }
 
 export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProps) {
+  const { user } = useAuth();
+  const effectiveDepartment = editingRequest?.department || user?.department || "";
+  const isResubmit = !!editingRequest && editingRequest.status !== "PENDING_SUBMISSION";
   const lastRemarks = [...(editingRequest?.history ?? [])].reverse().find((h) => h.remarks)?.remarks;
   const [academicYear, setAcademicYear] = useState(editingRequest?.academicYear ?? defaultAcademicYear());
   const [title, setTitle] = useState(editingRequest?.title ?? "");
-  const [requestDate, setRequestDate] = useState(editingRequest?.requestDate ?? nowForDateTimeInput());
+  const [requestDate, setRequestDate] = useState(() =>
+    editingRequest ? toDateTimeLocalInput(editingRequest.requestDate) : nowForDateTimeInput(),
+  );
   const [nonRecurring, setNonRecurring] = useState<BudgetCategoryGroup[]>(
     editingRequest?.nonRecurring?.length ? editingRequest.nonRecurring : [emptyBudgetCategoryGroup()]
   );
@@ -61,8 +75,12 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    const cleanedNonRecurring = nonRecurring.filter((g) => g.items.some((i) => i.title.trim()));
-    const cleanedRecurring = recurring.filter((g) => g.items.some((i) => i.title.trim()));
+    const cleanedNonRecurring = nonRecurring
+      .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
+      .filter((g) => g.items.length > 0);
+    const cleanedRecurring = recurring
+      .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
+      .filter((g) => g.items.length > 0);
     const totalItems = cleanedNonRecurring.length + cleanedRecurring.length;
 
     if (!academicYear.trim() || !title.trim() || !requestDate || totalItems === 0) {
@@ -101,7 +119,7 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
         throw new Error(err.error ?? "Unable to submit budget request");
       }
 
-      toast({ variant: "success", title: editingRequest ? "Budget request resubmitted" : "Budget request submitted" });
+      toast({ variant: "success", title: isResubmit ? "Budget request resubmitted" : "Budget request submitted" });
       resetForm();
       onSaved();
     } catch (err) {
@@ -164,6 +182,7 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
             categories={NON_RECURRING_CATEGORIES}
             groups={nonRecurring}
             onChange={setNonRecurring}
+            department={effectiveDepartment}
             showPriority
           />
         </CardContent>
@@ -177,6 +196,7 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
             categories={RECURRING_CATEGORIES}
             groups={recurring}
             onChange={setRecurring}
+            department={effectiveDepartment}
             showPriority
           />
         </CardContent>
@@ -187,7 +207,7 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
           Cancel
         </Button>
         <Button type="submit" loading={isSaving}>
-          {editingRequest ? "Resubmit Budget Request" : "Submit Budget Request"}
+          {isResubmit ? "Resubmit Budget Request" : "Submit Budget Request"}
         </Button>
       </div>
     </form>

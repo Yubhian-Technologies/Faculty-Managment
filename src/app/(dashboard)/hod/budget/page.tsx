@@ -24,13 +24,18 @@ export default function HODBudgetPage() {
   const dashboardRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
 
-  function load() {
+  async function load() {
     setIsLoading(true);
-    fetch("/api/college/budget-requests")
-      .then((r) => r.json() as Promise<{ requests: BudgetRequest[] }>)
-      .then((d) => setRequests(d.requests ?? []))
-      .catch(() => toast({ variant: "destructive", title: "Unable to load budget requests" }))
-      .finally(() => setIsLoading(false));
+    try {
+      const res = await fetch("/api/college/budget-requests");
+      const d = (await res.json()) as { requests?: BudgetRequest[]; error?: string };
+      if (!res.ok) throw new Error(d.error ?? `Request failed (${res.status})`);
+      setRequests(d.requests ?? []);
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to load budget requests", description: err instanceof Error ? err.message : undefined });
+    } finally {
+      setIsLoading(false);
+    }
   }
 
   async function loadActiveCycle() {
@@ -58,7 +63,11 @@ export default function HODBudgetPage() {
     () => (activeCycle ? requests.find((r) => r.budgetCycleId === activeCycle.id) ?? null : null),
     [activeCycle, requests]
   );
-  const cycleNeedsAction = !!myCycleStub && (myCycleStub.status === "PENDING_SUBMISSION" || myCycleStub.status === "RETURNED_TO_HOD");
+  const remaining = activeCycle ? daysRemaining(activeCycle.submissionDeadline) : null;
+  const cycleClosed = !!activeCycle && remaining !== null && remaining < 0 && !activeCycle.allowLateSubmission;
+  const cycleNeedsAction =
+    !!myCycleStub &&
+    ((myCycleStub.status === "PENDING_SUBMISSION" && !cycleClosed) || myCycleStub.status === "RETURNED_TO_HOD");
 
   const requestCounts = useMemo(() => {
     const terminal = new Set(["PRINCIPAL_REJECTED", "FINANCE_REJECTED", "MANAGEMENT_REJECTED"]);
@@ -99,7 +108,7 @@ export default function HODBudgetPage() {
     load();
   }
 
-  const remaining = activeCycle ? daysRemaining(activeCycle.submissionDeadline) : null;
+  const canOpenBannerAction = cycleNeedsAction && !showForm;
 
   return (
     <div className="space-y-6">
@@ -140,8 +149,10 @@ export default function HODBudgetPage() {
                 </div>
               </div>
             </div>
-            {cycleNeedsAction && !showForm && (
-              <Button onClick={openNewRequest}>Create Budget</Button>
+            {canOpenBannerAction && (
+              <Button onClick={openNewRequest}>
+                {myCycleStub?.status === "RETURNED_TO_HOD" ? "Edit & Resubmit" : "Create Budget"}
+              </Button>
             )}
           </CardContent>
         </Card>

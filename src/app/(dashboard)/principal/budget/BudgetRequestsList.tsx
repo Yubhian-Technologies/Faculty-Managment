@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DataTable } from "@/components/shared/DataTable";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { budgetRequestTotal, type BudgetRequest, type BudgetRequestStatus } from "@/types";
+import { budgetRequestTotal, BUDGET_REQUEST_STATUS_LABELS, type BudgetRequest, type BudgetRequestStatus } from "@/types";
 
 const STATUS_OPTIONS: readonly (BudgetRequestStatus | "All")[] = [
   "All",
@@ -66,7 +66,7 @@ export function BudgetRequestsList({ requests, isLoading, onSelectRequest }: Bud
                 </SelectTrigger>
                 <SelectContent>
                   {STATUS_OPTIONS.map((s) => (
-                    <SelectItem key={s} value={s}>{s === "All" ? "All Statuses" : s}</SelectItem>
+                    <SelectItem key={s} value={s}>{s === "All" ? "All Statuses" : BUDGET_REQUEST_STATUS_LABELS[s]}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
