@@ -20,9 +20,9 @@ vi.mock("@/lib/studentPermissions/service", async (orig) => ({
   ...(await orig<typeof import("@/lib/studentPermissions/service")>()),
   createStudentRequest: vi.fn(async () => ({ id: "r1" })),
   createFacultyRequests: vi.fn(async () => [{ id: "r2" }]),
-  listMine: vi.fn(async () => [{ id: "mine" }]),
-  listInbox: vi.fn(async () => [{ id: "inbox" }]),
-  listForOversight: vi.fn(async () => [{ id: "all" }]),
+  listMinePage: vi.fn(async () => ({ items: [{ id: "mine" }], nextBefore: null })),
+  listInboxPage: vi.fn(async () => ({ items: [{ id: "inbox" }], nextBefore: null })),
+  listForOversightPage: vi.fn(async () => ({ items: [{ id: "all" }], nextBefore: null })),
   decide: vi.fn(async () => ({ id: "r1", status: "APPROVED" })),
   cancelRequest: vi.fn(async () => ({ id: "r1", status: "CANCELLED" })),
   revokeRequest: vi.fn(async () => ({ id: "r1", status: "REVOKED" })),
@@ -95,24 +95,24 @@ describe("GET /api/college/student-permissions", () => {
   it("'mine' is open to a student", async () => {
     const res = await GET(get("?view=mine"));
     expect(res.status).toBe(200);
-    expect(service.listMine).toHaveBeenCalledOnce();
+    expect(service.listMinePage).toHaveBeenCalledOnce();
   });
   it("a student-only login gets an empty inbox without any lookup", async () => {
     const res = await GET(get("?view=inbox"));
     expect(await res.json()).toEqual({ requests: [] });
-    expect(service.listInbox).not.toHaveBeenCalled();
+    expect(service.listInboxPage).not.toHaveBeenCalled();
   });
   it("a student cannot read the oversight view", async () => {
     const res = await GET(get("?view=oversight"));
     expect(res.status).toBe(403);
-    expect(service.listForOversight).not.toHaveBeenCalled();
+    expect(service.listForOversightPage).not.toHaveBeenCalled();
   });
   it("an HOD, Vice Principal and Principal can read the oversight view", async () => {
     for (const role of ["HOD", "VICE_PRINCIPAL", "PRINCIPAL"]) {
       as(role);
       expect((await GET(get("?view=oversight"))).status).toBe(200);
     }
-    expect(service.listForOversight).toHaveBeenCalledTimes(3);
+    expect(service.listForOversightPage).toHaveBeenCalledTimes(3);
   });
   it("an unknown view is a 400", async () => {
     expect((await GET(get("?view=everything"))).status).toBe(400);
@@ -133,7 +133,7 @@ describe("PATCH /api/college/student-permissions/[id]", () => {
     await PATCH(patch({ action: "REVOKE", remark: "wrong dates" }), ctx);
     await PATCH(patch({ action: "RETRY" }), ctx);
     expect(service.cancelRequest).toHaveBeenCalledOnce();
-    expect(service.revokeRequest).toHaveBeenCalledWith(expect.anything(), expect.anything(), "r1", "wrong dates");
+    expect(service.revokeRequest).toHaveBeenCalledWith(expect.anything(), expect.anything(), "r1", "wrong dates", undefined);
     expect(service.retryEffects).toHaveBeenCalledOnce();
   });
   it("an unknown action, a missing action and a malformed body are 400s that change nothing", async () => {

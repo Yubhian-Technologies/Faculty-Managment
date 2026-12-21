@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { sortDatedThenUndated } from "@/lib/faculty/latestFirst";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CertificateUploadField } from "@/components/shared/CertificateUploadField";
@@ -616,26 +617,31 @@ export function DegreeFieldsList({ label, level, items, onChange }: {
 // person had to scroll down to find it. After an add (and only then: not on load, not on delete) this brings the new
 // row to the middle of the screen and puts the cursor in its first text box. `rowsSelector` finds the group's own rows
 // (never a nested group's).
-function useRevealNewRow(count: number, rowsSelector: string) {
+function useRevealNewRow(count: number, rowsSelector: string, newestFirst = false) {
   const containerRef = useRef<HTMLDivElement>(null);
   const added = useRef(false);
   useEffect(() => {
     if (!added.current) return;
     added.current = false;
+    if (newestFirst) return; // the new row opens at the top, beside the button: nothing to scroll to
     const rows = containerRef.current?.querySelectorAll<HTMLElement>(rowsSelector);
-    const row = rows && rows.length > 0 ? rows[rows.length - 1] : null;
+    const row = rows && rows.length > 0 ? rows[newestFirst ? 0 : rows.length - 1] : null;
     if (!row) return;
     const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     row.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
     row.querySelector<HTMLElement>("input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([disabled]), textarea:not([disabled])")?.focus({ preventScroll: true });
-  }, [count, rowsSelector]);
+  }, [count, rowsSelector, newestFirst]);
   return { containerRef, markAdded: () => { added.current = true; } };
 }
 
 export function RepeatingGroup<T>({
-  title, items, empty, onChange, renderRow, addLabel = "Add More", required,
+  title, items, empty, onChange, renderRow, addLabel = "Add More", required, newestFirst = false, sortKey,
 }: {
   title: string;
+  /** A new row opens at the top of the list instead of the bottom (Professional Development & Certifications). */
+  newestFirst?: boolean;
+  /** With newestFirst: a date key ("" = none). When focus leaves the list it is put in date order, undated records last. */
+  sortKey?: (item: T) => string;
   /** At least one row is required - marks the title like a required field. */
   required?: boolean;
   items: T[] | undefined;
@@ -650,13 +656,18 @@ export function RepeatingGroup<T>({
   addLabel?: string;
 }) {
   const list = items ?? [];
-  const { containerRef, markAdded } = useRevealNewRow(list.length, ":scope > [data-repeat-row]");
+  const { containerRef, markAdded } = useRevealNewRow(list.length, ":scope > [data-repeat-row]", newestFirst);
   function add() {
     markAdded();
-    onChange([...list, typeof empty === "function" ? (empty as () => T)() : empty]);
+    const row = typeof empty === "function" ? (empty as () => T)() : empty;
+    onChange(newestFirst ? [row, ...list] : [...list, row]);
   }
   return (
-    <div className="space-y-3 rounded-lg border p-3" ref={containerRef} data-repeat-group={title}>
+    <div className="space-y-3 rounded-lg border p-3" ref={containerRef} data-repeat-group={title} onBlur={newestFirst && sortKey ? (e) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      const sorted = sortDatedThenUndated(list, sortKey);
+      if (sorted.some((x, i) => x !== list[i])) onChange(sorted);
+    } : undefined}>
       <div className="flex items-center justify-between">
         <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
           {title}{list.length > 0 && <span className="ml-1.5 normal-case tracking-normal font-normal">({list.length})</span>}<RequiredMark required={required} />

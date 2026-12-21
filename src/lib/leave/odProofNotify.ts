@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { parentHeadUids } from "@/lib/departments/hodTree";
 import { notify, notifyRole } from "@/lib/notify";
 import { emitWorkflowNotification, resolveWorkflowNotifications } from "@/lib/notifications/workflowNotifications";
 import { evaluateODProof } from "./odProof";
@@ -37,10 +38,10 @@ export async function notifyODProofSubmitted(
       .where("name", "==", request.department).limit(1).get();
     const hodUid = (deptSnap.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
     if (hodUid) {
-      await emitWorkflowNotification({
+      for (const toUid of [hodUid, ...(await parentHeadUids(db, collegeId, request.department)).filter((u) => u !== hodUid)]) await emitWorkflowNotification({
         db,
         collegeId,
-        toUid: hodUid,
+        toUid,
         type: "LEAVE_OD_PROOF_PENDING_VERIFICATION",
         title,
         message,

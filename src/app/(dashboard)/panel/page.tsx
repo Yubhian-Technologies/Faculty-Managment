@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PermissionStatusCard } from "@/components/leave/MyPermissionRequests";
 import Link from "next/link";
 import { QrCode, CheckCircle2 } from "lucide-react";
 import { FacultyHome } from "@/components/dashboard/FacultyHome";
@@ -36,6 +37,7 @@ export default function FacultyDashboard() {
     <div className="space-y-6">
       {/* Today first: check-in, today's classes, what is waiting, real numbers, coming up, quick actions, roles. */}
       <FacultyHome />
+      <PermissionStatusCard href="/panel/attendance" />
 
       {/* Interview Panel Assignments - only shown when assigned */}
       {/* Hidden when Navigation Visibility hides interviews; only while assigned. */}

@@ -41,3 +41,6 @@ export async function periodStartsOf(db: Firestore, collegeId: string, courseId:
   const out = list.map((p) => ({ period: p.period, startTime: p.startTime }));
   return out.length > 0 ? out : null;
 }
+
+/** Does revoking need the keep / remove choice? Yes once the permission already covers a day up to today (attendance may exist for it). */
+export const pastAttendanceNeedsChoice = (payload: Pick<PermissionPayload, "coverageDates">, today: string) => payload.coverageDates.some((d) => d <= today);

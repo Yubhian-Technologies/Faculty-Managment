@@ -6,6 +6,7 @@ import {
   addOnDutyInTx, applyOnDutyToExistingSessions, presentSourceId, releaseOnDutyFromSessions, removeOnDutyInTx,
 } from "@/lib/studentAttendance/onDuty";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
+import { appendPermissionAuditInTx } from "./audit";
 import { canDecideStage } from "./decisionRules";
 import { periodsOn } from "./rules";
 import { nowMinutesIST, periodStartsOf, startedPeriods } from "./revokeCutoff";
@@ -46,9 +47,11 @@ export function sessionTargets(payload: PermissionPayload) {
 export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionContext, Transaction> = {
   kind: PERMISSION_KIND,
 
-  stageScope: (stage, req) => (stage === "HOD" ? req.scope : stage === "CLASS_INCHARGE" ? req.payload.inchargeUid ?? "none" : stage === "DELEGATED_FACULTY" ? req.payload.delegatedFacultyUid ?? req.scope : "*"),
+  stageScope: (stage, req) => (stage === "HOD" ? req.scope : stage === "CLASS_INCHARGE" ? req.payload.inchargeUid ?? "none" : stage === "MENTOR" ? req.payload.mentorUid ?? "none" : stage === "DELEGATED_FACULTY" ? req.payload.delegatedFacultyUid ?? req.scope : "*"),
 
   async canDecide(ctx, req, stage, actor) {
+    // Sent back for correction: nobody decides it until the requester has corrected and resubmitted it.
+    if (req.payload.correction?.status === "OPEN") return false;
     let headsRequestDepartment = false;
     if ((stage === "HOD" || stage === "DELEGATED_FACULTY") && ctx.actorRoles.includes("HOD")) {
       headsRequestDepartment = await headsRequest(ctx.db, ctx.collegeId, actor.uid, ctx.actorRoles, req);
@@ -63,6 +66,7 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
     }
     return canDecideStage({
       stage, actorUid: actor.uid, requesterUid: req.requesterUid, actorRoles: ctx.actorRoles,
+      isRecordedMentor: stage === "MENTOR" && req.payload.mentorUid === actor.uid,
       headsRequestDepartment, isRecordedIncharge, isDelegatedFaculty,
     });
   },
@@ -81,19 +85,19 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
     return headsRequest(ctx.db, ctx.collegeId, actor.uid, ctx.actorRoles, req);
   },
 
-  // A revoke ends the permission from now on: past days and periods already started keep their On Duty (see applyInTransaction),
-  // so it is only refused once the whole permission is over and there is nothing left to give back.
+  // A revoke ends the permission from now on. A permission that is already over has nothing left to end, so it can only be
+  // revoked to REMOVE the attendance it covered - the HOD's explicit choice, recorded with who made it.
   revokeReasonOptional: true,
-  revokeBlockedReason: (_ctx, req) =>
-    req.payload.toDate < istDateKey()
-      ? "This permission has already ended, so there is nothing left to revoke. Ask the College Office to correct any individual mark."
+  revokeBlockedReason: (ctx, req) =>
+    req.payload.toDate < istDateKey() && ctx.revokePast !== "REMOVE"
+      ? "This permission has already ended. To undo it, revoke it and choose to remove the attendance already recorded; otherwise ask the College Office to correct individual marks."
       : null,
 
   // The first approval closes the request: whoever decides the stage it is waiting at finishes it (no later stage is asked).
   completesAllOnApprove: () => true,
 
   // A class with no incharge or delegated faculty assigned would strand the request at that stage.
-  isStageActionable: async (_ctx, req, stage) => (stage === "CLASS_INCHARGE" ? !!req.payload.inchargeUid : stage === "DELEGATED_FACULTY" ? !!req.payload.delegatedFacultyUid : true),
+  isStageActionable: async (_ctx, req, stage) => (stage === "CLASS_INCHARGE" ? !!req.payload.inchargeUid : stage === "MENTOR" ? !!req.payload.mentorUid : stage === "DELEGATED_FACULTY" ? !!req.payload.delegatedFacultyUid : true),
 
   // Committed atomically with the decision: the day documents attendance reads. If
   // this succeeds, any period opened from now on is pre-marked, even if the heavier
@@ -121,6 +125,25 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
     const today = istDateKey(now);
     const at = nowMinutesIST(now);
     const students = req.payload.students;
+    const choice = ctx.revokePast ?? "KEEP";
+    const by = ctx.revokeActor;
+    const revokedFrom = { date: today, time: istTimeHHMM(now), pastAttendance: choice, ...(by ? { byUid: by.uid, byName: by.name } : {}), at: now.toISOString() };
+    if (by) {
+      // The choice is on the request AND in the immutable trail, committed with the revoke itself.
+      appendPermissionAuditInTx(tx, ctx.db, ctx.collegeId, {
+        requestId: req.id, action: "REVOKED", actorUid: by.uid, actorName: by.name, actorRoles: [...ctx.actorRoles],
+        remark: req.history[req.history.length - 1]?.remark,
+        changes: { pastAttendance: { from: null, to: choice } },
+        meta: { revokedFrom: today, atTime: revokedFrom.time, pastAttendance: choice, coverageDates: req.payload.coverageDates },
+      });
+    }
+    if (choice === "REMOVE") {
+      // Option A: the permission never counted - every covered day is given back, past days and started periods included.
+      removeOnDutyInTx(tx, ctx.db, ctx.collegeId, { ...cover, sourceId: sid, dates: cover.dates });
+      req.payload = { ...req.payload, revokedFrom };
+      return;
+    }
+    // Option B (the default): the days already lived keep their On Duty.
     removeOnDutyInTx(tx, ctx.db, ctx.collegeId, { ...cover, sourceId: sid, dates: cover.dates.filter((d) => d > today) });
     if (cover.dates.includes(today)) {
       const covered = periodsOn(req.payload, today);
@@ -138,7 +161,7 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
         else addOnDutyInTx(tx, ctx.db, ctx.collegeId, { sourceId: sid, dates: [today], studentIds: g.ids, periods: keep });
       }
     }
-    req.payload = { ...req.payload, revokedFrom: { date: today, time: istTimeHHMM(now) } };
+    req.payload = { ...req.payload, revokedFrom };
   },
 
   // Sessions that already exist (created, or even submitted, before approval).
@@ -148,7 +171,8 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
   async afterRevoked(ctx, req) {
     if (req.payload.proofLater && req.payload.afterProof?.status === "REJECTED") return;
     // From the revoke day on; what is still covered (today's started periods) is kept by the release itself.
-    const from = req.payload.revokedFrom?.date ?? istDateKey();
+    // With "remove past attendance" every covered day is released; otherwise only from the revoke day on.
+    const from = req.payload.revokedFrom?.pastAttendance === "REMOVE" ? "" : req.payload.revokedFrom?.date ?? istDateKey();
     await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates.filter((d) => d >= from), students: sessionTargets(req.payload) });
   },
 };

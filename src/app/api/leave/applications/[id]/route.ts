@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import type { LeaveSpan } from "@/lib/leave/leaveDayParts";
+import { parentHeadUids } from "@/lib/departments/hodTree";
 // The stored request's half days, for re-checking substitute periods.
 const spanOf = (r: { isHalfDay?: boolean; halfDaySession?: "FN" | "AN"; firstDayHalf?: "AN"; lastDayHalf?: "FN" }): Omit<LeaveSpan, "fromDate" | "toDate"> =>
   ({ isHalfDay: r.isHalfDay, halfDaySession: r.halfDaySession, firstDayHalf: r.firstDayHalf, lastDayHalf: r.lastDayHalf });
@@ -254,7 +255,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           .where("name", "==", req.department).limit(1).get();
         const hodUid = (deptSnap.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
         if (hodUid) {
-          await notify(db, session.collegeId, hodUid, "LEAVE_CANCELLED", "Leave Request Cancelled", message, `/hod/leave-history/${req.uid}`);
+          for (const uid of new Set([hodUid, ...(await parentHeadUids(db, session.collegeId, req.department))])) await notify(db, session.collegeId, uid, "LEAVE_CANCELLED", "Leave Request Cancelled", message, `/hod/leave-history/${req.uid}`);
         }
       } else if (approverStage === "MANAGEMENT") {
         await notifyRole(db, session.collegeId, "MANAGEMENT", "LEAVE_CANCELLED", "Leave Request Cancelled", message);

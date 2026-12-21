@@ -7,6 +7,7 @@ import { loadCrtReductions } from "@/lib/crt/server";
 import { isCrtAssignmentActiveOn, loadAfterCrt } from "@/lib/crt/rules";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
+import { midEndedAssignmentIds } from "@/lib/timetable/slotScope";
 
 // Read-only: how many hours a week each listed faculty member already teaches
 // (current teaching assignments, same rule as the Teaching Load table: past and
@@ -34,12 +35,15 @@ export async function GET(request: Request) {
     // Periods CRT takes from a subject (the incharge ticked "CRT replaces the subject") come off the subject faculty's load.
     const today = istDateKey();
     const crtReduced = await loadCrtReductions(getAdminDb(), session.collegeId, today);
+    // A subject taught only up to a mid that is over is no longer part of the load.
+    const midEnded = await midEndedAssignmentIds(getAdminDb(), session.collegeId, today);
     for (const snap of snaps) {
       for (const d of snap.docs) {
         const a = d.data() as { facultyId?: string; hoursPerWeek?: number; isPast?: boolean; excludeFromResume?: boolean; isNonTeachingLoad?: boolean; subjectType?: string; timetableSemester?: number; courseId?: string; year?: number; crt?: boolean; activeFrom?: string; activeTo?: string };
         if (!a.facultyId || !loads[a.facultyId]) continue;
         if (a.isPast || a.excludeFromResume || a.isNonTeachingLoad || a.subjectType === "NON_TEACHING") continue;
         if (a.crt && !isCrtAssignmentActiveOn(a, today)) continue;
+        if (midEnded.has(d.id)) continue;
         if ((await status(a)) !== "CURRENT") continue;
         loads[a.facultyId].hours += loadAfterCrt(a.hoursPerWeek, crtReduced.get(d.id));
         loads[a.facultyId].subjects += 1;

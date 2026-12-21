@@ -1,6 +1,7 @@
 import { ApprovalError } from "./types";
 import type { ApprovalRequest } from "./types";
 import type { ApprovalStore, ListOptions } from "./ports";
+import { chunkFilters, clampLimit, mergePage, valueAt, type SearchFilter, type SearchOptions, type SearchSpec } from "./search";
 
 /**
  * An in-memory ApprovalStore: the reference implementation of the port's
@@ -19,7 +20,25 @@ export function createMemoryStore(): ApprovalStore<{ marker: "memory-tx" }> & { 
       .slice(0, opts?.limit ?? 100)
       .map((r) => clone(r) as ApprovalRequest<P>);
 
+  const matches = (r: ApprovalRequest, f: SearchFilter) => {
+    const v = valueAt(r, f.field);
+    switch (f.op) {
+      case "==": return v === f.value;
+      case "in": return (f.value as readonly string[]).includes(v as string);
+      case "array-contains": return Array.isArray(v) && v.includes(f.value);
+      case "array-contains-any": return Array.isArray(v) && (f.value as readonly string[]).some((x) => v.includes(x));
+    }
+  };
+
   return {
+    async search<P>(collegeId: string, spec: SearchSpec, opts?: SearchOptions) {
+      const limit = clampLimit(opts?.limit);
+      const parts = chunkFilters(spec).map((filters) => Array.from(rows.values())
+        .filter((r) => r.collegeId === collegeId && r.kind === spec.kind && (!spec.status || r.status === spec.status) && filters.every((f) => matches(r, f)) && (!opts?.before || r.createdAt < opts.before))
+        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? 1 : -1))
+        .slice(0, limit + 1).map((r) => clone(r) as ApprovalRequest<P>));
+      return mergePage(parts, limit);
+    },
     all: () => Array.from(rows.values()).map(clone),
     async create(req) {
       const k = key(req.collegeId, req.id);

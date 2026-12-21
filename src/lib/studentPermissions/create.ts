@@ -6,6 +6,7 @@ import { getClassDays } from "@/lib/studentAttendance/classDay";
 import { findOnDutyClash } from "@/lib/studentAttendance/onDuty";
 import type { StudentRecord } from "@/types";
 import { categoryTypeKeys, findCategory } from "./categories";
+import { buildIndexFields } from "./indexFields";
 import { headsRequest, loadStudentByUid, loadStudentsByIds, loadYearRules, ownershipOf, yearOwnerOf, type SectionOwner } from "./directory";
 import { loadPermissionConfig } from "./configStore";
 import {
@@ -13,10 +14,11 @@ import {
   type PermissionInput,
 } from "./rules";
 import {
-  DEFAULT_LIMITS, defaultRoute, PERMISSION_KIND,
+  DEFAULT_LIMITS, defaultRoute,
   type ActingUser, type PermissionPayload, type PermissionRequest, type PermissionRequesterType, type PermissionStudentRef,
 } from "./types";
-import { ctxOf, engine, store } from "./wiring";
+import { openRequestsOfStudents } from "./queries";
+import { ctxOf, engine } from "./wiring";
 import { dmy } from "@/lib/utils";
 
 // Use-case: raise a permission request (a student for themselves, or faculty for a
@@ -32,7 +34,7 @@ function parse<T>(run: () => T): T {
 }
 
 const refOf = (id: string, s: StudentRecord): PermissionStudentRef => ({
-  id, ...(s.uid ? { uid: s.uid } : {}), ...(s.courseId ? { courseId: s.courseId } : {}), rollNumber: s.rollNumber, name: s.name, department: s.department, year: s.year, section: s.section,
+  id, ...(s.uid ? { uid: s.uid } : {}), ...(s.mentorUid ? { mentorUid: s.mentorUid } : {}), ...(s.courseId ? { courseId: s.courseId } : {}), rollNumber: s.rollNumber, name: s.name, department: s.department, year: s.year, section: s.section,
 });
 
 /** A student raises a request for themselves. */
@@ -71,11 +73,12 @@ async function createRequests(
   // Group by the department that owns each student's section AND the HOD that owns their year: that is who approves.
   const cache = new Map<string, SectionOwner>();
   const rules = await loadYearRules(db, user.collegeId);
-  const groups = new Map<string, { department: string; students: PermissionStudentRef[]; inchargeUid?: string }>();
+  const groups = new Map<string, { department: string; owner: string; students: PermissionStudentRef[]; inchargeUid?: string }>();
   for (const s of students) {
     const own = await ownershipOf(db, user.collegeId, s, cache);
-    const key = `${own.department}|${yearOwnerOf(rules, own.department, s)}`;
-    const g = groups.get(key) ?? { department: own.department, students: [], inchargeUid: own.inchargeUid };
+    const owner = yearOwnerOf(rules, own.department, s);
+    const key = `${own.department}|${owner}`;
+    const g = groups.get(key) ?? { department: own.department, owner, students: [], inchargeUid: own.inchargeUid };
     g.students.push(refOf(s.id, s));
     groups.set(key, g);
   }
@@ -103,12 +106,17 @@ async function createRequests(
     if (clash) throw invalid(`${clash.name} already has a permission covering ${dmy(clash.date)}`);
 
     const holds = { isHodOfDepartment: await headsRequest(db, user.collegeId, user.uid, user.roles, { scope: department, payload: { students: g.students } }), isVicePrincipal: user.roles.includes("VICE_PRINCIPAL"), isPrincipal: user.roles.includes("PRINCIPAL") };
+    const onlyStudent = type === "STUDENT" && g.students.length === 1 ? g.students[0] : undefined;
+    // Nobody approves their own request: the requester's own mentor / specific-faculty level is left out too.
+    const mentorUid = onlyStudent?.mentorUid && onlyStudent.mentorUid !== user.uid ? onlyStudent.mentorUid : undefined;
+    const chosen = layers.map((l) => l?.delegatedFaculty).find((f) => f?.uid);
+    const delegated = chosen && chosen.uid !== user.uid ? chosen : undefined;
     let chain;
     try {
       // Drop levels that cannot be reached: a class with no incharge, and the retired Designated Faculty level (nobody is ever
       // recorded for it). If nothing is left the department's HOD decides, so a request is never left with nobody to answer it.
       const route = resolveRoute(config, defaultRoute, { department, requesterType: type, typeKeys })
-        .filter((s) => s !== "DELEGATED_FACULTY" && (s !== "CLASS_INCHARGE" || !!g.inchargeUid));
+        .filter((s) => (s !== "DELEGATED_FACULTY" || !!delegated) && (s !== "MENTOR" || !!mentorUid) && (s !== "CLASS_INCHARGE" || !!g.inchargeUid));
       chain = buildChain(route.length > 0 ? route : ["HOD"], holds);
     } catch (e) { throw invalid(e instanceof Error ? e.message : "No approver available"); }
     const stageHours = resolveStageHours(layers, chain);
@@ -119,10 +127,12 @@ async function createRequests(
       ...(customLabel ? { otherCategory: customLabel } : {}),
       title: input.title, description: input.description, ...(input.venue ? { venue: input.venue } : {}),
       fromDate: input.fromDate, toDate: input.toDate, periods, ...(periodsByDate ? { periodsByDate } : {}), coverageDates: calendarDays,
-      students: g.students, studentUids: g.students.flatMap((s) => (s.uid ? [s.uid] : [])), proof: input.proof,
+      students: g.students, studentUids: g.students.flatMap((s) => (s.uid ? [s.uid] : [])), ...buildIndexFields(g.students, g.owner), proof: input.proof,
       late: isLate(hours, limits.advanceNoticeHours), noticeHours: hours,
       ...(type === "STUDENT" && g.inchargeUid ? { inchargeUid: g.inchargeUid } : {}),
       ...(proofLater ? { proofLater: true } : {}),
+      ...(chain.includes("MENTOR") && mentorUid ? { mentorUid } : {}),
+      ...(chain.includes("DELEGATED_FACULTY") && delegated ? { delegatedFacultyUid: delegated.uid, delegatedFacultyName: delegated.name } : {}),
     };
     prepared.push({ department, chain, stageHours, payload });
   }
@@ -135,7 +145,7 @@ async function createRequests(
     });
     // The "already covered?" check above and the save are separate steps, so a double-click (or two people) can slip two
     // requests through. Re-check now that this one exists: of two racing requests exactly one backs off.
-    const pending = await store(db).listByScope<PermissionPayload>(user.collegeId, PERMISSION_KIND, [p.department], { limit: 300 });
+    const pending = await openRequestsOfStudents(db, user.collegeId, p.payload.studentIds ?? p.payload.students.map((s) => s.id));
     if (hasEarlierPendingOverlap({ id: req.id, createdAt: req.createdAt, coverageDates: p.payload.coverageDates, studentIds: p.payload.students.map((s) => s.id), periods: p.payload.periods, periodsByDate: p.payload.periodsByDate }, pending)) {
       await eng.cancel(ctxOf(db, user), { collegeId: user.collegeId, id: req.id, actor: { uid: user.uid, name: user.name }, remark: "Duplicate of an earlier request" });
       duplicate = p.payload.title;
@@ -148,9 +158,11 @@ async function createRequests(
 }
 
 /** Is any of these students already covered - approved on duty, or in a pending request - on one of `dates`? */
-async function findClash(
+export async function findClash(
   db: Firestore, collegeId: string, department: string, students: PermissionStudentRef[], dates: string[],
-  mine: { periods: "ALL" | number[]; periodsByDate?: Record<string, "ALL" | number[]> }
+  mine: { periods: "ALL" | number[]; periodsByDate?: Record<string, "ALL" | number[]> },
+  /** An edit compares against every OTHER request: the one being changed must not clash with itself. */
+  excludeId?: string
 ) {
   // On-duty is read per day, so each day is judged against that day's own periods.
   for (const d of dates) {
@@ -160,8 +172,9 @@ async function findClash(
 
   const ids = new Set(students.map((s) => s.id));
   const wanted = new Set(dates);
-  const pending = await store(db).listByScope<PermissionPayload>(collegeId, PERMISSION_KIND, [department], { limit: 300 });
+  const pending = await openRequestsOfStudents(db, collegeId, Array.from(ids));
   for (const r of pending) {
+    if (r.id === excludeId) continue;
     const awaitingProof = r.status === "APPROVED" && !!r.payload.proofLater && r.payload.afterProof?.status !== "VERIFIED" && r.payload.afterProof?.status !== "REJECTED";
     if (r.status !== "PENDING" && !awaitingProof) continue;
     const date = r.payload.coverageDates.find((d) => wanted.has(d) && periodsOverlap(periodsOn(mine, d), periodsOn(r.payload, d)));

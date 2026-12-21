@@ -149,7 +149,7 @@ export async function removeAllPasskeys(db: Db, c: string, uid: string): Promise
 
 export async function authenticationOptions(db: Db, c: string, uid: string, request: Request, kind: DeviceKind = "PHONE") {
   const mine = await myPasskeys(db, c, uid);
-  if (!mine.length) throw new PasskeyError("Register this phone first.", 409);
+  if (!mine.length) throw new PasskeyError("No phone is registered for your check-in yet. Register this phone first.", 409);
   const { rpID } = relyingParty(request);
   const options = await generateAuthenticationOptions({
     rpID,
@@ -166,7 +166,7 @@ export async function verifyAttendancePasskey(db: Db, c: string, uid: string, re
   const ref = college(db, c).collection("passkeys").doc(response.id);
   const snap = await ref.get();
   const stored = snap.data() as StoredPasskey | undefined;
-  if (!stored || stored.uid !== uid) throw new PasskeyError("This phone is not registered for your check-in. Register it first.", 403);
+  if (!stored || stored.uid !== uid) throw new PasskeyError(`This phone is not registered for your check-in. Use the phone you registered. ${CHANGE_REGISTRATION_MESSAGE}`, 403);
   const expectedChallenge = await takeChallenge(db, c, uid, "ATTENDANCE");
   const { rpID, origin } = relyingParty(request);
   let result;

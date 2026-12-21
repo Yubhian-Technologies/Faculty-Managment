@@ -15,11 +15,11 @@ const isRealDate = (s: string) => {
   const dt = new Date(Date.UTC(y, m - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 };
-const dateKey = z.string().refine(isRealDate, "Use a valid date (YYYY-MM-DD)");
-const short = (max: number) => z.string().trim().min(1).max(max);
+export const dateKey = z.string().refine(isRealDate, "Use a valid date (YYYY-MM-DD)");
+export const short = (max: number) => z.string().trim().min(1).max(max);
 const httpsUrl = z.string().trim().max(2000).refine((u) => { try { return new URL(u).protocol === "https:"; } catch { return false; } }, "Proof must be an https link");
 
-const periodChoice = z.union([z.literal("ALL"), z.array(z.number().int().min(1).max(12)).min(1).max(12)])
+export const periodChoice = z.union([z.literal("ALL"), z.array(z.number().int().min(1).max(12)).min(1).max(12)])
   .transform((p) => (p === "ALL" ? p : Array.from(new Set(p)).sort((a, b) => a - b)));
 
 export const permissionInputSchema = z.object({
@@ -245,6 +245,9 @@ export function clampLimits(l: Partial<PermissionLimits> | undefined): Partial<P
       if (stage in PERMISSION_STAGE_LABELS && typeof h === "number" && Number.isFinite(h) && h >= 1) hours[stage] = clamp(h, 1, 720, 24);
     }
     if (Object.keys(hours).length > 0) out.stageHours = hours;
+  }
+  if (l.delegatedFaculty && typeof l.delegatedFaculty.uid === "string" && l.delegatedFaculty.uid) {
+    out.delegatedFaculty = { uid: l.delegatedFaculty.uid.slice(0, 128), name: String(l.delegatedFaculty.name ?? "").slice(0, 200) };
   }
   if (l.requestersByType !== undefined) {
     const out2: Record<string, string[]> = {};
