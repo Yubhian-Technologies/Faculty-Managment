@@ -72,6 +72,8 @@ const READ_ONLY = [
   "src/lib/leave/substituteTeaching.ts",
   "src/lib/studentAttendance/heldDenominator.ts",
   "src/lib/studentAttendance/labClash.ts",
+  "src/lib/faculty/transferRequests.ts",
+  "src/lib/timetable/slotScope.ts",
   "src/lib/students/sectionCore.ts",
   "src/lib/students/sectionLabsServer.ts",
   "src/lib/students/sectionTimetableData.ts",
