@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyAdjustments, virtualSlotFor, type LegInForce } from "./rules";
 
 const leg = (giverLab: boolean): LegInForce => ({
-  adjustmentId: "adj1", slotId: "s1", day: "SATURDAY", periodNumber: 2, department: "CE", courseId: "c", year: 2, sectionId: "sec", sectionName: "CE-A",
+  adjustmentId: "adj1", slotId: "s1", day: "SAT", periodNumber: 2, department: "CE", courseId: "c", year: 2, sectionId: "sec", sectionName: "CE-A",
   fromFacultyId: "manikanta", fromFacultyName: "Manikanta", fromAssignmentId: "asgLab", fromSubjectId: "subLab", fromSubjectName: "Concrete Technology Lab",
   toFacultyId: "madhavi", toFacultyName: "Madhavi", toAssignmentId: "asgSA", toSubjectId: "subSA", toSubjectName: "Structural Analysis", giverLab,
 }) as LegInForce;
