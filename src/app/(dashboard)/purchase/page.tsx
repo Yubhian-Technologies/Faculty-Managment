@@ -28,9 +28,9 @@ export default function PurchaseDashboard() {
       .then((d) => d.indents ?? [])
       .then((requests) => {
         setStats({
-          pendingReview: requests.filter((r) => r.status === "PENDING_PURCHASE_REVIEW" || r.status === "PURCHASE_ACCEPTED" || r.status === "RETURNED_TO_PURCHASE").length,
-          awaitingFinance: requests.filter((r) => r.status === "PENDING_FINANCE_REVIEW").length,
-          readyToPurchase: requests.filter((r) => r.status === "APPROVED" || r.status === "GOODS_PURCHASED").length,
+          pendingReview: requests.filter((r) => r.status === "PENDING_PURCHASE_REVIEW" || r.status === "PURCHASE_ACCEPTED" || r.status === "RETURNED_TO_PURCHASE" || r.status === "PO_RETURNED_TO_PURCHASE").length,
+          awaitingFinance: requests.filter((r) => r.status === "PENDING_FINANCE_REVIEW" || r.status === "PO_PENDING_FINANCE").length,
+          readyToPurchase: requests.filter((r) => r.status === "APPROVED" || r.status === "PO_APPROVED" || r.status === "GOODS_PURCHASED").length,
           completed: requests.filter((r) => r.status === "COMPLETED").length,
         });
       })

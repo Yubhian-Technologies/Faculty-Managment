@@ -431,7 +431,10 @@ export default function PrincipalIndentDetailPage() {
 
       <IndentOrderTimeline request={request} viewerRole="PRINCIPAL" />
 
-      <PurchaseOrderDetailsCard request={request} />
+      {(!!request.poApprovedAt ||
+        ["PO_APPROVED", "GOODS_PURCHASED", "GATE_PASS_ISSUED", "GOODS_RECEIVED", "GOODS_INSTALLED", "DEMO_COMPLETED", "NOT_SATISFIED", "AWAITING_GRN", "GRN_PENDING_PRINCIPAL", "COMPLETED"].includes(request.status)) && (
+        <PurchaseOrderDetailsCard request={request} />
+      )}
 
       <GrnDetailsCard request={request} />
 

@@ -16,6 +16,7 @@ import {
   type IndentPurchaseOrder,
   type IndentPurchaseOrderItem,
   type IndentQuotation,
+  type IndentQuotationItemPrice,
   type IndentRequest,
   type IndentRequestType,
   type IndentStatus,
@@ -26,6 +27,13 @@ class ConflictError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "ConflictError";
+  }
+}
+
+class ValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ValidationError";
   }
 }
 
@@ -44,17 +52,44 @@ function cleanItems(raw: unknown): IndentItem[] {
     .filter((i) => i.description.length > 0);
 }
 
+function cleanQuoteItemPrices(raw: unknown): IndentQuotationItemPrice[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const cleaned = raw
+    .map((entry) => {
+      const it = entry as Partial<IndentQuotationItemPrice>;
+      const quantity = Number(it.quantity) || 0;
+      const unitRate = Number(it.unitRate) || 0;
+      return {
+        itemId: String(it.itemId ?? "").trim(),
+        description: String(it.description ?? "").trim(),
+        quantity,
+        unitRate,
+        total: Math.round(quantity * unitRate * 100) / 100,
+      };
+    })
+    .filter((it) => it.description.length > 0 && it.quantity > 0);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 function cleanQuotations(raw: unknown): IndentQuotation[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .map((entry) => {
       const q = entry as Partial<IndentQuotation>;
+      const itemPrices = cleanQuoteItemPrices(q.itemPrices);
+      const itemSum = itemPrices
+        ? Math.round(itemPrices.reduce((s, it) => s + it.total, 0) * 100) / 100
+        : 0;
+      const price = itemPrices && itemSum > 0 ? itemSum : Number(q.price) || 0;
       return {
         id: typeof q.id === "string" && q.id.trim() ? q.id.trim() : crypto.randomUUID(),
         vendorName: String(q.vendorName ?? "").trim(),
+        ...(q.vendorAddress?.trim() ? { vendorAddress: q.vendorAddress.trim() } : {}),
+        ...(q.quotationNumber?.trim() ? { quotationNumber: q.quotationNumber.trim() } : {}),
         termsAndConditions: String(q.termsAndConditions ?? "").trim(),
-        price: Number(q.price) || 0,
+        price,
         expectedDeliveryDate: String(q.expectedDeliveryDate ?? "").trim(),
+        ...(itemPrices ? { itemPrices } : {}),
       };
     })
     .filter((q) => q.vendorName.length > 0);
@@ -119,7 +154,11 @@ function cleanPurchaseOrder(raw: unknown): IndentPurchaseOrder | undefined {
     qutNoWithDate: String(p.qutNoWithDate ?? "").trim(),
     pqNoWithDate: String(p.pqNoWithDate ?? "").trim(),
     consigneeAddress: String(p.consigneeAddress ?? "").trim(),
-    phNoAndContactNo: String(p.phNoAndContactNo ?? "").trim(),
+    phNo: String(p.phNo ?? "").trim(),
+    contactNo: String(p.contactNo ?? "").trim(),
+    phNoAndContactNo:
+      String(p.phNoAndContactNo ?? "").trim() ||
+      [String(p.phNo ?? "").trim(), String(p.contactNo ?? "").trim()].filter(Boolean).join(" / "),
     items,
     rupeesInWords,
     basicPrice,
@@ -313,6 +352,15 @@ export async function PATCH(
       items?: unknown;
       quotations?: unknown;
       selectedQuotationId?: string;
+      newQuotation?: {
+        vendorName?: string;
+        vendorAddress?: string;
+        quotationNumber?: string;
+        termsAndConditions?: string;
+        price?: number;
+        expectedDeliveryDate?: string;
+        itemPrices?: unknown;
+      };
       receiptUrl?: string;
       receiptFileName?: string;
       receiptAmount?: number;
@@ -358,6 +406,7 @@ export async function PATCH(
       } else if (
         action === "ACCEPT" ||
         action === "SEND_TO_FINANCE" ||
+        action === "SUBMIT_PO" ||
         action === "UPLOAD_RECEIPT" ||
         action === "ISSUE_GATE_PASS" ||
         ((action === "RETURN" || action === "REJECT") &&
@@ -366,7 +415,12 @@ export async function PATCH(
             existing.status === "RETURNED_TO_PURCHASE"))
       ) {
         effectiveRole = "PURCHASE_DEPT";
-      } else if (action === "APPROVE" || ((action === "RETURN" || action === "REJECT") && existing.status === "PENDING_FINANCE_REVIEW")) {
+      } else if (
+        action === "APPROVE" ||
+        action === "APPROVE_PO" ||
+        action === "RETURN_PO" ||
+        ((action === "RETURN" || action === "REJECT") && existing.status === "PENDING_FINANCE_REVIEW")
+      ) {
         effectiveRole = "FINANCE";
       } else {
         effectiveRole = "PRINCIPAL";
@@ -1045,6 +1099,93 @@ export async function PATCH(
         return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
       }
 
+      if (action === "SUBMIT_PO") {
+        const canSubmitPo =
+          existing.status === "APPROVED" ||
+          existing.status === "PO_RETURNED_TO_PURCHASE" ||
+          existing.status === "GOODS_PURCHASED";
+        if (!canSubmitPo) {
+          return NextResponse.json(
+            { error: "Purchase Order can be submitted after Finance approves quotations or returns the PO." },
+            { status: 400 }
+          );
+        }
+
+        const purchaseOrder = cleanPurchaseOrder(body.purchaseOrder);
+        if (
+          !purchaseOrder ||
+          !purchaseOrder.address ||
+          !purchaseOrder.supplierAddress ||
+          !purchaseOrder.reqNoWithDate ||
+          !purchaseOrder.pqNoWithDate ||
+          (!purchaseOrder.phNo && !purchaseOrder.contactNo && !purchaseOrder.phNoAndContactNo) ||
+          purchaseOrder.items.length === 0
+        ) {
+          return NextResponse.json(
+            {
+              error:
+                "Complete required Purchase Order fields: Address, Supplier Address, Req No. with Date, PQ No with Date, at least one of Ph No. or Contact No., and at least one item.",
+            },
+            { status: 400 }
+          );
+        }
+        if (
+          (purchaseOrder.phNo && !/^\d{10,12}$/.test(purchaseOrder.phNo)) ||
+          (purchaseOrder.contactNo && !/^\d{10}$/.test(purchaseOrder.contactNo))
+        ) {
+          return NextResponse.json(
+            { error: "Ph No. must be 10–12 digits and Contact No. must be 10 digits (numbers only)." },
+            { status: 400 }
+          );
+        }
+
+        const nextStatus: IndentStatus = "PO_PENDING_FINANCE";
+        const selectedQuotation = (existing.quotations ?? []).find(
+          (q) => q.id === existing.selectedQuotationId
+        );
+        const poToSave: IndentPurchaseOrder = {
+          ...purchaseOrder,
+          ...(purchaseOrder.selectedQuotation ?? selectedQuotation
+            ? { selectedQuotation: purchaseOrder.selectedQuotation ?? selectedQuotation }
+            : {}),
+        };
+        const history = [
+          ...(existing.history ?? []),
+          {
+            action: nextStatus,
+            byRole: "PURCHASE_DEPT" as const,
+            byUid: session.uid,
+            byName: rawName,
+            at: now,
+            remarks: `PO ${poToSave.pqNoWithDate} (${formatCurrency(poToSave.netWorth)}) submitted to Finance`,
+          },
+        ];
+
+        await docRef.update({
+          status: nextStatus,
+          purchaseOrder: poToSave,
+          poSubmittedAt: now,
+          poSubmittedBy: session.uid,
+          poSubmittedByName: rawName,
+          poReturnedReason: "",
+          history,
+          updatedAt: now,
+        });
+
+        await notifyRole(
+          db,
+          session.collegeId,
+          "FINANCE",
+          "INDENT_PO_SUBMITTED",
+          "Purchase Order Awaiting Finance Acceptance",
+          `Purchase Dept (${rawName}) submitted PO ${purchaseOrder.pqNoWithDate} (${formatCurrency(purchaseOrder.netWorth)}) for "${existing.title}" (${existing.department}).`,
+          `/finance/indent-approvals`
+        );
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
       if (action === "UPLOAD_RECEIPT") {
         const receiptUrl = String(body.receiptUrl ?? "").trim();
         const receiptFileName = String(body.receiptFileName ?? "").trim() || "receipt.pdf";
@@ -1053,7 +1194,8 @@ export async function PATCH(
         }
 
         const selectedQuote = (existing.quotations ?? []).find((q) => q.id === existing.selectedQuotationId);
-        const defaultAmount = selectedQuote?.price ?? indentItemsTotal(existing.items);
+        const defaultAmount =
+          existing.purchaseOrder?.netWorth ?? selectedQuote?.price ?? indentItemsTotal(existing.items);
         const receiptAmount =
           typeof body.receiptAmount === "number" && body.receiptAmount >= 0
             ? body.receiptAmount
@@ -1063,7 +1205,7 @@ export async function PATCH(
           const curSnap = await tx.get(docRef);
           if (!curSnap.exists) throw new Error("NOT_FOUND");
           const cur = curSnap.data() as IndentRequest;
-          if (cur.status !== "APPROVED") {
+          if (cur.status !== "APPROVED" && cur.status !== "PO_APPROVED") {
             throw new ConflictError("Indent must be Finance Approved before uploading purchase receipt.");
           }
 
@@ -1129,11 +1271,11 @@ export async function PATCH(
           });
         });
 
-        const msg = `Purchase Dept (${rawName}) uploaded the bill for "${existing.title}" (${formatCurrency(receiptAmount)}). Preparing Gate Pass next.`;
+        const msg = `Purchase Dept (${rawName}) uploaded the bill for "${existing.title}" (${formatCurrency(receiptAmount)}).`;
         await Promise.all([
           notifyRole(db, session.collegeId, "FINANCE", "INDENT_RECEIPT_UPLOADED", "Purchase Receipt Uploaded", msg, `/finance/receipts`),
-          notifyPrincipalAndVp(db, session.collegeId, "INDENT_RECEIPT_UPLOADED", "Goods Purchased - Receipt Uploaded", msg, `/principal/indents/${id}`),
-          notify(db, session.collegeId, existing.hodUid, "INDENT_RECEIPT_UPLOADED", "Goods Purchased", msg, `/hod/indents/${id}`),
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_RECEIPT_UPLOADED", "Purchase Receipt Uploaded", msg, `/principal/indents/${id}`),
+          notify(db, session.collegeId, existing.hodUid, "INDENT_RECEIPT_UPLOADED", "Purchase Receipt Uploaded", msg, `/hod/indents/${id}`),
         ]);
 
         const updated = (await docRef.get()).data();
@@ -1141,9 +1283,12 @@ export async function PATCH(
       }
 
       if (action === "ISSUE_GATE_PASS") {
-        if (existing.status !== "GOODS_PURCHASED") {
+        const canIssueGp =
+          (existing.status === "GOODS_PURCHASED" && !!existing.poApprovedAt) ||
+          (existing.status === "PO_APPROVED" && !!existing.receiptUrl);
+        if (!canIssueGp) {
           return NextResponse.json(
-            { error: "Upload the purchase receipt before preparing the Gate Pass." },
+            { error: "Approve Purchase Order and upload the Purchase Receipt before preparing the Gate Pass." },
             { status: 400 }
           );
         }
@@ -1165,6 +1310,16 @@ export async function PATCH(
             ? body.gatePassFileName.trim()
             : undefined;
         const purchaseOrder = cleanPurchaseOrder(body.purchaseOrder);
+        const receiptUrl = typeof body.receiptUrl === "string" && body.receiptUrl.trim() ? body.receiptUrl.trim() : undefined;
+        const receiptFileName =
+          typeof body.receiptFileName === "string" && body.receiptFileName.trim()
+            ? body.receiptFileName.trim()
+            : "receipt.pdf";
+        const selectedQuote = (existing.quotations ?? []).find((q) => q.id === existing.selectedQuotationId);
+        const receiptAmount =
+          typeof body.receiptAmount === "number" && body.receiptAmount >= 0
+            ? body.receiptAmount
+            : existing.purchaseOrder?.netWorth ?? selectedQuote?.price ?? indentItemsTotal(existing.items);
 
         if (
           !gatePassNumber ||
@@ -1180,13 +1335,6 @@ export async function PATCH(
           );
         }
 
-        if (purchaseOrder && purchaseOrder.items.length === 0) {
-          return NextResponse.json(
-            { error: "Add at least one item in the Purchase Order." },
-            { status: 400 }
-          );
-        }
-
         const nextStatus: IndentStatus = "GATE_PASS_ISSUED";
         const history = [
           ...(existing.history ?? []),
@@ -1196,32 +1344,92 @@ export async function PATCH(
             byUid: session.uid,
             byName: rawName,
             at: now,
-            remarks: `${purchaseOrder?.pqNoWithDate ? `PO ${purchaseOrder.pqNoWithDate} · ` : ""}Gate Pass Sl. No. ${gatePassNumber} · ${gatePassSupplierName} · ${gatePassMaterialName} (Qty: ${gatePassQuantity}) · Vehicle ${gatePassVehicleNumber} → ${gatePassUnloadingPoint}${gatePassRemarks ? ` — ${gatePassRemarks}` : ""}`,
+            remarks: `Gate Pass Sl. No. ${gatePassNumber} · ${gatePassSupplierName} · ${gatePassMaterialName} (Qty: ${gatePassQuantity}) · Vehicle ${gatePassVehicleNumber} → ${gatePassUnloadingPoint}${gatePassRemarks ? ` — ${gatePassRemarks}` : ""}`,
           },
         ];
 
-        await docRef.update({
-          status: nextStatus,
-          gatePassNumber,
-          gatePassDispatchDate,
-          gatePassSupplierName,
-          gatePassMaterialName,
-          gatePassQuantity,
-          gatePassVehicleNumber,
-          gatePassUnloadingPoint,
-          ...(purchaseOrder ? { purchaseOrder } : {}),
-          ...(gatePassInTime ? { gatePassInTime } : {}),
-          ...(gatePassOutTime ? { gatePassOutTime } : {}),
-          ...(gatePassRemarks ? { gatePassRemarks } : {}),
-          ...(gatePassUrl ? { gatePassUrl, gatePassFileName: gatePassFileName ?? "gate-pass.pdf" } : {}),
-          gatePassIssuedBy: session.uid,
-          gatePassIssuedByName: rawName,
-          gatePassIssuedAt: now,
-          history,
-          updatedAt: now,
+        await db.runTransaction(async (tx) => {
+          const curSnap = await tx.get(docRef);
+          if (!curSnap.exists) throw new Error("NOT_FOUND");
+          const cur = curSnap.data() as IndentRequest;
+          const canIssueGpTx =
+            (cur.status === "GOODS_PURCHASED" && !!cur.poApprovedAt) ||
+            (cur.status === "PO_APPROVED" && !!cur.receiptUrl);
+          if (!canIssueGpTx) {
+            throw new ConflictError("Approve Purchase Order and upload the Purchase Receipt before issuing the Gate Pass.");
+          }
+
+          if (receiptUrl && !cur.receiptUrl) {
+            const receiptRef = db
+              .collection("colleges")
+              .doc(session.collegeId)
+              .collection("financeReceipts")
+              .doc();
+
+            tx.set(receiptRef, {
+              collegeId: session.collegeId,
+              relatedType: "INDENT",
+              relatedId: id,
+              amount: receiptAmount,
+              description: `Indent purchase bill: ${cur.title} (${cur.department})`,
+              fileUrl: receiptUrl,
+              verified: false,
+              createdBy: session.uid,
+              createdByName: rawName,
+              createdAt: now,
+              updatedAt: now,
+            });
+
+            const auditRef = db
+              .collection("colleges")
+              .doc(session.collegeId)
+              .collection("financeAuditLogs")
+              .doc();
+
+            tx.set(auditRef, {
+              collegeId: session.collegeId,
+              action: "RECEIPT_RECORDED",
+              performedBy: session.uid,
+              performedByName: rawName,
+              targetId: receiptRef.id,
+              details: { indentId: id, title: cur.title, amount: receiptAmount },
+              timestamp: now,
+            });
+          }
+
+          tx.update(docRef, {
+            status: nextStatus,
+            gatePassNumber,
+            gatePassDispatchDate,
+            gatePassSupplierName,
+            gatePassMaterialName,
+            gatePassQuantity,
+            gatePassVehicleNumber,
+            gatePassUnloadingPoint,
+            ...(purchaseOrder ? { purchaseOrder } : {}),
+            ...(receiptUrl && !cur.receiptUrl
+              ? {
+                  receiptUrl,
+                  receiptFileName,
+                  receiptAmount,
+                  receiptUploadedBy: session.uid,
+                  receiptUploadedByName: rawName,
+                  receiptUploadedAt: now,
+                }
+              : {}),
+            ...(gatePassInTime ? { gatePassInTime } : {}),
+            ...(gatePassOutTime ? { gatePassOutTime } : {}),
+            ...(gatePassRemarks ? { gatePassRemarks } : {}),
+            ...(gatePassUrl ? { gatePassUrl, gatePassFileName: gatePassFileName ?? "gate-pass.pdf" } : {}),
+            gatePassIssuedBy: session.uid,
+            gatePassIssuedByName: rawName,
+            gatePassIssuedAt: now,
+            history,
+            updatedAt: now,
+          });
         });
 
-        const msg = `Purchase Dept issued ${purchaseOrder?.pqNoWithDate ? `Purchase Order (${purchaseOrder.pqNoWithDate}) and ` : ""}Gate Pass #${gatePassNumber} for "${existing.title}" (${existing.department}). Track receipt and installation in your dashboard.`;
+        const msg = `Purchase Dept issued Gate Pass #${gatePassNumber} for "${existing.title}" (${existing.department}). Track receipt and installation in your dashboard.`;
         await Promise.all([
           notify(db, session.collegeId, existing.hodUid, "INDENT_GATE_PASS", "Gate Pass Issued - Goods Dispatched", msg, `/hod/indents/${id}`),
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_GATE_PASS", "Gate Pass Issued", msg, `/principal/indents/${id}`),
@@ -1248,7 +1456,48 @@ export async function PATCH(
             throw new ConflictError("Indent is not awaiting Finance review.");
           }
 
-          const selected = (cur.quotations ?? []).find((q) => q.id === cur.selectedQuotationId);
+          let nextQuotations = [...(cur.quotations ?? [])];
+          let nextSelectedId = cur.selectedQuotationId;
+
+          if (cur.requestType === "GOODS") {
+            const nq = body.newQuotation;
+            if (nq && (nq.vendorName?.trim() || nq.price || nq.termsAndConditions?.trim() || nq.expectedDeliveryDate?.trim())) {
+              const vendorName = String(nq.vendorName ?? "").trim();
+              const vendorAddress = String(nq.vendorAddress ?? "").trim();
+              const quotationNumber = String(nq.quotationNumber ?? "").trim();
+              const termsAndConditions = String(nq.termsAndConditions ?? "").trim();
+              const itemPrices = cleanQuoteItemPrices(nq.itemPrices);
+              const itemSum = itemPrices
+                ? Math.round(itemPrices.reduce((s, it) => s + it.total, 0) * 100) / 100
+                : 0;
+              const price = itemPrices && itemSum > 0 ? itemSum : Number(nq.price) || 0;
+              const expectedDeliveryDate = String(nq.expectedDeliveryDate ?? "").trim();
+              if (!vendorName || !termsAndConditions || price <= 0 || !expectedDeliveryDate) {
+                throw new ValidationError("New quotation requires vendor name, terms, price > 0, and expected delivery date.");
+              }
+              const added: IndentQuotation = {
+                id: crypto.randomUUID(),
+                vendorName,
+                ...(vendorAddress ? { vendorAddress } : {}),
+                ...(quotationNumber ? { quotationNumber } : {}),
+                termsAndConditions,
+                price,
+                expectedDeliveryDate,
+                ...(itemPrices ? { itemPrices } : {}),
+                addedBy: "FINANCE",
+              };
+              nextQuotations = [...nextQuotations, added];
+              nextSelectedId = added.id;
+            } else if (body.selectedQuotationId) {
+              const found = nextQuotations.find((q) => q.id === body.selectedQuotationId);
+              if (!found) {
+                throw new ValidationError("Selected quotation not found on this indent.");
+              }
+              nextSelectedId = found.id;
+            }
+          }
+
+          const selected = nextQuotations.find((q) => q.id === nextSelectedId);
           approvedAmount =
             cur.requestType === "GOODS"
               ? selected?.price ?? indentItemsTotal(cur.items)
@@ -1303,13 +1552,14 @@ export async function PATCH(
               at: now,
               remarks:
                 cur.requestType === "GOODS"
-                  ? `Approved (${formatCurrency(approvedAmount)}). Vendor payment queued.`
+                  ? `Approved${selected ? ` (${selected.vendorName}, ${formatCurrency(approvedAmount)})` : ` (${formatCurrency(approvedAmount)})`}. Vendor payment queued.`
                   : `Approved (${formatCurrency(approvedAmount)}). Staff reimbursement payment queued.`,
             },
           ];
 
           tx.update(docRef, {
             status: nextStatus,
+            ...(cur.requestType === "GOODS" ? { quotations: nextQuotations, selectedQuotationId: nextSelectedId } : {}),
             financePaymentId: paymentRef.id,
             history,
             updatedAt: now,
@@ -1400,11 +1650,106 @@ export async function PATCH(
         return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
       }
 
+      if (action === "APPROVE_PO") {
+        if (existing.status !== "PO_PENDING_FINANCE") {
+          return NextResponse.json(
+            { error: "Purchase Order is not awaiting Finance acceptance." },
+            { status: 400 }
+          );
+        }
+
+        const nextStatus: IndentStatus = "PO_APPROVED";
+        const poLabel = existing.purchaseOrder?.pqNoWithDate ?? "";
+        const history = [
+          ...(existing.history ?? []),
+          {
+            action: nextStatus,
+            byRole: "FINANCE" as const,
+            byUid: session.uid,
+            byName: rawName,
+            at: now,
+            remarks: `PO ${poLabel} accepted by Finance${remarks ? ` — ${remarks}` : ""}`,
+          },
+        ];
+
+        await docRef.update({
+          status: nextStatus,
+          poApprovedAt: now,
+          poApprovedBy: session.uid,
+          poApprovedByName: rawName,
+          poReturnedReason: "",
+          history,
+          updatedAt: now,
+        });
+
+        const purMsg = `Finance (${rawName}) accepted Purchase Order ${poLabel} for "${existing.title}". Upload the Purchase Receipt next before preparing Gate Pass.`;
+        const shareMsg = `Purchase Order ${poLabel} for "${existing.title}" (${existing.department}) was accepted by Finance and shared with your dashboard.`;
+        await Promise.all([
+          notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_PO_APPROVED", "PO Accepted - Upload Receipt", purMsg, `/purchase/indents/${id}`),
+          notify(db, session.collegeId, existing.hodUid, "INDENT_PO_APPROVED", "Purchase Order Issued", shareMsg, `/hod/indents/${id}`),
+          notifyPrincipalAndVp(db, session.collegeId, "INDENT_PO_APPROVED", "Purchase Order Issued", shareMsg, `/principal/indents/${id}`),
+        ]);
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "RETURN_PO") {
+        if (existing.status !== "PO_PENDING_FINANCE") {
+          return NextResponse.json(
+            { error: "Purchase Order is not awaiting Finance acceptance." },
+            { status: 400 }
+          );
+        }
+        if (!remarks) {
+          return NextResponse.json(
+            { error: "Enter remarks explaining why the Purchase Order is returned." },
+            { status: 400 }
+          );
+        }
+
+        const nextStatus: IndentStatus = "PO_RETURNED_TO_PURCHASE";
+        const history = [
+          ...(existing.history ?? []),
+          {
+            action: nextStatus,
+            byRole: "FINANCE" as const,
+            byUid: session.uid,
+            byName: rawName,
+            at: now,
+            remarks,
+          },
+        ];
+
+        await docRef.update({
+          status: nextStatus,
+          poReturnedReason: remarks,
+          history,
+          updatedAt: now,
+        });
+
+        await notifyRole(
+          db,
+          session.collegeId,
+          "PURCHASE_DEPT",
+          "INDENT_PO_RETURNED",
+          "Purchase Order Returned by Finance",
+          `Finance (${rawName}) returned Purchase Order for "${existing.title}": ${remarks}`,
+          `/purchase/indents/${id}`
+        );
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
       return NextResponse.json({ error: "Invalid Finance action" }, { status: 400 });
     }
 
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   } catch (err) {
+    if (err instanceof ValidationError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     if (err instanceof ConflictError) {
       return NextResponse.json({ error: err.message }, { status: 409 });
     }
