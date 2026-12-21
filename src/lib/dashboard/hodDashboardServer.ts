@@ -11,9 +11,10 @@ import { whereIn } from "@/lib/firestore/inQuery";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { approvedLeaveForDay, sessionsOfDay } from "@/lib/dashboard/dashboardReads";
-import { istDateKey } from "@/lib/attendance/istTime";
+import { istDateFromParts, istDateKey } from "@/lib/attendance/istTime";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
 import { isWorkingDayForRole } from "@/lib/attendance/workingDays";
+import { classScopeOf, type ClassScope } from "@/lib/college/holidayScope";
 import { getHolidayNameForDate } from "@/lib/leave/holidaysCount";
 import { getNoClassReasonCached } from "@/lib/studentAttendance/classDay";
 import { toDate } from "@/lib/utils";
@@ -136,14 +137,31 @@ const dayCache = new Map<string, { at: number; value: Awaited<ReturnType<typeof 
 export const loadHodToday = (db: Db, collegeId: string, uid: string) => loadDashToday(db, collegeId, { kind: "hod", uid });
 
 /** A day's faculty holiday name ("Sunday" on a Sunday no Working Day override opens), as check-in judges it; else null. */
-async function facultyHolidayOn(db: Db, collegeId: string, day: string): Promise<string | null> {
-  // The day as a Date built the way nowInIndia() builds today's (the holiday lookup reads it the same way).
+async function facultyHolidayOn(db: Db, collegeId: string, day: string, departments?: string[] | null): Promise<string | null> {
   const [y, m, d] = day.split("-").map(Number);
-  const date = new Date(y, m - 1, d);
-  const name = await getHolidayNameForDate(db, collegeId, date).catch(() => null);
-  if (name) return name;
+  const date = istDateFromParts(y, m, d);
+  if (departments && departments.length > 0) {
+    const hits = await Promise.all(departments.map((dep) => getHolidayNameForDate(db, collegeId, date, dep).catch(() => null)));
+    if (hits.every((h) => h !== null)) return hits[0] ?? "Holiday";
+  } else {
+    const name = await getHolidayNameForDate(db, collegeId, date).catch(() => null);
+    if (name !== null) return name || "Holiday";
+  }
   if (isSunday(date) && !(await isWorkingDayForRole(db, collegeId, date, "PANEL_MEMBER").catch(() => false))) return "Sunday";
   return null;
+}
+
+async function scopedNoClassReason(db: Db, collegeId: string, today: string, sections: ScopedSection[]): Promise<string | null> {
+  const whole = await getNoClassReasonCached(db, collegeId, today);
+  if (whole) return whole;
+  if (sections.length === 0) return null;
+  const uniqueScopes = new Map<string, ClassScope>();
+  for (const s of sections) {
+    const sc = classScopeOf(s);
+    uniqueScopes.set(`${sc.year}:${sc.departments.join(",")}`, sc);
+  }
+  const reasons = await Promise.all([...uniqueScopes.values()].map((sc) => getNoClassReasonCached(db, collegeId, today, sc)));
+  return reasons.length > 0 && reasons.every((r): r is string => !!r) ? reasons[0] : null;
 }
 
 async function computeDay(db: Db, collegeId: string, who: DashScope, date?: string) {
@@ -407,9 +425,17 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     .sort((a, b) => Number(b.isHod) - Number(a.isHod) || b.uncovered - a.uncovered || a.name.localeCompare(b.name));
 
   const nowCell = running.sort((a, b) => a.start.localeCompare(b.start))[0];
+  const deptScope = who.kind === "hod"
+    ? facultyDepts
+    : activeFilter(who)?.department
+      ? [activeFilter(who)!.department!]
+      : null;
   // A day off: classes (any holiday, incl. students-only, breaks, non-working days) and faculty (faculty holidays and
   // Sundays, the check-in rule) are judged apart.
-  const [noClassReason, facultyHoliday] = await Promise.all([getNoClassReasonCached(db, collegeId, today), facultyHolidayOn(db, collegeId, today)]);
+  const [noClassReason, facultyHoliday] = await Promise.all([
+    scopedNoClassReason(db, collegeId, today, sections),
+    facultyHolidayOn(db, collegeId, today, deptScope),
+  ]);
 
   return {
     date: today,

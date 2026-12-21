@@ -49,6 +49,16 @@ const ROWS: StrengthRow[] = [
     section: "",
     status: "GRADUATED",
   },
+  {
+    id: "s5",
+    rollNumber: "25PA1A0557",
+    name: "Detained Student",
+    department: "Civil Engineering",
+    courseId: "c1",
+    year: 2,
+    section: "",
+    status: "DETAINED",
+  },
 ];
 
 describe("filterStrengthStudents", () => {

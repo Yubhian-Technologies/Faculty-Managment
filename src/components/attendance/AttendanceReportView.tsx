@@ -79,6 +79,8 @@ function statusBadgeClass(status: string): string {
     case "HALF_DAY":       return "bg-yellow-100 text-yellow-800 border-yellow-200";
     case "ON_LEAVE":       return "bg-blue-100 text-blue-800 border-blue-200";
     case "ON_DUTY":        return "bg-purple-100 text-purple-800 border-purple-200";
+    case "HOLIDAY":
+    case "WEEKEND":        return "bg-sky-100 text-sky-800 border-sky-200";
     case "NOT_MARKED":     return "bg-gray-100 text-gray-600 border-gray-200";
     case "NOT_REGISTERED": return "bg-orange-100 text-orange-800 border-orange-200";
     default:                return "bg-gray-100 text-gray-700 border-gray-200";
@@ -88,6 +90,7 @@ function statusBadgeClass(status: string): string {
 function statusLabel(status: string): string {
   if (status === "NOT_MARKED") return "Not Checked In Yet";
   if (status === "NOT_REGISTERED") return "Not Registered";
+  if (status === "WEEKEND") return "Holiday (Sunday)";
   return ATTENDANCE_STATUS_LABELS[status as AttendanceStatus] ?? status;
 }
 

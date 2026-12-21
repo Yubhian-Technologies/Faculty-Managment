@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { istDayBounds, istMidnightUTC } from "@/lib/attendance/istTime";
 import { dateKey } from "./dayCounter";
 import { holidayAppliesToFaculty } from "@/lib/college/holidayScope";
 
@@ -76,22 +77,35 @@ export async function countHolidaysPerMonth(
 // today isn't a declared holiday - feeds the self-attendance check-in gate
 // (see check-in/route.ts and today-status/route.ts) so marking attendance is
 // blocked on a declared holiday the same way isSunday() blocks it on Sundays.
+export interface DeclaredHolidayDoc {
+  name?: string;
+  appliesTo?: string;
+  years?: number[];
+  departments?: string[];
+}
+
+export async function getHolidaysOnDate(
+  db: Firestore,
+  collegeId: string,
+  date: Date,
+): Promise<DeclaredHolidayDoc[]> {
+  const { start, end } = istDayBounds(date);
+  const snap = await db
+    .collection("colleges").doc(collegeId).collection("holidays")
+    .where("date", ">=", start)
+    .where("date", "<", end)
+    .get();
+  return snap.docs.map((d) => d.data() as DeclaredHolidayDoc);
+}
+
 export async function getHolidayNameForDate(
   db: Firestore,
   collegeId: string,
   date: Date,
   department?: string | null
 ): Promise<string | null> {
-  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const endExclusive = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
-  const snap = await db
-    .collection("colleges").doc(collegeId).collection("holidays")
-    .where("date", ">=", start)
-    .where("date", "<", endExclusive)
-    .get();
-  const holiday = snap.docs
-    .map((d) => d.data() as { name?: string; appliesTo?: string; years?: number[]; departments?: string[] })
-    .find((h) => appliesToFaculty(h, department));
+  const list = await getHolidaysOnDate(db, collegeId, date);
+  const holiday = list.find((h) => appliesToFaculty(h, department));
   return holiday?.name ?? null;
 }
 
@@ -102,8 +116,8 @@ export async function getHolidayDateKeys(
   to: Date,
   department?: string | null
 ): Promise<Set<string>> {
-  const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-  const endExclusive = new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1);
+  const start = istMidnightUTC(from);
+  const endExclusive = istDayBounds(to).end;
   const snap = await db
     .collection("colleges").doc(collegeId).collection("holidays")
     .where("date", ">=", start)

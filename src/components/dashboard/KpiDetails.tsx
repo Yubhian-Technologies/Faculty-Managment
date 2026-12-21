@@ -202,7 +202,7 @@ const STATE_TAG: Record<FacultyState, (r: FacultyRosterRow) => ReactNode> = {
   LATE: () => <Tag tone="warn">Late</Tag>,
   LEAVE: () => <Tag tone="info">On Leave</Tag>,
   NOT_IN: (r) => <Tag tone="crit">{r.status === "ABSENT" ? "Absent" : "Not Checked In"}</Tag>,
-  OFF: () => <span className="text-xs text-muted-foreground">Off Today</span>,
+  OFF: (r) => <Tag tone="info">{r.status === "WEEKEND" ? "Holiday (Sunday)" : "Holiday"}</Tag>,
 };
 
 /** `reportingLabels` = the HOD dashboard's words: On-time Reporting / Delayed Reporting / Leave (the Principal's keep Present / Late / On Leave). */
@@ -210,7 +210,10 @@ export function FacultyTodayDetail({ roster, showDepartment, reportingLabels }: 
   const rows = useMemo(() => roster.filter((r) => r.role !== "COLLEGE_STAFF").map((r) => ({ r, state: facultyState(r) }))
     .sort((a, b) => (a.r.name ?? "").localeCompare(b.r.name ?? "")), [roster]);
   const count = (s: FacultyState | "PRESENT") => rows.filter((x) => (s === "PRESENT" ? x.state === "IN" || x.state === "LATE" : x.state === s)).length;
-  const [tab, setTab] = useState<"ALL" | "PRESENT" | "LATE" | "LEAVE" | "NOT_IN">(count("NOT_IN") > 0 ? "NOT_IN" : "ALL");
+  const offCount = count("OFF");
+  const [tab, setTab] = useState<"ALL" | "PRESENT" | "LATE" | "LEAVE" | "NOT_IN" | "OFF">(
+    count("NOT_IN") > 0 ? "NOT_IN" : offCount > 0 ? "OFF" : "ALL",
+  );
   const [search, setSearch] = useState("");
   const q = search.trim().toLowerCase();
   const shown = rows.filter(({ r, state }) =>
@@ -219,6 +222,7 @@ export function FacultyTodayDetail({ roster, showDepartment, reportingLabels }: 
     <>
       <Toolbar search={search} onSearch={setSearch} placeholder="Search name, designation, leave type...">
         <Tabs value={tab} onChange={setTab} options={[
+          ...(offCount > 0 ? [{ key: "OFF" as const, label: "Holiday", count: offCount }] : []),
           { key: "NOT_IN", label: "Not Checked In", count: count("NOT_IN") },
           { key: "LATE", label: reportingLabels ? "Delayed Reporting" : "Late", count: count("LATE") },
           { key: "LEAVE", label: reportingLabels ? "Leave" : "On Leave", count: count("LEAVE") },
