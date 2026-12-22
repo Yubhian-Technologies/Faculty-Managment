@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { EmergencyIndentBadge } from "@/components/shared/indent/EmergencyIndentBanner";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -25,8 +26,8 @@ import {
 const ACTIONABLE = new Set(["PENDING_PURCHASE_REVIEW", "PURCHASE_ACCEPTED", "RETURNED_TO_PURCHASE", "APPROVED", "PO_RETURNED_TO_PURCHASE", "PO_APPROVED", "GOODS_PURCHASED"]);
 
 type Row =
-  | { kind: "INDENT"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string }
-  | { kind: "CLEARANCE"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string };
+  | { kind: "INDENT"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string; isEmergency?: boolean }
+  | { kind: "CLEARANCE"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string; isEmergency?: boolean };
 
 function toMillis(value: unknown): number {
   if (value && typeof (value as { toMillis?: () => number }).toMillis === "function") {
@@ -51,12 +52,14 @@ export default function PurchasePendingPage() {
           .map((r) => ({
             kind: "INDENT", id: r.id, title: r.title, department: r.department, hodName: r.hodName,
             status: r.status, amount: indentItemsTotal(r.items), updatedAt: r.updatedAt, href: `/purchase/indents/${r.id}`,
+            isEmergency: r.isEmergency,
           }));
         const clearanceRows: Row[] = clearances
           .filter((r) => ACTIONABLE.has(r.status))
           .map((r) => ({
             kind: "CLEARANCE", id: r.id, title: r.items, department: r.department, hodName: r.hodName,
             status: r.status, amount: r.estimatedAmount, updatedAt: r.updatedAt, href: `/purchase/clearance/${r.id}`,
+            isEmergency: r.isEmergency,
           }));
         setRows([...indentRows, ...clearanceRows].sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt)));
       })
@@ -85,8 +88,13 @@ export default function PurchasePendingPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {rows.map((row) => (
             <Link key={`${row.kind}-${row.id}`} href={row.href}>
-              <Card className="hover:shadow-md transition-shadow cursor-pointer h-full">
+              <Card className={`hover:shadow-md transition-shadow cursor-pointer h-full ${row.isEmergency ? "border-red-300 bg-red-50/20" : ""}`}>
                 <CardContent className="p-4 space-y-2">
+                  {row.isEmergency && (
+                    <div>
+                      <EmergencyIndentBadge isEmergency />
+                    </div>
+                  )}
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold text-sm">{row.title}</span>
                     <Badge variant="outline" className="text-xs shrink-0">

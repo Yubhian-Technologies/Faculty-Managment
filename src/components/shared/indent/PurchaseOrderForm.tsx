@@ -1,7 +1,5 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -22,6 +20,9 @@ export function createInitialPurchaseOrder(request: IndentRequest): IndentPurcha
     0
   );
   const hasItemizedQuote = !!selectedQuote?.itemPrices?.length;
+  const quoteBasicTarget = selectedQuote
+    ? (selectedQuote.basicPrice && selectedQuote.basicPrice > 0 ? selectedQuote.basicPrice : selectedQuote.price)
+    : 0;
 
   const items: IndentPurchaseOrderItem[] = (request.items ?? []).map((it, idx) => {
     const qty = Number(it.quantity) || 0;
@@ -31,11 +32,11 @@ export function createInitialPurchaseOrder(request: IndentRequest): IndentPurcha
         selectedQuote!.itemPrices!.find((p) => p.itemId === it.id) ??
         selectedQuote!.itemPrices![idx];
       if (qIt) rate = Number(qIt.unitRate) || 0;
-    } else if (selectedQuote && selectedQuote.price > 0) {
+    } else if (selectedQuote && quoteBasicTarget > 0) {
       if ((request.items ?? []).length === 1 && qty > 0) {
-        rate = Math.round((selectedQuote.price / qty) * 100) / 100;
+        rate = Math.round((quoteBasicTarget / qty) * 100) / 100;
       } else if (estTotal > 0) {
-        rate = Math.round(((rate * selectedQuote.price) / estTotal) * 100) / 100;
+        rate = Math.round(((rate * quoteBasicTarget) / estTotal) * 100) / 100;
       }
     }
     return {
@@ -52,7 +53,44 @@ export function createInitialPurchaseOrder(request: IndentRequest): IndentPurcha
       cgst: 0,
     };
   });
-  const basicPrice = Math.round(items.reduce((sum, it) => sum + it.value, 0) * 100) / 100;
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const finalItems =
+    items.length > 0
+      ? items
+      : [
+          {
+            id: crypto.randomUUID(),
+            sNo: 1,
+            description: "",
+            itemSpecification: "",
+            uom: "Nos",
+            qty: 1,
+            rate: 0,
+            value: 0,
+            discountPercent: 0,
+            sgst: 0,
+            cgst: 0,
+          },
+        ];
+  const basicPrice = round2(finalItems.reduce((sum, it) => sum + it.value, 0));
+  const discount = round2(Number(selectedQuote?.discount) || 0);
+  const sgstPercent = round2(Number(selectedQuote?.sgstPercent) || 0);
+  const cgstPercent = round2(Number(selectedQuote?.cgstPercent) || 0);
+  const igstPercent = round2(Number(selectedQuote?.igstPercent) || 0);
+  const freight = round2(Number(selectedQuote?.freight) || 0);
+  const otherCharges = round2(Number(selectedQuote?.otherCharges) || 0);
+  const taxable = Math.max(0, round2(basicPrice - discount));
+  const sgstAmount = round2((taxable * sgstPercent) / 100);
+  const cgstAmount = round2((taxable * cgstPercent) / 100);
+  const igstAmount = round2((taxable * igstPercent) / 100);
+  const netWorth = round2(taxable + sgstAmount + cgstAmount + igstAmount + freight + otherCharges);
+
+  const autoTaxParts = [
+    sgstPercent > 0 ? `SGST ${sgstPercent}%` : "",
+    cgstPercent > 0 ? `CGST ${cgstPercent}%` : "",
+    igstPercent > 0 ? `IGST ${igstPercent}%` : "",
+  ].filter(Boolean);
 
   return {
     address: "",
@@ -65,45 +103,30 @@ export function createInitialPurchaseOrder(request: IndentRequest): IndentPurcha
     phNo: "",
     contactNo: "",
     phNoAndContactNo: "",
-    items:
-      items.length > 0
-        ? items
-        : [
-            {
-              id: crypto.randomUUID(),
-              sNo: 1,
-              description: "",
-              itemSpecification: "",
-              uom: "Nos",
-              qty: 1,
-              rate: 0,
-              value: 0,
-              discountPercent: 0,
-              sgst: 0,
-              cgst: 0,
-            },
-          ],
-    rupeesInWords: numberToIndianRupeesWords(basicPrice),
+    items: finalItems,
+    rupeesInWords: numberToIndianRupeesWords(netWorth),
     basicPrice,
-    discount: 0,
-    sgstPercent: 0,
-    cgstPercent: 0,
-    igstPercent: 0,
-    sgstAmount: 0,
-    cgstAmount: 0,
-    igstAmount: 0,
-    freight: 0,
-    otherCharges: 0,
-    netWorth: basicPrice,
+    discount,
+    sgstPercent,
+    cgstPercent,
+    igstPercent,
+    sgstAmount,
+    cgstAmount,
+    igstAmount,
+    freight,
+    otherCharges,
+    netWorth,
     ...(selectedQuote ? { selectedQuotation: selectedQuote } : {}),
     termsAndConditions: {
       usageAt: "",
-      paymentTerms: selectedQuote?.termsAndConditions ?? "",
+      paymentTerms: selectedQuote?.paymentTerms || selectedQuote?.termsAndConditions || "",
       deliveryPeriod: selectedQuote?.expectedDeliveryDate ?? "",
-      warranty: "",
-      taxes: "",
-      transport: "",
-      otherTerms: "",
+      warranty: selectedQuote?.warranty ?? "",
+      taxes: selectedQuote?.taxes || autoTaxParts.join(" + "),
+      transport: selectedQuote?.transport ?? "",
+      otherTerms:
+        selectedQuote?.otherTerms ||
+        (selectedQuote?.paymentTerms ? selectedQuote?.termsAndConditions ?? "" : ""),
     },
   };
 }
@@ -175,31 +198,6 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
     const recalcDiscount =
       "qty" in patch || "rate" in patch || "discountPercent" in patch ? undefined : value.discount;
     onChange(recomputePo({ ...value, items }, recalcDiscount));
-  }
-
-  function addItem() {
-    const items: IndentPurchaseOrderItem[] = [
-      ...value.items,
-      {
-        id: crypto.randomUUID(),
-        sNo: value.items.length + 1,
-        description: "",
-        itemSpecification: "",
-        uom: "Nos",
-        qty: 1,
-        rate: 0,
-        value: 0,
-        discountPercent: 0,
-        sgst: 0,
-        cgst: 0,
-      },
-    ];
-    onChange(recomputePo({ ...value, items }, value.discount));
-  }
-
-  function removeItem(id: string) {
-    const items = value.items.filter((it) => it.id !== id);
-    onChange(recomputePo({ ...value, items }));
   }
 
   return (
@@ -344,12 +342,7 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
 
       {/* PO Items Table */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label className="text-sm font-semibold">Purchase Order Line Items</Label>
-          <Button type="button" size="sm" variant="outline" onClick={addItem} disabled={disabled}>
-            <Plus className="h-3.5 w-3.5 mr-1" /> Add Row
-          </Button>
-        </div>
+        <Label className="text-sm font-semibold block">Purchase Order Line Items</Label>
 
         <div className="overflow-x-auto rounded-md border bg-background">
           <table className="w-full text-xs">
@@ -365,7 +358,6 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
                 <th className="p-2 w-20">Dis%</th>
                 <th className="p-2 w-22">SGST</th>
                 <th className="p-2 w-22">CGST</th>
-                <th className="p-2 w-9" />
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -457,19 +449,6 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
                       onChange={(e) => updateItem(row.id, { cgst: Number(e.target.value) || 0 })}
                       disabled={disabled}
                     />
-                  </td>
-                  <td className="p-1.5 text-center">
-                    {value.items.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeItem(row.id)}
-                        disabled={disabled}
-                        className="text-muted-foreground hover:text-destructive p-1"
-                        title="Remove row"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
                   </td>
                 </tr>
               ))}
@@ -574,7 +553,8 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
               type="number"
               min="0"
               step="0.01"
-              value={value.discount}
+              placeholder="0"
+              value={value.discount === 0 ? "" : value.discount}
               onChange={(e) => setField("discount", Number(e.target.value) || 0)}
               disabled={disabled}
               className="h-8 w-36 text-right text-xs bg-background"
@@ -588,7 +568,8 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
               type="number"
               min="0"
               step="0.01"
-              value={value.sgstPercent}
+              placeholder="0"
+              value={value.sgstPercent === 0 ? "" : value.sgstPercent}
               onChange={(e) => setField("sgstPercent", Number(e.target.value) || 0)}
               disabled={disabled}
               className="h-8 w-36 text-right text-xs bg-background"
@@ -602,7 +583,8 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
               type="number"
               min="0"
               step="0.01"
-              value={value.cgstPercent}
+              placeholder="0"
+              value={value.cgstPercent === 0 ? "" : value.cgstPercent}
               onChange={(e) => setField("cgstPercent", Number(e.target.value) || 0)}
               disabled={disabled}
               className="h-8 w-36 text-right text-xs bg-background"
@@ -616,7 +598,8 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
               type="number"
               min="0"
               step="0.01"
-              value={value.igstPercent}
+              placeholder="0"
+              value={value.igstPercent === 0 ? "" : value.igstPercent}
               onChange={(e) => setField("igstPercent", Number(e.target.value) || 0)}
               disabled={disabled}
               className="h-8 w-36 text-right text-xs bg-background"
@@ -628,7 +611,8 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
               type="number"
               min="0"
               step="0.01"
-              value={value.freight}
+              placeholder="0"
+              value={value.freight === 0 ? "" : value.freight}
               onChange={(e) => setField("freight", Number(e.target.value) || 0)}
               disabled={disabled}
               className="h-8 w-36 text-right text-xs bg-background"
@@ -640,7 +624,8 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
               type="number"
               min="0"
               step="0.01"
-              value={value.otherCharges}
+              placeholder="0"
+              value={value.otherCharges === 0 ? "" : value.otherCharges}
               onChange={(e) => setField("otherCharges", Number(e.target.value) || 0)}
               disabled={disabled}
               className="h-8 w-36 text-right text-xs bg-background"

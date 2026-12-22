@@ -62,7 +62,7 @@ export async function PATCH(
     const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "SUPER_ADMIN");
     const { id } = await params;
     const body = (await readJsonBody(request)) as {
-      action?: "VERIFY" | "REJECT" | "RETURN" | "APPROVE";
+      action?: "ACCEPT" | "SUBMIT_TO_FINANCE" | "EDIT" | "VERIFY" | "REJECT" | "RETURN" | "APPROVE";
       remarks?: string;
       fiscalYear?: string;
       academicYear?: string;
@@ -236,32 +236,118 @@ export async function PATCH(
       return NextResponse.json({ ok: true });
     }
 
-    // ── Principal verifies (L1 freeze) / rejects / returns ──────────────────
+    // ── Principal edits / accepts (stages) / submits / rejects / returns ─────
     // A College Admin (its login reads "PRINCIPAL") verifies in the Principal's place, saved as "<name> (College Admin)".
 
     if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
-      if (req.status !== "PENDING_PRINCIPAL_VERIFICATION") {
+      const principalName = actingName(session, await resolveUserName(db, session.collegeId, session.uid));
+      const actorRole = session.role as "PRINCIPAL" | "VICE_PRINCIPAL";
+      const round = (req.history ?? []).length;
+
+      if (body.action === "EDIT") {
+        if (
+          req.isEmergency ||
+          (req.status !== "PENDING_PRINCIPAL_VERIFICATION" &&
+            req.status !== "RETURNED_TO_HOD" &&
+            req.status !== "PRINCIPAL_ACCEPTED")
+        ) {
+          return NextResponse.json({ error: "This budget cannot be edited at the current stage." }, { status: 409 });
+        }
+        const submittedNonRecurring = Array.isArray(body.nonRecurring) ? body.nonRecurring : [];
+        const submittedRecurring = Array.isArray(body.recurring) ? body.recurring : [];
+        const allGroups = [...submittedNonRecurring, ...submittedRecurring];
+        if (
+          allGroups.length === 0 ||
+          allGroups.some((g) => !g.category || !Array.isArray(g.items) || g.items.length === 0)
+        ) {
+          return NextResponse.json(
+            { error: "Every category must have a name and at least one item" },
+            { status: 400 }
+          );
+        }
+        const nonRecurring = await applySalaryStructurePricing(db, session.collegeId, submittedNonRecurring, req.department);
+        const recurring = await applySalaryStructurePricing(db, session.collegeId, submittedRecurring, req.department);
+        const historyEntry = {
+          action: req.status,
+          byRole: actorRole,
+          byUid: session.uid,
+          byName: principalName,
+          at: now,
+          remarks: body.remarks?.trim() || "Items / amounts updated by Principal / VP",
+        };
+        await ref.update({
+          academicYear: (body.academicYear ?? req.academicYear).trim(),
+          title: (body.title ?? req.title).trim(),
+          nonRecurring,
+          recurring,
+          history: [...(req.history ?? []), historyEntry],
+          updatedAt: now,
+        });
+        await writeAuditLogSafe(db, session.collegeId, {
+          action: "BUDGET_REQUEST_EDITED",
+          performedBy: session.uid,
+          performedByName: principalName,
+          targetId: id,
+          details: { title: req.title, department: req.department },
+        });
+        return NextResponse.json({ ok: true });
+      }
+
+      if (body.action === "ACCEPT") {
+        if (req.status !== "PENDING_PRINCIPAL_VERIFICATION" && req.status !== "RETURNED_TO_HOD") {
+          return NextResponse.json({ error: "Only pending or returned department budgets can be accepted." }, { status: 409 });
+        }
+        const historyEntry = {
+          action: "PRINCIPAL_ACCEPTED" as const,
+          byRole: actorRole,
+          byUid: session.uid,
+          byName: principalName,
+          at: now,
+          ...(body.remarks ? { remarks: body.remarks } : {}),
+        };
+        await ref.update({
+          status: "PRINCIPAL_ACCEPTED",
+          history: [...(req.history ?? []), historyEntry],
+          updatedAt: now,
+        });
+        await writeAuditLogSafe(db, session.collegeId, {
+          action: "BUDGET_REQUEST_PRINCIPAL_ACCEPTED",
+          performedBy: session.uid,
+          performedByName: principalName,
+          targetId: id,
+          details: { title: req.title, department: req.department },
+        });
+        await resolveWorkflowNotifications({ db, collegeId: session.collegeId, entityType: "budgetRequest", entityId: id });
+        return NextResponse.json({ ok: true, status: "PRINCIPAL_ACCEPTED" });
+      }
+
+      const canVerifyOrSubmit =
+        req.status === "PENDING_PRINCIPAL_VERIFICATION" ||
+        req.status === "RETURNED_TO_HOD" ||
+        req.status === "PRINCIPAL_ACCEPTED";
+      if (!canVerifyOrSubmit) {
         return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
       }
       if ((body.action === "REJECT" || body.action === "RETURN") && !body.remarks) {
         return NextResponse.json({ error: "Enter remarks." }, { status: 400 });
       }
+      if (body.action === "RETURN" && req.status === "RETURNED_TO_HOD") {
+        return NextResponse.json({ error: "This budget is already returned to HOD." }, { status: 409 });
+      }
 
-      const principalName = actingName(session, await resolveUserName(db, session.collegeId, session.uid));
       const nextStatus =
-        body.action === "VERIFY" ? "L1_FROZEN"
+        body.action === "SUBMIT_TO_FINANCE" || body.action === "VERIFY" ? "L1_FROZEN"
         : body.action === "REJECT" ? "PRINCIPAL_REJECTED"
         : body.action === "RETURN" ? "RETURNED_TO_HOD"
         : null;
 
       if (!nextStatus) {
-        return NextResponse.json({ error: "action must be VERIFY, REJECT, or RETURN" }, { status: 400 });
+        return NextResponse.json({ error: "action must be ACCEPT, SUBMIT_TO_FINANCE, EDIT, VERIFY, REJECT, or RETURN" }, { status: 400 });
       }
 
-      const round = (req.history ?? []).length;
       const historyEntry = {
         action: nextStatus,
-        byRole: session.role as "PRINCIPAL" | "VICE_PRINCIPAL",
+        byRole: actorRole,
         byUid: session.uid,
         byName: principalName,
         at: now,
@@ -514,6 +600,7 @@ export async function PATCH(
 
       const recipientLink = req.isEmergency ? "/principal/budget" : "/hod/budget";
       if (nextStatus === "RETURNED_TO_HOD" || nextStatus === "RETURNED_TO_PRINCIPAL") {
+        const round = (req.history ?? []).length;
         // Actionable - the owner needs to fix and resubmit (resolved in the
         // HOD/emergency-owner resubmit branches above, when that happens).
         await emitWorkflowNotification({
@@ -524,8 +611,25 @@ export async function PATCH(
           link: recipientLink,
           entityType: "budgetRequest",
           entityId: id,
-          dedupeKey: `budget-request-fix:${id}:${req.hodUid}:${(req.history ?? []).length}`,
+          dedupeKey: `budget-request-fix:${id}:${req.hodUid}:${round}`,
         });
+        // Also alert Principal & VP when Finance returns a regular HOD budget so
+        // they know about the return and can act on it if needed.
+        if (nextStatus === "RETURNED_TO_HOD" && !req.isEmergency) {
+          const principalsSnap = await findUsersSnapshot(db, session.collegeId, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_ADMIN"]);
+          for (const p of principalsSnap.docs) {
+            await emitWorkflowNotification({
+              db, collegeId: session.collegeId, toUid: p.id,
+              type: "BUDGET_REQUEST_RETURNED",
+              title: "Department Budget Returned by Finance",
+              message: `Finance returned ${req.department}'s budget "${req.title}" to HOD.${body.remarks ? " Remarks: " + body.remarks : ""}`,
+              link: `/principal/budget/${id}`,
+              entityType: "budgetRequest",
+              entityId: id,
+              dedupeKey: `budget-request-finance-return-principal:${id}:${p.id}:${round}`,
+            });
+          }
+        }
       } else {
         // FINANCE_APPROVED / FINANCE_REJECTED - terminal, nothing further to do.
         await notify(

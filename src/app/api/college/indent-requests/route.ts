@@ -4,10 +4,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireCollegeContext, requireCollegeMember } from "@/lib/auth/verifySession";
 import { resolveHodDepartments, resolveUserProfile } from "@/lib/budget/departmentScope";
+import { computeApprovedIndentItems, validateIndentItemsAgainstBudget } from "@/lib/budget/approvedIndentItems";
 import { isIndentVisibleToRole } from "@/lib/budget/indentVisibility";
 import { notifyRole } from "@/lib/notify";
 import {
   indentItemsTotal,
+  type BudgetRequest,
+  type FinanceBudget,
   type IndentItem,
   type IndentRequest,
   type IndentRequestType,
@@ -15,19 +18,32 @@ import {
 } from "@/types";
 import { formatCurrency } from "@/lib/utils";
 
+class BudgetItemValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BudgetItemValidationError";
+  }
+}
+
 function cleanItems(raw: unknown): IndentItem[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .map((entry) => {
       const item = entry as Partial<IndentItem>;
+      const budgetRequestId = typeof item.budgetRequestId === "string" && item.budgetRequestId.trim() ? item.budgetRequestId.trim() : undefined;
+      const budgetCategory = typeof item.budgetCategory === "string" && item.budgetCategory.trim() ? item.budgetCategory.trim() : undefined;
+      const budgetItemId = typeof item.budgetItemId === "string" && item.budgetItemId.trim() ? item.budgetItemId.trim() : undefined;
       return {
         id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : crypto.randomUUID(),
         description: String(item.description ?? "").trim(),
         quantity: Number(item.quantity) || 0,
         estimatedUnitPrice: Number(item.estimatedUnitPrice) || 0,
+        ...(budgetRequestId ? { budgetRequestId } : {}),
+        ...(budgetCategory ? { budgetCategory } : {}),
+        ...(budgetItemId ? { budgetItemId } : {}),
       };
     })
-    .filter((i) => i.description.length > 0);
+    .filter((i) => i.description.length > 0 || !!i.budgetItemId);
 }
 
 function toMillis(v: unknown): number {
@@ -106,15 +122,25 @@ export async function POST(request: NextRequest) {
       category?: string;
       requestType?: string;
       items?: unknown;
+      isEmergency?: boolean;
+      emergencyReason?: string;
     };
 
     const title = String(body.title ?? "").trim();
     const category = String(body.category ?? "").trim();
     const requestType = body.requestType as IndentRequestType;
+    const isEmergency = body.isEmergency === true;
+    const emergencyReason = String(body.emergencyReason ?? "").trim();
     const items = cleanItems(body.items);
 
     if (!title || !category) {
       return NextResponse.json({ error: "Title and category are required." }, { status: 400 });
+    }
+    if (isEmergency && !emergencyReason) {
+      return NextResponse.json(
+        { error: "Emergency reason is required for an Emergency Budget Indent." },
+        { status: 400 }
+      );
     }
     if (requestType !== "GOODS" && requestType !== "NON_GOODS") {
       return NextResponse.json({ error: "Request type must be GOODS or NON_GOODS." }, { status: 400 });
@@ -140,40 +166,112 @@ export async function POST(request: NextRequest) {
 
     const now = new Date();
     const initialStatus: IndentStatus = "PENDING_PRINCIPAL_VERIFICATION";
+    const collegeRef = db.collection("colleges").doc(session.collegeId);
+    const ref = collegeRef.collection("indentRequests").doc();
+    const guardRef = collegeRef.collection("indentQuotaGuards").doc(department.replace(/\//g, "_"));
 
-    const docData = {
-      collegeId: session.collegeId,
-      hodUid: session.uid,
-      hodName: profile.name,
-      department,
-      title,
-      category,
-      requestType,
-      items,
-      status: initialStatus,
-      quotations: [],
-      history: [
-        {
-          action: initialStatus,
-          byRole: "HOD",
-          byUid: session.uid,
-          byName: profile.name,
-          at: now,
-        },
-      ],
-      createdAt: now,
-      updatedAt: now,
-    };
+    let verifiedItems: IndentItem[] = [];
+    let docData: Record<string, unknown> = {};
 
-    const ref = await db
-      .collection("colleges")
-      .doc(session.collegeId)
-      .collection("indentRequests")
-      .add(docData);
+    if (isEmergency) {
+      verifiedItems = items.map((it) => ({
+        id: it.id,
+        description: it.description,
+        quantity: it.quantity,
+        estimatedUnitPrice: it.estimatedUnitPrice,
+      }));
+      docData = {
+        collegeId: session.collegeId,
+        hodUid: session.uid,
+        hodName: profile.name,
+        department,
+        title,
+        category,
+        requestType,
+        isEmergency: true,
+        emergencyReason,
+        items: verifiedItems,
+        status: initialStatus,
+        quotations: [],
+        history: [
+          {
+            action: initialStatus,
+            byRole: "HOD",
+            byUid: session.uid,
+            byName: profile.name,
+            at: now,
+            remarks: `Emergency Reason: ${emergencyReason}`,
+          },
+        ],
+        createdAt: now,
+        updatedAt: now,
+      };
+      await ref.set(docData);
+    } else {
+      await db.runTransaction(async (tx) => {
+        const [budgetReqSnap, financeBudgetSnap, indentSnap, _guardSnap] = await Promise.all([
+          tx.get(collegeRef.collection("budgetRequests").where("status", "==", "FINANCE_APPROVED")),
+          tx.get(collegeRef.collection("financeBudgets")),
+          tx.get(collegeRef.collection("indentRequests")),
+          tx.get(guardRef),
+        ]);
+        void _guardSnap;
 
-    const totalStr = formatCurrency(indentItemsTotal(items));
+        const budgetRequests = budgetReqSnap.docs.map(
+          (d) => ({ id: d.id, ...d.data() }) as BudgetRequest
+        );
+        const financeBudgets = financeBudgetSnap.docs.map(
+          (d) => ({ id: d.id, ...d.data() }) as FinanceBudget
+        );
+        const existingIndents = indentSnap.docs.map(
+          (d) => ({ id: d.id, ...d.data() }) as IndentRequest
+        );
+
+        const approvedOptions = computeApprovedIndentItems({
+          budgetRequests,
+          financeBudgets,
+          indentRequests: existingIndents,
+          departments: hodDepts.length > 0 ? hodDepts : [department],
+        });
+
+        const validation = validateIndentItemsAgainstBudget(items, requestType, approvedOptions);
+        if (!validation.ok) {
+          throw new BudgetItemValidationError(validation.error);
+        }
+        verifiedItems = validation.items;
+
+        docData = {
+          collegeId: session.collegeId,
+          hodUid: session.uid,
+          hodName: profile.name,
+          department,
+          title,
+          category,
+          requestType,
+          items: verifiedItems,
+          status: initialStatus,
+          quotations: [],
+          history: [
+            {
+              action: initialStatus,
+              byRole: "HOD",
+              byUid: session.uid,
+              byName: profile.name,
+              at: now,
+            },
+          ],
+          createdAt: now,
+          updatedAt: now,
+        };
+
+        tx.set(guardRef, { department, updatedAt: now });
+        tx.set(ref, docData);
+      });
+    }
+
+    const totalStr = formatCurrency(indentItemsTotal(verifiedItems));
     const link = `/principal/indents/${ref.id}`;
-    const msg = `${profile.name} (${department}) raised a ${requestType === "GOODS" ? "Goods" : "Non-Goods"} indent "${title}" (${totalStr}) for review.`;
+    const msg = `${profile.name} (${department}) raised ${isEmergency ? "an EMERGENCY " : "a "}${requestType === "GOODS" ? "Goods" : "Non-Goods"} indent "${title}" (${totalStr}) for review.`;
 
     await Promise.all([
       notifyRole(db, session.collegeId, "PRINCIPAL", "INDENT_SUBMITTED", "New Indent for Verification", msg, link),
@@ -182,6 +280,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ id: ref.id, request: { id: ref.id, ...docData } }, { status: 201 });
   } catch (err) {
+    if (err instanceof BudgetItemValidationError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }

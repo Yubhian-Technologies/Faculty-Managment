@@ -6,8 +6,9 @@ import type { Timestamp } from "firebase/firestore";
 export type BudgetRequestStatus =
   | "PENDING_SUBMISSION"             // Auto-created by a Budget Cycle approval; HOD hasn't filled it in yet
   | "PENDING_PRINCIPAL_VERIFICATION" // HOD submitted, awaiting Principal
+  | "PRINCIPAL_ACCEPTED"             // Principal accepted/staged; queued for batch Submit to Finance
   | "RETURNED_TO_HOD"                // Principal or Finance sent it back; HOD can edit + resubmit
-  | "L1_FROZEN"                      // Principal verified & locked; queued for Finance
+  | "L1_FROZEN"                      // Principal verified & submitted to Finance
   | "PRINCIPAL_REJECTED"             // terminal
   | "FINANCE_APPROVED"               // terminal; FinanceBudget auto-created
   | "FINANCE_REJECTED"               // terminal
@@ -19,8 +20,9 @@ export type BudgetRequestStatus =
 export const BUDGET_REQUEST_STATUS_LABELS: Record<BudgetRequestStatus, string> = {
   PENDING_SUBMISSION: "Pending Submission",
   PENDING_PRINCIPAL_VERIFICATION: "Pending Principal Verification",
+  PRINCIPAL_ACCEPTED: "Accepted by Principal",
   RETURNED_TO_HOD: "Returned to HOD",
-  L1_FROZEN: "Level 1 Freeze",
+  L1_FROZEN: "Submitted to Finance (L1 Freeze)",
   PRINCIPAL_REJECTED: "Rejected by Principal",
   FINANCE_APPROVED: "Approved by Finance",
   FINANCE_REJECTED: "Rejected by Finance",
