@@ -42,8 +42,16 @@ export type CustomPageSummary = Pick<CustomPage, "id" | "title" | "iconName" | "
  * their normal href; a custom tab uses its page href (customPageHref). A tab
  * missing from the list keeps its default position after the listed ones.
  */
+/** A Super Admin override for one tab: its own label and/or the section it sits under ("General" = no header). */
+export interface NavEdit {
+  href: string;
+  label?: string;
+  section?: string;
+}
+
 export interface CustomNavLayout {
   order: Partial<Record<UserRole, string[]>>;
+  edits?: Partial<Record<UserRole, NavEdit[]>>;
   updatedAt?: string;
   updatedByName?: string;
 }

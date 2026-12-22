@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/utils";
 import type { MutableRefObject, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -32,14 +33,7 @@ function roleLabel(role?: string | null): string {
 
 function formatIstDateTime(ms?: number | null): string {
   if (!ms) return "";
-  return new Date(ms).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDateTime(new Date(ms));
 }
 
 function entriesForIncident(r: HostelIncidentReport): HostelIncidentActionEntry[] {

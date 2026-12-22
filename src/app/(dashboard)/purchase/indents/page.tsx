@@ -11,6 +11,7 @@ import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { IndentStatusBadge } from "@/components/shared/indent/IndentStatusBadge";
+import { EmergencyIndentBadge } from "@/components/shared/indent/EmergencyIndentBanner";
 import { toast } from "@/hooks/useToast";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import {
@@ -182,9 +183,18 @@ export default function PurchaseIndentsPage() {
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {list.map((item) => (
-                    <Link key={item.id} href={`/purchase/indents/${item.id}`}>
-                      <Card className="hover:shadow-md transition-shadow cursor-pointer h-full">
+                    <Link key={item.id} href={`/purchase/indents/${item.id}?collegeId=${encodeURIComponent(item.collegeId)}`}>
+                      <Card
+                        className={`hover:shadow-md transition-shadow cursor-pointer h-full ${
+                          item.isEmergency ? "border-red-300 bg-red-50/20" : ""
+                        }`}
+                      >
                         <CardContent className="p-4 space-y-2">
+                          {item.isEmergency && (
+                            <div>
+                              <EmergencyIndentBadge isEmergency />
+                            </div>
+                          )}
                           <div className="flex items-start justify-between gap-2">
                             <span className="font-semibold text-sm">{item.title}</span>
                             <IndentStatusBadge status={item.status} />

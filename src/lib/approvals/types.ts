@@ -10,7 +10,11 @@ export type StageId = string;
 
 export type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "REVOKED";
 
-export type ApprovalAction = "SUBMIT" | "APPROVE" | "REJECT" | "CANCEL" | "REVOKE" | "SKIP" | "ESCALATE";
+export type ApprovalAction =
+  | "SUBMIT" | "APPROVE" | "REJECT" | "CANCEL" | "REVOKE" | "SKIP" | "ESCALATE"
+  // Changes by someone other than a decider that a kind records in the same trail: an edit, a return for correction,
+  // the requester's resubmission, and documents added.
+  | "EDIT" | "RETURN" | "RESUBMIT" | "DOCUMENT";
 
 export interface ApprovalEvent {
   action: ApprovalAction;

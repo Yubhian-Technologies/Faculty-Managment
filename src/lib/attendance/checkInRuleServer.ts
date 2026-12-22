@@ -13,6 +13,8 @@ import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMod
 import { classKey, coveredCounsellingKeys } from "@/lib/studentAttendance/labClash";
 import type { CoverSlot } from "@/lib/leave/substituteTeaching";
 import { lateMarkDays } from "@/lib/studentAttendance/lateMarkServer";
+import { CRT_COLLECTION } from "@/lib/crt/mirror";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
 import type { UserRole } from "@/types";
 import { classesAtCheckOut, markRefusal, presenceOf, type DayClass, type DayPresence, type MarkMode } from "./checkInRule";
@@ -135,7 +137,7 @@ export async function checkOutClasses(
   const sessionIds = periods.map((p) => `${p.slot.assignmentId}_${today}_${p.slot.periodNumber}`);
   const sectionIds = [...new Set(periods.map((p) => p.slot.sectionId).filter(Boolean))];
   const [sessions, sectionSnaps, presence, leavePart, permSnap, days, labModes] = await Promise.all([
-    db.getAll(...sessionIds.map((id) => college.collection("studentAttendance").doc(id))),
+    db.getAll(...periods.map((p, i) => college.collection(isOverlaySlot(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(sessionIds[i]))),
     sectionIds.length ? db.getAll(...sectionIds.map((id) => college.collection("sections").doc(id))) : Promise.resolve([]),
     dayPresence(db, collegeId, who.uid, today),
     approvedLeavePartOn(db, collegeId, who.uid, at),

@@ -724,6 +724,7 @@ function HODFacultyContent() {
         description="Manage and maintain the records of teaching and non-teaching staff belonging to the department."
         actions={
           <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" asChild><Link href="/hod/faculty/transfer">Faculty Transfer</Link></Button>
             {selectedIds.size > 0 && (
               <span className="text-xs text-muted-foreground">
                 {selectedIds.size} selected

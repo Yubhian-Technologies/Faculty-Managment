@@ -5,6 +5,7 @@
 // here; the server checks are lib/studentAttendance/lateMarkServer.ts.
 
 import { periodsTouch } from "@/lib/timetable/periodAdjacency";
+import { sameContinuousClass } from "./continuousClass";
 
 export const DEFAULT_LATE_MARK_DAYS = 3;
 export const MAX_LATE_MARK_DAYS = 30;
@@ -82,6 +83,8 @@ export interface MissedPeriodLike {
   periodNumber: number;
   startTime: string;
   endTime: string;
+  subjectId?: string;
+  electiveBatch?: string | null;
   subjectName: string;
   sectionId: string;
   sectionName?: string;
@@ -112,9 +115,8 @@ export interface MissedClassGroup<T extends MissedPeriodLike = MissedPeriodLike>
 }
 
 /**
- * Groups consecutive lab periods on the same date/assignment/section/batch (and same blocked state) into one
- * MissedClassGroup so a 3-period lab is late-marked all at once rather than period-by-period. Theory periods stay
- * individual unless 3+ consecutive periods share the exact same class.
+ * Groups back-to-back periods of one class on one date (lab or theory, same blocked state) into one
+ * MissedClassGroup, so they are late-marked all at once rather than period by period.
  */
 export function groupMissedPeriods<T extends MissedPeriodLike>(periods: readonly T[]): MissedClassGroup<T>[] {
   if (periods.length === 0) return [];
@@ -145,9 +147,7 @@ export function groupMissedPeriods<T extends MissedPeriodLike>(periods: readonly
     const match = runs.find((run) => {
       const last = run[run.length - 1];
       return last.date === p.date
-        && last.assignmentId === p.assignmentId
-        && last.sectionId === p.sectionId
-        && (last.labBatch ?? null) === (p.labBatch ?? null)
+        && sameContinuousClass(last, p)
         && (last.blocked ?? "") === (p.blocked ?? "")
         && p.periodNumber === last.periodNumber + 1
         // A Lunch or Short Break between two periods keeps them two classes.
@@ -176,12 +176,7 @@ export function groupMissedPeriods<T extends MissedPeriodLike>(periods: readonly
 
   const out: MissedClassGroup<T>[] = [];
   for (const run of runs) {
-    const isLabRun = run.length > 1 && (run[0].subjectType === "PRACTICAL" || !!run[0].labBatch || run.length >= 3);
-    if (isLabRun) {
-      out.push(toGroup(run));
-    } else {
-      for (const item of run) out.push(toGroup([item]));
-    }
+    out.push(toGroup(run));
   }
   return out;
 }

@@ -135,6 +135,26 @@ describe("buildStrengthCube - counting rules", () => {
     expect(totalFor([], F())).toBe(0);
   });
 
+  it("keeps detained students without a section in enrolled totals, but excludes them from No Section and Data checks", () => {
+    const rows = [
+      ...many(3, { department: "CSE", year: 2, section: "A", status: "REGULAR" }),
+      student({ department: "CSE", year: 2, section: "", status: "DETAINED" }),
+      student({ department: "CSE", year: 2, section: "", status: "REGULAR" }),
+    ];
+    const { cells, meta, health } = buildStrengthCube(rows, EMPTY_CATALOG);
+    expect(totalFor(cells, F())).toBe(5);
+    expect(totalFor(cells, F({ section: "" }))).toBe(1); // only the REGULAR unplaced student
+    expect(health.enrolledWithoutSection).toBe(1); // detained student is not flagged as missing a section
+
+    const r = buildReport(cells, meta, F());
+    expect(r.total).toBe(5);
+    expect(r.matrices[0].total).toBe(5);
+    expect(r.sections.map((s) => [s.sectionLabel, s.count])).toEqual([
+      ["A", 3],
+      ["No section", 1],
+    ]);
+  });
+
   it("counts students with no section as their own bucket, separate from every real section", () => {
     const rows = [...many(3, { section: "A" }), ...many(2, { section: "" }), ...many(1, { section: undefined })];
     const { cells, health } = buildStrengthCube(rows, EMPTY_CATALOG);
@@ -354,6 +374,24 @@ describe("randomized cross-check against brute-force counting", () => {
         if (f.program !== undefined && (r.course ?? "").toLowerCase() !== f.program) return false;
         if (f.branch !== undefined && branch !== f.branch) return false;
         if (f.year !== undefined && r.year !== f.year) return false;
+        if (f.section !== undefined) {
+          if (f.section === "" && st === "DETAINED") return false;
+          if ((r.section ?? "").toLowerCase() !== f.section) return false;
+        }
+        if (f.batch !== undefined && (r.batch ?? "").toLowerCase() !== f.batch) return false;
+        return true;
+      }).length;
+    const naiveSections = (f: StrengthFilters): number =>
+      rows.filter((r) => {
+        const branch = (r.secondaryDepartment || r.department || "").toLowerCase();
+        const st = (r.status ?? "REGULAR").toUpperCase();
+        const enrolled = st === "REGULAR" || st === "DETAINED";
+        if (f.status === "ENROLLED" && !enrolled) return false;
+        if (f.status !== "ENROLLED" && f.status !== "ALL" && st !== f.status) return false;
+        if (f.program !== undefined && (r.course ?? "").toLowerCase() !== f.program) return false;
+        if (f.branch !== undefined && branch !== f.branch) return false;
+        if (f.year !== undefined && r.year !== f.year) return false;
+        if (st === "DETAINED" && !(r.section ?? "")) return false;
         if (f.section !== undefined && (r.section ?? "").toLowerCase() !== f.section) return false;
         if (f.batch !== undefined && (r.batch ?? "").toLowerCase() !== f.batch) return false;
         return true;
@@ -379,7 +417,7 @@ describe("randomized cross-check against brute-force counting", () => {
     for (const f of [F(), F({ program: "b.tech" }), F({ branch: "cse", year: 2 }), F({ status: "ALL" })]) {
       const r = buildReport(cells, meta, f);
       expect(r.matrices.reduce((n, m) => n + m.total, 0)).toBe(naive(f));
-      expect(r.sections.reduce((n, s) => n + s.count, 0)).toBe(naive(f));
+      expect(r.sections.reduce((n, s) => n + s.count, 0)).toBe(naiveSections(f));
     }
     // cellMatches is what totalFor uses; spot-check ignore semantics
     expect(cellMatches(cells[0], F({ year: 99 }), ["year"])).toBe(cellMatches(cells[0], F()));

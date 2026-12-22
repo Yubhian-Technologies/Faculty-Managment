@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { emitWorkflowNotification } from "@/lib/notifications/workflowNotifications";
 import type { BudgetRequest } from "@/types";
 
 // Shared by src/app/api/management/emergency-budget-requests/[id]/route.ts - the sole
@@ -92,16 +93,21 @@ export async function applyManagementDecision(
   });
 
   if (nextStatus === "L1_FROZEN") {
-    const financeSnap = await db
-      .collection("colleges").doc(collegeId)
-      .collection("users").where("role", "==", "FINANCE").get();
+    // FINANCE is a global role stored in systemUsers (not colleges/{id}/users).
+    const financeSnap = await db.collection("systemUsers").where("role", "==", "FINANCE").get();
     for (const f of financeSnap.docs) {
-      await notify(
-        db, collegeId, f.id,
-        "BUDGET_REQUEST_VERIFIED", "Emergency Budget Request Ready for Review",
-        `${req.title} (${req.department}) was approved by Management and is ready for Finance review.`,
-        "/finance/budget-approvals"
-      );
+      const u = f.data() as { isActive?: boolean };
+      if (u.isActive === false) continue;
+      await emitWorkflowNotification({
+        db, collegeId, toUid: f.id,
+        type: "BUDGET_REQUEST_VERIFIED",
+        title: "Emergency Budget Request Ready for Review",
+        message: `${req.title} (${req.department}) was approved by Management and is ready for Finance review.`,
+        link: "/finance/budget-approvals",
+        entityType: "budgetRequest",
+        entityId: id,
+        dedupeKey: `budget-request-finance-review:${id}:${f.id}:${(req.history ?? []).length}`,
+      });
     }
   } else {
     await notify(

@@ -17,7 +17,7 @@ import {
   ExternalLink,
   Layers,
   Search,
-  Sparkles,
+  ArrowRight,
   GraduationCap,
 } from "lucide-react";
 import type { SubjectSemesterAssignment, Course } from "@/types";
@@ -197,7 +197,7 @@ export function SemesterSubjectsDialog({
                   className="mt-4 text-xs gap-1.5 rounded-lg border-primary/30 text-primary hover:bg-primary/5"
                 >
                   <a href={assignHref}>
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <ArrowRight className="h-3.5 w-3.5" />
                     Assign Subjects Now
                   </a>
                 </Button>

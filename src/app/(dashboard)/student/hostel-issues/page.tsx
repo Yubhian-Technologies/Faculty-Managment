@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/utils";
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,14 +19,7 @@ import type { HostelIssueReport } from "@/types/hostel";
 const CATEGORIES = ["Electrical", "Plumbing", "Cleaning", "Wi-Fi / Internet", "Furniture", "Water / Mess", "Safety", "Other"];
 
 function fmtDateTime(ms: number): string {
-  return new Date(ms).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDateTime(new Date(ms));
 }
 
 export default function StudentHostelIssuesPage() {

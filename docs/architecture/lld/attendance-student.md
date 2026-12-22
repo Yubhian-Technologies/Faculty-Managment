@@ -13,7 +13,7 @@ Faculty marks present/absent per (assignment, date, timetable period); HOD offic
 | Roster | `src/lib/students/sectionRoster.ts` | `fetchSectionStudents` — primary + `secondaryDepartment` merge; `labBatch`-scoped roster for split labs |
 | Write gates | route handlers | `WRONG_DATE / NOT_SCHEDULED / OUTSIDE_WINDOW / PERIOD_MISMATCH` |
 | Period status | `src/lib/attendance/periodAttendanceStatus.ts` | `IN_PROGRESS` classification |
-| Reporting | `src/lib/studentAttendance/` (`percentage.ts`, `shortage.ts`, `absentReport.ts`, `exportCsv.ts`, `notPostedAggregation.ts`) | Reports + CSV; unit-tested |
+| Reporting | `src/lib/studentAttendance/` (`percentage.ts`, `shortage.ts`, `notPostedAggregation.ts`) | Reports + CSV; unit-tested |
 | Types | `src/types/teaching.ts` | `TimetableSlot`, `TeachingAssignment` |
 
 ## Sequence Diagram — mark attendance for a period

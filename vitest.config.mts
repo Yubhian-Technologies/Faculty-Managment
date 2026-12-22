@@ -15,5 +15,8 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     environment: "node",
+    // Route and flow tests load large modules: over the 5 s / 10 s defaults on a busy machine.
+    testTimeout: 30_000,
+    hookTimeout: 60_000,
   },
 });

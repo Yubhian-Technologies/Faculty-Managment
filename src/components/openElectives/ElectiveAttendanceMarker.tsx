@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
+import { useAuthStore } from "@/store/authStore";
+import { readDraft, withDraft, writeDraft } from "@/lib/openElectives/markDraft";
 import { checkedMeaningFor, defaultFillFor, markSwitchClass, type AttendanceMode } from "@/lib/studentAttendance/markMode";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 
@@ -16,16 +20,21 @@ const PHASE_LABEL = { UPCOMING: "Not started", OPEN: "Open", ENDED: "Ended" } as
 // window. Reuses the same Check Absentees / Check Presentees Switch UI as normal attendance marking, while saving per
 // section via /api/college/open-elective-attendance so every report and student view counts it like any class.
 export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: ElectivePeriod[]; onSaved?: () => void }) {
-  const [openKey, setOpenKey] = useState("");
-  const [rows, setRows] = useState<Row[]>([]);
-  const [marks, setMarks] = useState<Record<string, "PRESENT" | "ABSENT">>({});
-  const [mode, setMode] = useState<AttendanceMode | null>("ABSENTEES");
-  const [submitted, setSubmitted] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [version, setVersion] = useState(0);
+  const uid = useAuthStore((s) => s.user?.uid ?? "");
   // The college's calendar day (IST); the server re-checks it against its own clock.
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
-
+  // Unsaved ticks from before a reload (lib/openElectives/markDraft.ts): the same batch opens again.
+  const [restored] = useState(() => (typeof window === "undefined" ? null : readDraft(uid, date)));
+  const [openKey, setOpenKey] = useState(restored?.openKey ?? "");
+  const [rows, setRows] = useState<Row[]>([]);
+  const [marks, setMarks] = useState<Record<string, "PRESENT" | "ABSENT">>({});
+  const [mode, setMode] = useState<AttendanceMode | null>(restored ? restored.mode : "ABSENTEES");
+  const [submitted, setSubmitted] = useState(false);
+  const [notes, setNotes] = useState("");
+  // A leave substitute only takes attendance: the class work record is optional for them.
+  const [covering, setCovering] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [version, setVersion] = useState(0);
   const keyOf = (p: ElectivePeriod) => `${p.groupId}|${p.batch}|${p.periodNumber}`;
   const active = periods.find((p) => keyOf(p) === openKey);
   // The Mark Attendance page re-reads today's periods whenever the tab becomes visible again (and on a timer), which hands
@@ -36,12 +45,14 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
   // Declared before the load effect, so it has already run when that one reads the ref.
   useEffect(() => { activeRef.current = active; });
 
+  // Also runs once the day's periods arrive, for a batch reopened after a reload.
+  const ready = !!active;
   useEffect(() => {
     const active = activeRef.current;
     if (!active) return;
     let live = true;
     void fetch(`/api/college/open-elective-attendance?${new URLSearchParams({ groupId: active.groupId, batch: active.batch, periodNumber: String(active.periodNumber), date })}`)
-      .then(async (r) => ({ ok: r.ok, j: await r.json() as { students?: Row[]; submitted?: boolean; error?: string } }))
+      .then(async (r) => ({ ok: r.ok, j: await r.json() as { students?: Row[]; submitted?: boolean; classNotes?: string; covering?: boolean; error?: string } }))
       .then(({ ok, j }) => {
         if (!live) return;
         if (!ok) { setRows([]); toast({ variant: "destructive", title: j.error ?? "Unable to load the batch" }); return; }
@@ -56,21 +67,29 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
           if (s.status === "PRESENT" || s.status === "ABSENT") nextMarks[s.id] = s.status;
           else if (!hasSaved) nextMarks[s.id] = fill;
         }
-        setMarks(nextMarks);
+        const draft = readDraft(uid, date);
+        setMarks(withDraft(nextMarks, list, draft, openKey));
+        setNotes((draft?.openKey === openKey ? draft.notes : undefined) ?? j.classNotes ?? "");
+        setCovering(!!j.covering);
       })
       .catch(() => { if (live) toast({ variant: "destructive", title: "Unable to load the batch" }); });
     return () => { live = false; };
-  }, [openKey, version, date]);
+  }, [openKey, version, date, ready, uid]);
 
   if (periods.length === 0) return null;
+
+  const keep = (nextMode: AttendanceMode | null, nextMarks: Record<string, "PRESENT" | "ABSENT">, nextNotes: string = notes) =>
+    writeDraft(uid, { date, openKey, mode: nextMode, marks: nextMarks, notes: nextNotes });
 
   function pickMode(next: AttendanceMode, checked: boolean) {
     if (!checked) { setMode((prev) => (prev === next ? null : prev)); return; }
     setMode(next);
     if (!submitted) {
       const fill = defaultFillFor(next) as "PRESENT" | "ABSENT";
-      setMarks(Object.fromEntries(rows.filter((r) => !r.onDuty).map((r) => [r.id, fill])));
-    }
+      const filled = Object.fromEntries(rows.filter((r) => !r.onDuty).map((r) => [r.id, fill]));
+      setMarks(filled);
+      keep(next, filled);
+    } else keep(next, marks);
   }
 
   async function submit() {
@@ -79,11 +98,12 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
     try {
       const res = await fetch("/api/college/open-elective-attendance", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ groupId: active.groupId, batch: active.batch, periodNumber: active.periodNumber, date, marks }),
+        body: JSON.stringify({ groupId: active.groupId, batch: active.batch, periodNumber: active.periodNumber, date, marks, classNotes: notes }),
       });
       const j = (await res.json().catch(() => ({}))) as { saved?: number; error?: string };
       if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to save attendance" }); return; }
       toast({ variant: "success", title: `Attendance saved for ${j.saved ?? 0} students.` });
+      writeDraft(uid, null); // saved: the server's copy is the one to show
       setVersion((v) => v + 1);
       onSaved?.();
     } finally { setBusy(false); }
@@ -93,7 +113,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
   const markedCount = needed.filter((r) => marks[r.id]).length;
   const meaning = checkedMeaningFor(mode) as "PRESENT" | "ABSENT";
   const opposite: "PRESENT" | "ABSENT" = meaning === "PRESENT" ? "ABSENT" : "PRESENT";
-  const canSubmit = !!active?.isOpen && !busy && !!mode && markedCount === needed.length;
+  const canSubmit = !!active?.isOpen && !busy && !!mode && markedCount === needed.length && (covering || !!notes.trim());
 
   return (
     <div className="space-y-3">
@@ -110,7 +130,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
               </div>
               <div className="flex items-center gap-2">
                 <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium">{p.submitted ? "Submitted" : PHASE_LABEL[p.phase]}</span>
-                <Button size="sm" variant={openKey === keyOf(p) ? "default" : "outline"} onClick={() => { setOpenKey(openKey === keyOf(p) ? "" : keyOf(p)); setRows([]); setMode("ABSENTEES"); }}>
+                <Button size="sm" variant={openKey === keyOf(p) ? "default" : "outline"} onClick={() => { writeDraft(uid, null); setOpenKey(openKey === keyOf(p) ? "" : keyOf(p)); setRows([]); setMode("ABSENTEES"); setNotes(""); }}>
                   {openKey === keyOf(p) ? "Close" : p.submitted ? "View" : "Mark"}
                 </Button>
               </div>
@@ -168,7 +188,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
                                 <Switch
                                   checked={rowStatus === meaning}
                                   disabled={!p.isOpen || !mode || busy}
-                                  onCheckedChange={(c) => setMarks((x) => ({ ...x, [r.id]: c ? meaning : opposite }))}
+                                  onCheckedChange={(c) => { const next = { ...marks, [r.id]: c ? meaning : opposite }; setMarks(next); keep(mode, next); }}
                                   className={mode ? markSwitchClass(rowStatus) : undefined}
                                   aria-label={`Mark ${r.name} ${meaning === "PRESENT" ? "present" : "absent"}`}
                                 />
@@ -179,6 +199,12 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
                       })}
                     </tbody>
                   </table>
+                </div>
+                <div className="space-y-1.5 border-t px-4 py-3">
+                  <Label htmlFor="electiveClassNotes" className="text-sm font-medium">Record of the Class Work{covering ? "" : " *"}</Label>
+                  <Textarea id="electiveClassNotes" rows={2} maxLength={5000} value={notes} disabled={!p.isOpen || busy}
+                    onChange={(e) => { setNotes(e.target.value); keep(mode, marks, e.target.value); }}
+                    placeholder="Topics covered in this class" />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3">
                   <span className="text-xs text-muted-foreground">

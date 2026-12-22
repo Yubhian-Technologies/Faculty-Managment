@@ -33,5 +33,7 @@ describe("isLeaveRequestEditable", () => {
     expect(isLeaveRequestEditable({ status: "APPROVED" })).toBe(false);
     expect(isLeaveRequestEditable({ status: "REJECTED" })).toBe(false);
     expect(isLeaveRequestEditable({ status: "CANCELLED" })).toBe(false);
+    expect(isLeaveRequestEditable({ status: "REVOKED" })).toBe(false);
+    expect(isLeaveRequestEditable({ status: "EXPIRED" })).toBe(false);
   });
 });

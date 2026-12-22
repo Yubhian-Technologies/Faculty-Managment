@@ -430,6 +430,12 @@ export interface TimetableSlot {
   day: DayOfWeek;
   periodNumber: number;         // resolved against that course-year's CourseYearTiming for clock time
   classroom?: string;
+  /**
+   * The lab this period is held in (colleges/{id}/labs/{labId}), set for a practical period the HOD placed in a lab.
+   * `classroom` then holds the lab's display name ("C-307 Data Analytics Lab") so every timetable view shows it
+   * unchanged; `labId` is what the weekly lab view and the clash check read. Absent on every ordinary period.
+   */
+  labId?: string;
   /** Display-only, attached on read from the slot's TeachingAssignment.cellColor - never stored on the slot. */
   cellColor?: string;
   // Free-text lab sub-group label (e.g. "Batch 1") for a PRACTICAL subject
@@ -609,6 +615,8 @@ export interface DraftSlot {
   labBatch?: string;
   batchPinned?: boolean;
   midScope?: number;
+  /** The lab this period is held in (see TimetableSlot.labId). Only the id is kept here; publish reads the lab's current name. */
+  labId?: string;
 }
 
 export interface TimetableDraft {

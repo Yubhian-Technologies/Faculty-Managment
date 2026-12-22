@@ -5,7 +5,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { fetchSectionStudentsWithFormer } from "@/lib/students/sectionRoster";
 import { compareStudentsForList } from "@/lib/students/listOrder";
-import { orderSessions, registerCells } from "@/lib/studentAttendance/periodRegister";
+import { heldByBatch, heldFromCells, orderSessions, registerCells } from "@/lib/studentAttendance/periodRegister";
 import type { Section, StudentAttendanceSession } from "@/types";
 
 // The faculty's period-wise Attendance Register for one section over a date range - the printed "Student Record ::
@@ -14,6 +14,7 @@ import type { Section, StudentAttendanceSession } from "@/types";
 //   n    the number of classes the student has attended so far in this subject (1, 2, 3 ...)
 //   OD   away on approved duty (not counted)
 //   -    the student is not on that class's list (an elective / lab batch they are not in)
+// `held` per student = the classes on their list; `batches` = classes held per lab batch (own + whole-section ones).
 // One table per subject the faculty took (a subject and its lab = two tables).
 //   GET ?sectionId=S&from=YYYY-MM-DD&to=YYYY-MM-DD[&assignmentId=A]   (assignmentId = just that subject)
 //   GET ?sectionId=S&optionsOnly=true                                  -> { subjects: [{ assignmentId, subjectId, subjectName, subjectCode }] }
@@ -74,7 +75,7 @@ export async function GET(request: Request) {
 
     const subjects = [...byAssignment.entries()].map(([assignmentId, list]) => {
       const ordered = orderSessions(list);
-      const columns = ordered.map((r) => ({ date: r.date, periodNumber: r.periodNumber ?? null, hours: 1 }));
+      const columns = ordered.map((r) => ({ date: r.date, periodNumber: r.periodNumber ?? null, hours: 1, ...(r.labBatch ? { labBatch: r.labBatch } : {}) }));
       const listed = new Set<string>();
       for (const r of ordered) for (const e of r.entries ?? []) listed.add(e.studentId);
 
@@ -82,7 +83,7 @@ export async function GET(request: Request) {
         .filter((s) => listed.has(s.id))
         .map((s) => {
           const { cells, attended } = registerCells(ordered, s.id);
-          return { id: s.id, rollNumber: s.rollNumber ?? "", name: s.name ?? "", cells, attended };
+          return { id: s.id, rollNumber: s.rollNumber ?? "", name: s.name ?? "", cells, attended, held: heldFromCells(cells) };
         });
 
       const first = ordered[0];
@@ -92,6 +93,8 @@ export async function GET(request: Request) {
         subjectName: first.subjectName,
         subjectCode: first.subjectCode,
         classes: columns.length,
+        // Per lab batch, so a split lab does not read as the sum of every batch's classes.
+        batches: heldByBatch(ordered),
         columns,
         students,
       };

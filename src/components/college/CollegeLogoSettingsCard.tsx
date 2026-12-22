@@ -17,7 +17,7 @@ import {
 import { toast } from "@/hooks/useToast";
 import {
   Upload,
-  Sparkles,
+  Info,
   CheckCircle2,
   RotateCcw,
   Loader2,
@@ -169,7 +169,7 @@ export function CollegeLogoSettingsCard({ className = "" }: { className?: string
                 </Badge>
               ) : (
                 <Badge variant="secondary" className="border-amber-300 dark:border-amber-700/60 bg-amber-500/10 text-amber-800 dark:text-amber-300 gap-1.5 font-semibold">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                  <Info className="h-3.5 w-3.5 text-amber-500" />
                   Default Vishnu Logo
                 </Badge>
               )}

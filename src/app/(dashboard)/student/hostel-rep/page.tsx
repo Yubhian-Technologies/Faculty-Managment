@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/utils";
 import { useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -94,14 +95,7 @@ function fmtMeetingTime(t: string): string {
 }
 
 function fmtDateTime(ms: number): string {
-  return new Date(ms).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDateTime(new Date(ms));
 }
 
 export default function HostelRepPage() {

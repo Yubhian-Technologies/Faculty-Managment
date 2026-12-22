@@ -69,6 +69,7 @@ describe("flow", () => {
     await col.collection("teachingAssignments").doc("tA").set({ facultyId: "f1", facultyName: "Ravi", subjectId: "py", subjectName: "Python", sectionId: "sA", courseId: "btech", year: 2 });
     await col.collection("teachingAssignments").doc("tB").set({ facultyId: "f1", facultyName: "Ravi", subjectId: "py", subjectName: "Python", sectionId: "sB", courseId: "btech", year: 2 });
     await col.collection("teachingAssignments").doc("tE").set({ facultyId: "f2", facultyName: "Sita", subjectId: "em", subjectName: "EM", sectionId: "sE", courseId: "btech", year: 2 });
+    for (const id of ["f1", "f2"]) await col.collection("facultyMembers").doc(id).set({ status: "ACTIVE" });
     for (let i = 1; i <= 6; i++) await col.collection("students").doc(`st${i}`).set({ uid: `su${i}`, name: `Student ${i}`, rollNumber: `R${i}`, department: "CSE", section: "CSE-A", year: 2, courseId: "btech", status: "REGULAR" });
     await col.collection("students").doc("stE").set({ uid: "suE", name: "E", rollNumber: "RE", department: "ECE", section: "ECE-A", year: 2, courseId: "btech", status: "REGULAR" });
   });

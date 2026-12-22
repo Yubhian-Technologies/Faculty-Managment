@@ -12,7 +12,7 @@ import {
   ArrowRightLeft,
   ArrowRight,
   ShieldCheck,
-  Sparkles,
+  LayoutGrid,
   Calendar,
   FileBarChart,
   UserPlus,
@@ -235,7 +235,7 @@ export default function LocationStaffAdminDashboard() {
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" />
+            <LayoutGrid className="h-4 w-4 text-primary" />
             <span>Campus Operations Hub</span>
           </h2>
           <span className="text-xs text-muted-foreground">Select a module to manage</span>

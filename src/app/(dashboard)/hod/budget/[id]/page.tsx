@@ -11,7 +11,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
-import { budgetRequestTotal, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
+import { budgetRequestTotal, BUDGET_REQUEST_STATUS_LABELS, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
 import { BudgetForm } from "../BudgetForm";
 
 function ReadOnlyField({ label, value }: { label: string; value: string }) {
@@ -140,7 +140,7 @@ export default function HODBudgetDetailPage() {
             {request.history.map((h, i) => (
               <div key={i} className="rounded-md border p-3 text-sm space-y-1">
                 <div className="flex justify-between font-medium">
-                  <span>{h.action}</span>
+                  <span>{BUDGET_REQUEST_STATUS_LABELS[h.action] ?? h.action}</span>
                   <span className="text-xs text-muted-foreground">{formatDate(h.at)}</span>
                 </div>
                 <p className="text-xs text-muted-foreground">by {h.byName} ({h.byRole})</p>

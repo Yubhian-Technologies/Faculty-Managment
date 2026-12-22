@@ -1,4 +1,5 @@
 import type { NavItem } from "@/components/layout/navConfig";
+import type { NavEdit } from "@/types";
 
 /**
  * Applies a college's custom tab layout to the sidebar items a login already
@@ -18,27 +19,29 @@ import type { NavItem } from "@/components/layout/navConfig";
  */
 export function applyNavLayout(
   items: NavItem[],
-  opts: { order?: readonly string[]; customItems?: readonly NavItem[]; hiddenHrefs?: readonly string[] }
+  opts: { order?: readonly string[]; customItems?: readonly NavItem[]; hiddenHrefs?: readonly string[]; edits?: readonly NavEdit[] }
 ): NavItem[] {
   const order = opts.order ?? [];
   const hidden = new Set(opts.hiddenHrefs ?? []);
   const custom = (opts.customItems ?? []).filter((c) => !hidden.has(c.href));
-  if (order.length === 0 && custom.length === 0) return items;
+  const edit = new Map((opts.edits ?? []).map((e) => [e.href, e]));
+  if (order.length === 0 && custom.length === 0 && edit.size === 0) return items;
 
-  // Each built-in item's module = the section header it sits under right now.
+  // Each built-in item's module = the section header it sits under right now, unless an edit moves it to another
+  // one. The edited section counts from the start, so the tab is grouped there and no heading is shown twice.
   type Tagged = { item: NavItem; module: string };
   const tagged: Tagged[] = [];
   let current = "General";
   for (const item of items) {
     if (item.section) current = item.section;
-    tagged.push({ item, module: current });
+    tagged.push({ item, module: edit.get(item.href)?.section || current });
   }
   const have = new Set(items.map((i) => i.href));
   // A custom tab with an explicit section forms its own module; without one it
   // inherits whatever it ends up following (resolved after sorting).
   const extra: Tagged[] = custom
     .filter((c) => !have.has(c.href))
-    .map((c) => ({ item: c, module: c.section ?? "" }));
+    .map((c) => ({ item: c, module: edit.get(c.href)?.section || c.section || "" }));
 
   const all = [...tagged, ...extra];
   const rank = new Map(order.map((href, i) => [href, i]));
@@ -112,10 +115,10 @@ export function applyNavLayout(
 
   let prev = "General";
   return sorted.map(({ item, module }) => {
-    const mod = module || prev;
-    const header = mod !== prev && mod !== "General" ? mod : undefined;
-    prev = mod;
-    return { ...item, section: header };
+    const e = edit.get(item.href);
+    const header = module !== prev && module !== "General" ? module : undefined;
+    prev = module;
+    return { ...item, label: e?.label || item.label, section: header };
   });
 }
 

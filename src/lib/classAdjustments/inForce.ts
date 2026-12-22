@@ -15,9 +15,38 @@ const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0
 const MAX_KEYS = 200;
 const cache = new Map<string, { at: number; value: Promise<LegInForce[]> }>();
 
+// The same legs over a range of dates (students' "Class Changes" for the week ahead): one range query, shared by
+// every student of the college for a minute.
+const RANGE_TTL_MS = 60_000;
+const rangeCache = new Map<string, { at: number; value: Promise<Map<string, LegInForce[]>> }>();
+
 export function invalidateClassAdjustmentCache(collegeId?: string): void {
-  if (!collegeId) { cache.clear(); return; }
-  for (const key of cache.keys()) if (key.startsWith(`${collegeId}|`)) cache.delete(key);
+  if (!collegeId) { cache.clear(); rangeCache.clear(); return; }
+  for (const map of [cache, rangeCache]) {
+    for (const key of map.keys()) if (key.startsWith(`${collegeId}|`)) map.delete(key);
+  }
+}
+
+async function loadRange(db: Firestore, collegeId: string, from: string, to: string): Promise<Map<string, LegInForce[]>> {
+  const snap = await db.collection("colleges").doc(collegeId).collection("classAdjustments").where("date", ">=", from).where("date", "<=", to).get();
+  const out = new Map<string, LegInForce[]>();
+  for (const d of snap.docs) {
+    const a = d.data() as ClassAdjustment;
+    if (a.status !== "ACCEPTED") continue;
+    for (const leg of a.legs ?? []) out.set(a.date, [...(out.get(a.date) ?? []), { ...leg, adjustmentId: d.id }]);
+  }
+  return out;
+}
+
+export function classAdjustmentLegsBetween(db: Firestore, collegeId: string, from: string, to: string): Promise<Map<string, LegInForce[]>> {
+  const key = `${collegeId}|${from}|${to}`;
+  const hit = rangeCache.get(key);
+  if (hit && Date.now() - hit.at < RANGE_TTL_MS) return hit.value;
+  const value = loadRange(db, collegeId, from, to);
+  if (rangeCache.size >= MAX_KEYS) rangeCache.clear();
+  rangeCache.set(key, { at: Date.now(), value });
+  value.catch(() => { if (rangeCache.get(key)?.value === value) rangeCache.delete(key); });
+  return value;
 }
 
 async function load(db: Firestore, collegeId: string, date: string): Promise<LegInForce[]> {

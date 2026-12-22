@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignmentSemesterStatus, loadSemester } from "./assignmentSemester";
+import { assignmentSemesterStatus, completedSemesterLockError, loadSemester } from "./assignmentSemester";
 import { toStored } from "@/lib/college/semesterDates";
 
 // Year 2: Semester 3 runs 01/07 - 30/11/2026 (class work to 31/10), Semester 4 from 07/12/2026.
@@ -43,5 +43,20 @@ describe("teaching assignment vs semester", () => {
     expect(loadSemester(lastOnly, at("2026-11-15"))).toBe(-1);
     expect(assignmentSemesterStatus({ timetableSemester: 3 }, lastOnly, at("2026-11-15"))).toBe("ENDED");
     expect(loadSemester({ semesters: [] } as never, at("2026-11-15"))).toBe(null);
+  });
+
+  it("rejects modifying an assignment after its Semester End even when isPast is false", () => {
+    // Semester 3 ended on Nov 30; on Dec 5, even with isPast: false, changes are blocked.
+    expect(completedSemesterLockError({ timetableSemester: 3, isPast: false }, timing, at("2026-12-05"))).toMatch(/ended on 30\/11\/2026|ended on/i);
+    // Still open during class work and posting-only before Nov 30; upcoming Semester 4 is editable on Dec 5.
+    expect(completedSemesterLockError({ timetableSemester: 3, isPast: false }, timing, at("2026-11-30"))).toBeNull();
+    expect(completedSemesterLockError({ timetableSemester: 4, isPast: false }, timing, at("2026-12-05"))).toBeNull();
+    // Moved to pastSemesters after Nov 30 or flagged semesterStatus ENDED is also locked.
+    const archived = {
+      semesters: toStored([{ semester: 4, start: "2026-12-07", classWorkStart: "2026-12-07", classWorkEnd: "2027-04-10", end: "2027-04-30" }]),
+      pastSemesters: toStored([{ semester: 3, start: "2026-07-01", classWorkStart: "2026-07-01", classWorkEnd: "2026-10-31", end: "2026-11-30" }]),
+    } as never;
+    expect(completedSemesterLockError({ timetableSemester: 3, isPast: false }, archived, at("2026-12-05"))).toBeTruthy();
+    expect(completedSemesterLockError({ semesterStatus: "ENDED", isPast: false }, timing, at("2026-12-05"))).toBeTruthy();
   });
 });

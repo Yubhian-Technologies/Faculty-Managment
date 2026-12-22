@@ -20,6 +20,10 @@ npm run test:e2e # playwright test (e2e)
 
 * `node scripts/bootstrap-admin.mjs` — one-time SUPER_ADMIN promotion (edit UID/EMAIL + service-account path first). `scripts/` trimmed to `bootstrap-admin.mjs`, `create-admin.mjs` (`ensure-deps.mjs` removed: the pre* hooks re-ran `npm install` on every deploy build); historical migrate/backfill/diagnose scripts (incl. `lib/departmentRefs.mjs`, unused) deleted per 2026-09-28 cleanup.
 * Firestore rules/indexes + Storage rules: `firebase deploy --only firestore:rules` etc.; config in `firebase.json` / `firestore.rules` / `firestore.indexes.json` / `storage.rules`. Indexes now include 8 composites for `studentAttendance` (status+sectionId/date, facultyId/date, subjectId/date, department/date, date).
+* **Pre-Push Gate (MANDATORY before any `git push`):**
+  1. Pull `origin/main` into the current branch (`git pull origin main --no-edit`) and resolve any conflicts.
+  2. Run `npx tsc --noEmit` and `npm run build` (plus `eslint` / relevant `vitest` tests) to confirm the code compiles cleanly.
+  3. **If any check or build fails, DO NOT push** — stop and report the exact failure to the user. Only push to GitHub once everything passes. (Enforced locally by `.git/hooks/pre-push` as well.)
 
 ## Stack
 

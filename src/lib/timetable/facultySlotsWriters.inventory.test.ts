@@ -19,15 +19,13 @@ const SRC = join(ROOT, "src");
 
 /** Writes timetableSlots itself and calls expireFacultySlots after the write. */
 const WRITERS = [
-  "src/app/api/college/faculty/[id]/route.ts", // facultyName cascade
-  "src/app/api/college/faculty/me/route.ts", // facultyName cascade
-  "src/app/api/college/timetable-slots/[id]/route.ts",
-  "src/app/api/college/timetable-slots/route.ts",
   "src/app/api/college/timetable/reset/route.ts",
   "src/app/api/college/timetable/unpin/route.ts",
   "src/lib/counselling/server.ts",
   "src/lib/crt/server.ts",
   "src/lib/departments/migrateManagedBranchSubjects.ts",
+  "src/lib/faculty/cascadeDisplayName.ts", // facultyName cascade
+  "src/lib/timetable/deleteSlot.ts",
   "src/lib/sections/sectionDeletion.ts",
   "src/lib/subjects/rename.ts",
   "src/lib/teaching/createAssignment.ts",
@@ -41,6 +39,8 @@ const WRITERS = [
 /** Names the collection but its slot writes go through a helper in WRITERS. */
 const DELEGATES: Record<string, string> = {
   "src/app/api/college/timetable/publish/route.ts": "publishSectionDraft",
+  "src/app/api/college/timetable-slots/route.ts": "pinSlotWithChecks",
+  "src/app/api/college/timetable-slots/[id]/route.ts": "deleteTimetableSlotAtomically",
 };
 
 /** Reads timetableSlots (or only mentions it); never writes a slot. */
@@ -48,6 +48,7 @@ const READ_ONLY = [
   "src/app/(dashboard)/principal/timetable/page.tsx",
   "src/app/api/college/class-leader/timetable/route.ts",
   "src/app/api/college/class-work-records/route.ts",
+  "src/app/api/college/faculty/[id]/route.ts", // in-use probe; the name cascade is cascadeDisplayName
   "src/app/api/college/faculty-assignment-requests/[id]/route.ts", // reallocation goes through replaceFaculty
   "src/app/api/college/faculty-leisure/route.ts",
   "src/app/api/college/faculty-schedule/route.ts",
@@ -68,13 +69,20 @@ const READ_ONLY = [
   "src/lib/departments/yearDependents.ts",
   "src/lib/examFees/timetableSubjects.ts",
   "src/lib/invigilation/server.ts",
+  "src/lib/labs/labSchedule.ts",
+  "src/lib/labs/labStore.ts", // the lab rename's classroom rewrite is in labService, which expires the list
   "src/lib/leave/periodCoverage.ts",
   "src/lib/leave/substituteTeaching.ts",
   "src/lib/studentAttendance/heldDenominator.ts",
   "src/lib/studentAttendance/labClash.ts",
+  "src/lib/faculty/transferRequests.ts",
+  "src/lib/timetable/slotScope.ts",
+  "src/lib/students/classChangesServer.ts",
   "src/lib/students/sectionCore.ts",
   "src/lib/students/sectionLabsServer.ts",
   "src/lib/students/sectionTimetableData.ts",
+  "src/lib/studentAttendance/notMarkedReport.ts",
+  "src/lib/subjects/hodSubjectImpact.ts", // counts only
   "src/lib/subjects/hoursCascade.ts",
   "src/lib/subjects/services/SubjectMasterService.ts", // in-use probe only
   "src/lib/teaching/requestAllocations.ts",

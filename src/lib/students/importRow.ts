@@ -3,6 +3,7 @@
 // upload (college/students/import-excel) so the roll-number/status rules and
 // document shape stay in exactly one place.
 
+import { admissionTypeOf } from "./admissionType";
 import { lateralEntryBatch } from "@/lib/college/academicSession";
 import { ADMISSION_SHEET_TEXT_KEYS } from "@/lib/students/rosterFields";
 import type { Section, StudentStatus } from "@/types";
@@ -165,7 +166,7 @@ export function buildStudentDoc(
     ...(row.dateOfJoining?.trim() ? { dateOfJoining: row.dateOfJoining.trim() } : {}),
     ...(row.admissionNo?.trim() ? { admissionNo: row.admissionNo.trim() } : {}),
     ...(row.hallTicketNo?.trim() ? { hallTicketNo: row.hallTicketNo.trim() } : {}),
-    ...(row.admissionType?.trim() ? { admissionType: row.admissionType.trim() } : {}),
+    ...(row.admissionType?.trim() ? { admissionType: admissionTypeOf(row.admissionType) } : {}),
     ...(row.entranceType?.trim() ? { entranceType: row.entranceType.trim() } : {}),
     ...(row.entranceRank?.trim() ? { entranceRank: row.entranceRank.trim() } : {}),
     ...(row.jeeRank?.trim() ? { jeeRank: row.jeeRank.trim() } : {}),

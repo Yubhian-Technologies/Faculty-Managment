@@ -33,7 +33,7 @@ export interface DayData {
   adjustments: DayAdjustment[];
   permissions: DayPermission[];
 }
-export interface RosterRow { uid?: string; name?: string; department?: string; designation?: string; status: string; checkIn: string | null; checkOut: string | null; permittedCheckInTime: string | null; lateAfter?: string | null; lateReason: string | null; remarks: string | null; earlyOut?: { reason: string; closingTime: string | null; withPermission: boolean; adjusted: boolean } | null }
+export interface RosterRow { uid?: string; name?: string; department?: string; designation?: string; status: string; checkIn: string | null; checkOut: string | null; permittedCheckInTime: string | null; lateAfter?: string | null; lateReason: string | null; remarks: string | null; leaveTypeCode?: string | null; leaveTypeLabel?: string | null; earlyOut?: { reason: string; closingTime: string | null; withPermission: boolean; adjusted: boolean } | null }
 
 const BADGES: { key: keyof NonNullable<ClassCell["flags"]>; mark: string; label: string; cls: string }[] = [
   { key: "late", mark: "L", label: "Marked late", cls: "bg-amber-100 text-amber-900" },
@@ -64,14 +64,15 @@ export function DayTab({ data, loading, error, onRetry, department = "" }: { dat
     return { ...r, late };
   }).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "")), [roster.data, department]);
   const present = checkIn.filter((r) => r.checkIn).length;
+  const checkInHoliday = checkIn.length > 0 && checkIn.every((r) => r.status === "HOLIDAY" || r.status === "WEEKEND");
 
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
         <Kpi icon={BookOpenCheck} label="Classes Posted" loading={loading} error={error} tone={counts && counts.notPosted ? "crit" : undefined}
-          value={counts ? `${counts.posted}` : "-"} unit={counts ? ` of ${counts.due}` : undefined} sub={counts ? (counts.notPosted ? `${counts.notPosted} not posted` : "All posted") : undefined} />
-        <Kpi icon={UserCheck} label="Student Attendance" loading={loading} error={error} value={fmtPct(data?.students.pct)}
-          sub={data ? `${data.students.sections.reduce((n, s) => n + s.present, 0).toLocaleString("en-IN")} of ${data.students.sections.reduce((n, s) => n + s.counted, 0).toLocaleString("en-IN")} present` : undefined} />
+          value={noClasses && counts?.due === 0 ? "Off" : counts ? `${counts.posted}` : "-"} unit={!(noClasses && counts?.due === 0) && counts ? ` of ${counts.due}` : undefined} sub={noClasses && counts?.due === 0 ? "Holiday / No classes" : counts ? (counts.notPosted ? `${counts.notPosted} not posted` : "All posted") : undefined} />
+        <Kpi icon={UserCheck} label="Student Attendance" loading={loading} error={error} value={noClasses && data?.students.pct == null ? "Off" : fmtPct(data?.students.pct)}
+          sub={data ? (noClasses && data.students.pct == null ? "No classes held" : `${data.students.sections.reduce((n, s) => n + s.present, 0).toLocaleString("en-IN")} of ${data.students.sections.reduce((n, s) => n + s.counted, 0).toLocaleString("en-IN")} present`) : undefined} />
         <Kpi icon={UserX} label="Absent All Day" loading={loading} error={error} value={data?.students.absentAllDay ?? "-"} />
         <Kpi icon={ShieldCheck} label="On Permissions" loading={loading} error={error} value={data?.students.onDuty.length ?? "-"} />
         <Kpi icon={CalendarOff} label="Faculty on Leave" loading={loading} error={error} value={data?.onLeave.length ?? "-"}
@@ -137,18 +138,19 @@ export function DayTab({ data, loading, error, onRetry, department = "" }: { dat
               rows={data.permissions.map((p) => [p.name, `${hhmm12(p.from)} – ${hhmm12(p.to)}`, p.reason, p.statusLabel])} />
           </>}
         </Panel>
-        <Panel title="Faculty Check-In" sub={roster.data ? `${present} of ${checkIn.length} checked in` : undefined} loading={loading || roster.isLoading} error={roster.isError} onRetry={() => void roster.refetch()}>
+        <Panel title="Faculty Check-In" sub={roster.data ? (checkInHoliday ? `Holiday / Off (${checkIn[0]?.remarks || "No attendance required"})` : `${present} of ${checkIn.length} checked in`) : undefined} loading={loading || roster.isLoading} error={roster.isError} onRetry={() => void roster.refetch()}>
           {roster.data && (checkIn.length ? (
             <div className="max-h-[420px] overflow-auto"><table className="w-full text-sm">
-              <thead className="sticky top-0 bg-card text-left text-xs text-muted-foreground"><tr>{["Name", "In", "Out", "Status", "Note"].map((h) => <th key={h} className="px-2 py-1.5 font-medium">{h}</th>)}</tr></thead>
+              <thead className="sticky top-0 bg-card text-left text-xs text-muted-foreground"><tr>{["Name", "In", "Leave Type", "Out", "Status", "Note"].map((h) => <th key={h} className="px-2 py-1.5 font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y">{checkIn.map((r, i) => (
                 <tr key={r.uid ?? i}>
                   <td className="px-2 py-1.5">{r.name}</td>
                   <td className="px-2 py-1.5 tabular-nums">{r.checkIn ? hhmm12(r.checkIn) : "-"}</td>
+                  <td className="px-2 py-1.5">{r.leaveTypeLabel ? <Tag tone="info">{r.leaveTypeLabel}</Tag> : r.status === "ON_LEAVE" ? <Tag tone="info">Leave</Tag> : "-"}</td>
                   <td className="px-2 py-1.5 tabular-nums">{r.checkOut ? hhmm12(r.checkOut) : "-"}</td>
                   <td className="px-2 py-1.5">{r.checkIn
                     ? (r.late ? <Tag tone="warn">Late</Tag> : r.earlyOut ? <Tag tone="warn">Early Out</Tag> : <Tag tone="good">Present</Tag>)
-                    : r.status === "ON_LEAVE" ? <Tag tone="info">On Leave</Tag> : r.status === "HOLIDAY" ? <Tag tone="info">Holiday</Tag> : <Tag tone="crit">{r.status === "NOT_MARKED" || r.status === "NOT_REGISTERED" ? "Not Checked In" : "Absent"}</Tag>}</td>
+                    : r.status === "ON_LEAVE" ? <Tag tone="info">On Leave</Tag> : r.status === "HOLIDAY" || r.status === "WEEKEND" ? <Tag tone="info">{r.status === "WEEKEND" ? "Sunday / Off" : "Holiday"}</Tag> : <Tag tone="crit">{r.status === "NOT_MARKED" || r.status === "NOT_REGISTERED" ? "Not Checked In" : "Absent"}</Tag>}</td>
                   <td className="px-2 py-1.5 text-xs text-muted-foreground">{r.late && r.lateReason ? `Late: ${r.lateReason}` : r.earlyOut ? `Left ${r.earlyOut.closingTime ? hhmm12(r.earlyOut.closingTime) : "early"}: ${r.earlyOut.reason}${r.earlyOut.withPermission ? " (permission)" : ""}` : r.remarks ?? ""}</td>
                 </tr>
               ))}</tbody>

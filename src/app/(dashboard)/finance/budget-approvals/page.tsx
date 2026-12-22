@@ -20,6 +20,7 @@ type Row = FinanceBudgetRequest & { id: string; status: string };
 export default function FinanceBudgetApprovalsPage() {
   const router = useRouter();
   const [requests, setRequests] = useState<Row[]>([]);
+  const [incomingCount, setIncomingCount] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   function load() {
@@ -53,17 +54,25 @@ export default function FinanceBudgetApprovalsPage() {
         }
       />
 
-      <Card>
-        <CardContent className="p-4">
-          <p className="text-xs text-muted-foreground">Pending Requests</p>
-          <p className="text-2xl font-bold text-yellow-600">{isLoading ? "…" : pending.length}</p>
-        </CardContent>
-      </Card>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Pending from Departments (L1 Verified)</p>
+            <p className="text-2xl font-bold text-yellow-600">{incomingCount === null ? "…" : incomingCount}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Pending Manually Logged Requests</p>
+            <p className="text-2xl font-bold text-yellow-600">{isLoading ? "…" : pending.length}</p>
+          </CardContent>
+        </Card>
+      </div>
 
       <div className="space-y-3">
         <h2 className="text-base font-semibold">Incoming from Departments</h2>
         <p className="text-sm text-muted-foreground -mt-2">Requests submitted by HODs and verified by Principals (Level 1). Approving a request creates the budget.</p>
-        <IncomingBudgetRequests />
+        <IncomingBudgetRequests onCountChange={setIncomingCount} />
       </div>
 
       <div className="space-y-3">

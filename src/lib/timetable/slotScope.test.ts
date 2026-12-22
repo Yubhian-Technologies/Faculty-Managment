@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMidWindows, slotActiveOn } from "./slotScope";
+import { buildMidWindows, endedByMid, slotActiveOn } from "./slotScope";
 import { effectiveLabBatch, labBatchSettingId, type LabBatchModes } from "@/lib/students/labBatchMode";
 import { listExpectedPeriods } from "@/lib/studentAttendance/expectedPeriods";
 
@@ -47,9 +47,12 @@ describe("slotActiveOn", () => {
     expect(slotActiveOn({ midScope: 2 }, "2026-11-20", windows)).toBe(false);
   });
 
-  it("stays open for a mid with no published dates (parked until the Exam Cell publishes them)", () => {
+  it("stays open for a mid with no published dates (parked until the Exam Cell publishes them), but keeps Mid 2 closed while Mid 1 has not started yet", () => {
     expect(slotActiveOn({ midScope: 3 }, "2026-11-20", windows)).toBe(true);
     expect(slotActiveOn({ midScope: 1 }, "2026-08-30", {})).toBe(true);
+    const onlyMid1 = buildMidWindows("2026-07-01", [{ midNumber: 1, fromDate: "2026-08-24", toDate: "2026-08-28" }]);
+    expect(slotActiveOn({ midScope: 2 }, "2026-07-15", onlyMid1)).toBe(false);
+    expect(slotActiveOn({ midScope: 2 }, "2026-08-29", onlyMid1)).toBe(true);
   });
 });
 
@@ -83,5 +86,20 @@ describe("listExpectedPeriods with mid-scoped slots", () => {
 
   it("counts neither once the last mid has begun", () => {
     expect(run("2026-10-19", "2026-10-19")).toEqual([]);
+  });
+});
+
+describe("a mid after the last published one", () => {
+  const only1 = buildMidWindows("2026-07-01", [{ midNumber: 1, fromDate: "2026-08-24", toDate: "2026-08-28" }]);
+
+  it("starts once that one is over, so the two never run together", () => {
+    expect(slotActiveOn({ midScope: 2 }, "2026-08-23", only1)).toBe(false);
+    expect(slotActiveOn({ midScope: 2 }, "2026-08-29", only1)).toBe(true);
+    expect(slotActiveOn({ midScope: 2 }, "2026-12-01", only1)).toBe(true);
+  });
+
+  it("ends an assignment only when every one of its periods is over", () => {
+    const slots = [{ assignmentId: "a", midScope: 1 }, { assignmentId: "b", midScope: 1 }, { assignmentId: "b" }, { assignmentId: "c", midScope: 2 }];
+    expect([...endedByMid(slots, () => only1, "2026-09-10")]).toEqual(["a"]);
   });
 });

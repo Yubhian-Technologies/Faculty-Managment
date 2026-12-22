@@ -9,6 +9,21 @@ import { useAuthStore } from "@/store/authStore";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
 import { isPathHidden } from "@/components/layout/navConfig";
 import { ROLE_DASHBOARD_PATHS, ROLE_LABELS, type UserRole } from "@/types/core";
+import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest, type LeaveRequestStatus } from "@/types/leave";
+import { formatDate } from "@/lib/utils";
+
+const LEAVE_STATUS_VARIANT: Record<LeaveRequestStatus, "pending" | "approved" | "rejected" | "modified"> = {
+  PENDING_ACCEPTANCE: "pending",
+  PENDING_HOD: "pending",
+  PENDING_PRINCIPAL: "pending",
+  PENDING_VICE_PRINCIPAL: "pending",
+  PENDING_MANAGEMENT: "pending",
+  APPROVED: "approved",
+  REJECTED: "rejected",
+  CANCELLED: "modified",
+  REVOKED: "rejected",
+  EXPIRED: "modified",
+};
 
 interface LeaveBalance { code: string; label: string; unlimited: boolean; remaining?: number }
 
@@ -36,6 +51,7 @@ export function MyDashboardOverview() {
   const user = useAuthStore((s) => s.user);
   const { hiddenModules, hiddenItems } = useNavVisibility();
   const [balances, setBalances] = useState<LeaveBalance[] | null>(null);
+  const [recentLeaves, setRecentLeaves] = useState<LeaveRequest[]>([]);
   const [pendingAdjustments, setPendingAdjustments] = useState<number | null>(null);
 
   const base = user ? (ROLE_DASHBOARD_PATHS[user.role] ?? "/") : "/";
@@ -52,6 +68,10 @@ export function MyDashboardOverview() {
         .then((r) => r.json() as Promise<{ leaveTypes?: LeaveBalance[] }>)
         .then((d) => setBalances(d.leaveTypes ?? []))
         .catch(() => setBalances([]));
+      fetch("/api/leave/applications")
+        .then((r) => r.json() as Promise<{ requests?: LeaveRequest[] }>)
+        .then((d) => setRecentLeaves((d.requests ?? []).filter((r) => !r.isLateAttendancePenalty).slice(0, 4)))
+        .catch(() => setRecentLeaves([]));
     }
     if (!isAdjustmentHidden) {
       fetch("/api/leave/adjustment-requests")
@@ -152,6 +172,21 @@ export function MyDashboardOverview() {
                       <Badge key={b.code} variant="secondary" className="text-xs">
                         {b.label}: {b.unlimited ? "unlimited" : (b.remaining ?? 0)}
                       </Badge>
+                    ))}
+                  </div>
+                )}
+                {recentLeaves.length > 0 && (
+                  <div className="mt-3 pt-3 border-t space-y-2">
+                    <p className="text-xs font-medium text-muted-foreground">Recent requests</p>
+                    {recentLeaves.map((r) => (
+                      <div key={r.id} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate">
+                          {r.isOtherRequest && !r.leaveTypeCode ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode} &middot; {formatDate(r.fromDate)} - {formatDate(r.toDate)}
+                        </span>
+                        <Badge variant={LEAVE_STATUS_VARIANT[r.status]} className="text-[10px] shrink-0">
+                          {LEAVE_REQUEST_STATUS_LABELS[r.status]}
+                        </Badge>
+                      </div>
                     ))}
                   </div>
                 )}

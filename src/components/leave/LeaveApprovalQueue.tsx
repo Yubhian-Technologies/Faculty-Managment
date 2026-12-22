@@ -11,13 +11,15 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { PermissionApprovalQueue } from "@/components/leave/PermissionApprovalQueue";
 import { AwaitingCoverCard } from "@/components/leave/AwaitingCoverCard";
 import { PeriodCoverageGrid, type PeriodCoverageEntry } from "@/components/leave/PeriodCoverageGrid";
 import { cn, dmy, formatDate, formatTime12h } from "@/lib/utils";
-import { CalendarClock, Check, X, ChevronDown, ChevronUp, FileCheck, BellRing } from "lucide-react";
+import { CalendarClock, Check, X, ChevronDown, ChevronUp, FileCheck, BellRing, RotateCcw } from "lucide-react";
 import { EFFECTIVE_CATEGORY_LABELS, EFFECTIVE_CATEGORY_ORDER, LEAVE_TYPE_LABELS, OTHER_LEAVE_CATEGORY_DESCRIPTIONS, OTHER_LEAVE_CATEGORY_LABELS, OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
 import type { EffectiveLeaveCategory, LeaveRequest, OtherLeaveCategory } from "@/types/leave";
 
@@ -99,6 +101,12 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
   const [certificateRequestingId, setCertificateRequestingId] = useState<string | null>(null);
   const [certificateRequestedIds, setCertificateRequestedIds] = useState<Set<string>>(new Set());
 
+  const [approvedRevocable, setApprovedRevocable] = useState<LeaveRequest[]>([]);
+  const [revokedRecent, setRevokedRecent] = useState<LeaveRequest[]>([]);
+  const [revokeTarget, setRevokeTarget] = useState<LeaveRequest | null>(null);
+  const [revokeReason, setRevokeReason] = useState("");
+  const [revoking, setRevoking] = useState(false);
+
   const load = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -164,6 +172,50 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
       setMissingCertificates([]);
     }
   }, []);
+
+  const loadApprovedRevocable = useCallback(async () => {
+    try {
+      const res = await fetch("/api/leave/applications?scope=approved-revocable");
+      const data = (await res.json()) as { requests?: LeaveRequest[]; error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Unable to load approved leaves");
+      setApprovedRevocable(data.requests ?? []);
+    } catch {
+      setApprovedRevocable([]);
+    }
+  }, []);
+
+  const loadRevokedRecent = useCallback(async () => {
+    try {
+      const res = await fetch("/api/leave/applications?scope=revoked-recent");
+      const data = (await res.json()) as { requests?: LeaveRequest[]; error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Unable to load revoked leaves");
+      setRevokedRecent(data.requests ?? []);
+    } catch {
+      setRevokedRecent([]);
+    }
+  }, []);
+
+  async function handleRevoke() {
+    if (!revokeTarget || !revokeReason.trim()) return;
+    setRevoking(true);
+    try {
+      const res = await fetch(`/api/leave/applications/${revokeTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "REVOKE", reason: revokeReason.trim() }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Unable to revoke leave");
+      toast({ variant: "success", title: "Leave revoked" });
+      setRevokeTarget(null);
+      setRevokeReason("");
+      await Promise.all([loadApprovedRevocable(), loadRevokedRecent()]);
+    } catch (err) {
+      toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to revoke leave" });
+    } finally {
+      setRevoking(false);
+    }
+  }
 
   async function requestCertificate(request: LeaveRequest) {
     setCertificateRequestingId(request.id);
@@ -272,12 +324,14 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
   useEffect(() => {
     load();
     // Fetched alongside the pending queue rather than from its own effect -
-    // five independent lists, but one mount-time load.
+    // secondary lists load in parallel on mount.
     loadOdProofs();
     loadOdMissingProofs();
     loadCertificates();
     loadMissingCertificates();
-  }, [load, loadOdProofs, loadOdMissingProofs, loadCertificates, loadMissingCertificates]);
+    loadApprovedRevocable();
+    loadRevokedRecent();
+  }, [load, loadOdProofs, loadOdMissingProofs, loadCertificates, loadMissingCertificates, loadApprovedRevocable, loadRevokedRecent]);
 
   useEffect(() => {
     if (!expandedId) return;
@@ -463,6 +517,8 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
   const odMissingShown = odMissingProofs.filter(inTab);
   const certificatesShown = certificates.filter(inTab);
   const missingCertificatesShown = missingCertificates.filter(inTab);
+  const approvedRevocableShown = approvedRevocable.filter(inTab);
+  const revokedRecentShown = revokedRecent.filter(inTab);
 
   return (
     <div className="space-y-4">
@@ -986,11 +1042,120 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
         </div>
       )}
 
+      {/* Approved active/upcoming leaves that the approver can revoke */}
+      {approvedRevocableShown.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <RotateCcw className="h-4 w-4 text-muted-foreground" />
+            <h3 className="text-sm font-semibold">Approved Leaves ({approvedRevocableShown.length})</h3>
+          </div>
+          <p className="text-xs text-muted-foreground">Ongoing or upcoming approved leaves. Revoking returns unused days to the employee&apos;s balance and removes future leave attendance marks.</p>
+          <div className="divide-y rounded-lg border">
+            {approvedRevocableShown.map((r) => (
+              <div key={r.id} className="flex items-center justify-between gap-3 p-3 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar name={r.employeeName} size="sm" />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-sm font-medium leading-tight">{r.employeeName}</p>
+                      <Badge variant="secondary" className="text-[10px]">
+                        {r.isOtherRequest && !r.leaveTypeCode ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {formatDate(r.fromDate)} – {formatDate(r.toDate)} · {r.totalDays} day{r.totalDays === 1 ? "" : "s"}
+                      {r.department ? ` · ${r.department}` : ""}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-destructive hover:text-destructive"
+                  disabled={revoking && revokeTarget?.id === r.id}
+                  onClick={() => setRevokeTarget(r)}
+                >
+                  <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                  Revoke
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Recently revoked (by HOD/Principal) or cancelled (by faculty) leaves */}
+      {revokedRecentShown.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <RotateCcw className="h-4 w-4 text-muted-foreground" />
+            <h3 className="text-sm font-semibold">Recently Revoked / Cancelled ({revokedRecentShown.length})</h3>
+          </div>
+          <div className="divide-y rounded-lg border">
+            {revokedRecentShown.map((r) => {
+              const isRevoked = r.status === "REVOKED";
+              const reasonText = isRevoked ? r.revokeReason : r.cancelReason;
+              return (
+                <div key={r.id} className="flex items-start justify-between gap-3 p-3 flex-wrap">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar name={r.employeeName} size="sm" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm font-medium leading-tight">{r.employeeName}</p>
+                        <Badge variant="secondary" className="text-[10px]">
+                          {r.isOtherRequest && !r.leaveTypeCode ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDate(r.fromDate)} – {formatDate(r.toDate)} · {r.totalDays} day{r.totalDays === 1 ? "" : "s"}
+                        {r.department ? ` · ${r.department}` : ""}
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {isRevoked
+                          ? `Revoked${r.revokedByName ? ` by ${r.revokedByName}` : ""}`
+                          : "Cancelled / revoked by faculty"}
+                        {reasonText ? ` — ${reasonText}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant={isRevoked ? "rejected" : "modified"} className="shrink-0">
+                    {isRevoked ? "Revoked" : "Cancelled"}
+                  </Badge>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Late-attendance permissions routed to this approver. Renders nothing
           when there are none, so the page is unchanged for anyone with an
           empty queue. */}
       <PermissionApprovalQueue category={category} />
       {withAwaitingCover && <AwaitingCoverCard category={category} />}
+
+      <ConfirmDialog
+        open={!!revokeTarget}
+        onOpenChange={(open) => { if (!open) { setRevokeTarget(null); setRevokeReason(""); } }}
+        title={`Revoke ${revokeTarget?.employeeName ?? "faculty"}'s approved leave?`}
+        description="The leave status will become Revoked, any remaining future On Leave days will be cleared, deducted leave days will be restored, and the faculty member will be notified."
+        confirmLabel="Revoke Leave"
+        variant="destructive"
+        loading={revoking}
+        confirmDisabled={!revokeReason.trim()}
+        onConfirm={() => void handleRevoke()}
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="approvals-revoke-reason">Reason for revoking (visible to the faculty member)</Label>
+          <Textarea
+            id="approvals-revoke-reason"
+            value={revokeReason}
+            onChange={(e) => setRevokeReason(e.target.value)}
+            rows={3}
+            placeholder="Why are you revoking this approved leave?"
+          />
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

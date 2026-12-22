@@ -15,6 +15,7 @@ import { PERMISSION_STAGE_LABELS, type PermissionPayload, type PermissionStage }
 const STAGE_LINK: Record<PermissionStage, string> = {
   CLASS_INCHARGE: "/panel/student-permissions",
   DELEGATED_FACULTY: "/panel/student-permissions",
+  MENTOR: "/panel/student-permissions",
   HOD: "/hod/student-permissions",
   VICE_PRINCIPAL: "/principal/student-permissions",
   PRINCIPAL: "/principal/student-permissions",
@@ -28,6 +29,8 @@ async function approversOf(db: Firestore, collegeId: string, stage: StageId, req
     const id = req.payload.inchargeUid;
     return id ? [await resolveLoginUidForFacultyMember(db, collegeId, id)] : [];
   }
+  if (stage === "MENTOR") return req.payload.mentorUid ? [req.payload.mentorUid] : [];
+  if (stage === "DELEGATED_FACULTY" && req.payload.delegatedFacultyUid) return [req.payload.delegatedFacultyUid];
   if (stage === "HOD") {
     const uids = new Set<string>();
     const owner = req.payload.students[0] ? yearOwnerOf(await loadYearRules(db, collegeId), req.scope, req.payload.students[0]) : req.scope;
@@ -75,7 +78,7 @@ export function createPermissionEventSink(db: Firestore): EventSink<PermissionPa
     const outcome: Record<string, { type: string; title: string; verb: string }> = {
       APPROVED: { type: "STUDENT_PERMISSION_APPROVED", title: "Permission approved", verb: approvedVerb },
       REJECTED: { type: "STUDENT_PERMISSION_REJECTED", title: "Permission rejected", verb: `rejected${last?.remark ? `: ${last.remark}` : ""}` },
-      REVOKED: { type: "STUDENT_PERMISSION_REVOKED", title: "Permission withdrawn", verb: `withdrawn${p.revokedFrom ? ` from ${p.revokedFrom.time} on ${dmy(p.revokedFrom.date)}; attendance already taken is unchanged` : ""}${last?.remark ? `: ${last.remark}` : ""}` },
+      REVOKED: { type: "STUDENT_PERMISSION_REVOKED", title: "Permission withdrawn", verb: `withdrawn${p.revokedFrom ? ` from ${p.revokedFrom.time} on ${dmy(p.revokedFrom.date)}; ${p.revokedFrom.pastAttendance === "REMOVE" ? "attendance already recorded under it was removed" : "attendance already taken is unchanged"}` : ""}${last?.remark ? `: ${last.remark}` : ""}` },
       CANCELLED: { type: "STUDENT_PERMISSION_CANCELLED", title: "Permission request withdrawn", verb: last && last.actorUid !== req.requesterUid ? `withdrawn by ${last.actorName}${last.remark ? `: ${last.remark}` : ""}` : "withdrawn by the requester" },
     };
     const o = outcome[event];

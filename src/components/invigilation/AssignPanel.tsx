@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Search, Sparkles, UserPlus, X, Repeat } from "lucide-react";
+import { Search, Shuffle, UserPlus, X, Repeat } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -194,7 +194,7 @@ export function AssignPanel({ overview, onChanged, initialSlot }: { overview: Ov
           {schedule.status === "ACTIVE" && slot && (
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" onClick={assign} loading={busy} disabled={!picked.length}><UserPlus className="mr-1 h-4 w-4" />{replacing ? "Give the duty" : `Assign ${picked.length || ""}`}</Button>
-              {!replacing && <Button size="sm" variant="outline" onClick={() => void send({ slotKey, auto: true })} disabled={busy || open === 0}><Sparkles className="mr-1 h-4 w-4" />Auto-fill {open || ""}</Button>}
+              {!replacing && <Button size="sm" variant="outline" onClick={() => void send({ slotKey, auto: true })} disabled={busy || open === 0}><Shuffle className="mr-1 h-4 w-4" />Auto-fill {open || ""}</Button>}
               <span className="text-xs text-muted-foreground">{open ? `${open} place${open === 1 ? "" : "s"} open` : "Filled"} · fairest first (fewest duties)</span>
             </div>
           )}

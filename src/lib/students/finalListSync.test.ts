@@ -43,6 +43,9 @@ describe("final list sync", () => {
     expect(admissionTypeOf("CONV")).toBe("Convenor");
     expect(admissionTypeOf("CAT-B")).toBe("Management");
     expect(admissionTypeOf("SPOT")).toBe("Spot Admission");
+    for (const v of ["CONVENER", "Convener"]) expect(admissionTypeOf(v)).toBe("Convenor");
+    for (const v of ["MGMT", "Cat-B Mq", "management"]) expect(admissionTypeOf(v)).toBe("Management");
+    expect(admissionTypeOf("BCAT")).toBe("Management");
     expect(genderOf("M")).toBe("Male");
     expect(genderOf("F")).toBe("Female");
   });

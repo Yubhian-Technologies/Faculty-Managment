@@ -159,10 +159,10 @@ describe("food item form", () => {
     expect(cleanFoodItemInput({ name: "Popcorn", price: 80, imageUrl: "https://x/y.png" })).toEqual({ ok: true, value: { name: "Popcorn", price: 80, available: true, imageUrl: "https://x/y.png" } });
     expect((cleanFoodItemInput({ name: "Popcorn", price: 80, imageUrl: "" }) as { value: { imageUrl?: string } }).value.imageUrl).toBe("");
     expect(cleanFoodItemInput({ name: "Popcorn", price: 80, imageUrl: "javascript:1" }).ok).toBe(false);
-    expect(foodIcon("Cheese Pizza")).toBe("🍕");
-    expect(foodIcon("Salted POPCORN")).toBe("🍿");
-    expect(foodIcon("Pop corn")).toBe("🍿");
-    expect(foodIcon("Something new")).toBe("🍽️");
+    expect(foodIcon("Cheese Pizza")).toBe("Pizza");
+    expect(foodIcon("Salted POPCORN")).toBe("Popcorn");
+    expect(foodIcon("Pop corn")).toBe("Popcorn");
+    expect(foodIcon("Something new")).toBe("Utensils");
     expect(cleanFoodItemInput({ name: "x", price: -1 }).ok).toBe(false);
   });
 });
