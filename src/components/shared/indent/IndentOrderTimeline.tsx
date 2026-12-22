@@ -24,7 +24,6 @@ import {
   type IndentStatus,
 } from "@/types";
 
-import { IndentStatusBadge } from "./IndentStatusBadge";
 import { isEmergencyIndentRequest } from "./EmergencyIndentBanner";
 
 type StepState = "done" | "active" | "hold" | "rejected" | "upcoming" | "stopped";
@@ -46,7 +45,7 @@ interface TimelineStep {
 
 interface IndentOrderTimelineProps {
   request: IndentRequest;
-  viewerRole: "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL";
+  viewerRole: "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "PURCHASE_DEPT" | "MANAGEMENT";
   onHodEditResubmit?: () => void;
 }
 
@@ -75,7 +74,7 @@ const HOLD_STATUSES = new Set<IndentStatus>([
 
 function buildSteps(
   request: IndentRequest,
-  viewerRole: "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL",
+  viewerRole: "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "PURCHASE_DEPT" | "MANAGEMENT",
   onHodEditResubmit?: () => void
 ): TimelineStep[] {
   const isGoods = request.requestType !== "NON_GOODS";
@@ -321,10 +320,19 @@ function buildSteps(
       purActor = purReject?.byName;
       purTime = purReject?.at ? formatDateTime(purReject.at) : undefined;
     } else if (passedPurchase) {
+      const isHodOrPrin =
+        viewerRole === "HOD" || viewerRole === "PRINCIPAL" || viewerRole === "VICE_PRINCIPAL";
       purState = "done";
-      purSubtitle = selectedQuote
-        ? `${request.quotations.length} quotations sent to Finance · Recommended: ${selectedQuote.vendorName} (${formatCurrency(selectedQuote.price)})`
-        : "Quotations verified and forwarded to Finance.";
+      if (isHodOrPrin) {
+        purSubtitle =
+          financeApproved && selectedQuote
+            ? `Approved vendor quotation: ${selectedQuote.vendorName} (${formatCurrency(selectedQuote.price)})`
+            : "Quotations forwarded to Finance for approval.";
+      } else {
+        purSubtitle = selectedQuote
+          ? `${request.quotations.length} quotations sent to Finance · Recommended: ${selectedQuote.vendorName} (${formatCurrency(selectedQuote.price)})`
+          : "Quotations verified and forwarded to Finance.";
+      }
       purActor = purAccept?.byName;
       purTime = purAccept?.at ? formatDateTime(purAccept.at) : undefined;
     }
@@ -403,17 +411,12 @@ function buildSteps(
 
   // 5. Purchase Order & Gate Pass Dispatch (GOODS only)
   if (isGoods) {
-    const links: Array<{ label: string; url: string }> = [];
-    if (request.receiptUrl) links.push({ label: request.receiptFileName ?? "View Purchase Bill", url: request.receiptUrl });
-    if (request.gatePassUrl) links.push({ label: request.gatePassFileName ?? "View Gate Pass", url: request.gatePassUrl });
     const poReturnedEntry = latestEntry(history, "PO_RETURNED_TO_PURCHASE");
-
     let gpState: StepState = isRejected ? "stopped" : "upcoming";
     let gpSubtitle = isRejected ? "Stopped." : "Pending Finance approval.";
     let gpReason: string | undefined;
     let gpActor: string | undefined;
     let gpTime: string | undefined;
-    let gpDetails: Array<{ label: string; value: string }> | undefined;
 
     if (s === "APPROVED" || (s === "GOODS_PURCHASED" && !request.poApprovedAt)) {
       gpState = "active";
@@ -431,53 +434,39 @@ function buildSteps(
       gpTime = poReturnedEntry?.at ? formatDateTime(poReturnedEntry.at) : undefined;
     } else if (s === "PO_APPROVED") {
       gpState = "active";
-      gpSubtitle = "Purchase Order accepted by Finance — Purchase Dept buying goods & uploading Purchase Receipt.";
+      const poInfo = request.purchaseOrder
+        ? `PO ${request.purchaseOrder.pqNoWithDate ? `#${request.purchaseOrder.pqNoWithDate} ` : ""}(${formatCurrency(request.purchaseOrder.netWorth)})`
+        : "Purchase Order";
+      gpSubtitle = `${poInfo} accepted by Finance — Purchase Dept uploading receipt before Gate Pass.`;
       gpActor = request.poApprovedByName;
       gpTime = request.poApprovedAt ? formatDateTime(request.poApprovedAt) : undefined;
-      if (request.purchaseOrder) {
-        gpDetails = [
-          ...(request.purchaseOrder.pqNoWithDate ? [{ label: "PO / PQ No.", value: request.purchaseOrder.pqNoWithDate }] : []),
-          { label: "PO Net Worth", value: formatCurrency(request.purchaseOrder.netWorth) },
-        ];
-      }
     } else if (s === "GOODS_PURCHASED" && !!request.poApprovedAt) {
       gpState = "active";
-      gpSubtitle = "Purchase Receipt uploaded & shared — Purchase Dept preparing Gate Pass for dispatch.";
+      const poInfo = request.purchaseOrder
+        ? `PO ${request.purchaseOrder.pqNoWithDate ? `#${request.purchaseOrder.pqNoWithDate} ` : ""}(${formatCurrency(request.purchaseOrder.netWorth)})`
+        : "Purchase Order";
+      gpSubtitle = `${poInfo} & Receipt uploaded — Purchase Dept preparing Gate Pass for dispatch.`;
       gpActor = request.receiptUploadedByName ?? request.poApprovedByName;
       gpTime = request.receiptUploadedAt
         ? formatDateTime(request.receiptUploadedAt)
         : request.poApprovedAt
           ? formatDateTime(request.poApprovedAt)
           : undefined;
-      if (request.purchaseOrder) {
-        gpDetails = [
-          ...(request.purchaseOrder.pqNoWithDate ? [{ label: "PO / PQ No.", value: request.purchaseOrder.pqNoWithDate }] : []),
-          { label: "PO Net Worth", value: formatCurrency(request.purchaseOrder.netWorth) },
-        ];
-      }
     } else if (dispatchedWithGatePass) {
       gpState = "done";
-      gpSubtitle = request.purchaseOrder
-        ? "Purchase Order & Gate Pass issued for dispatch."
-        : "Goods purchased & Gate Pass issued for dispatch.";
-      gpDetails = [
-        ...(request.purchaseOrder?.pqNoWithDate
-          ? [{ label: "PO / PQ No.", value: request.purchaseOrder.pqNoWithDate }]
-          : []),
-        ...(request.purchaseOrder
-          ? [{ label: "PO Net Worth", value: formatCurrency(request.purchaseOrder.netWorth) }]
-          : []),
-        ...(request.gatePassNumber ? [{ label: "Sl. No.", value: request.gatePassNumber }] : []),
-        ...(request.gatePassDispatchDate ? [{ label: "Date", value: request.gatePassDispatchDate }] : []),
-        ...(request.gatePassSupplierName ? [{ label: "Supplier", value: request.gatePassSupplierName }] : []),
-        ...(request.gatePassMaterialName ? [{ label: "Material", value: request.gatePassMaterialName }] : []),
-        ...(request.gatePassQuantity ? [{ label: "Quantity", value: request.gatePassQuantity }] : []),
-        ...(request.gatePassVehicleNumber ? [{ label: "Vehicle No.", value: request.gatePassVehicleNumber }] : []),
-        ...(request.gatePassUnloadingPoint ? [{ label: "Unloading Point", value: request.gatePassUnloadingPoint }] : []),
-        ...(request.gatePassInTime ? [{ label: "In Time", value: request.gatePassInTime }] : []),
-        ...(request.gatePassOutTime ? [{ label: "Out Time", value: request.gatePassOutTime }] : []),
-        ...(request.gatePassRemarks ? [{ label: "Other Info", value: request.gatePassRemarks }] : []),
-      ];
+      const parts: string[] = [];
+      if (request.purchaseOrder) {
+        parts.push(
+          `PO ${request.purchaseOrder.pqNoWithDate ? `${request.purchaseOrder.pqNoWithDate} ` : ""}(${formatCurrency(request.purchaseOrder.netWorth)})`
+        );
+      }
+      if (request.gatePassNumber) {
+        parts.push(`Gate Pass #${request.gatePassNumber}`);
+      }
+      gpSubtitle =
+        parts.length > 0
+          ? `${parts.join(" · ")} issued for dispatch (see PO & Gate Pass tabs for full details).`
+          : "Goods purchased & Gate Pass issued for dispatch.";
       gpActor = request.gatePassIssuedByName ?? request.receiptUploadedByName;
       gpTime = request.gatePassIssuedAt ? formatDateTime(request.gatePassIssuedAt) : undefined;
     }
@@ -490,8 +479,6 @@ function buildSteps(
       reason: gpReason,
       actor: gpActor,
       timestamp: gpTime,
-      details: gpDetails && gpDetails.length > 0 ? gpDetails : undefined,
-      links: links.length > 0 ? links : undefined,
     });
   }
 

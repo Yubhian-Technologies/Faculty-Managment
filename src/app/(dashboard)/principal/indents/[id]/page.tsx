@@ -27,10 +27,7 @@ import {
   isEmergencyIndentRequest,
 } from "@/components/shared/indent/EmergencyIndentBanner";
 import { IndentItemsTable } from "@/components/shared/indent/IndentItemsTable";
-import { QuotationsForm } from "@/components/shared/indent/QuotationsForm";
-import { IndentOrderTimeline } from "@/components/shared/indent/IndentOrderTimeline";
-import { GrnDetailsCard } from "@/components/shared/indent/GrnDetailsCard";
-import { PurchaseOrderDetailsCard } from "@/components/shared/indent/PurchaseOrderDetailsCard";
+import { IndentDocumentsTabs } from "@/components/shared/indent/IndentDocumentsTabs";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import {
@@ -458,73 +455,11 @@ export default function PrincipalIndentDetailPage() {
         </Card>
       )}
 
-      <IndentOrderTimeline request={request} viewerRole="PRINCIPAL" />
-
-      {(!!request.poApprovedAt ||
-        ["PO_APPROVED", "GOODS_PURCHASED", "GATE_PASS_ISSUED", "GOODS_RECEIVED", "GOODS_INSTALLED", "DEMO_COMPLETED", "NOT_SATISFIED", "AWAITING_GRN", "GRN_PENDING_PRINCIPAL", "COMPLETED"].includes(request.status)) && (
-        <PurchaseOrderDetailsCard request={request} />
-      )}
-
-      <GrnDetailsCard request={request} />
-
-      {request.status !== "RETURNED_TO_PRINCIPAL" && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">
-              Requested Items · {formatCurrency(indentItemsTotal(request.items))}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <IndentItemsTable items={request.items} readOnly />
-          </CardContent>
-        </Card>
-      )}
-
-      {isGoods && request.quotations && request.quotations.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Vendor Quotations</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <QuotationsForm
-              quotations={request.quotations}
-              selectedQuotationId={request.selectedQuotationId}
-              readOnly
-            />
-          </CardContent>
-        </Card>
-      )}
-
-      {request.receiptUrl && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Purchase Receipt</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm space-y-1">
-            <div className="flex flex-wrap items-center gap-4">
-              <a
-                href={request.receiptUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-primary underline font-medium"
-              >
-                {request.receiptFileName ?? "View Receipt"}
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-              {typeof request.receiptAmount === "number" && (
-                <span>Amount Paid: {formatCurrency(request.receiptAmount)}</span>
-              )}
-            </div>
-            {request.receiptUploadedByName && (
-              <p className="text-xs text-muted-foreground">
-                Uploaded by {request.receiptUploadedByName}
-                {request.receiptUploadedAt ? ` on ${formatDate(request.receiptUploadedAt)}` : ""}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
+      <IndentDocumentsTabs
+        request={request}
+        viewerRole="PRINCIPAL"
+        hideItems={request.status === "RETURNED_TO_PRINCIPAL"}
+      />
     </div>
   );
 }

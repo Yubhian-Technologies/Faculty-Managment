@@ -28,6 +28,7 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import {
   buildQuotationTermsSummary,
   computeQuotationTotals,
+  formatQuotationTaxesText,
   indentItemsTotal,
   INDENT_REQUEST_TYPE_LABELS,
   type College,
@@ -71,7 +72,6 @@ export default function FinanceIndentApprovalsPage() {
   const [newDeliveryDate, setNewDeliveryDate] = useState("");
   const [newWarranty, setNewWarranty] = useState("");
   const [newPaymentTerms, setNewPaymentTerms] = useState("");
-  const [newTaxes, setNewTaxes] = useState("");
   const [newTransport, setNewTransport] = useState("");
   const [newTerms, setNewTerms] = useState("");
 
@@ -135,7 +135,6 @@ export default function FinanceIndentApprovalsPage() {
     setNewDeliveryDate("");
     setNewWarranty("");
     setNewPaymentTerms("");
-    setNewTaxes("");
     setNewTransport("");
     setNewTerms("");
   }
@@ -161,11 +160,11 @@ export default function FinanceIndentApprovalsPage() {
         });
         const typedPrice = Number(newPrice) || 0;
         const priceNum = totals.total > 0 ? totals.total : typedPrice;
+        const resolvedTaxes = formatQuotationTaxesText(totals);
         const termsSummary = buildQuotationTermsSummary({
-          termsAndConditions: newTerms,
           paymentTerms: newPaymentTerms,
           warranty: newWarranty,
-          taxes: newTaxes,
+          taxes: resolvedTaxes,
           transport: newTransport,
           otherTerms: newTerms,
         });
@@ -194,7 +193,7 @@ export default function FinanceIndentApprovalsPage() {
             expectedDeliveryDate: newDeliveryDate,
             ...(newWarranty.trim() ? { warranty: newWarranty.trim() } : {}),
             ...(newPaymentTerms.trim() ? { paymentTerms: newPaymentTerms.trim() } : {}),
-            ...(newTaxes.trim() ? { taxes: newTaxes.trim() } : {}),
+            ...(resolvedTaxes ? { taxes: resolvedTaxes } : {}),
             ...(newTransport.trim() ? { transport: newTransport.trim() } : {}),
             ...(newTerms.trim() ? { otherTerms: newTerms.trim() } : {}),
             termsAndConditions: termsSummary,
@@ -676,14 +675,21 @@ export default function FinanceIndentApprovalsPage() {
                                     />
                                   </div>
                                   <div className="space-y-1">
-                                    <Label className="text-xs">Taxes</Label>
-                                    <Input
-                                      value={newTaxes}
-                                      onChange={(e) => setNewTaxes(e.target.value)}
-                                      placeholder="e.g. 18% GST"
-                                      disabled={isActingThis}
-                                      className="bg-background h-8 text-xs"
-                                    />
+                                    <Label className="text-xs">Taxes (Total Tax)</Label>
+                                    <div className="h-8 flex items-center rounded-md border bg-muted/40 px-2 text-xs font-medium">
+                                      {formatQuotationTaxesText(
+                                        computeQuotationTotals({
+                                          itemPrices: newQuoteItemPrices,
+                                          discount: Number(newDiscount) || 0,
+                                          sgstPercent: Number(newSgstPercent) || 0,
+                                          cgstPercent: Number(newCgstPercent) || 0,
+                                          igstPercent: Number(newIgstPercent) || 0,
+                                          freight: Number(newFreight) || 0,
+                                          otherCharges: Number(newOtherCharges) || 0,
+                                          price: Number(newPrice) || 0,
+                                        })
+                                      )}
+                                    </div>
                                   </div>
                                   <div className="space-y-1">
                                     <Label className="text-xs">Transport</Label>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { ChevronLeft, ChevronRight, Calendar } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatDate, currentWeekDates } from "@/lib/utils";
@@ -17,7 +18,18 @@ interface WeekNavigatorProps {
 // for a week other than the one on screen can actually be found instead of
 // only ever showing (or not showing) under whatever "today" happens to be.
 export function WeekNavigator({ weekStart, onChange }: WeekNavigatorProps) {
+  const dateInputRef = useRef<HTMLInputElement>(null);
   const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 5);
+
+  function openCalendar() {
+    const node = dateInputRef.current;
+    if (!node) return;
+    try {
+      node.showPicker();
+    } catch {
+      node.focus();
+    }
+  }
 
   function shiftWeek(days: number) {
     onChange(new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + days));
@@ -39,16 +51,28 @@ export function WeekNavigator({ weekStart, onChange }: WeekNavigatorProps) {
       <span>
         This week: {formatDate(weekStart)} &ndash; {formatDate(weekEnd)}
       </span>
-      <label className="relative inline-flex h-7 w-7 items-center justify-center rounded-md border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground cursor-pointer">
-        <Calendar className="h-4 w-4 pointer-events-none" />
+      <div className="relative inline-flex">
         <input
+          ref={dateInputRef}
           type="date"
           value={isoDateKey(weekStart)}
           onChange={handlePick}
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-          aria-label="Pick a week"
+          tabIndex={-1}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
         />
-      </label>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="relative h-7 w-7 cursor-pointer"
+          onClick={openCalendar}
+          aria-label="Pick a week"
+          title="Pick a week"
+        >
+          <Calendar className="h-4 w-4" />
+        </Button>
+      </div>
       <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => shiftWeek(7)} aria-label="Next week">
         <ChevronRight className="h-4 w-4" />
       </Button>
