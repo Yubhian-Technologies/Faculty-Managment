@@ -746,7 +746,8 @@ function FieldInputBody({ field, values, onChange, departments, courseNames, cou
             : "text"
         }
         value={value}
-        onChange={(e) => onChange(field.key, e.target.value)}
+        // Name-case standard: a student's name is typed (and stored) in capitals.
+        onChange={(e) => onChange(field.key, field.key === "name" ? e.target.value.toUpperCase() : e.target.value)}
         placeholder={field.placeholder}
       />
     </div>

@@ -82,7 +82,7 @@ export function DepartmentOfficeAccessCard() {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Student attendance</CardTitle>
-        <CardDescription>You can always correct your department&apos;s student attendance. Turn this on to allow the Department Office Head to do the same.</CardDescription>
+        <CardDescription>You can always correct your department&apos;s student attendance. Turn this on to allow the Department Office delegates to do the same.</CardDescription>
       </CardHeader>
       <CardContent>
         <label className="flex items-start gap-3 text-sm">
@@ -90,10 +90,10 @@ export function DepartmentOfficeAccessCard() {
             checked={data.editStudentAttendance === true}
             disabled={savingAttendance}
             onCheckedChange={(next) => void setAttendanceAccess(next)}
-            aria-label="Allow the Department Office Head to edit student attendance"
+            aria-label="Allow the Department Office delegates to edit student attendance"
           />
           <span>
-            <span className="font-medium">Allow the Department Office Head to edit student attendance</span>
+            <span className="font-medium">Allow the Department Office delegates to edit student attendance</span>
             <span className="block text-xs text-muted-foreground">
               For your department only, and only for a past day (or today once the college day has ended). Every change is recorded
               with the reason given. {data.editStudentAttendance === true ? "" : "Currently off."}
@@ -104,10 +104,10 @@ export function DepartmentOfficeAccessCard() {
     </Card>
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Modules the office head can use</CardTitle>
+        <CardTitle className="text-base">Default modules for delegates</CardTitle>
         <CardDescription>
-          {data.hrefs === null ? "Not configured yet - the office head currently sees everything you do. " : ""}
-          Their dashboard, profile, leave and attendance are always available.
+          {data.hrefs === null ? "Not configured yet - delegates currently see everything you do. " : ""}
+          Used for every delegate who has no modules of their own (set them with Modules beside the person). Their dashboard, profile, leave and attendance are always available.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

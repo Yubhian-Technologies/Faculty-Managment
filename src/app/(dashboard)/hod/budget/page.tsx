@@ -71,7 +71,7 @@ export default function HODBudgetPage() {
 
   const requestCounts = useMemo(() => {
     const terminal = new Set(["PRINCIPAL_REJECTED", "FINANCE_REJECTED", "MANAGEMENT_REJECTED"]);
-    const approved = new Set(["L1_FROZEN", "FINANCE_APPROVED"]);
+    const approved = new Set(["PRINCIPAL_ACCEPTED", "L1_FROZEN", "FINANCE_APPROVED"]);
     return {
       total: requests.length,
       pending: requests.filter((r) => !terminal.has(r.status) && !approved.has(r.status)).length,

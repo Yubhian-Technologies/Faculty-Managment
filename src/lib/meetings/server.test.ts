@@ -24,9 +24,9 @@ const principal: Actor = { uid: "p1", name: "Principal", role: "PRINCIPAL", depa
 const vp: Actor = { uid: "vp1", name: "VP", role: "VICE_PRINCIPAL", departmentIds: [] };
 const mgmt: Actor = { uid: "m1", name: "Management", role: "MANAGEMENT", departmentIds: [] };
 const faculty = (uid: string, name: string): Actor => ({ uid, name, role: "PANEL_MEMBER", departmentIds: [] });
-const coord = faculty("f1", "Anita");
-const f2 = faculty("f2", "Bala");
-const f3 = faculty("f3", "Chitra");
+const coord = faculty("f1", "ANITA");
+const f2 = faculty("f2", "BALA");
+const f3 = faculty("f3", "CHITRA");
 const stranger = faculty("f9", "Outsider");
 
 const fac = (uid: string, name: string, department = DEPT.name, status = "ACTIVE") => ({ userUid: uid, legalName: name, honorific: "", department, status });
@@ -40,9 +40,9 @@ type Fs = FirebaseFirestore.Firestore;
 
 function world() {
   const { db, firestore } = fakeFs({
-    [`colleges/${C}/facultyMembers/a`]: fac("f1", "Anita"),
-    [`colleges/${C}/facultyMembers/b`]: fac("f2", "Bala"),
-    [`colleges/${C}/facultyMembers/c`]: fac("f3", "Chitra"),
+    [`colleges/${C}/facultyMembers/a`]: fac("f1", "ANITA"),
+    [`colleges/${C}/facultyMembers/b`]: fac("f2", "BALA"),
+    [`colleges/${C}/facultyMembers/c`]: fac("f3", "CHITRA"),
     [`colleges/${C}/facultyMembers/d`]: fac("f4", "Resigned One", DEPT.name, "RESIGNED"),
     [`colleges/${C}/facultyMembers/e`]: fac("f5", "Other Dept", "Electronics"),
   });
@@ -174,7 +174,7 @@ describe("plan: coordinator + faculty", () => {
   it("picks active faculty of the department; everyone named is told", async () => {
     const id = await accepted(w.fs);
     const out = await planMeeting(w.fs, C, hod, id, { coordinatorUid: "f1", participantUids: ["f2", "f3", "f1"] }, BEFORE);
-    expect(out.data).toMatchObject({ status: "PLANNED", coordinatorUid: "f1", coordinator: { name: "Anita" } });
+    expect(out.data).toMatchObject({ status: "PLANNED", coordinatorUid: "f1", coordinator: { name: "ANITA" } });
     expect(out.data.participantUids.sort()).toEqual(["f1", "f2", "f3", "hod1"]);
     expect(out.data.participants.map((p) => p.uid)).toEqual(["f2", "f3"]); // the coordinator is not listed twice
     expect(out.data.coordinatorHistory).toEqual([expect.objectContaining({ fromUid: null, toUid: "f1", byName: "Dr. Rao", reason: "Assigned" })]);
@@ -196,7 +196,7 @@ describe("plan: coordinator + faculty", () => {
     const out = await planMeeting(w.fs, C, hod, id, { coordinatorUid: "f2", participantUids: ["f1", "f3"], reason: "Anita is on leave" }, AFTER);
     expect(out.data.coordinator?.uid).toBe("f2");
     expect(out.data.coordinatorHistory).toHaveLength(2);
-    expect(out.data.coordinatorHistory[1]).toMatchObject({ fromUid: "f1", fromName: "Anita", toUid: "f2", toName: "Bala", reason: "Anita is on leave", at: AFTER.now.toISOString() });
+    expect(out.data.coordinatorHistory[1]).toMatchObject({ fromUid: "f1", fromName: "ANITA", toUid: "f2", toName: "BALA", reason: "Anita is on leave", at: AFTER.now.toISOString() });
     const types = out.notices.map((n) => `${n.type}:${n.toUids}`);
     expect(types).toContain("MEETING_COORDINATOR_CHANGED:f2");
     expect(types).toContain("MEETING_COORDINATOR_CHANGED:f1"); // the old coordinator, still in the meeting
@@ -212,7 +212,7 @@ describe("plan: coordinator + faculty", () => {
     const a = (await addAction(w.fs, C, coord, id, actionBody(), ON_DAY)).data;
     await addAction(w.fs, C, coord, id, actionBody({ title: "Other", assigneeUid: "f3" }), ON_DAY);
     const err = await fails(planMeeting(w.fs, C, hod, id, { coordinatorUid: "f1", participantUids: ["f3"] }, ON_DAY), 409, "HAS_OPEN_ACTIONS");
-    expect(err.message).toContain("Bala");
+    expect(err.message).toContain("BALA");
     await submitAction(w.fs, C, f2, a.id, { summary: "Done" }, ON_DAY);
     await reviewAction(w.fs, C, coord, a.id, { decision: "ACCEPT", rev: 2 }, ON_DAY);
     const ok = await planMeeting(w.fs, C, hod, id, { coordinatorUid: "f1", participantUids: ["f3"] }, ON_DAY);
@@ -289,7 +289,7 @@ describe("action items", () => {
   it("the coordinator maps an item to a faculty member with deadline, responsibility and any mappings; counters follow", async () => {
     const id = await held(w.fs);
     const out = await addAction(w.fs, C, coord, id, actionBody({ linkedItemIds: ["t1"], mappings: [{ label: "Target", value: "NBA" }, { label: "Course", value: "CSE-A" }] }), ON_DAY);
-    expect(out.data).toMatchObject({ status: "ASSIGNED", assigneeName: "Bala", assignedByName: "Anita", rev: 1, linkedItemIds: ["t1"], meetingTitle: "Department Review" });
+    expect(out.data).toMatchObject({ status: "ASSIGNED", assigneeName: "BALA", assignedByName: "ANITA", rev: 1, linkedItemIds: ["t1"], meetingTitle: "Department Review" });
     expect(out.data.mappings).toHaveLength(2);
     expect(out.notices[0]).toMatchObject({ toUids: ["f2"], type: "MEETING_ACTION_ASSIGNED" });
     expect(w.db.get(`colleges/${C}/meetings/${id}`)).toMatchObject({ actionTotal: 1 });
@@ -310,7 +310,7 @@ describe("action items", () => {
     const a = (await addAction(w.fs, C, coord, id, actionBody(), ON_DAY)).data;
     await fails(editAction(w.fs, C, coord, a.id, { ...actionBody({ title: "New" }), rev: 5 }, ON_DAY), 409, "STALE");
     const edited = await editAction(w.fs, C, hod, a.id, { ...actionBody({ title: "New title", assigneeUid: "f3" }), rev: 1 }, ON_DAY);
-    expect(edited.data).toMatchObject({ title: "New title", assigneeName: "Chitra", rev: 2 });
+    expect(edited.data).toMatchObject({ title: "New title", assigneeName: "CHITRA", rev: 2 });
     expect(edited.notices[0]).toMatchObject({ toUids: ["f3"], title: "New Action Item" });
     await fails(editAction(w.fs, C, f3, a.id, { ...actionBody(), rev: 2 }, ON_DAY), 403);
     await submitAction(w.fs, C, f3, a.id, { summary: "Done" }, ON_DAY);
@@ -341,7 +341,7 @@ describe("submit -> return -> revise -> accept", () => {
     await fails(submitAction(w.fs, C, f2, a.id, { summary: "  " }, ON_DAY), 400);
     const out = await submitAction(w.fs, C, f2, a.id, { summary: "Collected all files" }, ON_DAY);
     expect(out.data).toMatchObject({ status: "SUBMITTED", rev: 2 });
-    expect(out.data.rounds).toEqual([expect.objectContaining({ no: 1, kind: "SUBMITTED", byName: "Bala", text: "Collected all files" })]);
+    expect(out.data.rounds).toEqual([expect.objectContaining({ no: 1, kind: "SUBMITTED", byName: "BALA", text: "Collected all files" })]);
     expect(out.notices[0].toUids?.sort()).toEqual(["f1", "hod1"]); // the coordinator and the HOD review
     await fails(submitAction(w.fs, C, f2, a.id, { summary: "Again" }, ON_DAY), 409, "BAD_STATE");
   });
@@ -526,7 +526,7 @@ describe("configuration + faculty lookup", () => {
     expect(ok.data.record.sections.budget).toEqual(["Lab fund"]);
   });
   it("resolveFaculty returns names and counts the people who don't qualify", async () => {
-    expect([...(await resolveFaculty(w.fs, C, ["f1", "f2"], DEPT.name)).entries()]).toEqual([["f1", "Anita"], ["f2", "Bala"]]);
+    expect([...(await resolveFaculty(w.fs, C, ["f1", "f2"], DEPT.name)).entries()]).toEqual([["f1", "ANITA"], ["f2", "BALA"]]);
     const err = await fails(resolveFaculty(w.fs, C, ["f1", "f4", "f5"], DEPT.name), 400);
     expect(err.message).toContain("2 selected people");
   });

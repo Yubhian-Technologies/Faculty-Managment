@@ -10,6 +10,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { IndentStatusBadge } from "@/components/shared/indent/IndentStatusBadge";
 import { IndentHistoryTimeline } from "@/components/shared/indent/IndentHistoryTimeline";
+import {
+  EmergencyIndentBadge,
+  isEmergencyIndentRequest,
+} from "@/components/shared/indent/EmergencyIndentBanner";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate, toDate } from "@/lib/utils";
 import { indentItemsTotal, INDENT_STATUS_LABELS, type College, type Department, type IndentRequest, type IndentStatus } from "@/types";
@@ -164,9 +168,16 @@ export default function ManagementIndentsPage() {
 
       {!isLoading && filtered.length > 0 && (
         <div className="space-y-4">
-          {filtered.map((r) => (
-            <Card key={r.id}>
+          {filtered.map((r) => {
+            const emergency = isEmergencyIndentRequest(r);
+            return (
+            <Card key={r.id} className={emergency ? "border-red-300 bg-red-50/20" : undefined}>
               <CardHeader className="pb-3">
+                {emergency && (
+                  <div className="mb-1.5">
+                    <EmergencyIndentBadge isEmergency />
+                  </div>
+                )}
                 <CardTitle className="text-base flex flex-wrap items-center justify-between gap-2">
                   <span>{r.title}</span>
                   <IndentStatusBadge status={r.status} />
@@ -187,7 +198,8 @@ export default function ManagementIndentsPage() {
                 </div>
               </CardContent>
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

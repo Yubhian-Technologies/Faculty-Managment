@@ -36,7 +36,12 @@ interface Props {
 // across two of them. The other eight are scaffolded empty for now; each
 // gets its own field set later, one at a time.
 export function ResearchInnovationModule({ uid, academicProfile, publications, isOwnProfile }: Props) {
-  const [activeTab, setActiveTab] = useState<ResearchInnovationTabKey>("research-profiles");
+  // `?tab=<key>` opens that tab first (the dashboard's "record rejected" item links straight to the tab holding it).
+  const [activeTab, setActiveTab] = useState<ResearchInnovationTabKey>(() => {
+    if (typeof window === "undefined") return "research-profiles";
+    const asked = new URLSearchParams(window.location.search).get("tab");
+    return RESEARCH_INNOVATION_TABS.find((t) => t.key === asked)?.key ?? "research-profiles";
+  });
   const activeLabel = RESEARCH_INNOVATION_TABS.find((t) => t.key === activeTab)?.label ?? "";
 
   return (

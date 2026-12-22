@@ -60,6 +60,8 @@ export function virtualSlotFor(leg: LegInForce, collegeId: string): AdjustableSl
     day: leg.day,
     periodNumber: leg.periodNumber,
     ...(leg.classroom ? { classroom: leg.classroom } : {}),
+    // An elective batch stays an elective batch for the colleague: the same group / batch fields fold it into one card.
+    ...(leg.elective ? { electiveGroupId: leg.elective.groupId, electiveBatch: leg.elective.batch, ...(leg.elective.displayCode ? { displayCode: leg.elective.displayCode } : {}) } : {}),
     adjustedFrom: {
       adjustmentId: leg.adjustmentId,
       fromFacultyId: leg.fromFacultyId,
@@ -130,6 +132,28 @@ export function periodLabel(p: { periodNumber: number; startTime?: string; endTi
 /** The lock doc id that keeps one period in at most one open adjustment. */
 export function slotLockId(date: string, leg: Pick<ClassAdjustmentLeg, "sectionId" | "day" | "periodNumber" | "fromFacultyId">): string {
   return `${date}__${leg.sectionId}__${leg.day}__P${leg.periodNumber}__${leg.fromFacultyId}`;
+}
+
+/** Which elective batch period a slot is (group | batch | period), or null for an ordinary period. */
+export function electiveKeyOf(s: { electiveGroupId?: string; electiveBatch?: string; periodNumber: number }): string | null {
+  return s.electiveGroupId && s.electiveBatch ? `${s.electiveGroupId}|${s.electiveBatch}|${s.periodNumber}` : null;
+}
+
+/**
+ * Folds a faculty member's periods into the units that are handed over: the slots of one elective batch period (one per
+ * section its students sit in) become ONE unit, every other period is a unit of its own. Order of first appearance is kept.
+ */
+export function foldElectivePeriods<T extends { slot: { electiveGroupId?: string; electiveBatch?: string; periodNumber: number } }>(periods: T[]): T[][] {
+  const units: T[][] = [];
+  const byKey = new Map<string, T[]>();
+  for (const p of periods) {
+    const key = electiveKeyOf(p.slot);
+    if (!key) { units.push([p]); continue; }
+    const unit = byKey.get(key);
+    if (unit) unit.push(p);
+    else { const u = [p]; byKey.set(key, u); units.push(u); }
+  }
+  return units;
 }
 
 /** The subject a colleague teaches in a section they take over: theory first, then by name. */

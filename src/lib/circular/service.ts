@@ -226,7 +226,7 @@ export function toPrintableHtml(circular: Circular): string {
   const attachments = circular.attachments?.map((a) => `<li><a href="${a.fileUrl}" target="_blank" rel="noreferrer">${a.fileName}</a></li>`).join("") ?? "";
   return `<!doctype html>
 <html><head><meta charset="utf-8"/><title>${circular.subject}</title>
-<style>body{font-family:Inter,system-ui,Arial,sans-serif;padding:40px;color:#111} .head{border-bottom:2px solid #111;padding-bottom:16px;margin-bottom:24px} .meta{color:#555;font-size:13px} .body{white-space:pre-wrap;line-height:1.6} @media print{.no-print{display:none}}</style>
+<style>body{font-family:system-ui,Arial,sans-serif;padding:40px;color:#111} .head{border-bottom:2px solid #111;padding-bottom:16px;margin-bottom:24px} .meta{color:#555;font-size:13px} .body{white-space:pre-wrap;line-height:1.6} @media print{.no-print{display:none}}</style>
 </head><body>
 <div class="head"><h1 style="margin:0">${circular.subject}</h1><div class="meta">From: ${circular.messageFrom} · Date: ${dateStr} · Circular ID: ${circular.id}</div></div>
 <div class="body">${circular.body}</div>

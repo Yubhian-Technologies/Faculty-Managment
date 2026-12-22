@@ -1,6 +1,6 @@
 import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { expireSharedPool, readSharedPool, writeSharedPool } from "@/lib/leave/substitutionPool";
-import { isGivenAway, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
+import { isGivenAway, overlaps, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
 import type { ClassAdjustment } from "@/types/classAdjustment";
 import { leavePartOn, partCovers, type LeaveSpan } from "@/lib/leave/leaveDayParts";
 import { substitutionInForce, UNDECIDED_LEAVE_STATUSES } from "@/lib/leave/substitutionInForce";
@@ -167,6 +167,25 @@ export interface RequiredPeriod {
   isLab?: boolean;
   /** The applicant's counselling period: the substitute takes the applicant's counselling students, attendance only. */
   isCounselling?: boolean;
+  /** Set when the applicant teaches this subject to several sections in this one period (an elective): every section's
+   *  own period, this one included. It is one class, so it asks for one substitute, saved against each of them. */
+  classSlots?: RequiredPeriod[];
+}
+
+/** One entry per class to cover: the same subject in the same date + period across several sections becomes one. */
+function mergeParallelSections(required: RequiredPeriod[]): RequiredPeriod[] {
+  const groups = new Map<string, RequiredPeriod[]>();
+  for (const p of required) {
+    const own = p.takenFrom || p.isCounselling || !p.subjectId;
+    const key = own ? `${p.date}|slot|${p.timetableSlotId}` : `${p.date}|${p.periodNumber}|${p.subjectId}`;
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  }
+  return [...groups.values()].flatMap((members) => {
+    // Two slots of ONE section (lab batches) are not this case - left as they were.
+    if (members.length < 2 || new Set(members.map((m) => m.sectionId)).size !== members.length) return members;
+    const names = [...new Set(members.map((m) => m.sectionName).filter(Boolean))].join(", ");
+    return [{ ...members[0], sectionName: names || undefined, classSlots: members }];
+  });
 }
 
 /** ACCEPTED class-adjustment legs on each date of [from, to] (one single-field range query). A failed read gives
@@ -352,10 +371,36 @@ async function attachPeriodTimes(collegeRef: FirebaseFirestore.DocumentReference
     if (!p.courseId || p.year == null) continue;
     const timing = timingById.get(`${p.courseId}_year${p.year}`);
     if (!timing) continue;
-    const source = timing.periods && timing.periods.length > 0 ? timing.periods : defaultPeriodTimings(timing);
-    const pt = source.find((t) => t.period === p.periodNumber);
+    const pt = periodTimeOf(timing, p.periodNumber);
     if (pt) { p.startTime = pt.startTime; p.endTime = pt.endTime; }
   }
+}
+
+/** One period's clock time in a course-year's timing: its explicit periods[], else the grid's own default formula. */
+function periodTimeOf(timing: CourseYearTiming, periodNumber: number): { startTime: string; endTime: string } | undefined {
+  const source = timing.periods && timing.periods.length > 0 ? timing.periods : defaultPeriodTimings(timing);
+  const pt = source.find((t) => t.period === periodNumber);
+  return pt ? { startTime: pt.startTime, endTime: pt.endTime } : undefined;
+}
+
+/** Clock time of every slot, from ITS OWN course-year's timing (one read per distinct course-year). */
+async function slotWindows(
+  collegeRef: FirebaseFirestore.DocumentReference,
+  slots: readonly TimetableSlot[],
+): Promise<Map<TimetableSlot, { startTime: string; endTime: string }>> {
+  const out = new Map<TimetableSlot, { startTime: string; endTime: string }>();
+  const keys = Array.from(new Set(
+    slots.filter((s) => s.courseId && s.year != null).map((s) => `${s.courseId}_year${s.year}`)
+  ));
+  if (keys.length === 0) return out;
+  const snaps = await Promise.all(keys.map((id) => collegeRef.collection("courseYearTimings").doc(id).get()));
+  const timingById = new Map(snaps.filter((s) => s.exists).map((s) => [s.id, s.data() as CourseYearTiming]));
+  for (const s of slots) {
+    const timing = s.courseId && s.year != null ? timingById.get(`${s.courseId}_year${s.year}`) : undefined;
+    const pt = timing ? periodTimeOf(timing, s.periodNumber) : undefined;
+    if (pt) out.set(s, pt);
+  }
+  return out;
 }
 
 // Resolves required periods plus, per period, which same-department teaching
@@ -410,7 +455,7 @@ export async function buildPeriodCoverage(
     { excludeRequestId: opts.excludeRequestId, excludeAdjustmentId: opts.excludeAdjustmentId },
   ));
   const legsRead = acceptedLegsBetween(db, collegeId, isoDateKey(workingDates[0]), isoDateKey(workingDates[workingDates.length - 1]));
-  const required = await resolveRequiredPeriods(db, collegeId, facultyMemberId, fromDate, toDate, holidayDates, opts.span, legsRead);
+  const required = mergeParallelSections(await resolveRequiredPeriods(db, collegeId, facultyMemberId, fromDate, toDate, holidayDates, opts.span, legsRead));
   if (required.length === 0) return [];
   // On each date, who took a period through Work Adjustments (busy then) and who gave theirs away (free then).
   const legsByDate = await legsRead;
@@ -436,13 +481,19 @@ export async function buildPeriodCoverage(
 
   // Only the LIVE timetable counts as "already teaching then" (filterToCurrentSlots above) - a section's earlier
   // semester/session keeps its slot docs as history, and those used to count too, hiding people who are in fact free.
-  // What each busy person teaches then - a co-teacher of the requester's own lab (same section + subject) is not
-  // really "busy elsewhere".
-  const busySlots = new Map<string, { slot: TimetableSlot; sectionId: string; subjectId: string }[]>();
+  // Busy is judged by CLOCK TIME, not period number: every course-year keeps its own bell schedule (VWU: 1st-year
+  // period 5 starts 13:50, 2nd-year period 5 starts 13:00), so "period 5" in one is not period 5 in the other - a
+  // colleague in a 1st-year lab then was wrongly hidden from a 2nd-year period that ends as that lab starts.
+  // Work Adjustments (Swap) already compares times. Where a slot or the period has no known time, the period number
+  // is compared as before.
+  const windows = await slotWindows(collegeRef, currentSlots);
+  // What each person teaches on a day (with its time) - a co-teacher of the requester's own lab (same section +
+  // subject) is not really "busy elsewhere".
+  const daySlots = new Map<string, { slot: TimetableSlot; periodNumber: number; sectionId: string; subjectId: string; startTime?: string; endTime?: string }[]>();
   for (const s of currentSlots) {
-    const key = `${s.day}:${s.periodNumber}`;
-    const k2 = `${key}:${s.facultyId}`;
-    busySlots.set(k2, [...(busySlots.get(k2) ?? []), { slot: s, sectionId: s.sectionId, subjectId: s.subjectId }]);
+    const k = `${s.day}:${s.facultyId}`;
+    const w = windows.get(s);
+    daySlots.set(k, [...(daySlots.get(k) ?? []), { slot: s, periodNumber: s.periodNumber, sectionId: s.sectionId, subjectId: s.subjectId, startTime: w?.startTime, endTime: w?.endTime }]);
   }
   const slotById = new Map(currentSlots.map((s) => [s.id, s]));
   // A period tied to a mid that is over (or not yet due) keeps nobody busy.
@@ -468,7 +519,11 @@ export async function buildPeriodCoverage(
   const applicantUid = deptFacultySnap.docs.find((d) => d.id === facultyMemberId)?.data().userUid as string | undefined;
   return required.map((period) => {
     const mine = slotById.get(period.timetableSlotId);
-    const teachingThen = (fid: string) => (busySlots.get(`${period.day}:${period.periodNumber}:${fid}`) ?? []).filter((x) => slotActiveOn(x.slot, period.date, midWindows(x.slot)));
+    // What this person teaches that overlaps this period.
+    const teachingThen = (fid: string) => (daySlots.get(`${period.day}:${fid}`) ?? []).filter((x) => slotActiveOn(x.slot, period.date, midWindows(x.slot)) && (
+      period.startTime && period.endTime && x.startTime && x.endTime
+        ? overlaps({ startTime: period.startTime, endTime: period.endTime }, { startTime: x.startTime, endTime: x.endTime })
+        : x.periodNumber === period.periodNumber));
     const isBusy = (fid: string) => teachingThen(fid).length > 0;
     const coTeaches = (fid: string) => {
       const theirs = teachingThen(fid);
@@ -484,7 +539,7 @@ export async function buildPeriodCoverage(
         !unavailability.isCoveringAt(f.id, period.date, period.periodNumber, applicantUid)
       )
       .map((f) => {
-        const own = period.isLab || period.isCounselling ? null : pickOwnAssignment(ownBySection.get(period.sectionId)?.get(f.id) ?? []);
+        const own = period.isLab || period.isCounselling || period.classSlots ? null : pickOwnAssignment(ownBySection.get(period.sectionId)?.get(f.id) ?? []);
         // A co-counsellor is offered like a co-teacher, but has their own students - not "already in this class".
         const co = !period.isCounselling && isBusy(f.id) && coTeaches(f.id);
         return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", ...(own?.subjectName ? { ownSubject: own.subjectName } : {}), ...(co ? { coTeaching: true } : {}) };
@@ -546,15 +601,15 @@ export async function validatePeriodSubstitutions(params: {
     return { ok: false, error: `Select a substitute for all ${coverage.length} affected period(s) before submitting.` };
   }
 
-  const byKey = new Map(coverage.map((p) => [`${p.date}|${p.timetableSlotId}`, p]));
+  // A class taught to several sections answers to any of its sections' slot ids.
+  const byKey = new Map(coverage.flatMap((p) => (p.classSlots ?? [p]).map((m) => [`${m.date}|${m.timetableSlotId}`, p] as const)));
   const resolved: PeriodSubstitution[] = [];
-  const seenKeys = new Set<string>();
+  const seen = new Set<PeriodCoverageEntry>();
   for (const sub of submitted) {
-    const key = `${sub.date}|${sub.timetableSlotId}`;
-    if (seenKeys.has(key)) continue;
-    seenKeys.add(key);
-    const period = byKey.get(key);
+    const period = byKey.get(`${sub.date}|${sub.timetableSlotId}`);
     if (!period) return { ok: false, error: "One of the selected periods is not part of this leave request." };
+    if (seen.has(period)) continue;
+    seen.add(period);
     const candidate = period.candidates.find((c) => c.facultyId === sub.substituteFacultyId);
     if (!candidate) {
       return {
@@ -562,18 +617,20 @@ export async function validatePeriodSubstitutions(params: {
         error: `No eligible substitute matches your selection for ${period.subjectName} on ${dmy(period.date)} (period ${period.periodNumber}) - they may already be teaching then or are on leave.`,
       };
     }
-    resolved.push({
-      date: period.date, day: period.day, periodNumber: period.periodNumber, timetableSlotId: period.timetableSlotId,
-      sectionId: period.sectionId, sectionName: period.sectionName, courseId: period.courseId,
-      subjectId: period.subjectId, subjectName: period.subjectName,
-      startTime: period.startTime, endTime: period.endTime,
-      substituteFacultyId: candidate.facultyId, substituteFacultyName: candidate.facultyName,
-      assignedBy: assignedByOverride ?? (mode === "FULL" ? "APPLICANT" : "HOD"),
-      ...(period.takenFrom ? { takenFrom: { facultyId: period.takenFrom.facultyId, facultyName: period.takenFrom.facultyName } } : {}),
-    });
+    for (const slot of period.classSlots ?? [period]) {
+      resolved.push({
+        date: slot.date, day: slot.day, periodNumber: slot.periodNumber, timetableSlotId: slot.timetableSlotId,
+        sectionId: slot.sectionId, sectionName: slot.sectionName, courseId: slot.courseId,
+        subjectId: slot.subjectId, subjectName: slot.subjectName,
+        startTime: slot.startTime, endTime: slot.endTime,
+        substituteFacultyId: candidate.facultyId, substituteFacultyName: candidate.facultyName,
+        assignedBy: assignedByOverride ?? (mode === "FULL" ? "APPLICANT" : "HOD"),
+        ...(slot.takenFrom ? { takenFrom: { facultyId: slot.takenFrom.facultyId, facultyName: slot.takenFrom.facultyName } } : {}),
+      });
+    }
   }
 
-  if (mode === "FULL" && resolved.length !== coverage.length) {
+  if (mode === "FULL" && seen.size !== coverage.length) {
     return { ok: false, error: "Select a substitute for every affected period before submitting." };
   }
 

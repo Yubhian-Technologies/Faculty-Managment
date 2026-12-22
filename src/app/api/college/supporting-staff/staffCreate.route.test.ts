@@ -32,7 +32,7 @@ import { PATCH } from "./[id]/route";
 
 const C = "colleges/c1";
 const body = (over: Record<string, unknown> = {}) => ({
-  employeeId: "S-100", collegeEmail: "clerk@vit.edu", password: "longenough1", mobileNo: "9999999999", legalName: "A Clerk",
+  employeeId: "S-100", collegeEmail: "clerk@vit.edu", password: "longenough1", mobileNo: "9999999999", legalName: "A CLERK",
   gender: "MALE", dateOfBirth: "1990-01-01", aadharNo: "123412341234", panNo: "ABCDE1234F",
   staffCategory: "NON_TECHNICAL", employeeCategory: "REGULAR", designation: "CLERK", highestQualification: "B.Com", joiningDate: "2024-06-01", ...over,
 });
@@ -52,7 +52,7 @@ describe("POST /supporting-staff", () => {
     const res = await post(body());
     expect(res.status).toBe(201);
     const { id, uid } = await res.json();
-    expect(h.db.get(`${C}/supportingStaff/${id}`)).toMatchObject({ employeeId: "S-100", userUid: uid, legalName: "A Clerk" });
+    expect(h.db.get(`${C}/supportingStaff/${id}`)).toMatchObject({ employeeId: "S-100", userUid: uid, legalName: "A CLERK" });
     expect(h.db.get(`${C}/users/${uid}`)).toMatchObject({ role: "COLLEGE_STAFF" });
     expect(h.db.get(`systemUsers/${uid}`)).toMatchObject({ role: "COLLEGE_STAFF", collegeId: "c1" });
   });

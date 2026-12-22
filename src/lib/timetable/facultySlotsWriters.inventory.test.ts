@@ -69,17 +69,20 @@ const READ_ONLY = [
   "src/lib/departments/yearDependents.ts",
   "src/lib/examFees/timetableSubjects.ts",
   "src/lib/invigilation/server.ts",
+  "src/lib/labs/labSchedule.ts",
+  "src/lib/labs/labStore.ts", // the lab rename's classroom rewrite is in labService, which expires the list
   "src/lib/leave/periodCoverage.ts",
   "src/lib/leave/substituteTeaching.ts",
   "src/lib/studentAttendance/heldDenominator.ts",
   "src/lib/studentAttendance/labClash.ts",
   "src/lib/faculty/transferRequests.ts",
   "src/lib/timetable/slotScope.ts",
+  "src/lib/students/classChangesServer.ts",
   "src/lib/students/sectionCore.ts",
   "src/lib/students/sectionLabsServer.ts",
   "src/lib/students/sectionTimetableData.ts",
   "src/lib/studentAttendance/notMarkedReport.ts",
-  "src/lib/subjects/hodSubjectImpact.ts",
+  "src/lib/subjects/hodSubjectImpact.ts", // counts only
   "src/lib/subjects/hoursCascade.ts",
   "src/lib/subjects/services/SubjectMasterService.ts", // in-use probe only
   "src/lib/teaching/requestAllocations.ts",

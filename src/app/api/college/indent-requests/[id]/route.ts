@@ -5,11 +5,16 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { actingName } from "@/lib/auth/adminActor";
 import { resolveHodDepartments, resolveUserName } from "@/lib/budget/departmentScope";
+import { computeApprovedIndentItems, validateIndentItemsAgainstBudget } from "@/lib/budget/approvedIndentItems";
 import { isIndentVisibleToRole } from "@/lib/budget/indentVisibility";
 import { notify, notifyRole } from "@/lib/notify";
 import { numberToIndianRupeesWords } from "@/lib/budget/rupeesInWords";
 import {
+  buildQuotationTermsSummary,
+  computeQuotationTotals,
   indentItemsTotal,
+  type BudgetRequest,
+  type FinanceBudget,
   type IndentGrnDetails,
   type IndentGrnItem,
   type IndentItem,
@@ -42,14 +47,20 @@ function cleanItems(raw: unknown): IndentItem[] {
   return raw
     .map((entry) => {
       const item = entry as Partial<IndentItem>;
+      const budgetRequestId = typeof item.budgetRequestId === "string" && item.budgetRequestId.trim() ? item.budgetRequestId.trim() : undefined;
+      const budgetCategory = typeof item.budgetCategory === "string" && item.budgetCategory.trim() ? item.budgetCategory.trim() : undefined;
+      const budgetItemId = typeof item.budgetItemId === "string" && item.budgetItemId.trim() ? item.budgetItemId.trim() : undefined;
       return {
         id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : crypto.randomUUID(),
         description: String(item.description ?? "").trim(),
         quantity: Number(item.quantity) || 0,
         estimatedUnitPrice: Number(item.estimatedUnitPrice) || 0,
+        ...(budgetRequestId ? { budgetRequestId } : {}),
+        ...(budgetCategory ? { budgetCategory } : {}),
+        ...(budgetItemId ? { budgetItemId } : {}),
       };
     })
-    .filter((i) => i.description.length > 0);
+    .filter((i) => i.description.length > 0 || !!i.budgetItemId);
 }
 
 function cleanQuoteItemPrices(raw: unknown): IndentQuotationItemPrice[] | undefined {
@@ -71,27 +82,69 @@ function cleanQuoteItemPrices(raw: unknown): IndentQuotationItemPrice[] | undefi
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
+function normalizeQuotationEntry(
+  q: Partial<IndentQuotation>,
+  addedBy?: "PURCHASE_DEPT" | "FINANCE"
+): IndentQuotation {
+  const rawItemPrices = cleanQuoteItemPrices(q.itemPrices);
+  const hasAnyRate = !!rawItemPrices?.some((it) => it.unitRate > 0);
+  const itemPrices = hasAnyRate ? rawItemPrices : undefined;
+  const totals = computeQuotationTotals({
+    itemPrices,
+    basicPrice: q.basicPrice,
+    discount: q.discount,
+    sgstPercent: q.sgstPercent,
+    cgstPercent: q.cgstPercent,
+    igstPercent: q.igstPercent,
+    freight: q.freight,
+    otherCharges: q.otherCharges,
+    price: q.price,
+  });
+  const price =
+    totals.total > 0 ? totals.total : Math.max(0, Number(q.price) || 0);
+  const paymentTerms = String(q.paymentTerms ?? "").trim();
+  const warranty = String(q.warranty ?? "").trim();
+  const taxes = String(q.taxes ?? "").trim();
+  const transport = String(q.transport ?? "").trim();
+  const otherTerms = String(q.otherTerms ?? "").trim();
+  const termsAndConditions = buildQuotationTermsSummary({
+    termsAndConditions: q.termsAndConditions,
+    paymentTerms,
+    warranty,
+    taxes,
+    transport,
+    otherTerms,
+  });
+
+  return {
+    id: typeof q.id === "string" && q.id.trim() ? q.id.trim() : crypto.randomUUID(),
+    vendorName: String(q.vendorName ?? "").trim(),
+    ...(q.vendorAddress?.trim() ? { vendorAddress: q.vendorAddress.trim() } : {}),
+    ...(q.quotationNumber?.trim() ? { quotationNumber: q.quotationNumber.trim() } : {}),
+    termsAndConditions,
+    basicPrice: totals.basicPrice,
+    discount: totals.discount,
+    sgstPercent: totals.sgstPercent,
+    cgstPercent: totals.cgstPercent,
+    igstPercent: totals.igstPercent,
+    freight: totals.freight,
+    otherCharges: totals.otherCharges,
+    price,
+    expectedDeliveryDate: String(q.expectedDeliveryDate ?? "").trim(),
+    ...(paymentTerms ? { paymentTerms } : {}),
+    ...(warranty ? { warranty } : {}),
+    ...(taxes ? { taxes } : {}),
+    ...(transport ? { transport } : {}),
+    ...(otherTerms ? { otherTerms } : {}),
+    ...(itemPrices ? { itemPrices } : {}),
+    ...(addedBy ? { addedBy } : q.addedBy ? { addedBy: q.addedBy } : {}),
+  };
+}
+
 function cleanQuotations(raw: unknown): IndentQuotation[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .map((entry) => {
-      const q = entry as Partial<IndentQuotation>;
-      const itemPrices = cleanQuoteItemPrices(q.itemPrices);
-      const itemSum = itemPrices
-        ? Math.round(itemPrices.reduce((s, it) => s + it.total, 0) * 100) / 100
-        : 0;
-      const price = itemPrices && itemSum > 0 ? itemSum : Number(q.price) || 0;
-      return {
-        id: typeof q.id === "string" && q.id.trim() ? q.id.trim() : crypto.randomUUID(),
-        vendorName: String(q.vendorName ?? "").trim(),
-        ...(q.vendorAddress?.trim() ? { vendorAddress: q.vendorAddress.trim() } : {}),
-        ...(q.quotationNumber?.trim() ? { quotationNumber: q.quotationNumber.trim() } : {}),
-        termsAndConditions: String(q.termsAndConditions ?? "").trim(),
-        price,
-        expectedDeliveryDate: String(q.expectedDeliveryDate ?? "").trim(),
-        ...(itemPrices ? { itemPrices } : {}),
-      };
-    })
+    .map((entry) => normalizeQuotationEntry(entry as Partial<IndentQuotation>))
     .filter((q) => q.vendorName.length > 0);
 }
 
@@ -326,6 +379,7 @@ export async function PATCH(
       "HOD",
       "PRINCIPAL",
       "VICE_PRINCIPAL",
+      "MANAGEMENT",
       "PURCHASE_DEPT",
       "FINANCE",
       "SUPER_ADMIN"
@@ -350,17 +404,11 @@ export async function PATCH(
       category?: string;
       requestType?: string;
       items?: unknown;
+      isEmergency?: boolean;
+      emergencyReason?: string;
       quotations?: unknown;
       selectedQuotationId?: string;
-      newQuotation?: {
-        vendorName?: string;
-        vendorAddress?: string;
-        quotationNumber?: string;
-        termsAndConditions?: string;
-        price?: number;
-        expectedDeliveryDate?: string;
-        itemPrices?: unknown;
-      };
+      newQuotation?: Partial<IndentQuotation>;
       receiptUrl?: string;
       receiptFileName?: string;
       receiptAmount?: number;
@@ -416,6 +464,11 @@ export async function PATCH(
       ) {
         effectiveRole = "PURCHASE_DEPT";
       } else if (
+        existing.status === "PENDING_MANAGEMENT_APPROVAL" &&
+        (action === "APPROVE" || action === "RETURN" || action === "REJECT")
+      ) {
+        effectiveRole = "MANAGEMENT";
+      } else if (
         action === "APPROVE" ||
         action === "APPROVE_PO" ||
         action === "RETURN_PO" ||
@@ -447,38 +500,93 @@ export async function PATCH(
         const title = String(body.title ?? existing.title).trim();
         const category = String(body.category ?? existing.category).trim();
         const requestType = (body.requestType ?? existing.requestType) as IndentRequestType;
+        const isEmergency = body.isEmergency !== undefined ? body.isEmergency === true : !!existing.isEmergency;
+        const emergencyReason =
+          body.emergencyReason !== undefined
+            ? String(body.emergencyReason).trim()
+            : (existing.emergencyReason ?? "");
         const items = body.items !== undefined ? cleanItems(body.items) : existing.items;
 
         if (!title || !category || (requestType !== "GOODS" && requestType !== "NON_GOODS")) {
           return NextResponse.json({ error: "Valid title, category, and type are required." }, { status: 400 });
+        }
+        if (isEmergency && !emergencyReason) {
+          return NextResponse.json(
+            { error: "Emergency reason is required for an Emergency Budget Indent." },
+            { status: 400 }
+          );
         }
         if (items.length === 0 || items.some((i) => i.quantity <= 0 || i.estimatedUnitPrice < 0)) {
           return NextResponse.json({ error: "Provide at least one valid line item." }, { status: 400 });
         }
 
         const nextStatus: IndentStatus = "PENDING_PRINCIPAL_VERIFICATION";
-        const history = [
-          ...(existing.history ?? []),
-          {
-            action: nextStatus,
-            byRole: "HOD" as const,
-            byUid: session.uid,
-            byName: rawName,
-            at: now,
-            ...(remarks ? { remarks } : {}),
-          },
-        ];
+        const collegeRef = db.collection("colleges").doc(session.collegeId);
+        const guardRef = collegeRef.collection("indentQuotaGuards").doc(existing.department.replace(/\//g, "_"));
 
-        await docRef.update({
-          title,
-          category,
-          requestType,
-          items,
-          hodUid: session.uid,
-          hodName: rawName,
-          status: nextStatus,
-          history,
-          updatedAt: now,
+        await db.runTransaction(async (tx) => {
+          const freshSnap = await tx.get(docRef);
+          const fresh = freshSnap.data() as IndentRequest | undefined;
+          if (!freshSnap.exists || fresh?.status !== "RETURNED_TO_HOD") {
+            throw new ConflictError("Only an indent returned to HOD can be edited and resubmitted.");
+          }
+
+          let finalItems = items.map((it) => ({
+            id: it.id,
+            description: it.description,
+            quantity: it.quantity,
+            estimatedUnitPrice: it.estimatedUnitPrice,
+          }));
+
+          if (!isEmergency) {
+            const [budgetReqSnap, financeBudgetSnap, indentSnap, _guardSnap] = await Promise.all([
+              tx.get(collegeRef.collection("budgetRequests").where("status", "==", "FINANCE_APPROVED")),
+              tx.get(collegeRef.collection("financeBudgets")),
+              tx.get(collegeRef.collection("indentRequests")),
+              tx.get(guardRef),
+            ]);
+            void _guardSnap;
+
+            const approvedOptions = computeApprovedIndentItems({
+              budgetRequests: budgetReqSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as BudgetRequest),
+              financeBudgets: financeBudgetSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as FinanceBudget),
+              indentRequests: indentSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as IndentRequest),
+              departments: [existing.department],
+              excludeIndentId: id,
+            });
+            const validation = validateIndentItemsAgainstBudget(items, requestType, approvedOptions);
+            if (!validation.ok) {
+              throw new ValidationError(validation.error);
+            }
+            finalItems = validation.items;
+            tx.set(guardRef, { department: existing.department, updatedAt: now });
+          }
+
+          const history = [
+            ...(fresh.history ?? []),
+            {
+              action: nextStatus,
+              byRole: "HOD" as const,
+              byUid: session.uid,
+              byName: rawName,
+              at: now,
+              ...(remarks ? { remarks } : {}),
+            },
+          ];
+
+          tx.update(docRef, {
+            title,
+            category,
+            requestType,
+            isEmergency,
+            ...(isEmergency ? { emergencyReason } : {}),
+            items: finalItems,
+            hodUid: session.uid,
+            hodName: rawName,
+            status: nextStatus,
+            history,
+            updatedAt: now,
+          });
         });
 
         await notifyPrincipalAndVp(
@@ -764,8 +872,18 @@ export async function PATCH(
           return NextResponse.json({ error: "Valid title and line items are required." }, { status: 400 });
         }
 
-        const nextStatus: IndentStatus =
-          existing.requestType === "GOODS" ? "PENDING_PURCHASE_REVIEW" : "PENDING_FINANCE_REVIEW";
+        const alreadyApprovedByMgmt =
+          !!existing.managementApprovedAt ||
+          (existing.history ?? []).some(
+            (h) => h.action === "PENDING_PURCHASE_REVIEW" || h.action === "PENDING_FINANCE_REVIEW"
+          );
+        const sendToManagement = !!existing.isEmergency && !alreadyApprovedByMgmt;
+
+        const nextStatus: IndentStatus = sendToManagement
+          ? "PENDING_MANAGEMENT_APPROVAL"
+          : existing.requestType === "GOODS"
+            ? "PENDING_PURCHASE_REVIEW"
+            : "PENDING_FINANCE_REVIEW";
         const history = [
           ...(existing.history ?? []),
           {
@@ -787,37 +905,49 @@ export async function PATCH(
         });
 
         const totalStr = formatCurrency(indentItemsTotal(nextItems));
-        if (existing.requestType === "GOODS") {
-          await notifyRole(
+        if (sendToManagement) {
+          await notify(
             db,
             session.collegeId,
-            "PURCHASE_DEPT",
-            "INDENT_FORWARDED_TO_PURCHASE",
-            "Indent Verified by Principal",
-            `${actorName} verified Goods indent "${nextTitle}" (${existing.department}, ${totalStr}) for Purchase Dept review.`,
-            `/purchase/indents/${id}`
+            existing.hodUid,
+            "INDENT_VERIFIED",
+            "Emergency Indent Forwarded to Management",
+            `${actorName} accepted emergency indent "${nextTitle}" and sent it to Management for approval.`,
+            `/hod/indents/${id}`
           );
         } else {
-          await notifyRole(
+          if (existing.requestType === "GOODS") {
+            await notifyRole(
+              db,
+              session.collegeId,
+              "PURCHASE_DEPT",
+              "INDENT_FORWARDED_TO_PURCHASE",
+              "Indent Verified by Principal",
+              `${actorName} verified Goods indent "${nextTitle}" (${existing.department}, ${totalStr}) for Purchase Dept review.`,
+              `/purchase/indents/${id}`
+            );
+          } else {
+            await notifyRole(
+              db,
+              session.collegeId,
+              "FINANCE",
+              "INDENT_FORWARDED_TO_FINANCE",
+              "Non-Goods Indent Verified by Principal",
+              `${actorName} verified Non-Goods indent "${nextTitle}" (${existing.department}, ${totalStr}) for Finance payment approval.`,
+              `/finance/indent-approvals`
+            );
+          }
+
+          await notify(
             db,
             session.collegeId,
-            "FINANCE",
-            "INDENT_FORWARDED_TO_FINANCE",
-            "Non-Goods Indent Verified by Principal",
-            `${actorName} verified Non-Goods indent "${nextTitle}" (${existing.department}, ${totalStr}) for Finance payment approval.`,
-            `/finance/indent-approvals`
+            existing.hodUid,
+            "INDENT_VERIFIED",
+            "Indent Verified by Principal",
+            `${actorName} accepted "${nextTitle}" and forwarded it to ${existing.requestType === "GOODS" ? "Purchase Department" : "Finance"}.`,
+            `/hod/indents/${id}`
           );
         }
-
-        await notify(
-          db,
-          session.collegeId,
-          existing.hodUid,
-          "INDENT_VERIFIED",
-          "Indent Verified by Principal",
-          `${actorName} accepted "${nextTitle}" and forwarded it to ${existing.requestType === "GOODS" ? "Purchase Department" : "Finance"}.`,
-          `/hod/indents/${id}`
-        );
 
         const updated = (await docRef.get()).data();
         return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
@@ -938,6 +1068,162 @@ export async function PATCH(
       }
 
       return NextResponse.json({ error: "Invalid Principal action" }, { status: 400 });
+    }
+
+    // ─── MANAGEMENT (Emergency Budget Indents only) ───────────────────────────
+    if (effectiveRole === "MANAGEMENT") {
+      if (!existing.isEmergency || existing.status !== "PENDING_MANAGEMENT_APPROVAL") {
+        return NextResponse.json(
+          { error: "Indent is not an Emergency Indent awaiting Management approval." },
+          { status: 400 }
+        );
+      }
+
+      if (action === "APPROVE") {
+        const nextStatus: IndentStatus =
+          existing.requestType === "GOODS" ? "PENDING_PURCHASE_REVIEW" : "PENDING_FINANCE_REVIEW";
+
+        await db.runTransaction(async (tx) => {
+          const curSnap = await tx.get(docRef);
+          const cur = curSnap.data() as IndentRequest | undefined;
+          if (!curSnap.exists || cur?.status !== "PENDING_MANAGEMENT_APPROVAL") {
+            throw new ConflictError("Emergency indent is no longer pending Management approval.");
+          }
+          const history = [
+            ...(cur.history ?? []),
+            {
+              action: nextStatus,
+              byRole: "MANAGEMENT" as const,
+              byUid: session.uid,
+              byName: rawName,
+              at: now,
+              ...(remarks ? { remarks } : {}),
+            },
+          ];
+          tx.update(docRef, {
+            status: nextStatus,
+            managementApprovedBy: session.uid,
+            managementApprovedByName: rawName,
+            managementApprovedAt: now,
+            history,
+            updatedAt: now,
+          });
+        });
+
+        const totalStr = formatCurrency(indentItemsTotal(existing.items));
+        if (existing.requestType === "GOODS") {
+          await notifyRole(
+            db,
+            session.collegeId,
+            "PURCHASE_DEPT",
+            "INDENT_FORWARDED_TO_PURCHASE",
+            "Emergency Goods Indent Approved by Management",
+            `${rawName} (Management) approved emergency Goods indent "${existing.title}" (${existing.department}, ${totalStr}) for Purchase Dept quotations.`,
+            `/purchase/indents/${id}`
+          );
+        } else {
+          await notifyRole(
+            db,
+            session.collegeId,
+            "FINANCE",
+            "INDENT_FORWARDED_TO_FINANCE",
+            "Emergency Non-Goods Indent Approved by Management",
+            `${rawName} (Management) approved emergency Non-Goods indent "${existing.title}" (${existing.department}, ${totalStr}) for Finance clearance.`,
+            `/finance/indent-approvals`
+          );
+        }
+
+        await Promise.all([
+          notify(
+            db,
+            session.collegeId,
+            existing.hodUid,
+            "INDENT_VERIFIED",
+            "Emergency Indent Approved by Management",
+            `${rawName} approved your emergency indent "${existing.title}" and forwarded it to ${existing.requestType === "GOODS" ? "Purchase Department" : "Finance"}.`,
+            `/hod/indents/${id}`
+          ),
+          notifyPrincipalAndVp(
+            db,
+            session.collegeId,
+            "INDENT_VERIFIED",
+            "Emergency Indent Approved by Management",
+            `${rawName} approved emergency indent "${existing.title}" (${existing.department}).`,
+            `/principal/indents/${id}`
+          ),
+        ]);
+
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "RETURN") {
+        if (!remarks) {
+          return NextResponse.json({ error: "Remarks are required when returning to Principal / VP." }, { status: 400 });
+        }
+        const nextStatus: IndentStatus = "RETURNED_TO_PRINCIPAL";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: "MANAGEMENT" as const, byUid: session.uid, byName: rawName, at: now, remarks },
+        ];
+        await docRef.update({ status: nextStatus, history, updatedAt: now });
+        await Promise.all([
+          notifyPrincipalAndVp(
+            db,
+            session.collegeId,
+            "INDENT_RETURNED",
+            "Emergency Indent Returned by Management",
+            `${rawName} returned emergency indent "${existing.title}" to Principal / VP: ${remarks}`,
+            `/principal/indents/${id}`
+          ),
+          notify(
+            db,
+            session.collegeId,
+            existing.hodUid,
+            "INDENT_RETURNED",
+            "Emergency Indent Returned by Management",
+            `${rawName} returned "${existing.title}" to Principal / VP: ${remarks}`,
+            `/hod/indents/${id}`
+          ),
+        ]);
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      if (action === "REJECT") {
+        if (!remarks) {
+          return NextResponse.json({ error: "Remarks are required when rejecting." }, { status: 400 });
+        }
+        const nextStatus: IndentStatus = "MANAGEMENT_REJECTED";
+        const history = [
+          ...(existing.history ?? []),
+          { action: nextStatus, byRole: "MANAGEMENT" as const, byUid: session.uid, byName: rawName, at: now, remarks },
+        ];
+        await docRef.update({ status: nextStatus, history, updatedAt: now });
+        await Promise.all([
+          notify(
+            db,
+            session.collegeId,
+            existing.hodUid,
+            "INDENT_REJECTED",
+            "Emergency Indent Rejected by Management",
+            `${rawName} rejected emergency indent "${existing.title}": ${remarks}`,
+            `/hod/indents/${id}`
+          ),
+          notifyPrincipalAndVp(
+            db,
+            session.collegeId,
+            "INDENT_REJECTED",
+            "Emergency Indent Rejected by Management",
+            `${rawName} rejected emergency indent "${existing.title}": ${remarks}`,
+            `/principal/indents/${id}`
+          ),
+        ]);
+        const updated = (await docRef.get()).data();
+        return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
+      }
+
+      return NextResponse.json({ error: "Invalid Management action" }, { status: 400 });
     }
 
     // ─── PURCHASE_DEPT ────────────────────────────────────────────────────────
@@ -1461,31 +1747,19 @@ export async function PATCH(
 
           if (cur.requestType === "GOODS") {
             const nq = body.newQuotation;
-            if (nq && (nq.vendorName?.trim() || nq.price || nq.termsAndConditions?.trim() || nq.expectedDeliveryDate?.trim())) {
-              const vendorName = String(nq.vendorName ?? "").trim();
-              const vendorAddress = String(nq.vendorAddress ?? "").trim();
-              const quotationNumber = String(nq.quotationNumber ?? "").trim();
-              const termsAndConditions = String(nq.termsAndConditions ?? "").trim();
-              const itemPrices = cleanQuoteItemPrices(nq.itemPrices);
-              const itemSum = itemPrices
-                ? Math.round(itemPrices.reduce((s, it) => s + it.total, 0) * 100) / 100
-                : 0;
-              const price = itemPrices && itemSum > 0 ? itemSum : Number(nq.price) || 0;
-              const expectedDeliveryDate = String(nq.expectedDeliveryDate ?? "").trim();
-              if (!vendorName || !termsAndConditions || price <= 0 || !expectedDeliveryDate) {
+            if (
+              nq &&
+              (nq.vendorName?.trim() ||
+                nq.price ||
+                nq.termsAndConditions?.trim() ||
+                nq.paymentTerms?.trim() ||
+                nq.warranty?.trim() ||
+                nq.expectedDeliveryDate?.trim())
+            ) {
+              const added = normalizeQuotationEntry(nq, "FINANCE");
+              if (!added.vendorName || !added.termsAndConditions || added.price <= 0 || !added.expectedDeliveryDate) {
                 throw new ValidationError("New quotation requires vendor name, terms, price > 0, and expected delivery date.");
               }
-              const added: IndentQuotation = {
-                id: crypto.randomUUID(),
-                vendorName,
-                ...(vendorAddress ? { vendorAddress } : {}),
-                ...(quotationNumber ? { quotationNumber } : {}),
-                termsAndConditions,
-                price,
-                expectedDeliveryDate,
-                ...(itemPrices ? { itemPrices } : {}),
-                addedBy: "FINANCE",
-              };
               nextQuotations = [...nextQuotations, added];
               nextSelectedId = added.id;
             } else if (body.selectedQuotationId) {

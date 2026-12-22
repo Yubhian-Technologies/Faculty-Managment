@@ -144,7 +144,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const budget = useQuery({
     queryKey: ["pdash2", "budget"], staleTime: 60_000, enabled: !viewOnly && shown("/principal/budget"),
     queryFn: () => getJson<{ requests?: { status?: string; totalAmount?: number; amount?: number }[] }>("/api/college/budget-requests").then((d) => {
-      const list = (d.requests ?? []).filter((r) => r.status === "PENDING_PRINCIPAL_VERIFICATION");
+      const list = (d.requests ?? []).filter((r) => r.status === "PENDING_PRINCIPAL_VERIFICATION" || r.status === "PRINCIPAL_ACCEPTED");
       return { count: list.length, amount: list.reduce((n, r) => n + (Number(r.totalAmount ?? r.amount) || 0), 0) };
     }),
   });

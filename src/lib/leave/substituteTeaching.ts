@@ -119,7 +119,12 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
     const givenLegs = handedOver.filter((leg) => isGivenAway(slot, [leg]));
     const takenLeg = givenLegs.find((leg) => takerLogin.get(leg.toFacultyId) === original.originalFacultyId || leg.toFacultyId === original.originalFacultyId);
     // A lab or counselling period of the absent faculty's own stays theirs (their batch / students).
-    const absentGroup = !givenLegs.length && (labSubjects.has(slot.subjectId) || !!slot.counsellorUid);
+    // So does a class the absent faculty takes for several sections at once (an elective batch, or one subject in the
+    // same period of several sections): one list of theirs, never one of the substitute's subjects per section.
+    const combined = !!(slot.electiveGroupId && slot.electiveBatch) || slots.some((o) => o.id !== slot.id && o.sectionId !== slot.sectionId
+      && o.day === slot.day && o.periodNumber === slot.periodNumber && o.subjectId === slot.subjectId
+      && covering.get(o.id)!.originalFacultyId === original.originalFacultyId);
+    const absentGroup = !givenLegs.length && (labSubjects.has(slot.subjectId) || !!slot.counsellorUid || combined);
     const own = absentGroup ? null : pickOwnAssignment(bySection.get(slot.sectionId) ?? []);
     if (!own) { out.attendanceOnly.push(takenLeg ? takenCover(takenLeg, slot, original, collegeId) : slot); continue; }
     out.ownSubject.push({

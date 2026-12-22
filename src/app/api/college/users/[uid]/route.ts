@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -287,7 +288,7 @@ export async function PATCH(
     const updates: Record<string, unknown> = { updatedAt: now, ...buildPersonalDetailsUpdate(body) };
 
     if (body.isActive !== undefined) updates.isActive = body.isActive;
-    if (body.name !== undefined && body.name.trim()) updates.name = body.name.trim();
+    if (body.name !== undefined && body.name.trim()) updates.name = formatNameWithTitle(body.name); // Name-case standard
     if (body.email !== undefined && body.email.trim()) updates.email = body.email.trim();
     if (body.collegeEmail !== undefined) updates.collegeEmail = body.collegeEmail;
     if (body.employeeId !== undefined) updates.employeeId = body.employeeId;
@@ -355,7 +356,7 @@ export async function PATCH(
     if ((body.name !== undefined && body.name.trim()) || body.profilePhotoUrl !== undefined || roleChanged) {
       await db.collection("systemUsers").doc(uid).set(
         {
-          ...(body.name !== undefined && body.name.trim() ? { name: body.name.trim() } : {}),
+          ...(body.name !== undefined && body.name.trim() ? { name: formatNameWithTitle(body.name) } : {}),
           ...(body.profilePhotoUrl !== undefined ? { profilePhotoUrl: body.profilePhotoUrl } : {}),
           ...(roleChanged ? { role: body.role } : {}),
         },

@@ -27,7 +27,7 @@ import {
   Mail,
   Phone,
   Plus,
-  Sparkles,
+  ClipboardList,
   Trash2,
   User,
   UserCheck,
@@ -312,7 +312,7 @@ export default function NewFacultyPage() {
         key: "others",
         label: PROFILE_MODULES.others.label,
         shortLabel: "Additional Info",
-        icon: Sparkles,
+        icon: ClipboardList,
         description: "Information not covered in the other sections.",
       },
       {

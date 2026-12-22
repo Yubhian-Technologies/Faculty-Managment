@@ -2,7 +2,6 @@
 
 import { MissedClassesCard } from "@/components/attendance/MissedClassesCard";
 import { periodsTouch } from "@/lib/timetable/periodAdjacency";
-import { sameContinuousClass } from "@/lib/studentAttendance/continuousClass";
 import { ElectiveAttendanceMarker } from "@/components/openElectives/ElectiveAttendanceMarker";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 import { sortStudentsForList } from "@/lib/students/listOrder";
@@ -22,6 +21,7 @@ import { istMinutesNow, istToday, loadDay, saveDay } from "@/lib/attendance/offl
 import { keepPageForOffline } from "@/lib/attendance/offlinePage";
 import { AddToHomeScreen } from "@/components/attendance/AddToHomeScreen";
 import { useAuthStore } from "@/store/authStore";
+import { sameContinuousClass } from "@/lib/studentAttendance/continuousClass";
 import { checkedMeaningFor, defaultFillFor, markSwitchClass, type AttendanceMode } from "@/lib/studentAttendance/markMode";
 import type { StudentAttendanceMark, StudentAttendanceSession } from "@/types";
 import { Input } from "@/components/ui/input";
@@ -190,16 +190,14 @@ function nextPollDelayMs(todayPeriods: TodayPeriod[]): number | null {
   return Math.max(PERIOD_POLL_MS, nextBoundary - nowMs - WAKE_EARLY_MS);
 }
 
-export function isPeriodSubmitted(
-  p: { session?: { status?: string } | null; sessionStatus?: string | null; sharedSubmittedBy?: string | null },
-  existingSession?: { status?: string } | null,
-): boolean {
-  const s = existingSession ?? p.session;
-  return s?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy;
+// A period that already has its attendance (submitted earlier, or by a colleague who shares the class): shown on the
+// sheet with the rest of its block, but never edited or sent again.
+export function isPeriodSubmitted(p: Pick<TodayPeriod, "session" | "sessionStatus" | "sharedSubmittedBy">, opened?: StudentAttendanceSession): boolean {
+  return opened?.status === "SUBMITTED" || p.session?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy;
 }
 
-// Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch). CRT periods have one
-// assignment each, so back-to-back CRT periods of a section group by being CRT; each still saves under its own.
+// Groups consecutive periods of the same class (lib/studentAttendance/continuousClass.ts, the rule the server's
+// posting window uses); each period still saves under its own assignment.
 export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
   if (!periods || periods.length === 0) return [];
 
@@ -219,6 +217,7 @@ export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
       const last = g.periods[g.periods.length - 1];
       return p.periodNumber === last.periodNumber + 1
         && sameContinuousClass(last, p)
+        && !!last.attendanceOnly === !!p.attendanceOnly
         // Only back-to-back in TIME too: a Lunch or Short Break between two periods keeps them two classes.
         && periodsTouch(last.endTime, p.startTime);
     });
@@ -328,6 +327,13 @@ export default function MarkAttendancePage() {
   const lockedCells = useMemo(() => {
     const out = new Set<string>();
     for (const [pn, sess] of Object.entries(groupSessions)) for (const e of sess.entries) if (e.locked) out.add(`${e.studentId}:${pn}`);
+    return out;
+  }, [groupSessions]);
+
+  // Periods of the open sheet that already have their attendance: read only, even while the rest is being marked.
+  const submittedPeriods = useMemo(() => {
+    const out = new Set<number>();
+    for (const [pn, sess] of Object.entries(groupSessions)) if (sess.status === "SUBMITTED") out.add(Number(pn));
     return out;
   }, [groupSessions]);
 
@@ -623,6 +629,8 @@ export default function MarkAttendancePage() {
               nextDraft[st.studentId][p.periodNumber] = "ON_DUTY";
             } else if (sessEntry?.locked) {
               nextDraft[st.studentId][p.periodNumber] = "ABSENT";
+            } else if (isPeriodSubmitted(p, sess)) {
+              nextDraft[st.studentId][p.periodNumber] = prev[st.studentId]?.[p.periodNumber] ?? null;
             } else {
               nextDraft[st.studentId][p.periodNumber] = defaultFillFor(next);
             }
@@ -642,7 +650,7 @@ export default function MarkAttendancePage() {
 
     setDraft((prev) => {
       const studentMarks = prev[studentId] ? { ...prev[studentId] } : {};
-      if (studentMarks[periodNumber] === "ON_DUTY" || lockedCells.has(`${studentId}:${periodNumber}`)) return prev;
+      if (studentMarks[periodNumber] === "ON_DUTY" || submittedPeriods.has(periodNumber) || lockedCells.has(`${studentId}:${periodNumber}`)) return prev;
       studentMarks[periodNumber] = checked ? meaning : opposite;
       return { ...prev, [studentId]: studentMarks };
     });
@@ -653,7 +661,7 @@ export default function MarkAttendancePage() {
       const nextDraft = { ...prev };
       for (const st of studentRoster) {
         const currentVal = nextDraft[st.studentId]?.[periodNumber];
-        if (currentVal !== "ON_DUTY" && !lockedCells.has(`${st.studentId}:${periodNumber}`)) {
+        if (currentVal !== "ON_DUTY" && !submittedPeriods.has(periodNumber) && !lockedCells.has(`${st.studentId}:${periodNumber}`)) {
           nextDraft[st.studentId] = {
             ...(nextDraft[st.studentId] || {}),
             [periodNumber]: targetStatus,
@@ -671,7 +679,7 @@ export default function MarkAttendancePage() {
     setDraft((prev) => {
       const studentMarks = prev[studentId] ? { ...prev[studentId] } : {};
       for (const p of expandedGroup.periods) {
-        if (studentMarks[p.periodNumber] !== "ON_DUTY" && !lockedCells.has(`${studentId}:${p.periodNumber}`)) {
+        if (studentMarks[p.periodNumber] !== "ON_DUTY" && !submittedPeriods.has(p.periodNumber) && !lockedCells.has(`${studentId}:${p.periodNumber}`)) {
           studentMarks[p.periodNumber] = targetStatus;
         }
       }
@@ -729,8 +737,9 @@ export default function MarkAttendancePage() {
     // The phone's time at Submit - sent with anything saved for later, so the server accepts it the same day.
     const markedAt = new Date().toISOString();
     let queuedNew = false;
+    const toSend = expandedGroup.periods.filter((p: TodayPeriod) => !isPeriodSubmitted(p, groupSessions[p.periodNumber]));
 
-    for (const p of expandedGroup.periods) {
+    for (const p of toSend) {
       const sess = groupSessions[p.periodNumber];
       // A period that could not be opened is never counted as submitted (it used to be skipped silently while the
       // message said every period was submitted).
@@ -812,7 +821,7 @@ export default function MarkAttendancePage() {
         toast({ variant: "success", title: "Saved on this device", description: "It will be submitted automatically when the connection is back." });
       }
     } else if (failedPeriods.length === 0) {
-      toast({ variant: "success", title: `Attendance submitted for ${expandedGroup.periodNumbers.length} period${expandedGroup.periodNumbers.length > 1 ? "s" : ""}` });
+      toast({ variant: "success", title: `Attendance submitted for ${toSend.length} period${toSend.length > 1 ? "s" : ""}` });
       setExpandedGroupId(null);
     } else {
       toast({ variant: "destructive", title: "Some periods failed to submit", description: failedPeriods.join(" | ") });
@@ -1209,7 +1218,7 @@ export default function MarkAttendancePage() {
                               <td key={pNum} className={`${isSinglePeriod ? "px-3 sm:w-1/2 sm:px-6" : "px-2.5 sm:px-3"} py-2.5 text-center border-l whitespace-nowrap`}>
                                 {isOnDuty ? (
                                   <OnDutyTag studentId={st.studentId} studentName={st.name} date={dateStr} periodNumber={pNum} />
-                                ) : isReadOnly ? (
+                                ) : isReadOnly || submittedPeriods.has(pNum) ? (
                                   <span className={`text-xs font-semibold ${status === "ABSENT" ? "text-red-700 dark:text-red-400" : "text-blue-700 dark:text-blue-400"}`}>
                                     {status === "ABSENT" ? "Absent" : status === "PRESENT" ? "Present" : "-"}
                                   </span>
@@ -1235,7 +1244,7 @@ export default function MarkAttendancePage() {
                               {(() => {
                                 // One switch for every period of the card, following the status picked above
                                 // (Check Absentees / Check Presentees); On Duty periods are kept as they are.
-                                const open = expandedGroup.periodNumbers.filter((n: number) => draft[st.studentId]?.[n] !== "ON_DUTY" && !lockedCells.has(`${st.studentId}:${n}`));
+                                const open = expandedGroup.periodNumbers.filter((n: number) => draft[st.studentId]?.[n] !== "ON_DUTY" && !submittedPeriods.has(n) && !lockedCells.has(`${st.studentId}:${n}`));
                                 if (open.length === 0) return <span className="text-xs text-muted-foreground">Permission</span>;
                                 const meaning = checkedMeaningFor(mode);
                                 const opposite: StudentAttendanceMark = meaning === "PRESENT" ? "ABSENT" : "PRESENT";
@@ -1310,7 +1319,7 @@ export default function MarkAttendancePage() {
             {!isReadOnly && isExpandedOpen && (
               <CardContent className="py-4 flex flex-col sm:flex-row items-center justify-end gap-4">
                 <Button onClick={() => void handleSubmit()} disabled={!canSubmit || isSubmitting} className="shrink-0">
-                  <Lock className="h-4 w-4" /> Submit Attendance ({expandedGroup.periodNumbers.length} Period{expandedGroup.periodNumbers.length > 1 ? "s" : ""})
+                  <Lock className="h-4 w-4" /> Submit Attendance ({expandedGroup.periodNumbers.length - submittedPeriods.size} Period{expandedGroup.periodNumbers.length - submittedPeriods.size > 1 ? "s" : ""})
                 </Button>
               </CardContent>
             )}

@@ -13,6 +13,7 @@ import { sectionDisplayLabel } from "@/lib/sections/sectionLabel";
 import { resolveDepartmentCourseScope } from "@/lib/college/academicStructure";
 import { buildCourseGroups } from "@/lib/departments/hodScope";
 import { PreviousTeachingRecordList, newPreviousTeachingRecord } from "@/components/faculty/PreviousTeachingAssignmentsEditor";
+import { LabPicker } from "@/components/labs/LabPicker";
 import type { PreviousTeachingAssignment } from "@/types";
 
 export interface StagedSlot {
@@ -54,6 +55,9 @@ export interface StagedTeachingRow {
   // split the same section+day+period into parallel lab groups - see
   // TimetableSlot.labBatch's own doc-comment.
   labBatch?: string;
+  // The laboratory this row's pinned periods are held in (colleges/{id}/labs/{labId}). Only meaningful for a PRACTICAL
+  // subject; sent with every slot of a NEW row (see syncTeachingAssignments.ts). Empty = no lab chosen.
+  labId?: string;
 }
 
 const DAYS: DayOfWeek[] = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
@@ -525,6 +529,17 @@ export function TeachingAssignmentsEditor({ value, onChange, department, previou
                     </p>
                   </div>
                 )}
+                {/* The laboratory this row's pinned periods are held in. Only periods added now take it: a period
+                    already saved keeps the lab it has (change it from Timetable > Set lab). */}
+                {!row.isPast && selectedSubject?.type === "PRACTICAL" && row.sectionId && (
+                  <LabPicker
+                    sectionId={row.sectionId}
+                    cells={row.slots.filter((s) => !s.id).map((s) => ({ day: s.day, period: s.periodNumber }))}
+                    value={row.labId ?? ""}
+                    onChange={(labId) => updateRow(row.localId, { labId })}
+                    label={row.id ? "Lab for new periods (optional)" : "Lab (optional)"}
+                  />
+                )}
                 {row.isPast && (
                   <div className="space-y-1">
                     <Label className="text-xs">Student Feedback %</Label>
@@ -615,7 +630,7 @@ export function TeachingAssignmentsEditor({ value, onChange, department, previou
                                             : undefined
                                     }
                                   >
-                                    {selected ? "✓" : selfConflict ? "✕" : sectionConflict ? "⚡" : ""}
+                                    {selected ? "✓" : selfConflict ? "✕" : sectionConflict ? "!" : ""}
                                   </button>
                                 </td>
                               );

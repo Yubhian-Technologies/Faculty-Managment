@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { parseMentorParam } from "@/lib/students/mentorFilter";
+import { normalizePersonName } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
@@ -807,7 +808,7 @@ export async function POST(request: Request) {
       section: sectionName,
       ...(courseId ? { courseId } : {}),
       year: Number(body.year),
-      name: body.name.trim(),
+      name: normalizePersonName(body.name), // Name-case standard
       status: (body.status as StudentStatus | undefined) ?? "REGULAR",
       // Every roster detail the import collects, cleaned the same way its
       // buildStudentDoc cleans a parsed row - blanks omitted rather than
@@ -838,7 +839,7 @@ export async function POST(request: Request) {
     }
     let rollClaimCreated = false;
     if (providedRoll) {
-      const claim = await claimStudentRoll(db, { roll: providedRoll, collegeId: session.collegeId, studentDocId: studentRef.id, name: body.name.trim() }).catch(async (claimErr) => {
+      const claim = await claimStudentRoll(db, { roll: providedRoll, collegeId: session.collegeId, studentDocId: studentRef.id, name: normalizePersonName(body.name) }).catch(async (claimErr) => {
         await releaseStudentMobile(db, session.collegeId, mobile10, studentRef.id);
         throw claimErr;
       });

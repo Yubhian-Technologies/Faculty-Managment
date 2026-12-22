@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
+import { standardizeNameFields } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -255,6 +256,7 @@ export async function POST(request: Request) {
       // (src/lib/faculty/csvColumns.ts getFacultyImportColumns) is mandatory.
       if (!row.employeeId?.trim()) { failed.push({ row: rowNum, employeeId: "-", error: "Employee ID is required" }); continue; }
       if (!row.legalName?.trim()) { failed.push({ row: rowNum, employeeId: row.employeeId, error: "Full Name (as per SSC) is required" }); continue; }
+      standardizeNameFields(row); // Name-case standard: upper-case name, title in its own field
       // Name (as per PAN) is optional and independent of Full Name (as per SSC),
       // which is the only identity/display name (see finalName below) - a blank
       // PAN column is simply left unset, never filled in from legalName.

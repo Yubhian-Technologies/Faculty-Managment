@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
@@ -243,6 +244,7 @@ export async function PATCH(
       updates.employeeId = newEmployeeId;
     }
 
+    if (typeof body.legalName === "string") body.legalName = formatNameWithTitle(body.legalName); // Name-case standard
     const stringFields = [
       "nameAsPerPan", "apaarFacultyId", "email", "mobileNo", "collegeEmail", "staffCategory", "designation", "otherDesignationTitle",
       "department", "highestQualification", "employmentType", "employeeCategory", "status", "gender", "legalName", "nameAsPerAadhar",

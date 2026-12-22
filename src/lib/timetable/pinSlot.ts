@@ -35,6 +35,8 @@ export interface PinSlotInput {
   periodNumber: number;
   classroom?: string | null;
   labBatch?: string;
+  /** A lab the route has already checked; `classroom` then carries its display name (see TimetableSlot.labId). */
+  labId?: string;
   allowSplit?: boolean;
   semester: number | null;
   currentAcademicYear: string;
@@ -131,6 +133,7 @@ function buildSlotDoc(item: PinSlotInput, now: Date): Record<string, unknown> {
     periodNumber: Number(item.periodNumber),
     classroom: item.classroom ?? null,
     ...(item.labBatch ? { labBatch: item.labBatch } : {}),
+    ...(item.labId ? { labId: item.labId } : {}),
     source: "MANUAL",
     isPinned: true,
     semester: item.semester,

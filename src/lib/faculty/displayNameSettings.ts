@@ -5,6 +5,8 @@
 // to follow this setting is one entry in DISPLAY_NAME_SURFACES - the Settings card lists the registry, so a new
 // faculty-related place only needs (1) an entry here and (2) its code calling displayNameFor(..., key).
 
+import { normalizeTitle } from "@/lib/names/personName";
+
 export interface DisplayNameSurface {
   key: string;
   /** The faculty-related module this place belongs to (the card groups its ticks by module). */
@@ -74,9 +76,9 @@ export function normalizeDisplayNameSettings(raw: unknown): { ok: true; surfaces
 export function formatDisplayName(surname: string, name: string, honorific?: unknown): string {
   const s = surname.trim().replace(/\.+$/, ""), n = name.trim();
   const base = s && n ? `${s}.${n}` : s || n;
-  const raw = typeof honorific === "string" ? honorific.trim().replace(/\.+$/, "") : "";
-  if (!base || !raw) return base;
-  return `${raw.charAt(0).toUpperCase()}${raw.slice(1).toLowerCase()}.${base}`;
+  const title = normalizeTitle(honorific); // Name-case standard: MR. / MRS. / MS. / DR.
+  if (!base || !title) return base;
+  return `${title}${base}`;
 }
 
 /**

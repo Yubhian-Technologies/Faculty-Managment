@@ -162,12 +162,21 @@ export async function GET(request: Request) {
     // the Principal's, read-only (marking / permissions stay with the Principal / HOD routes).
     // ?scope=staff = every supporting staff member of the college (all units), same roster rules as a unit's.
     const officeCollegeView = session.role === "COLLEGE_OFFICE" && searchParams.get("scope") === "college";
-    // The Principal and Vice Principal read the same all-staff roster (they mark office staff's attendance too).
-    const officeAllStaff = (session.role === "COLLEGE_OFFICE" || session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") && searchParams.get("scope") === "staff";
-    if ((isCollegeStaffUnitHead(session.role) && !officeCollegeView) || officeAllStaff) {
+    // The Principal / Vice Principal / Super Admin read the same all-units staff roster, read-only; an HOD reads
+    // their own department's (and its sub-departments') supporting staff - nobody else's.
+    const staffViewer = ["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD"].includes(session.role) && searchParams.get("scope") === "staff";
+    const officeAllStaff = (session.role === "COLLEGE_OFFICE" && searchParams.get("scope") === "staff") || staffViewer;
+    if ((isCollegeStaffUnitHead(session.role) && !officeCollegeView) || staffViewer) {
       const unitLabel = unitLabelForHeadRole(session.role) ?? "";
       let staffQuery: FirebaseFirestore.Query = collegeRef.collection("users").where("role", "==", "COLLEGE_STAFF");
-      if (!officeAllStaff) staffQuery = staffQuery.where("department", "==", unitLabel);
+      if (session.role === "HOD") {
+        const hodScope = await getHodDepartmentScope(db, session.collegeId, session.uid);
+        const names = [...hodScope.ownDepartmentNames, ...hodScope.childDepartmentNames].filter(Boolean).slice(0, 30);
+        if (names.length === 0) return NextResponse.json({ date: docSuffix, roster: [] });
+        staffQuery = staffQuery.where("department", "in", names);
+      } else if (!officeAllStaff) {
+        staffQuery = staffQuery.where("department", "==", unitLabel);
+      }
       const usersSnap = await staffQuery.get();
 
       const uidToRegisteredAt = new Map<string, Date | null>();

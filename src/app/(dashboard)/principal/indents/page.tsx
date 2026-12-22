@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { IndentStatusBadge } from "@/components/shared/indent/IndentStatusBadge";
+import { EmergencyIndentBadge } from "@/components/shared/indent/EmergencyIndentBanner";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import {
@@ -141,13 +142,22 @@ export default function PrincipalIndentsPage() {
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {list.map((item) => (
                     <Link key={item.id} href={`/principal/indents/${item.id}`}>
-                      <Card className="hover:shadow-md transition-shadow cursor-pointer h-full">
+                      <Card
+                        className={`hover:shadow-md transition-shadow cursor-pointer h-full ${
+                          item.isEmergency ? "border-red-300 bg-red-50/20" : ""
+                        }`}
+                      >
                         <CardContent className="p-4 space-y-2">
+                          {item.isEmergency && (
+                            <div>
+                              <EmergencyIndentBadge isEmergency />
+                            </div>
+                          )}
                           <div className="flex items-start justify-between gap-2">
                             <span className="font-semibold text-sm">{item.title}</span>
                             <IndentStatusBadge status={item.status} />
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <Badge variant="outline" className="text-xs">
                               {INDENT_REQUEST_TYPE_LABELS[item.requestType]}
                             </Badge>
