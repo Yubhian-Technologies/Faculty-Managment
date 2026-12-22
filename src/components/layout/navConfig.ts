@@ -433,6 +433,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Student Attendance", href: "/college-office/attendance-reports", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], movedFrom: ["Leave & Attendance"] },
   { label: "Class Timings", href: "/college-office/timings", iconName: "Clock", roles: ["COLLEGE_OFFICE"] },
   { label: "Supporting Staff", href: "/college-office/non-technical-staff", iconName: "UsersRound", roles: ["COLLEGE_OFFICE"], section: "Staff" },
+  { label: "Office Units", href: "/college-office/office-units", iconName: "Building2", roles: ["COLLEGE_OFFICE"], section: "Staff" },
   // Only the first item of a group carries `section` - the sidebar renders a
   // header for every item that sets one, so repeating it printed "STAFF" three
   // times over.

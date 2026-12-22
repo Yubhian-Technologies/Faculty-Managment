@@ -8,29 +8,29 @@ import { formatDate } from "@/lib/utils";
 // separated after printing.
 
 const BASE_STYLE = `
-  body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 0; color: #111; }
+  body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 0; color: #000; }
   .page { width: 210mm; height: 297mm; box-sizing: border-box; display: flex; flex-direction: column; }
   .half { height: 148.5mm; box-sizing: border-box; padding: 12mm 18mm; position: relative; }
-  .cut-line { border-top: 1px dashed #999; position: relative; }
-  .cut-line::before { content: "\\2704 cut here"; position: absolute; top: -8px; left: 50%; transform: translateX(-50%); background: #fff; padding: 0 8px; font-size: 9px; color: #999; }
-  .copy-tag { position: absolute; top: 8mm; right: 10mm; font-size: 10px; font-weight: bold; color: #888; letter-spacing: 1px; }
+  .cut-line { border-top: 1px dashed #000; position: relative; }
+  .cut-line::before { content: "\\2704 cut here"; position: absolute; top: -8px; left: 50%; transform: translateX(-50%); background: #fff; padding: 0 8px; font-size: 9px; color: #000; }
+  .copy-tag { position: absolute; top: 8mm; right: 10mm; font-size: 10px; font-weight: bold; color: #000; letter-spacing: 1px; }
   .header { text-align: center; border-bottom: 2px double #1d4ed8; padding-bottom: 8px; margin-bottom: 14px; }
   .header img { height: 40px; width: auto; object-fit: contain; margin-bottom: 4px; }
-  .college-name { font-size: 16px; font-weight: bold; color: #1d4ed8; margin: 0; }
+  .college-name { font-size: 16px; font-weight: bold; color: #000; margin: 0; }
   .title { text-align: center; font-size: 14px; font-weight: bold; text-decoration: underline; margin: 10px 0; letter-spacing: 1px; }
-  .meta { font-size: 11px; color: #444; text-align: right; margin-bottom: 10px; }
+  .meta { font-size: 11px; color: #000; text-align: right; margin-bottom: 10px; }
   .body-text { font-size: 12px; line-height: 1.6; margin: 10px 0; }
   table.facts { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 11px; }
   table.facts td { padding: 4px 8px; vertical-align: middle; }
-  table.facts td.label { color: #555; width: 35%; }
+  table.facts td.label { color: #000; width: 35%; }
   table.clearances { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 11px; }
-  table.clearances th { background: #1d4ed8; color: #fff; padding: 5px 10px; text-align: left; vertical-align: middle; }
-  table.clearances td { padding: 5px 10px; border: 1px solid #ddd; vertical-align: middle; }
-  .status-cleared { color: #15803d; font-weight: bold; }
+  table.clearances th { color: #000; padding: 5px 10px; text-align: left; vertical-align: middle; }
+  table.clearances td { padding: 5px 10px; border: 1px solid #000; vertical-align: middle; }
+  .status-cleared { color: #000; font-weight: bold; }
   .signature { margin-top: 14px; font-size: 11px; display: flex; justify-content: flex-end; }
-  .signature .sig-line { border-top: 1px solid #444; width: 180px; padding-top: 4px; text-align: center; }
+  .signature .sig-line { border-top: 1px solid #000; width: 180px; padding-top: 4px; text-align: center; }
   .signature .sig-name { font-weight: bold; }
-  .signature .sig-role { color: #444; }
+  .signature .sig-role { color: #000; }
 `;
 
 export interface CertificateTemplateData {

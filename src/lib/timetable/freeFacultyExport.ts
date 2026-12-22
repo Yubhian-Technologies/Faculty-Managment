@@ -51,7 +51,6 @@ export async function downloadFreeFacultyXlsx(rows: FreeFacultyRow[], slotLabel:
     deptRow.getCell(1).value = `${dept} (${list.length})`;
     sheet.mergeCells(r, 1, r, 4);
     deptRow.font = { bold: true };
-    deptRow.getCell(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3F3F3" } };
     deptRow.getCell(1).border = border;
     r++;
     list.forEach((f, i) => {

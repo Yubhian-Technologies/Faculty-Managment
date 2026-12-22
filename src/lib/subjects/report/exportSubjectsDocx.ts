@@ -21,17 +21,17 @@ import {
 } from "./subjectMatrixReport";
 
 const CELL_BORDERS = {
-  top: { style: BorderStyle.SINGLE, size: 4, color: "D1D5DB" },
-  bottom: { style: BorderStyle.SINGLE, size: 4, color: "D1D5DB" },
-  left: { style: BorderStyle.SINGLE, size: 4, color: "D1D5DB" },
-  right: { style: BorderStyle.SINGLE, size: 4, color: "D1D5DB" },
+  top: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
+  bottom: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
+  left: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
+  right: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
 };
 
 const NO_BORDERS = {
-  top: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-  bottom: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-  left: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-  right: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
+  top: { style: BorderStyle.NONE, size: 0, color: "000000" },
+  bottom: { style: BorderStyle.NONE, size: 0, color: "000000" },
+  left: { style: BorderStyle.NONE, size: 0, color: "000000" },
+  right: { style: BorderStyle.NONE, size: 0, color: "000000" },
 };
 
 function docxAlign(align: SubjectMatrixColumnDef["align"]) {
@@ -117,10 +117,10 @@ export async function exportSubjectsMatrixDocx(report: SubjectMatrixReport, file
   headerChildren.push(
     new Paragraph({
       spacing: { before: 80, after: 160 },
-      border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: "111827" } },
+      border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: "000000" } },
       children: [
         new TextRun({ text: `Total Subjects: ${report.grandTotals.count}`, bold: true, size: 18, font: "Arial" }),
-        new TextRun({ text: `    |    Generated: ${report.generatedAt}`, size: 18, font: "Arial", color: "4B5563" }),
+        new TextRun({ text: `    |    Date: ${report.generatedAt}`, size: 18, font: "Arial", color: "000000" }),
       ],
     }),
   );
@@ -131,9 +131,8 @@ export async function exportSubjectsMatrixDocx(report: SubjectMatrixReport, file
     bodyChildren.push(
       new Paragraph({
         spacing: { before: 200, after: 80 },
-        keepNext: true,
-        shading: { type: ShadingType.CLEAR, fill: "F3F4F6" },
-        children: [new TextRun({ text: `  ${group.title}`, bold: true, size: 20, font: "Arial", color: "111827" })],
+        keepNext: true,
+        children: [new TextRun({ text: `  ${group.title}`, bold: true, size: 20, font: "Arial", color: "000000" })],
       }),
     );
 
@@ -143,13 +142,12 @@ export async function exportSubjectsMatrixDocx(report: SubjectMatrixReport, file
       children: report.columns.map(
         (col) =>
           new TableCell({
-            borders: CELL_BORDERS,
-            shading: { type: ShadingType.CLEAR, fill: "1F2937" },
+            borders: CELL_BORDERS,
             margins: { top: 60, bottom: 60, left: 80, right: 80 },
             children: [
               new Paragraph({
                 alignment: docxAlign(col.align),
-                children: [new TextRun({ text: col.label, bold: true, size: 17, font: "Arial", color: "FFFFFF" })],
+                children: [new TextRun({ text: col.label, bold: true, size: 17, font: "Arial", color: "000000" })],
               }),
             ],
           }),
@@ -185,8 +183,7 @@ export async function exportSubjectsMatrixDocx(report: SubjectMatrixReport, file
           children: report.columns.map(
             (col, idx) =>
               new TableCell({
-                borders: CELL_BORDERS,
-                shading: { type: ShadingType.CLEAR, fill: "EEF2FF" },
+                borders: CELL_BORDERS,
                 margins: { top: 60, bottom: 60, left: 80, right: 80 },
                 children: [
                   new Paragraph({
@@ -218,8 +215,7 @@ export async function exportSubjectsMatrixDocx(report: SubjectMatrixReport, file
   if (report.includeTotals && report.groups.length > 1) {
     bodyChildren.push(
       new Paragraph({
-        spacing: { before: 200 },
-        shading: { type: ShadingType.CLEAR, fill: "F9FAFB" },
+        spacing: { before: 200 },
         children: [
           new TextRun({
             text: `Grand Total: ${report.grandTotals.count} Subjects  ·  L: ${report.grandTotals.lectureHours}  ·  T: ${report.grandTotals.tutorialHours}  ·  P: ${report.grandTotals.practicalHours}  ·  Hrs/Wk: ${report.grandTotals.hoursPerWeek}  ·  Credits: ${report.grandTotals.credits}`,

@@ -44,7 +44,6 @@ export async function downloadSectionMidXlsx(r: SectionMidReportView, collegeNam
     c.font = { bold: row === head, name: "Arial", size: row === head ? 10 : 9 };
     c.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     c.border = border;
-    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8EEF7" } };
   });
   for (const s of r.students) {
     const row = ws.addRow([s.sl, s.rollNumber, s.name, ...r.subjects.map((x) => s.marks[x.subjectId] ?? "-")]);

@@ -322,7 +322,8 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
       ["Department", branch || "-"],
       ["Year / Section", `${classYear ? `${toRoman(Number(classYear))} Year ` : ""}${sectionLabel || "-"}${allSections ? ` (${picked.map((s) => s.label).join(", ")})` : ""}`],
       ["View", `${viewTitle} (${loaded.label})`],
-      ["Generated", `${new Date().toLocaleString("en-IN")}${user?.name ? ` by ${user.name}` : ""}`],
+      ["Date", new Date().toLocaleDateString("en-GB")],
+      ...(user?.name ? [["Prepared by", user.name] as [string, string]] : []),
     ];
 
     if (loaded.view === "register" && shownRegister) {

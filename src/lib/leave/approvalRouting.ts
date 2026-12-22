@@ -33,6 +33,10 @@ export function allowedStagesForRole(role: UserRole): LeaveApproverStage[] {
 export function defaultApproverStage(role: UserRole): LeaveApproverStage {
   if (role === "PRINCIPAL") return "MANAGEMENT";
   if (role === "PANEL_MEMBER" || role === "COLLEGE_STAFF") return "HOD";
+  // Office staff and office-type roles (College Office, Accounts, Library, Exam Cell ...; not Supporting Staff) go to the
+  // Vice Principal stage: that status keeps both the Vice Principal and the Principal able to decide it, so it shows
+  // on both dashboards. The Vice Principal and HODs still go to the Principal.
+  if (role !== "VICE_PRINCIPAL" && role !== "HOD" && ROUTABLE_REQUESTER_ROLES.includes(role)) return "VICE_PRINCIPAL";
   return "PRINCIPAL";
 }
 

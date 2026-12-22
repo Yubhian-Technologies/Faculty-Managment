@@ -92,7 +92,7 @@ export async function downloadTableXlsx({ title, subtitle, headers, rows, colleg
   const border = { top: thin, left: thin, bottom: thin, right: thin };
   const header = sheet.addRow(headers);
   header.font = { bold: true };
-  header.eachCell((c) => { c.border = border; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8EEF7" } }; });
+  header.eachCell((c) => { c.border = border; });
   for (const r of rows) sheet.addRow(r.map(shown)).eachCell({ includeEmpty: true }, (c) => { c.border = border; });
   headers.forEach((h, i) => {
     const longest = Math.max(h.length, ...rows.map((r) => String(r[i] ?? "").length));
@@ -144,7 +144,7 @@ export async function downloadMultiTableXlsx(doc: MultiTableExport, filename: st
     headerRow.font = { bold: true };
     headerRow.eachCell((c, col) => {
       c.border = border;
-      c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8EEF7" } };
+     
       c.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
       colWidths[col - 1] = Math.max(colWidths[col - 1] ?? 8, String(c.value ?? "").length + 3);
     });
@@ -156,7 +156,7 @@ export async function downloadMultiTableXlsx(doc: MultiTableExport, filename: st
         const left = sec.leftCols?.includes(col - 1);
         c.alignment = { horizontal: left ? "left" : "center", vertical: "middle", wrapText: true };
         const val = mapped[col - 1] ?? "";
-        if (sec.isRedCell?.(val, col - 1)) c.font = { color: { argb: "FFB91C1C" }, bold: true };
+        if (sec.isRedCell?.(val, col - 1)) c.font = { color: { argb: "FF000000" }, bold: true };
         colWidths[col - 1] = Math.max(colWidths[col - 1] ?? 8, String(val).length + 3);
       });
     }
@@ -195,7 +195,7 @@ export async function downloadMultiTableDocx(doc: MultiTableExport, filename: st
   const maxCols = Math.max(1, ...doc.sections.map((s) => s.headers.length));
   const useLandscape = doc.landscape ?? maxCols >= 7;
   const navy = "13235B";
-  const thinBorder = { style: d.BorderStyle.SINGLE, size: 4, color: "CBD5E1" };
+  const thinBorder = { style: d.BorderStyle.SINGLE, size: 4, color: "000000" };
   const cellBorders = { top: thinBorder, bottom: thinBorder, left: thinBorder, right: thinBorder };
 
   const children: (InstanceType<typeof d.Paragraph> | InstanceType<typeof d.Table>)[] = [];
@@ -226,7 +226,7 @@ export async function downloadMultiTableDocx(doc: MultiTableExport, filename: st
     children.push(new d.Paragraph({
       alignment: d.AlignmentType.CENTER,
       spacing: { after: 20 },
-      children: [new d.TextRun({ text: line, size: 18, color: "475569" })],
+      children: [new d.TextRun({ text: line, size: 18, color: "000000" })],
     }));
   }
   children.push(new d.Paragraph({
@@ -238,7 +238,7 @@ export async function downloadMultiTableDocx(doc: MultiTableExport, filename: st
     children.push(new d.Paragraph({
       alignment: d.AlignmentType.CENTER,
       spacing: { after: 100 },
-      children: [new d.TextRun({ text: doc.subtitle, size: 19, color: "334155" })],
+      children: [new d.TextRun({ text: doc.subtitle, size: 19, color: "000000" })],
     }));
   }
   for (const [k, v] of doc.metaLines ?? []) {
@@ -272,8 +272,7 @@ export async function downloadMultiTableDocx(doc: MultiTableExport, filename: st
     const headerRow = new d.TableRow({
       tableHeader: true,
       children: sec.headers.map((h) => new d.TableCell({
-        borders: cellBorders,
-        shading: { fill: "E8EEF7", type: d.ShadingType.CLEAR },
+        borders: cellBorders,
         margins: { top: 60, bottom: 60, left: 60, right: 60 },
         children: [new d.Paragraph({
           alignment: d.AlignmentType.CENTER,
@@ -297,7 +296,7 @@ export async function downloadMultiTableDocx(doc: MultiTableExport, filename: st
               children: [new d.TextRun({
                 text: String(val),
                 size: fontPt,
-                ...(isRed ? { color: "B91C1C", bold: true } : {}),
+                ...(isRed ? { bold: true } : {}),
               })],
             })],
           });
@@ -313,14 +312,14 @@ export async function downloadMultiTableDocx(doc: MultiTableExport, filename: st
     for (const note of sec.notes ?? []) {
       children.push(new d.Paragraph({
         spacing: { before: 80, after: 40 },
-        children: [new d.TextRun({ text: note, size: 17, color: "475569" })],
+        children: [new d.TextRun({ text: note, size: 17, color: "000000" })],
       }));
     }
   }
 
   if (doc.signatures?.length) {
     children.push(new d.Paragraph({ spacing: { before: 360 }, children: [] }));
-    const noBorder = { style: d.BorderStyle.NONE, size: 0, color: "FFFFFF" };
+    const noBorder = { style: d.BorderStyle.NONE, size: 0, color: "000000" };
     const noBorders = { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder };
     children.push(new d.Table({
       width: { size: 100, type: d.WidthType.PERCENTAGE },
@@ -377,13 +376,13 @@ export async function downloadTableDocx(
 }
 
 export async function downloadTablePdf({ title, subtitle, headers, rows, college }: TableExport, filename: string, opts?: PdfRenderOptions): Promise<void> {
-  const cell = "border:1px solid #999;padding:5px;text-align:left";
+  const cell = "border:1px solid #000;padding:5px;text-align:left";
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>${college?.name ? `<style>${EXAM_HEADER_STYLE}</style>` : ""}</head>
-    <body style="font-family:Arial,sans-serif;padding:24px;color:#111">
+    <body style="font-family:Arial,sans-serif;padding:24px;color: #000">
       ${college?.name ? examHeaderHTML({ college: { name: college.name, logoUrl: college.logoUrl }, title }) : `<h2 style="margin:0">${escapeHtml(title)}</h2>`}
-      ${subtitle ? `<p style="margin:4px 0 12px;color:#555;font-size:13px">${escapeHtml(subtitle)}</p>` : ""}
+      ${subtitle ? `<p style="margin:4px 0 12px;color: #000;font-size:13px">${escapeHtml(subtitle)}</p>` : ""}
       <table style="width:100%;border-collapse:collapse;font-size:12px">
-        <thead><tr>${headers.map((h) => `<th style="${cell};background:#e8eef7">${escapeHtml(h)}</th>`).join("")}</tr></thead>
+        <thead><tr>${headers.map((h) => `<th style="${cell};">${escapeHtml(h)}</th>`).join("")}</tr></thead>
         <tbody>${rows.map((r) => `<tr>${r.map((v) => `<td style="${cell}">${escapeHtml(String(shown(v) ?? ""))}</td>`).join("")}</tr>`).join("")}</tbody>
       </table>
     </body></html>`;
