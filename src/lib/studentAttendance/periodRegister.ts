@@ -12,6 +12,25 @@ export function orderSessions<T extends RegisterSession>(list: readonly T[]): T[
   return [...list].sort((a, b) => a.date.localeCompare(b.date) || (a.periodNumber ?? 0) - (b.periodNumber ?? 0));
 }
 
+/** Classes held FOR this student: every class on their list except an on-duty one (the same rule as the percentages). */
+export function heldFromCells(cells: readonly string[]): number {
+  return cells.filter((c) => c !== "-" && c !== "OD").length;
+}
+
+export interface BatchHeld { label: string; held: number }
+
+/**
+ * Classes held per lab batch when a subject's sessions are split by batch: a batch's own classes plus the classes taken
+ * for the whole section. The plain class count of the table adds every batch together (2 + 1 + 2 = 5), which is not
+ * what any one student sat through (3). Empty when no class was taken by batch.
+ */
+export function heldByBatch(sessions: readonly { labBatch?: string | null }[]): BatchHeld[] {
+  const labels = [...new Set(sessions.map((r) => (r.labBatch ?? "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  if (labels.length === 0) return [];
+  const whole = sessions.filter((r) => !(r.labBatch ?? "").trim()).length;
+  return labels.map((label) => ({ label, held: whole + sessions.filter((r) => (r.labBatch ?? "").trim() === label).length }));
+}
+
 export function registerCells(ordered: readonly RegisterSession[], studentId: string): { cells: string[]; attended: number } {
   let attended = 0;
   const cells = ordered.map((r) => {
