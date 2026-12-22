@@ -33,7 +33,10 @@ export function cellMatches(cell: StrengthCell, f: StrengthFilters, ignore: Igno
   if (!skip("program") && f.program !== undefined && cell.program !== f.program) return false;
   if (!skip("branch") && f.branch !== undefined && cell.branch !== f.branch) return false;
   if (!skip("year") && f.year !== undefined && cell.year !== f.year) return false;
-  if (!skip("section") && f.section !== undefined && cell.section !== f.section) return false;
+  if (!skip("section") && f.section !== undefined) {
+    if (f.section === "" && cell.status === "DETAINED") return false;
+    if (cell.section !== f.section) return false;
+  }
   if (!skip("batch") && f.batch !== undefined && cell.batch !== f.batch) return false;
   if (!skip("status") && !statusMatches(cell.status, f.status)) return false;
   return true;
@@ -132,6 +135,9 @@ export function buildReport(
   const secMap = new Map<string, SectionRow>();
   const secKey = (p: string, b: string, y: number, s: string) => `${p}\u0001${b}\u0001${y}\u0001${s}`;
   for (const c of filtered) {
+    // Detained students who have left their old section await next-year placement in Detained & Discontinued:
+    // they stay in enrolled/year strength above, never in section-wise strength or "No section".
+    if (c.status === "DETAINED" && c.section === "") continue;
     const k = secKey(c.program, c.branch, c.year, c.section);
     const existing = secMap.get(k);
     if (existing) {
@@ -258,7 +264,10 @@ export function filterOptions(cells: StrengthCell[], meta: StrengthMeta, f: Stre
 
   const withinYear = (c: StrengthCell) => cellMatches(c, { status: "ALL", program: f.program, branch: f.branch, year: f.year });
   const sectionMap = new Map<string, string>();
-  for (const c of cells.filter(withinYear)) sectionMap.set(c.section, sectionLabel(meta, c.section));
+  for (const c of cells.filter(withinYear)) {
+    if (c.status === "DETAINED" && c.section === "") continue;
+    sectionMap.set(c.section, sectionLabel(meta, c.section));
+  }
   for (const s of meta.sections) {
     if (f.program !== undefined && s.program !== f.program) continue;
     if (f.branch !== undefined && s.branch !== f.branch) continue;

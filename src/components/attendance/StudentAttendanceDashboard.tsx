@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CalendarClock, CalendarX2, Percent, RefreshCw, TrendingDown, UserX } from "lucide-react";
 import { acronym, Bar, Kpi, Panel, Tag, TrendChart, fmtPct, getJson } from "@/components/dashboard/DashboardParts";
+import { DayWiseNotMarkedPanel } from "@/components/attendance/DayWiseNotMarkedPanel";
 import { StudentQuickPanel } from "@/components/students/hod/StudentsOverview";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -34,6 +35,8 @@ interface DashData {
   watch: Record<WatchKey, WatchRow[]>;
 }
 interface TodayData {
+  noClassReason?: string | null;
+  facultyHoliday?: string | null;
   classes: { cells: Record<string, { status: string }>; overdue: { section: string; sectionDepartment?: string; period: number; subject: string; faculty: string; end: string }[] };
 }
 
@@ -94,6 +97,8 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
   const posted = cells.filter(([, c]) => c.status === "POSTED").length;
   const pickedLabel = sectionId !== ALL ? options.find((o) => o.id === sectionId)?.label : null;
   const overdue = (today?.overdue ?? []).filter((o) => (pickedLabel ? o.section === pickedLabel : labels.has(o.section)));
+  const classHoliday = todayQ.data?.noClassReason ?? todayQ.data?.facultyHoliday ?? null;
+  const todayIsHoliday = !!classHoliday && due === 0;
 
   const watch = d?.watch[watchKey] ?? [];
   const showToday = !!d && d.to === d.today;
@@ -173,7 +178,13 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
 
       <section aria-label="Key numbers" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {showToday || loading ? (
-          <Kpi icon={CalendarClock} label="Today So Far" loading={loading || todayQ.isLoading} value={fmtPct(k?.todayPct)} sub={today ? `${posted} of ${due} classes posted` : undefined} />
+          <Kpi
+            icon={CalendarClock}
+            label="Today So Far"
+            loading={loading || todayQ.isLoading}
+            value={todayIsHoliday && k?.todayPct == null ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : fmtPct(k?.todayPct)}
+            sub={todayIsHoliday && k?.todayPct == null ? classHoliday : today ? `${posted} of ${due} classes posted` : undefined}
+          />
         ) : null}
         <Kpi icon={Percent} label={RANGES.find((r) => r.key === range)?.label ?? "Period"} loading={loading} value={fmtPct(k?.rangePct)} sub={k ? `${k.students} students` : undefined} />
         <Kpi icon={AlertTriangle} tone="crit" label="Student Attendance" loading={loading} onOpen={() => openWatch("below")}
@@ -190,7 +201,15 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
               ))}
             </span>
           ) : "-"} />
-        {(showToday || loading) && <Kpi icon={CalendarX2} label="Absent All Day" loading={loading} value={k?.absentToday ?? "-"} />}
+        {(showToday || loading) && (
+          <Kpi
+            icon={CalendarX2}
+            label="Absent All Day"
+            loading={loading}
+            value={todayIsHoliday && (k?.absentToday ?? 0) === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : (k?.absentToday ?? "-")}
+            sub={todayIsHoliday && (k?.absentToday ?? 0) === 0 ? "Today is a holiday" : undefined}
+          />
+        )}
         <Kpi icon={UserX} label="Absent for 3 Continuous Days" loading={loading} value={k?.streaks ?? "-"} onOpen={() => openWatch("streak")} />
       </section>
 
@@ -211,7 +230,11 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
 
         {showToday ? (
           <Panel title="Today by Period" loading={loading}>
-            {d && d.periods.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">No attendance posted yet today.</p> : (
+            {d && d.periods.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                {todayIsHoliday ? `Today is a holiday — ${classHoliday}.` : "No attendance posted yet today."}
+              </p>
+            ) : (
               <div className="space-y-2">
                 {(d?.periods ?? []).map((p) => {
                   const lowest = d!.periods.every((x) => (x.pct ?? 101) >= (p.pct ?? 101));
@@ -274,6 +297,16 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
           </Panel>
         )}
       </div>
+
+      <DayWiseNotMarkedPanel
+        scope={scope}
+        department={department !== ALL ? department : undefined}
+        year={year !== ALL ? Number(year) : undefined}
+        sectionId={sectionId}
+        onSectionChange={setSectionId}
+        externalFrom={range === "custom" ? from : undefined}
+        externalTo={range === "custom" ? to : undefined}
+      />
 
       <Panel title="Attendance Statistics" loading={loading}>
         <div className="mb-3 flex flex-wrap items-center gap-1.5">

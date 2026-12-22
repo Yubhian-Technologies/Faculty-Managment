@@ -7,6 +7,7 @@ import { managerEffectiveYears } from "@/lib/departments/hodScope";
 import { buildStrengthCube, groupedBranchNames, type CatalogCourse, type CatalogDepartment, type CatalogSection } from "./aggregate";
 import { normKey } from "./config";
 import { filterRowsForHod } from "./hodScope";
+import { filterStrengthStudents, type StrengthStudentCriteria, type StrengthStudentItem } from "./drilldown";
 import type { StrengthPayload, StrengthRow } from "./types";
 
 // Firestore has no GROUP BY, and the one rule that makes a shared-first-year
@@ -201,4 +202,29 @@ export async function loadStrengthPayload(
     health,
     integrity: opts.hodScope ? null : { databaseCount: countSnap.data().count, scannedRecords: rowsAll.length },
   };
+}
+
+/** Returns individual students matching one section/no-section cell, reusing the 10-min strength scan cache. */
+export async function loadStrengthStudents(
+  db: Firestore,
+  collegeId: string,
+  criteria: StrengthStudentCriteria,
+  opts: LoadStrengthOptions = {},
+): Promise<StrengthStudentItem[]> {
+  const collegeRef = db.collection("colleges").doc(collegeId);
+  const studentsColl = collegeRef.collection("students");
+
+  const [rowsAll, coursesSnap, deptsSnap] = await Promise.all([
+    cachedStudentRows(studentsColl, collegeId, opts.fresh === true),
+    collegeRef.collection("courses").get(),
+    opts.hodScope ? collegeRef.collection("departments").get() : Promise.resolve(null),
+  ]);
+
+  const courseDocs = coursesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as object) })) as (CatalogCourse & Course)[];
+  const departments = deptsSnap
+    ? (deptsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as object) })) as (CatalogDepartment & DepartmentYearRow)[])
+    : [];
+  const rows = opts.hodScope ? filterRowsForHod(rowsAll, opts.hodScope, departments, courseDocs) : rowsAll;
+
+  return filterStrengthStudents(rows, courseDocs, criteria);
 }

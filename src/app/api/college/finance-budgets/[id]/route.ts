@@ -4,17 +4,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import type { Firestore } from "firebase-admin/firestore";
-
-async function getUserName(db: Firestore, collegeId: string, uid: string): Promise<string> {
-  if (!collegeId || !uid) return "Unknown";
-  try {
-    const snap = await db.collection("colleges").doc(collegeId).collection("users").doc(uid).get();
-    return (snap.data() as { name?: string } | undefined)?.name ?? "Unknown";
-  } catch {
-    return "Unknown";
-  }
-}
+import { resolveUserName } from "@/lib/budget/departmentScope";
 
 export async function PATCH(
   request: Request,
@@ -29,61 +19,78 @@ export async function PATCH(
       reason?: string;
     };
 
+    if (body.action !== "REVISE" && body.action !== "CLOSE") {
+      return NextResponse.json({ error: 'action must be "REVISE" or "CLOSE"' }, { status: 400 });
+    }
+    if (body.action === "REVISE") {
+      const amt = Number(body.revisedAmount);
+      if (!Number.isFinite(amt) || amt <= 0 || !body.reason?.trim()) {
+        return NextResponse.json({ error: "Enter a valid positive revisedAmount and reason" }, { status: 400 });
+      }
+    }
+
     const db = getAdminDb();
     const ref = db
       .collection("colleges")
       .doc(session.collegeId)
       .collection("financeBudgets")
       .doc(id);
-    const snap = await ref.get();
-    if (!snap.exists || (snap.data() as { collegeId?: string })?.collegeId !== session.collegeId) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-
-    const budget = snap.data() as { allocatedAmount: number; revisions?: unknown[] };
-    const byName = await getUserName(db, session.collegeId, session.uid);
+    const byName = await resolveUserName(db, session.collegeId, session.uid);
     const now = new Date();
 
-    if (body.action === "REVISE") {
-      if (!body.revisedAmount || !body.reason) {
-        return NextResponse.json({ error: "revisedAmount and reason required" }, { status: 400 });
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const data = snap.data() as { collegeId?: string; status?: string; allocatedAmount: number; utilizedAmount?: number; revisions?: unknown[] } | undefined;
+      if (!snap.exists || !data || data.collegeId !== session.collegeId) {
+        throw new Error("NOT_FOUND");
       }
-      const revision = {
-        previousAmount: budget.allocatedAmount,
-        revisedAmount: Number(body.revisedAmount),
-        reason: body.reason,
-        revisedBy: session.uid,
-        revisedByName: byName,
-        revisedAt: now,
-      };
-      await ref.update({
-        allocatedAmount: Number(body.revisedAmount),
-        status: "REVISED",
-        revisions: [...(budget.revisions ?? []), revision],
-        updatedAt: now,
-      });
-      await db.collection("colleges").doc(session.collegeId).collection("financeAuditLogs").add({
-        collegeId: session.collegeId,
-        action: "BUDGET_REVISED",
-        performedBy: session.uid,
-        performedByName: byName,
-        targetId: id,
-        details: revision,
-        timestamp: now,
-      });
-    } else if (body.action === "CLOSE") {
-      await ref.update({ status: "CLOSED", updatedAt: now });
-      await db.collection("colleges").doc(session.collegeId).collection("financeAuditLogs").add({
-        collegeId: session.collegeId,
-        action: "BUDGET_CLOSED",
-        performedBy: session.uid,
-        performedByName: byName,
-        targetId: id,
-        timestamp: now,
-      });
-    } else {
-      return NextResponse.json({ error: 'action must be "REVISE" or "CLOSE"' }, { status: 400 });
-    }
+      if (data.status === "CLOSED") {
+        throw new Error("ALREADY_CLOSED");
+      }
+
+      const auditRef = db.collection("colleges").doc(session.collegeId).collection("financeAuditLogs").doc();
+
+      if (body.action === "REVISE") {
+        const nextAmount = Number(body.revisedAmount);
+        const utilized = Number(data.utilizedAmount ?? 0);
+        if (nextAmount < utilized) {
+          throw new Error(`BELOW_UTILIZED:${utilized}`);
+        }
+        const revision = {
+          previousAmount: data.allocatedAmount,
+          revisedAmount: nextAmount,
+          reason: body.reason!.trim(),
+          revisedBy: session.uid,
+          revisedByName: byName,
+          revisedAt: now,
+        };
+        tx.update(ref, {
+          allocatedAmount: nextAmount,
+          status: "REVISED",
+          revisions: [...(data.revisions ?? []), revision],
+          updatedAt: now,
+        });
+        tx.set(auditRef, {
+          collegeId: session.collegeId,
+          action: "BUDGET_REVISED",
+          performedBy: session.uid,
+          performedByName: byName,
+          targetId: id,
+          details: revision,
+          timestamp: now,
+        });
+      } else {
+        tx.update(ref, { status: "CLOSED", updatedAt: now });
+        tx.set(auditRef, {
+          collegeId: session.collegeId,
+          action: "BUDGET_CLOSED",
+          performedBy: session.uid,
+          performedByName: byName,
+          targetId: id,
+          timestamp: now,
+        });
+      }
+    });
 
     return NextResponse.json({ success: true });
   } catch (err) {
@@ -91,6 +98,16 @@ export async function PATCH(
     if (badBody) return badBody;
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+    }
+    if (err instanceof Error && err.message === "NOT_FOUND") {
+      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
+    }
+    if (err instanceof Error && err.message === "ALREADY_CLOSED") {
+      return NextResponse.json({ error: "Closed budgets cannot be modified." }, { status: 409 });
+    }
+    if (err instanceof Error && err.message.startsWith("BELOW_UTILIZED:")) {
+      const utilized = err.message.split(":")[1];
+      return NextResponse.json({ error: `Revised amount cannot be less than already utilized amount (${utilized}).` }, { status: 400 });
     }
     console.error("[college/finance-budgets/[id] PATCH]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });

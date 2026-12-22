@@ -1,6 +1,6 @@
 import type { LeaveRequest, LeaveRequestStatus } from "@/types/leave";
 
-const TERMINAL_STATUSES: ReadonlySet<LeaveRequestStatus> = new Set(["APPROVED", "REJECTED", "CANCELLED"]);
+const TERMINAL_STATUSES: ReadonlySet<LeaveRequestStatus> = new Set(["APPROVED", "REJECTED", "CANCELLED", "REVOKED", "EXPIRED"]);
 
 // A request is still editable by its own requester exactly while no approver
 // in its chain has acted yet - covers PENDING_ACCEPTANCE (nobody named has

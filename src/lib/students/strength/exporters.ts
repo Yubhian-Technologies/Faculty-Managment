@@ -128,7 +128,8 @@ export function buildStrengthWorkbook(Excel: typeof ExcelJS, report: StrengthRep
   for (const s of report.sections) {
     sec.addRow({ program: s.programLabel, dept: branchName({ code: s.branchCode, label: s.branchLabel }), year: yearHeading(s.year), section: s.sectionLabel, count: s.count });
   }
-  const totalRow = sec.addRow({ program: "TOTAL", count: report.total });
+  const sectionTotal = report.sections.reduce((n, s) => n + s.count, 0);
+  const totalRow = sec.addRow({ program: "TOTAL", count: sectionTotal });
   totalRow.font = { bold: true };
   sec.views = [{ state: "frozen", ySplit: 1 }];
 
@@ -142,7 +143,8 @@ export function strengthCsvRows(report: StrengthReport): string[][] {
   for (const s of report.sections) {
     rows.push([s.programLabel, branchName({ code: s.branchCode, label: s.branchLabel }), yearHeading(s.year), s.sectionLabel, String(s.count)]);
   }
-  rows.push(["TOTAL", "", "", "", String(report.total)]);
+  const sectionTotal = report.sections.reduce((n, s) => n + s.count, 0);
+  rows.push(["TOTAL", "", "", "", String(sectionTotal)]);
   return rows;
 }
 
@@ -189,16 +191,18 @@ function deptTableHtml(d: DeptSections): string {
 /** Departments that have a single section: one shared Department x Year table. */
 function singleSectionTableHtml(depts: DeptSections[]): string {
   const years = [...new Set(depts.flatMap((d) => d.years))].sort(compareYears);
+  const hasUnplaced = depts.some((d) => columnTotal(d, "") > 0);
   const body = depts
-    .map(
-      (d) =>
-        `<tr><td>${esc(d.name)}</td>${years.map((y) => numCell(d.years.includes(y) ? yearTotal(d, y) : undefined)).join("")}<td class="n b">${d.total}</td></tr>`
-    )
+    .map((d) => {
+      const unplaced = columnTotal(d, "");
+      return `<tr><td>${esc(d.name)}</td>${years.map((y) => numCell(d.years.includes(y) ? yearTotal(d, y) : undefined)).join("")}<td class="n b">${d.total}</td>${hasUnplaced ? numCell(unplaced > 0 ? unplaced : undefined) : ""}</tr>`;
+    })
     .join("");
+  const totalUnplaced = depts.reduce((n, d) => n + columnTotal(d, ""), 0);
   const foot = `<tr class="tot"><td class="c">Total</td>${years
     .map((y) => `<td class="n">${depts.reduce((n, d) => n + yearTotal(d, y), 0)}</td>`)
-    .join("")}<td class="n">${depts.reduce((n, d) => n + d.total, 0)}</td></tr>`;
-  return `<div class="dept"><h4><span>Departments with a single section</span></h4><table class="grid"><thead><tr><th>Department</th>${years.map((y) => `<th>${esc(yearHeading(y))}</th>`).join("")}<th>Total</th></tr></thead><tbody>${body}${foot}</tbody></table></div>`;
+    .join("")}<td class="n">${depts.reduce((n, d) => n + d.total, 0)}</td>${hasUnplaced ? `<td class="n">${totalUnplaced}</td>` : ""}</tr>`;
+  return `<div class="dept"><h4><span>Departments with a single section</span></h4><table class="grid"><thead><tr><th>Department</th>${years.map((y) => `<th>${esc(yearHeading(y))}</th>`).join("")}<th>Total</th>${hasUnplaced ? `<th>No section</th>` : ""}</tr></thead><tbody>${body}${foot}</tbody></table></div>`;
 }
 
 /** Section-wise part of the print page. Sections with no students are left out. */

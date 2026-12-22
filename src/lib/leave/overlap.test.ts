@@ -33,8 +33,8 @@ describe("findLeaveClash", () => {
       expect(findLeaveClash(existing, day("2026-12-20"), TODAY)).toBeNull();
     }
   });
-  it("rejected, cancelled and expired requests never block", () => {
-    for (const status of ["REJECTED", "CANCELLED", "EXPIRED"]) expect(findLeaveClash([{ status, ...tomorrow }], tomorrow, TODAY)).toBeNull();
+  it("rejected, cancelled, revoked and expired requests never block", () => {
+    for (const status of ["REJECTED", "CANCELLED", "REVOKED", "EXPIRED"]) expect(findLeaveClash([{ status, ...tomorrow }], tomorrow, TODAY)).toBeNull();
   });
   it("an undecided request already past its start date counts as expired", () => {
     expect(findLeaveClash([{ status: "PENDING_HOD", ...day("2026-12-10", "2026-12-20") }], day("2026-12-19"), TODAY)).toBeNull();

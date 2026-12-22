@@ -11,7 +11,7 @@ import type { Department } from "@/types";
 import type { DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { resolveRequestedSemester, matchesCurrentSemester } from "@/lib/college/semester";
-import { assignmentHistoryMessage, deleteAssignmentWithSlots, findAssignmentHistory } from "@/lib/teaching/deleteAssignment";
+import { AssignmentHasHistoryError, assignmentHistoryMessage, deleteAssignmentWithSlots, findAssignmentHistory } from "@/lib/teaching/deleteAssignment";
 import { draftRef } from "@/lib/timetable/draftAccess";
 import { bumpGuards, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 
@@ -137,6 +137,9 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ ok: true, removedAssignments, removedSlots, removedRequests });
   } catch (err) {
+    if (err instanceof AssignmentHasHistoryError) {
+      return NextResponse.json({ error: assignmentHistoryMessage(err.history) ?? err.message }, { status: 409 });
+    }
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }

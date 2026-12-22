@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pinSlotWithChecks, type PinSlotInput } from "./pinSlot";
+import { pinSlotWithChecks, pinSlotsBatchWithChecks, type PinSlotInput } from "./pinSlot";
 import { timingLookupFrom } from "./facultyOverlap";
 import { makeLiveSlotPredicate } from "./liveSlots";
 import { deleteAssignmentWithSlots } from "@/lib/teaching/deleteAssignment";
@@ -125,6 +125,50 @@ describe("pinSlotWithChecks", () => {
     await fake.doc(`${C}/teachingAssignments/a1`).delete();
     expect(await pinSlotWithChecks(input)).toMatchObject({ ok: false, error: "Teaching assignment not found. It may have been deleted." });
     expect(slots(fake)).toHaveLength(0);
+  });
+
+  it("warns on wall-clock overlap across years unless confirmOverlap is set, while allowing non-overlapping times", async () => {
+    const fake = new FakeFirestore();
+    // f1 teaches Y2 P2 (10:20-11:10) on MON; Y1 P3 (10:40-11:30) overlaps on the clock!
+    fake.seed(`${C}/timetableSlots/y2`, { facultyId: "f1", sectionId: "s2", courseId: "co1", year: 2, day: "MON", periodNumber: 2, academicYear: "2026-27" });
+    const warn = await pinSlotWithChecks(base(fake, { periodNumber: 3, timingLookup: lookup }));
+    expect(warn).toMatchObject({ ok: false, warning: true, code: "FACULTY_OVERLAP" });
+
+    // Confirming overlap saves it.
+    const confirmed = await pinSlotWithChecks(base(fake, { periodNumber: 3, timingLookup: lookup, confirmOverlap: true }));
+    expect(confirmed.ok).toBe(true);
+
+    // Non-overlapping clock time across years (Y3 P1 is 14:00-14:50; Y1 P1 is 09:00-09:50) saves with no warning.
+    const Y3 = timing(3, [[1, "14:00", "14:50"]]);
+    const nonOverlapLookup = timingLookupFrom([Y1, Y2, Y3]);
+    fake.seed(`${C}/teachingAssignments/a3`, { sectionId: "s3", facultyId: "f1" });
+    const ok = await pinSlotWithChecks(base(fake, {
+      assignmentId: "a3", sectionId: "s3", year: 3, periodNumber: 1, timingLookup: nonOverlapLookup,
+    }));
+    expect(ok.ok).toBe(true);
+  });
+
+  it("pins an Open Elective batch across sections atomically (all or nothing)", async () => {
+    const fake = new FakeFirestore();
+    fake.seed(`${C}/teachingAssignments/el1`, { sectionId: "s1", facultyId: "f1" });
+    fake.seed(`${C}/teachingAssignments/el2`, { sectionId: "s2", facultyId: "f1" });
+    // s2 already has a conflicting slot in MON P1
+    fake.seed(`${C}/timetableSlots/busy_s2`, { sectionId: "s2", facultyId: "f9", day: "MON", periodNumber: 1, academicYear: "2026-27" });
+
+    const fail = await pinSlotsBatchWithChecks([
+      base(fake, { assignmentId: "el1", sectionId: "s1", department: "CSE", allowSplit: true }),
+      base(fake, { assignmentId: "el2", sectionId: "s2", department: "IT", allowSplit: false }),
+    ]);
+    expect(fail.ok).toBe(false);
+    // Neither s1 nor s2 got a new slot!
+    expect(slots(fake)).toHaveLength(1);
+
+    const succeed = await pinSlotsBatchWithChecks([
+      base(fake, { assignmentId: "el1", sectionId: "s1", department: "CSE", allowSplit: true }),
+      base(fake, { assignmentId: "el2", sectionId: "s2", department: "IT", allowSplit: true }),
+    ]);
+    expect(succeed.ok).toBe(true);
+    expect(slots(fake)).toHaveLength(3);
   });
 });
 

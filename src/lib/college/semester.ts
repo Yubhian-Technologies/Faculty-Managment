@@ -274,7 +274,23 @@ export async function resolveRequestedSemester(
     // SEMESTERS_ENDED, which matches only untagged items - the reset state. Filtering a read by `semester` instead turned
     // "every semester has ended" into null = "no semester concept", which matches EVERY semester's slots at once.
     const raw = opts.forWrite ? prepareSemester(timing, now) : resolveCurrentSemester(timing, now);
+    if (opts.forWrite && raw === SEMESTERS_ENDED) {
+      const prev = semesterState(timing, now).previous;
+      return {
+        ok: false,
+        error: prev
+          ? `Semester ${prev.semester} ended on ${displayDate(prev.end)}. Completed semester data is kept as history and can't be changed.`
+          : "All configured semesters have ended. Completed semester data is kept as history and can't be changed.",
+      };
+    }
     return { ok: true, semester: writableSemester(raw), matchSemester: raw };
+  }
+  const todayKey = istDateKey(now);
+  if (opts.forWrite) {
+    const pastEntry = fromStored(timing?.pastSemesters).find((x) => x.semester === requested && x.end < todayKey);
+    if (pastEntry) {
+      return { ok: false, error: `Semester ${requested} ended on ${displayDate(pastEntry.end)}. Its timetable and teaching assignments are kept as history and can't be changed.` };
+    }
   }
   const configured = (timing?.semesters ?? []).map((s) => s.semester);
   if (!configured.includes(requested)) {
@@ -282,7 +298,7 @@ export async function resolveRequestedSemester(
   }
   if (opts.forWrite) {
     const entry = fromStored(timing?.semesters).find((x) => x.semester === requested);
-    if (entry && entry.end < istDateKey(now)) {
+    if (entry && entry.end < todayKey) {
       return { ok: false, error: `Semester ${requested} ended on ${displayDate(entry.end)}. Its timetable and teaching assignments are kept as history and can't be changed.` };
     }
   }

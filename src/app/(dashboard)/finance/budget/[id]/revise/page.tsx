@@ -42,8 +42,17 @@ export default function ReviseBudgetPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!revisedAmount || !reason) {
-      toast({ variant: "destructive", title: "Revised amount and reason required" });
+    const amt = Number(revisedAmount);
+    if (!Number.isFinite(amt) || amt <= 0 || !reason.trim()) {
+      toast({ variant: "destructive", title: "Valid positive revised amount and reason required" });
+      return;
+    }
+    if (budget && amt < budget.utilizedAmount) {
+      toast({
+        variant: "destructive",
+        title: "Revised amount too low",
+        description: `Cannot be less than already utilized amount (${formatCurrency(budget.utilizedAmount)}).`,
+      });
       return;
     }
     setSaving(true);
@@ -51,13 +60,16 @@ export default function ReviseBudgetPage() {
       const res = await collegeFetch(`/api/college/finance-budgets/${budgetId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "REVISE", revisedAmount: Number(revisedAmount), reason }),
+        body: JSON.stringify({ action: "REVISE", revisedAmount: amt, reason: reason.trim() }),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(err.error ?? "Unable to revise budget");
+      }
       toast({ variant: "success", title: "Budget revised" });
       router.push("/finance/budget");
-    } catch {
-      toast({ variant: "destructive", title: "Unable to revise budget" });
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to revise budget", description: err instanceof Error ? err.message : undefined });
     } finally {
       setSaving(false);
     }
@@ -86,7 +98,7 @@ export default function ReviseBudgetPage() {
           <form onSubmit={handleSubmit} className="space-y-5">
             {budget && (
               <p className="text-sm text-muted-foreground">
-                Current allocation: {formatCurrency(budget.allocatedAmount)}
+                Current allocation: {formatCurrency(budget.allocatedAmount)} · Utilized: {formatCurrency(budget.utilizedAmount)}
               </p>
             )}
 

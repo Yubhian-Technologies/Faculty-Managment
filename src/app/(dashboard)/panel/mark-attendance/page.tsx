@@ -1,6 +1,7 @@
 "use client";
 
 import { MissedClassesCard } from "@/components/attendance/MissedClassesCard";
+import { periodsTouch } from "@/lib/timetable/periodAdjacency";
 import { ElectiveAttendanceMarker } from "@/components/openElectives/ElectiveAttendanceMarker";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 import { sortStudentsForList } from "@/lib/students/listOrder";
@@ -214,9 +215,11 @@ export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
     // section, another year's timings) sits between a lab's periods in time order and used to split the lab apart.
     const lastGroup = groups.find((g) => {
       const last = g.periods[g.periods.length - 1];
-      return sameContinuousClass(last, p)
+      return p.periodNumber === last.periodNumber + 1
+        && sameContinuousClass(last, p)
         && !!last.attendanceOnly === !!p.attendanceOnly
-        && p.periodNumber === last.periodNumber + 1;
+        // Only back-to-back in TIME too: a Lunch or Short Break between two periods keeps them two classes.
+        && periodsTouch(last.endTime, p.startTime);
     });
     const isContinuous = !!lastGroup;
 

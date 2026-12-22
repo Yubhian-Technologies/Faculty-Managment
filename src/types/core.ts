@@ -3357,6 +3357,8 @@ export type NotificationType =
   | "LEAVE_PENDING_APPROVAL"
   | "LEAVE_APPROVED"
   | "LEAVE_REJECTED"
+  | "LEAVE_CANCELLED"
+  | "LEAVE_REVOKED"
   | "LEAVE_OD_PROOF_PENDING_VERIFICATION"
   // Late-attendance permission (see types/permission.ts)
   | "PERMISSION_REQUESTED"
@@ -3603,6 +3605,7 @@ export type AuditAction =
   | "LEAVE_PRINCIPAL_APPROVED"
   | "LEAVE_REJECTED"
   | "LEAVE_CANCELLED"
+  | "LEAVE_REVOKED"
   | "LEAVE_EXPIRED"
   | "LEAVE_COVERAGE_ADJUSTED"
   | "LEAVE_HISTORY_IMPORTED"

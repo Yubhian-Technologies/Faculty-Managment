@@ -174,5 +174,9 @@ export function groupMissedPeriods<T extends MissedPeriodLike>(periods: readonly
     ...(items[0].blocked ? { blocked: items[0].blocked } : {}),
   });
 
-  return runs.map(toGroup);
+  const out: MissedClassGroup<T>[] = [];
+  for (const run of runs) {
+    out.push(toGroup(run));
+  }
+  return out;
 }

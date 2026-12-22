@@ -992,3 +992,33 @@ export async function notifySubstitutes(db: Firestore, collegeId: string, req: L
     );
   }
 }
+
+/** Notifies period substitutes when an already-approved leave is revoked or cancelled so they know cover is no longer required. */
+export async function notifySubstitutesLeaveRevoked(
+  db: Firestore,
+  collegeId: string,
+  req: LeaveRequest,
+  verb: "revoked" | "cancelled",
+): Promise<void> {
+  if (!req.periodSubstitutions?.length) return;
+
+  const byFaculty = new Map<string, PeriodSubstitution[]>();
+  for (const p of req.periodSubstitutions) {
+    const arr = byFaculty.get(p.substituteFacultyId) ?? [];
+    arr.push(p);
+    byFaculty.set(p.substituteFacultyId, arr);
+  }
+
+  for (const [facultyId, periods] of byFaculty) {
+    const uid = await resolveLoginUidForFacultyMember(db, collegeId, facultyId);
+    if (!uid || uid === facultyId) continue;
+    const shown = periods.slice(0, 3).map((p) => `${p.subjectName} (${p.day} P${p.periodNumber}, ${dmy(p.date)})`).join("; ");
+    const rest = periods.length > 3 ? ` and ${periods.length - 3} more` : "";
+    await notify(
+      db, collegeId, uid, "LEAVE_REVOKED",
+      verb === "revoked" ? "Substitute Cover Cancelled (Leave Revoked)" : "Substitute Cover Cancelled",
+      `${req.employeeName}'s leave was ${verb}. You no longer need to cover: ${shown}${rest}.`,
+      "/panel/teaching"
+    );
+  }
+}

@@ -12,7 +12,10 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { midEndedAssignmentIds, midWindowsOf, slotActiveOn } from "@/lib/timetable/slotScope";
 import { createAssignmentWithSlots } from "@/lib/teaching/createAssignment";
 import { resolveLabForSlot } from "@/lib/labs/labService";
-import { deleteAssignmentWithSlots } from "@/lib/teaching/deleteAssignment";
+import { AssignmentHasHistoryError, deleteAssignmentWithSlots } from "@/lib/teaching/deleteAssignment";
+import { completedSemesterLockError, loadCompletedSemesterLockError, type CompletedSemesterCheckInput } from "@/lib/teaching/assignmentSemester";
+import { parseAcademicYearStart } from "@/lib/college/academicSession";
+import { hasOpenDraftToday, OPEN_DRAFT_DELETE_MESSAGE } from "@/lib/studentAttendance/openDraft";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { FieldPath } from "firebase-admin/firestore";
 import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
@@ -25,7 +28,7 @@ import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
 import { loadEffectiveTiming, resolveRequestedSemester, matchesCurrentSemester } from "@/lib/college/semester";
 import { inheritedAssignmentDepartmentId } from "@/lib/timetable/sharedYearTiming";
-import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
+import { isTimetableIncharge, isTimetableInchargeForDepartment } from "@/lib/departments/timetableIncharge";
 import { isFacultyAvailable } from "@/types";
 import type { CourseYearTiming, Department, SubjectType, TeachingAssignment, TimetableSlot } from "@/types";
 import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
@@ -116,12 +119,69 @@ export async function GET(request: Request) {
     let allDepartmentsForYearGate: (DepartmentYearRow & Pick<Department, "name">)[] = [];
     let catalogIdByCourseId = new Map<string, string | undefined>();
 
+    const callerRoles = new Set([session.role, ...(session.roles ?? [])]);
+    const isCollegeLeader = ["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE"].some((r) => callerRoles.has(r));
+
     if (sectionId) {
-      // Section-scoped view (e.g. "assign faculty per subject" on the section edit page) -
-      // all HOD/Principal/etc. roles above may view any section within their own college.
+      if (!isCollegeLeader) {
+        const secSnap = await collegeRef.collection("sections").doc(sectionId).get();
+        if (secSnap.exists) {
+          const sec = secSnap.data() as { department?: string; courseId?: string; year?: number; facultyInchargeUid?: string };
+          if (callerRoles.has("HOD")) {
+            const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
+            const [deptDocs, courseDocs] = await Promise.all([
+              cachedCollectionDocs(db, session.collegeId, "departments"),
+              cachedCollectionDocs(db, session.collegeId, "courses"),
+            ]);
+            const allDepts = deptDocs.map((d) => ({ id: d.id, ...(d.data() as object) })) as (DepartmentYearRow & Pick<Department, "name">)[];
+            const catId = courseDocs.find((c) => c.id === sec.courseId)?.data()?.catalogId as string | undefined;
+            const owns = sec.department && sec.year != null && canHodEditDepartmentYear(scope, allDepts, sec.department, sec.year, catId);
+            if (!owns) {
+              const mineNames = new Set([...scope.ownDepartmentNames, ...scope.childDepartmentNames]);
+              const lendReqSnap = await collegeRef.collection("facultyAssignmentRequests").where("sectionId", "==", sectionId).get();
+              const lends = lendReqSnap.docs.some((d) => mineNames.has(String(d.get("targetDepartmentName") ?? "")));
+              if (!lends) return NextResponse.json({ error: "Section is not in your department scope" }, { status: 403 });
+            }
+          } else {
+            const isClassIncharge = sec.facultyInchargeUid === session.uid;
+            const isIncharge = !!(sec.courseId && sec.year != null && await isTimetableIncharge(db, session.collegeId, session.uid, sec.courseId, sec.year));
+            let lends = false;
+            if (!isClassIncharge && !isIncharge) {
+              const lendReqSnap = await collegeRef.collection("facultyAssignmentRequests").where("sectionId", "==", sectionId).get();
+              const targetDepts = Array.from(new Set(lendReqSnap.docs.map((d) => String(d.get("targetDepartmentName") ?? "")).filter(Boolean)));
+              const checks = await Promise.all(targetDepts.map((deptName) => isTimetableInchargeForDepartment(db, session.collegeId, session.uid, deptName)));
+              lends = checks.some(Boolean);
+            }
+            if (!isClassIncharge && !isIncharge && !lends) {
+              return NextResponse.json({ error: "You do not have access to this section's assignments" }, { status: 403 });
+            }
+          }
+        }
+      }
       assignmentQuery = assignmentQuery.where("sectionId", "==", sectionId);
     } else if (courseIdParam && yearParam) {
-      assignmentQuery = assignmentQuery.where("courseId", "==", courseIdParam).where("year", "==", Number(yearParam));
+      const yr = Number(yearParam);
+      if (!isCollegeLeader) {
+        if (callerRoles.has("HOD")) {
+          const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
+          const [deptDocs, courseSnap] = await Promise.all([
+            cachedCollectionDocs(db, session.collegeId, "departments"),
+            collegeRef.collection("courses").doc(courseIdParam).get(),
+          ]);
+          const allDepts = deptDocs.map((d) => ({ id: d.id, ...(d.data() as object) })) as (DepartmentYearRow & Pick<Department, "name">)[];
+          const cData = courseSnap.data() as { departmentId?: string; catalogId?: string } | undefined;
+          const deptName = allDepts.find((d) => d.id === cData?.departmentId)?.name ?? "";
+          if (!deptName || !canHodEditDepartmentYear(scope, allDepts, deptName, yr, cData?.catalogId)) {
+            return NextResponse.json({ error: "Course and year are outside your department scope" }, { status: 403 });
+          }
+        } else {
+          const ok = await isTimetableIncharge(db, session.collegeId, session.uid, courseIdParam, yr);
+          if (!ok) {
+            return NextResponse.json({ error: "You are not the Timetable Incharge for this course and year." }, { status: 403 });
+          }
+        }
+      }
+      assignmentQuery = assignmentQuery.where("courseId", "==", courseIdParam).where("year", "==", yr);
     } else if (deptView && session.role === "HOD") {
       // Resolve HOD's department scope, including any sub-departments. A parent
       // HOD runs the whole tree, so a real sub-department's assignments come
@@ -516,6 +576,9 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ assignments, timetableSlots, electiveSlots });
   } catch (err) {
+    if (err instanceof AssignmentHasHistoryError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
     if (
@@ -575,10 +638,8 @@ export async function POST(request: Request) {
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
 
-    // Office-Only Faculty take no classes (lib/faculty/officeOnly.ts). A past (history) row is only a record - allowed.
-    if (!body.isPast) {
-      const officeOnly = await officeOnlyBlock(db, session.collegeId, { facultyId });
-      if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
+    if (body.isPast && (session.role === "PANEL_MEMBER" || session.role === "COLLEGE_STAFF")) {
+      return NextResponse.json({ error: "Timetable Incharges cannot create historical (isPast) assignments." }, { status: 403 });
     }
 
     if (courseId && sectionId) {
@@ -600,12 +661,26 @@ export async function POST(request: Request) {
       const facultyMemberSnap = await collegeRef.collection("facultyMembers").doc(facultyId).get();
       if (!facultyMemberSnap.exists) return NextResponse.json({ error: "Faculty record not found. It may have been deleted." }, { status: 404 });
       const resolvedFacultyName = facultyDisplayName(facultyMemberSnap.data() as { legalName?: string });
-      // Defense-in-depth: every picker already filters to available faculty
-      // client-side, but a facultyId is still trusted input - re-check here
-      // too. Past/historical records (isPast) are exempt - those may
-      // legitimately name someone who has since resigned/retired.
-      if (!body.isPast && !isFacultyAvailable((facultyMemberSnap.data() as { status?: string }).status)) {
-        return NextResponse.json({ error: "This faculty member is not currently available for teaching assignments" }, { status: 409 });
+
+      // Derive whether this is legitimately a past/archived semester: an active or upcoming live semester cannot
+      // bypass Office-Only or Resigned/Retired checks simply by sending isPast: true from the client.
+      const effectiveTiming = await loadEffectiveTiming(db, session.collegeId, courseId, section.year);
+      const currentSemForYear = effectiveTiming ? loadSemester(effectiveTiming, new Date()) : null;
+      const semEndedLock = body.timetableSemester != null
+        ? completedSemesterLockError({ courseId, year: section.year, timetableSemester: body.timetableSemester }, effectiveTiming)
+        : null;
+      const targetIsLiveSemester =
+        body.timetableSemester == null
+          ? currentSemForYear != null
+          : !semEndedLock;
+      const honorPastBypass = !!body.isPast && !targetIsLiveSemester;
+
+      if (!honorPastBypass) {
+        const officeOnly = await officeOnlyBlock(db, session.collegeId, { facultyId });
+        if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
+        if (!isFacultyAvailable((facultyMemberSnap.data() as { status?: string }).status)) {
+          return NextResponse.json({ error: "This faculty member is not currently available for teaching assignments" }, { status: 409 });
+        }
       }
 
       // A parent department's HOD has full control over their own department and
@@ -914,8 +989,36 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Subject not found. It may have been deleted." }, { status: 400 });
       }
 
-      const faculty = facultySnap.data() as { legalName?: string; department?: string };
+      const faculty = facultySnap.data() as { legalName?: string; department?: string; status?: string };
       const subject = subjectSnap.data() as { name?: string; code?: string; shortCode?: string; department?: string; hoursPerWeek?: number };
+      const currentAcademicYear = await resolveCollegeAcademicYear(db, session.collegeId);
+      const reqStart = parseAcademicYearStart(body.academicYear);
+      const curStart = parseAcademicYearStart(currentAcademicYear);
+      const isHistoricalYear = reqStart != null && curStart != null && reqStart < curStart;
+      if (!body.isPast && isHistoricalYear) {
+        return NextResponse.json(
+          { error: `Academic year ${body.academicYear} has already ended. Completed semester data is kept as history and can't be changed.` },
+          { status: 409 },
+        );
+      }
+      if (!body.isPast || !isHistoricalYear) {
+        const officeOnly = await officeOnlyBlock(db, session.collegeId, { facultyId: body.facultyId });
+        if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
+        if (!isFacultyAvailable(faculty.status)) {
+          return NextResponse.json({ error: "This faculty member is not currently available for teaching assignments" }, { status: 409 });
+        }
+      }
+
+      const dupSnap = await collegeRef.collection("teachingAssignments")
+        .where("facultyId", "==", body.facultyId)
+        .where("subjectId", "==", body.subjectId)
+        .where("academicYear", "==", body.academicYear)
+        .where("semester", "==", Number(body.semester))
+        .get();
+      const targetSec = (body.section ?? "").trim().toUpperCase();
+      if (dupSnap.docs.some((d) => String(d.get("section") ?? "").trim().toUpperCase() === targetSec)) {
+        return NextResponse.json({ error: "This faculty is already assigned to this subject, semester, and section." }, { status: 409 });
+      }
 
       // HOD may assign within their own department and any sub-department beneath
       // it, for both the faculty and the subject; Principal/Super Admin can cross
@@ -1004,6 +1107,9 @@ export async function POST(request: Request) {
       );
     }
   } catch (err) {
+    if (err instanceof AssignmentHasHistoryError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
@@ -1027,15 +1133,24 @@ export async function DELETE(request: Request) {
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const ref = collegeRef.collection("teachingAssignments").doc(assignmentId);
 
+    const assignmentSnap = await ref.get();
+    if (!assignmentSnap.exists) {
+      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
+    }
+    const existing = assignmentSnap.data() as CompletedSemesterCheckInput & { department?: string; year?: number; courseId?: string; facultyId?: string; electiveBatch?: unknown };
+
     // An elective batch's records (one per section + the load row) go together: removed with the batch's faculty, never singly.
-    if ((await ref.get()).get("electiveBatch")) {
+    if (existing.electiveBatch) {
       return NextResponse.json({ error: "This record belongs to an elective batch. Remove the batch's faculty assignment instead." }, { status: 409 });
     }
 
+    if (!existing.isPast) {
+      const completedError = await loadCompletedSemesterLockError(db, session.collegeId, existing);
+      if (completedError) return NextResponse.json({ error: completedError }, { status: 409 });
+    }
+
     if (session.role === "HOD") {
-      const assignmentSnap = await ref.get();
-      if (!assignmentSnap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-      const assignmentData = assignmentSnap.data() as { department?: string; year?: number; courseId?: string; facultyId?: string };
+      const assignmentData = existing;
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
       const deptsSnap = await collegeRef.collection("departments").get();
       const allDepartments = deptsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as object) })) as (DepartmentYearRow & Pick<Department, "name">)[];
@@ -1064,14 +1179,16 @@ export async function DELETE(request: Request) {
         );
       }
     } else if (session.role === "PANEL_MEMBER" || session.role === "COLLEGE_STAFF") {
-      const assignmentSnap = await ref.get();
-      if (!assignmentSnap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-      const assignment = assignmentSnap.data() as { courseId?: string; year?: number };
+      const assignment = existing;
       const ok = assignment.courseId && assignment.year != null
         && await isTimetableIncharge(db, session.collegeId, session.uid, assignment.courseId, assignment.year);
       if (!ok) {
         return NextResponse.json({ error: "You are not the Timetable Incharge for this course and year." }, { status: 403 });
       }
+    }
+
+    if (await hasOpenDraftToday(db, session.collegeId, assignmentId)) {
+      return NextResponse.json({ error: OPEN_DRAFT_DELETE_MESSAGE }, { status: 409 });
     }
 
     const removed = await deleteAssignmentWithSlots(db, session.collegeId, assignmentId, session.uid);
@@ -1091,6 +1208,9 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ ok: true });
   } catch (err) {
+    if (err instanceof AssignmentHasHistoryError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
