@@ -1,13 +1,14 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { ApprovalError } from "@/lib/approvals";
 import {
-  addOnDutyInTx, applyOnDutyToExistingSessions, presentSourceId, releaseOnDutyFromSessions, removeOnDutyInTx,
+  applyOnDutyToExistingSessions, presentSourceId, releaseOnDutyFromSessions, removeOnDutyInTx, swapOnDutyInTx,
 } from "@/lib/studentAttendance/onDuty";
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { notify } from "@/lib/notify";
-import { headsRequest, loadYearRules, yearOwnerOf } from "./directory";
+import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
+import { headsRequest } from "./directory";
 import { datesByPeriods, sessionTargets, sourceOf, studentPermissionKind } from "./kind";
-import { isOwnProofUrl } from "./rules";
+import { isOwnProofUrl, ownProofBucket } from "./rules";
 import { isStudentOnly, oversees } from "./roles";
 import {
   PERMISSION_KIND,
@@ -61,7 +62,7 @@ async function notifyProofReviewed(db: Firestore, collegeId: string, req: Permis
         ? "Permission proof rejected"
         : "Permission proof accepted";
     const verb = decision === "RETURN"
-      ? `proof was returned${remark ? `: ${remark}` : ""}. Please upload a new document`
+      ? `proof was returned${remark ? `: ${remark}` : ""}. Upload a new document`
       : decision === "REJECT"
         ? `proof was rejected${remark ? `: ${remark}` : ""} - attendance has been marked Absent`
         : decision === "RECEIVED"
@@ -88,7 +89,7 @@ export async function submitProof(
   for (const f of files) {
     const url = typeof f?.url === "string" ? f.url.trim() : "";
     const name = typeof f?.name === "string" ? f.name.trim().slice(0, 200) : "";
-    if (!url || !name || !isOwnProofUrl(url, user.collegeId, user.uid)) {
+    if (!url || !name || !isOwnProofUrl(url, user.collegeId, user.uid, ownProofBucket())) {
       throw new ApprovalError("INVALID", "Proof must be uploaded through this form", 400);
     }
     cleanFiles.push({ url, name });
@@ -171,17 +172,16 @@ export async function reviewProof(
     if (decision === "REJECT") {
       removeOnDutyInTx(tx, db, user.collegeId, { sourceId: sourceOf(current.id), dates: current.payload.coverageDates, studentIds });
     } else if (decision !== "RETURN") {
-      // Transition from mid-state ON_DUTY (Permission) -> PRESENT.
-      removeOnDutyInTx(tx, db, user.collegeId, { sourceId: sourceOf(current.id), dates: current.payload.coverageDates, studentIds });
+      // Transition from mid-state ON_DUTY (Permission) -> PRESENT: one write per day (datesByPeriods covers every covered day).
       const presentSid = presentSourceId(sourceOf(current.id));
       for (const [periods, dates] of datesByPeriods(current.payload)) {
-        addOnDutyInTx(tx, db, user.collegeId, { sourceId: presentSid, dates, periods, studentIds });
+        swapOnDutyInTx(tx, db, user.collegeId, { fromSourceId: sourceOf(current.id), toSourceId: presentSid, dates, periods, studentIds });
       }
     }
 
     const next: PermissionRequest = {
       ...current,
-      payload: { ...current.payload, afterProof: nextAfter },
+      payload: { ...current.payload, afterProof: nextAfter, ...(decision !== "RETURN" ? { proofOpen: false } : {}) },
       ...(decision !== "RETURN" ? { effectStatus: "PENDING" as const, effectError: undefined } : {}),
       version: current.version + 1,
       updatedAt: nowIso,
@@ -244,6 +244,7 @@ export async function cancelApprovedAwaitingProof(
     const next: PermissionRequest = {
       ...current,
       status: "CANCELLED",
+      payload: { ...current.payload, proofOpen: false },
       pendingKey: null,
       escalateAt: null,
       history: [...current.history, { action: "CANCEL", at: nowIso, actorUid: user.uid, actorName: user.name, ...(remark?.trim() ? { remark: remark.trim() } : {}) }],

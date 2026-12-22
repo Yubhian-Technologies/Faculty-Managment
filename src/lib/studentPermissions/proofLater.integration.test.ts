@@ -7,12 +7,19 @@ import { loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import * as svc from "./service";
 import type { ActingUser } from "./service";
 import { savePermissionConfig } from "./configStore";
+import { shiftDate } from "./rules";
+import { ctxOf, engine } from "./wiring";
+import { istDateKey } from "@/lib/attendance/istTime";
 
 // "Proof after approval" end to end on the Firestore EMULATOR (skipped without FIRESTORE_EMULATOR_HOST).
 
 const RUN = !!process.env.FIRESTORE_EMULATOR_HOST;
 const C = `proof-${Date.now().toString(36)}`;
-const DAY = "2026-12-15"; // a Tuesday
+// Dates are relative to today: a request may not start more than a week in the past, so fixed dates go stale.
+const nextTuesday = (from: string) => { let d = shiftDate(from, 1); while (new Date(`${d}T00:00:00Z`).getUTCDay() !== 2) d = shiftDate(d, 1); return d; };
+const DAY = nextTuesday(istDateKey()); // a Tuesday
+const DAY_WED = shiftDate(DAY, 1);
+const DAY_THU = shiftDate(DAY, 2);
 let db: Firestore;
 const col = (name: string) => db.collection("colleges").doc(C).collection(name);
 const user = (uid: string, roles: string[]): ActingUser => ({ uid, name: uid, collegeId: C, roles });
@@ -63,6 +70,16 @@ describe.skipIf(!RUN)("student permissions: proof after approval (emulator)", ()
     await fail(svc.createStudentRequest(db, stu, input({ title: "Again" })), "INVALID");
   });
 
+  it("refuses a proof that sits in someone else's upload folder, when raising and when adding documents", async () => {
+    const free = shiftDate(DAY, 6); // a day nobody has taken
+    // stu1 cannot attach a file stu2 uploaded: the link is valid for the college, but it is not stu1's upload.
+    await fail(svc.createStudentRequest(db, stu, input({ fromDate: free, toDate: free, proof: [file("stu2")] })), "INVALID");
+    const ok = await svc.createStudentRequest(db, stu, input({ fromDate: free, toDate: free, proof: [file("stu1")] }));
+    await fail(svc.addDocuments(db, stu, ok.id, [file("stu2")]), "INVALID");
+    await svc.addDocuments(db, stu, ok.id, [{ url: file("stu1").url.replace("cert.pdf", "second.pdf"), name: "Second" }]);
+    await svc.cancelRequest(db, stu, ok.id);
+  });
+
   it("accepts only the student's own upload, then waits for the HOD", async () => {
     await fail(svc.submitProof(db, other, id, [file("stu2")]), "FORBIDDEN");
     await fail(svc.submitProof(db, stu, id, [file("stu2")]), "INVALID");
@@ -90,7 +107,7 @@ describe.skipIf(!RUN)("student permissions: proof after approval (emulator)", ()
   });
 
   it("rejecting proof removes ON_DUTY and marks attendance ABSENT", async () => {
-    const day3 = "2026-12-17";
+    const day3 = DAY_THU;
     await col("studentAttendance").doc(`asg1_${day3}_2`).set({
       collegeId: C, department: "CSE", sectionName: "A", year: 3, date: day3, periodNumber: 2, subjectId: "m1", status: "SUBMITTED",
       entries: [{ studentId: "s2", rollNumber: "s2", name: "s2", status: "ABSENT" }], totalStudents: 1, presentCount: 0,
@@ -104,8 +121,47 @@ describe.skipIf(!RUN)("student permissions: proof after approval (emulator)", ()
     expect((await col("studentAttendance").doc(`asg1_${day3}_2`).get()).data()!.entries[0].status).toBe("ABSENT");
   });
 
+  it("retrying a rejected proof whose release failed releases the attendance (it never re-applies the duty)", async () => {
+    const day4 = shiftDate(DAY, 3);
+    const ref = col("studentAttendance").doc(`asg1_${day4}_2`);
+    await ref.set({
+      collegeId: C, department: "CSE", sectionName: "A", year: 3, date: day4, periodNumber: 2, subjectId: "m1", status: "SUBMITTED",
+      entries: [{ studentId: "s2", rollNumber: "s2", name: "s2", status: "ABSENT" }], totalStudents: 1, presentCount: 0,
+    });
+    const req = await svc.createStudentRequest(db, other, input({ fromDate: day4, toDate: day4 }));
+    await svc.decide(db, hod, req.id, "APPROVE");
+    await svc.submitProof(db, other, req.id, [file("stu2")]);
+    await svc.reviewProof(db, hod, req.id, "REJECT", "Fake certificate");
+    // Put it back the way a failure half way through leaves it: sessions still On Duty, the request marked FAILED.
+    await ref.update({ entries: [{ studentId: "s2", rollNumber: "s2", name: "s2", status: "ON_DUTY", previousStatus: "ABSENT" }] });
+    await col("approvalRequests").doc(req.id).update({ effectStatus: "FAILED", effectError: "simulated failure" });
+
+    await engine(db).retryEffects(ctxOf(db, hod), { collegeId: C, id: req.id });
+
+    expect((await ref.get()).data()!.entries[0].status).toBe("ABSENT");
+    expect((await col("approvalRequests").doc(req.id).get()).data()).toMatchObject({ effectStatus: "APPLIED" });
+  });
+
+  it("a verified proof keeps the original mark, and the Present it made cannot be overwritten", async () => {
+    const day5 = shiftDate(DAY, 4);
+    const ref = col("studentAttendance").doc(`asg1_${day5}_2`);
+    await ref.set({
+      collegeId: C, department: "CSE", sectionName: "A", year: 3, date: day5, periodNumber: 2, subjectId: "m1", status: "SUBMITTED",
+      entries: [{ studentId: "s2", rollNumber: "s2", name: "s2", status: "ABSENT" }], totalStudents: 1, presentCount: 0,
+    });
+    const req = await svc.createStudentRequest(db, other, input({ fromDate: day5, toDate: day5 }));
+    await svc.decide(db, hod, req.id, "APPROVE");
+    await svc.submitProof(db, other, req.id, [file("stu2")]);
+    await svc.reviewProof(db, hod, req.id, "VERIFY");
+    const entry = () => ref.get().then((s) => s.data()!.entries[0]);
+    expect(await entry()).toMatchObject({ status: "PRESENT", previousStatus: "ABSENT" });
+    // Revoking and removing the covered days puts back what the student held before the permission, not a blank.
+    await svc.revokeRequest(db, hod, req.id, "Event cancelled", "REMOVE");
+    expect(await entry()).toMatchObject({ status: "ABSENT" });
+  });
+
   it("an unproven approved request can be withdrawn, or revoked, freeing the days", async () => {
-    const day = { fromDate: "2026-12-16", toDate: "2026-12-16" };
+    const day = { fromDate: DAY_WED, toDate: DAY_WED };
     const a = await svc.createStudentRequest(db, other, input(day));
     await svc.decide(db, hod, a.id, "APPROVE");
     expect((await svc.cancelRequest(db, other, a.id)).status).toBe("CANCELLED");

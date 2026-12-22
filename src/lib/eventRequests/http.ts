@@ -2,13 +2,13 @@ import type { Firestore } from "firebase-admin/firestore";
 import type { SessionPayload } from "@/lib/auth/verifySession";
 import { actorName } from "@/lib/fees/http";
 import { PaymentError, paymentErrorResponse } from "@/lib/payments/server";
-import { actingUser as collegeActingUser, failure as baseFailure } from "@/lib/studentPermissions/http";
+import { actingUser as collegeActingUser, failure as baseFailure } from "@/lib/http/collegeRoute";
 import type { ActingUser } from "./types";
 
 // Shared plumbing for the event request routes: the same authenticate -> parse -> one service call -> respond helpers
 // the permission routes use, plus Accounts. Accounts is a location login, so it names the college with ?collegeId=
 // (checked against its location by requirePaymentsManager); every other role works in its own college.
-export { pageOptions, readJson } from "@/lib/studentPermissions/http";
+export { pageOptions, readJson } from "@/lib/http/collegeRoute";
 
 /** The acting login with its CURRENT roles. An Accounts login has no college user record, so its name comes from its location profile. */
 export async function actingUser(db: Firestore, session: SessionPayload & { collegeId: string }): Promise<ActingUser> {

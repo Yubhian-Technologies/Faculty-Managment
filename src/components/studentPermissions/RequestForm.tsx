@@ -34,6 +34,7 @@ import {
 } from "./api";
 import { EmptyState, ListSkeleton } from "./statusBadge";
 import { maxDaysFor } from "@/lib/studentPermissions/categories";
+import { draftProofLink } from "@/lib/studentPermissions/proofLink";
 
 // Raise a permission request: a student for themselves ("student" mode), or
 // faculty for a group of students ("faculty" mode). What is offered - the types,
@@ -131,7 +132,7 @@ export function RequestForm({
   async function onFile(files: FileList | null) {
     if (!files?.length) return;
     if (proof.length + files.length > 5) {
-      toast({ variant: "destructive", title: "At most 5 proof files" });
+      toast({ variant: "destructive", title: "Unable to add more files. A request takes at most 5 proof files." });
       return;
     }
     setUploading(true);
@@ -142,7 +143,7 @@ export function RequestForm({
     } catch (e) {
       toast({
         variant: "destructive",
-        title: e instanceof Error ? e.message : "Upload failed",
+        title: e instanceof Error ? e.message : "Unable to upload the file. Try again.",
       });
     } finally {
       setUploading(false);
@@ -278,7 +279,7 @@ export function RequestForm({
             ? "Request Permission"
             : "Request Permission for Students"}
         </CardTitle>
-        <CardDescription>Once approved, the selected periods are shown as Permission in the students&apos; attendance and are excluded from the attendance percentage.</CardDescription>
+        <CardDescription>Once approved, the selected periods are shown as Permission in the students&apos; attendance and count as attended in the attendance percentage.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-2 sm:space-y-5 sm:p-6 sm:pt-3">
         <Section>1 · Permission Type</Section>
@@ -439,8 +440,8 @@ export function RequestForm({
             <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden />
             <p>
               {hours !== null && hours < 0
-                ? "This request is being submitted on the same day without prior notice. Please note that it will be flagged as a short-notice request."
-                : `Requests are recommended at least ${limits?.advanceNoticeHours ?? 24} hours in advance. Please note that this request will be flagged as a short-notice request.`}
+                ? "This request is submitted on the same day without prior notice and is flagged as short notice."
+                : `Requests are recommended at least ${limits?.advanceNoticeHours ?? 24} hours in advance. This request is flagged as short notice.`}
             </p>
           </div>
         )}
@@ -627,7 +628,7 @@ export function RequestForm({
               className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 pl-3 text-sm"
             >
               <a
-                href={p.url}
+                href={draftProofLink(p.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="min-w-0 truncate py-2 text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"

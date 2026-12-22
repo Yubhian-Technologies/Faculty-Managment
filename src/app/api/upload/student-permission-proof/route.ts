@@ -3,7 +3,8 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { getAdminStorage } from "@/lib/firebase/admin";
-import { ANY_PERMISSION_ROLE, authenticate, failure } from "@/lib/studentPermissions/http";
+import { authenticate, failure } from "@/lib/http/collegeRoute";
+import { ANY_PERMISSION_ROLE } from "@/lib/studentPermissions/http";
 
 // Proof for a permission request (an invitation, registration or letter). Same
 // guard/size/storage pattern as upload/student-document, with two differences:
@@ -39,12 +40,13 @@ export async function POST(request: Request) {
     if (!kind) return NextResponse.json({ error: "Only PDF, PNG or JPEG files are accepted" }, { status: 400 });
 
     const { ext, contentType } = TYPES[kind];
-    const token = randomUUID();
     const path = `student-permission-proofs/${session.collegeId}/${session.uid}/${randomUUID()}.${ext}`;
     const bucket = getAdminStorage().bucket();
-    await bucket.file(path).save(buffer, { metadata: { cacheControl: "public, max-age=604800", contentType, metadata: { firebaseStorageDownloadTokens: token } }, resumable: false });
+    // A proof is private: no download token (so the link below opens nothing by itself) and no public caching. People open it
+    // through api/college/student-permissions/proof, which checks they may see the request and signs a short-lived link.
+    await bucket.file(path).save(buffer, { metadata: { cacheControl: "private, max-age=300, no-transform", contentType }, resumable: false });
 
-    const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+    const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media`;
     return NextResponse.json({ url, name: (file as File).name || `proof.${ext}`, size: buffer.byteLength });
   } catch (err) {
     return failure(err, "upload/student-permission-proof POST");

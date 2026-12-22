@@ -8,7 +8,7 @@ import * as audit from "./audit";
 import * as reg from "./register";
 import { openRequestsOfStudents } from "./queries";
 import { shiftDate } from "./rules";
-import * as svc from "./service";
+import { svcWithUploader as svc } from "./proofUploader.testutil";
 import type { ActingUser } from "./service";
 
 // The permission overhaul against the Firestore EMULATOR (skipped unless FIRESTORE_EMULATOR_HOST is set): department scoping

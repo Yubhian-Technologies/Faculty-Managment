@@ -14,7 +14,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { getAdminDb } from "../src/lib/firebase/admin";
-import { loadYearRules, yearOwnerOf } from "../src/lib/studentPermissions/directory";
+import { loadYearRules, yearOwnerOf } from "../src/lib/departments/yearOwnership";
 import { buildIndexFields, hasIndexFields } from "../src/lib/studentPermissions/indexFields";
 import { PERMISSION_KIND, type PermissionPayload } from "../src/lib/studentPermissions/types";
 

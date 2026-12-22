@@ -10,35 +10,34 @@ export type PermissionRequestView = ApprovalRequest<PermissionPayload>;
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
   const json = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(json.error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(json.error ?? "Unable to complete the request. Try again.");
   return json;
 }
 
 const BASE = "/api/college/student-permissions";
 
-export type ListView = "mine" | "inbox" | "oversight";
+export type { ListView, RequestAction } from "@/lib/studentPermissions/lifecycle";
+import type { ListView, RequestAction } from "@/lib/studentPermissions/lifecycle";
 
-export const listRequests = async (view: ListView) =>
-  (await call<{ requests: PermissionRequestView[] }>(`${BASE}?view=${view}&limit=100`)).requests;
+/** Requests shown per page; "Load More" asks for the next page with the cursor the server returned. */
+export const LIST_PAGE_SIZE = 50;
+/** A tab badge asks for one more than it can show ("20+"), so it reads a few documents, not a whole page. */
+export const COUNT_CAP = 20;
+
+export interface RequestPage { requests: PermissionRequestView[]; nextBefore: string | null }
+
+export const listRequestsPage = (view: ListView, before?: string | null): Promise<RequestPage> =>
+  call<RequestPage>(`${BASE}?view=${view}&limit=${LIST_PAGE_SIZE}${before ? `&before=${encodeURIComponent(before)}` : ""}`);
+
+/** How many requests wait in a tab, capped: `more` is true when there are more than `count`. */
+export async function countRequests(view: ListView): Promise<{ count: number; more: boolean }> {
+  const { requests } = await call<RequestPage>(`${BASE}?view=${view}&limit=${COUNT_CAP + 1}`);
+  return { count: Math.min(requests.length, COUNT_CAP), more: requests.length > COUNT_CAP };
+}
 
 export const createRequest = async (body: unknown) =>
   (await call<{ requests: PermissionRequestView[] }>(BASE, { method: "POST", body: JSON.stringify(body) })).requests;
 
-export type RequestAction =
-  | "APPROVE"
-  | "REJECT"
-  | "CANCEL"
-  | "REVOKE"
-  | "RETRY"
-  | "SUBMIT_PROOF"
-  | "VERIFY_PROOF"
-  | "RETURN_PROOF"
-  | "REJECT_PROOF"
-  | "MARK_DOCS_RECEIVED"
-  | "EDIT"
-  | "RETURN_FOR_CORRECTION"
-  | "RESUBMIT"
-  | "ADD_DOCUMENTS";
 export const actOnRequest = async (
   id: string,
   action: RequestAction,
@@ -88,7 +87,7 @@ export async function uploadProof(file: File): Promise<{ url: string; name: stri
   fd.append("file", file);
   const res = await fetch("/api/upload/student-permission-proof", { method: "POST", body: fd });
   const json = (await res.json().catch(() => ({}))) as { url?: string; name?: string; error?: string };
-  if (!res.ok || !json.url) throw new Error(json.error ?? "Upload failed");
+  if (!res.ok || !json.url) throw new Error(json.error ?? "Unable to upload the file. Try again.");
   return { url: json.url, name: json.name ?? file.name };
 }
 

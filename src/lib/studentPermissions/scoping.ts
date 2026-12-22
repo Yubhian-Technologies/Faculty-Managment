@@ -9,7 +9,7 @@ import type { ActingUser } from "./types";
 //   (a) its section's department is one of the HOD's true sub-departments (owned outright, whatever the year), or
 //   (b) the department that answers for the students' YEAR (payload.ownerDepartment) is one of the HOD's own or child
 //       departments - a shared first year belongs to the department that manages it, later years to the branch's HOD.
-// That is exactly directory.hodOwnsRequest, but as two indexed filters, so a CSE HOD can never be sent a row of another
+// That is exactly hodOwnsItem (departments/yearOwnership), but as two indexed filters, so a CSE HOD can never be sent a row of another
 // department and no result has to be thrown away afterwards.
 
 export interface HodOwnership { owned: string[]; children: string[]; editable: string[] }
