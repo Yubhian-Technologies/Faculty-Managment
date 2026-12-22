@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowLeft, ArrowUp, CalendarClock, Check, Download, Eraser, History, ListOrdered, Plus, Save, Send, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, CalendarClock, Check, Download, Eraser, History, ListOrdered, Plus, Save, Send, Shuffle, Trash2, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -424,7 +424,7 @@ export default function MidTimetableBuilderPage({ params }: { params: Promise<{ 
                 {plan.sessions.map((x) => <option key={x.id} value={x.id}>Fill: {x.label} only ({timeLabel(x.from)})</option>)}
               </select>
             )}
-            <Button variant="outline" size="sm" onClick={autoFillAll} disabled={setupDirty || data.branches.length === 0}><Sparkles className="mr-1.5 h-4 w-4" />Auto-fill all branches</Button>
+            <Button variant="outline" size="sm" onClick={autoFillAll} disabled={setupDirty || data.branches.length === 0}><Shuffle className="mr-1.5 h-4 w-4" />Auto-fill all branches</Button>
             <Button variant="ghost" size="sm" disabled={setupDirty} onClick={() => setEdits(Object.fromEntries(data.branches.filter((b) => b.timetable?.status !== "PUBLISHED").map((b) => [b.key, b.subjects.map((s) => ({ subjectId: s.subjectId, date: "", sessionId: "" }))])))}><Eraser className="mr-1.5 h-4 w-4" />Clear drafts</Button>
             <Button variant="outline" size="sm" disabled={setupDirty || !data.branches.some((b) => b.timetable)}
               title={Object.keys(edits).length ? "Save your changes first" : "Postpone or prepone an exam day"}

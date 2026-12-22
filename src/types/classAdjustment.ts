@@ -37,6 +37,12 @@ export interface ClassAdjustmentLeg {
   toAssignmentId: string;
   toSubjectId: string;
   toSubjectName: string;
+  /**
+   * Set when the period is one section's part of an ELECTIVE batch (students of several sections taught together).
+   * Every section of the batch is handed to the same colleague in one adjustment; they only record attendance under the
+   * giver's own assignments (toAssignmentId = fromAssignmentId) and see the same single elective card.
+   */
+  elective?: { groupId: string; batch: string; displayCode?: string };
 }
 
 export interface ClassAdjustment {

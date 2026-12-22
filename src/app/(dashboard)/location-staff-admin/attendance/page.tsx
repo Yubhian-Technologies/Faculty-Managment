@@ -12,6 +12,7 @@ import {
   FileBarChart,
   Clock,
   Phone,
+  Siren,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -297,7 +298,7 @@ export default function LocationStaffAttendanceOverviewPage() {
                     )}
                     {attendance?.isEmergencyDuty && (
                       <Badge className="bg-amber-500/15 text-amber-700 text-[10px] px-2 py-0.5 font-semibold rounded-full">
-                        🚨 Emergency
+                        <Siren className="mr-1 inline h-3.5 w-3.5" />Emergency
                       </Badge>
                     )}
                     {!attendance?.status && (

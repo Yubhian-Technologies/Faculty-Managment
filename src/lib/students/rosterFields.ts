@@ -1,3 +1,4 @@
+import { admissionTypeOf } from "./admissionType";
 import { CASTE_OPTIONS } from "@/lib/import/fieldConstraints";
 import type { StudentRecord } from "@/types";
 
@@ -476,7 +477,7 @@ export function checkRosterDetails(
         if (!match && changed) { reject(`must be one of: ${field.options.join(", ")}`); continue; }
       }
     }
-    out[key] = key === "email" ? s.toLowerCase() : s;
+    out[key] = key === "email" ? s.toLowerCase() : key === "admissionType" ? admissionTypeOf(s) : s;
   }
   return { values: out, rejected };
 }

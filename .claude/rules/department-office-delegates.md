@@ -1,0 +1,12 @@
+---
+paths:
+  - "src/app/api/college/department-office/**"
+  - "src/components/departments/**"
+  - "src/app/(dashboard)/hod/settings/department-office/**"
+  - "src/app/(dashboard)/*/staff-attendance/**"
+---
+
+# Department Office delegates (several, each with their own modules) + Staff Attendance view
+
+- A department may have up to 10 Department Office delegates (`seatRoles` "DEPARTMENT_OFFICE", appointed by the real HOD via `POST /api/college/department-office`). Each can have their own module list: `departmentOfficeAccess/{dept}.members.{uid}.hrefs`; a delegate with none follows the department's `hrefs` (null = every module). `PUT .../access` with `{ uid, hrefs }` sets one (`hrefs: null` clears it); a delegate's own `GET` returns their effective list. Removing a delegate clears their entry. The attendance-edit switch stays department-wide. Module hiding is a sidebar convenience, not a security boundary.
+- Staff Attendance (read only): `/principal/staff-attendance` (Principal / VP, all units) and `/hod/staff-attendance` (own department + sub-departments), both `AttendanceReportView reportScope="staff"`, backed by `scope=staff` on `attendance/report` and `attendance/monthly-export`. The list itself is the Supporting Staff tab on the Faculty page.

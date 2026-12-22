@@ -5,8 +5,11 @@ import { istDateKey } from "@/lib/attendance/istTime";
 // pinned cell (that would block the host subject's own placement) and must never adopt or rewrite it.
 export const CRT_SLOT_KIND = "CRT" as const;
 
-export function isOverlaySlot(s: { kind?: string | null } | null | undefined): boolean {
-  return s?.kind === CRT_SLOT_KIND;
+export function isOverlaySlot(s: { kind?: string | null; assignmentId?: string | null; subjectId?: string | null } | null | undefined): boolean {
+  if (!s) return false;
+  return s.kind === CRT_SLOT_KIND
+    || (typeof s.assignmentId === "string" && s.assignmentId.startsWith("crt_"))
+    || s.subjectId === "crt-overlay";
 }
 
 // A CRT slot marked "Replace the subject in the timetable" takes its cell over while it runs: the subject's slot stays

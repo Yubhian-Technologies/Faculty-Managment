@@ -15,7 +15,7 @@ import { formatDateTime } from "@/lib/utils";
 import { consolidatedSections, departmentSections, monthLabel, type PrintSection } from "@/lib/monthlyReport/rules";
 import { downloadDocx, downloadPdf, type ReportDoc } from "@/lib/monthlyReport/export";
 import { MonthSelect, recentMonths } from "./MonthSelect";
-import type { MonthlyReport, MonthlyReportSection } from "@/types/monthlyReport";
+import type { AutoPoint, MonthlyReport, MonthlyReportSection } from "@/types/monthlyReport";
 
 // Principal / VP / College Admin (College Office reads) > Monthly Report: who has submitted,
 // each department's report, the consolidated report, PDF / DOCX downloads, and the sections.
@@ -60,6 +60,7 @@ export function PrincipalMonthlyReport() {
   const [canEditSections, setCanEditSections] = useState(false);
   const [sectionsOpen, setSectionsOpen] = useState(false);
   const [reopen, setReopen] = useState<{ id: string; name: string } | null>(null);
+  const [preview, setPreview] = useState<{ id: string; name: string } | null>(null);
 
   const load = useCallback(() => {
     fetch(`/api/college/monthly-reports?month=${month}`)
@@ -130,7 +131,7 @@ export function PrincipalMonthlyReport() {
           <CardHeader className="pb-2"><CardTitle className="text-base">{submittedCount} of {data.departments.length} Departments Submitted</CardTitle></CardHeader>
           <CardContent className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead><tr className="border-b text-left text-muted-foreground"><th className="py-2">Department</th><th>Status</th><th>Submitted On</th>{canEditSections && <th />}</tr></thead>
+              <thead><tr className="border-b text-left text-muted-foreground"><th className="py-2">Department</th><th>Status</th><th>Submitted On</th><th /></tr></thead>
               <tbody>
                 {data.departments.map((d) => (
                   <tr key={d.id} className="border-b last:border-0">
@@ -139,9 +140,10 @@ export function PrincipalMonthlyReport() {
                       {d.status === "SUBMITTED" ? "Submitted" : d.status === "DRAFT" ? "Draft" : "Not Started"}
                     </Badge></td>
                     <td>{d.submittedAt ? formatDateTime(new Date(d.submittedAt)) : "-"}</td>
-                    {canEditSections && <td className="text-right">
-                      {d.status === "SUBMITTED" && <Button size="sm" variant="outline" onClick={() => setReopen({ id: d.id, name: d.name })}><Unlock className="mr-1 h-4 w-4" />Allow Edit</Button>}
-                    </td>}
+                    <td className="text-right">
+                      {d.status !== "SUBMITTED" && <Button size="sm" variant="outline" onClick={() => setPreview({ id: d.id, name: d.name })}>Preview</Button>}
+                      {canEditSections && d.status === "SUBMITTED" && <Button size="sm" variant="outline" onClick={() => setReopen({ id: d.id, name: d.name })}><Unlock className="mr-1 h-4 w-4" />Allow Edit</Button>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -175,8 +177,41 @@ export function PrincipalMonthlyReport() {
       )}
 
       {sectionsOpen && <SectionsDialog onClose={(saved) => { setSectionsOpen(false); if (saved) { setLoading(true); load(); } }} />}
+      {preview && data && <PreviewDialog month={month} dept={preview} sections={data.sections} onClose={() => setPreview(null)} />}
       {reopen && <AllowEditDialog month={month} dept={reopen} onClose={(saved) => { setReopen(null); if (saved) { setLoading(true); load(); } }} />}
     </div>
+  );
+}
+
+/** What the approved records give a department that has not submitted yet (the HOD's own points are not shown). */
+function PreviewDialog({ month, dept, sections, onClose }: { month: string; dept: { id: string; name: string }; sections: MonthlyReportSection[]; onClose: () => void }) {
+  const [points, setPoints] = useState<AutoPoint[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/college/monthly-reports/auto?month=${month}&departmentId=${dept.id}`)
+      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error); return d.points as AutoPoint[]; })
+      .then((p) => { if (live) setPoints(p); })
+      .catch((e: Error) => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [month, dept.id]);
+
+  const found = sections
+    .filter((s) => s.active)
+    .map((s) => ({ title: s.title, groups: [{ points: (points ?? []).filter((p) => p.sectionId === s.id).map((p) => p.text) }] }))
+    .filter((s) => s.groups[0].points.length > 0);
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+        <DialogHeader><DialogTitle>Preview - {dept.name}, {monthLabel(month)}</DialogTitle></DialogHeader>
+        <p className="text-sm text-muted-foreground">Points from approved records so far. The HOD has not submitted this report.</p>
+        {error ? <p className="text-sm text-destructive">{error}</p>
+          : !points ? <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" />
+            : <Preview sections={found} />}
+      </DialogContent>
+    </Dialog>
   );
 }
 

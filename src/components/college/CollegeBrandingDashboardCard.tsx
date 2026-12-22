@@ -18,7 +18,7 @@ import { toast } from "@/hooks/useToast";
 import Link from "next/link";
 import {
   Upload,
-  Sparkles,
+  Info,
   CheckCircle2,
   RotateCcw,
   Loader2,
@@ -177,7 +177,7 @@ export function CollegeBrandingDashboardCard() {
                   </Badge>
                 ) : (
                   <Badge variant="secondary" className="border-amber-300 dark:border-amber-700/60 bg-amber-500/10 text-amber-800 dark:text-amber-300 gap-1 text-[10px] h-5 px-2 font-semibold">
-                    <Sparkles className="h-3 w-3 text-amber-500" /> Default Vishnu Logo
+                    <Info className="h-3 w-3 text-amber-500" /> Default Vishnu Logo
                   </Badge>
                 )}
               </div>

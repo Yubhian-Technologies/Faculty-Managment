@@ -156,6 +156,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           date: p.date,
           periodNumber: p.periodNumber,
           subjectName: p.subjectName,
+          subjectId: p.subjectId,
+          sectionId: p.sectionId,
         })),
         { isCoveringAt: (facultyId, date, period) => unavailability.isCoveringAt(facultyId, date, period, req.uid) }
       );

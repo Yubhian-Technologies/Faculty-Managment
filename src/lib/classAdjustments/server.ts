@@ -10,7 +10,7 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { getDepartmentHeadUids, notify } from "@/lib/notify";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { invalidateClassAdjustmentCache } from "./inForce";
-import { clashWith, dateProblem, MAX_REASON, periodLabel, slotLockId } from "./rules";
+import { clashWith, dateProblem, electiveKeyOf, foldElectivePeriods, MAX_REASON, periodLabel, slotLockId } from "./rules";
 import { dmy } from "@/lib/utils";
 import { arrangeFacultyRows, arrangeWithOrders, loadArrangedOrdersSafe } from "@/lib/faculty/facultyOrder";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
@@ -131,6 +131,8 @@ export interface PeriodOption {
   sectionId: string; sectionName: string; department: string; subjectName: string; assignmentId: string;
   blocked: string | null;
   candidates: CandidateOption[];
+  /** An elective batch's period: one row for every section it sits in, handed over together (attendance only, no swap). */
+  elective?: { groupId: string; batch: string; displayCode?: string; slots: { slotId: string; sectionId: string; sectionName: string; assignmentId: string }[] };
 }
 
 function giveable(p: FacultyPeriodOnDate, facultyId: string): boolean {
@@ -174,19 +176,28 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
   const nowHHMM = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
 
   const out: PeriodOption[] = [];
-  for (const p of mine) {
-    const sectionName = bySection.get(p.slot.sectionId)?.find((a) => a.id === p.slot.assignmentId)?.sectionName
-      ?? myAssignSnap.docs.find((d) => d.id === p.slot.assignmentId)?.get("sectionName") ?? "";
-    const lockId = slotLockId(date, { sectionId: p.slot.sectionId, day: p.slot.day, periodNumber: p.slot.periodNumber, fromFacultyId: requesterId });
+  // An elective batch has one slot per section its students sit in: those are ONE class, handed over together.
+  for (const unit of foldElectivePeriods(mine)) {
+    const p = unit[0];
+    const isElective = !!electiveKeyOf(p.slot);
+    const nameOf = (m: FacultyPeriodOnDate) => bySection.get(m.slot.sectionId)?.find((a) => a.id === m.slot.assignmentId)?.sectionName
+      ?? myAssignSnap.docs.find((d) => d.id === m.slot.assignmentId)?.get("sectionName") ?? "";
+    const sectionName = unit.map(nameOf).filter(Boolean).join(", ");
     let blocked: string | null = null;
-    if (date === today && p.startTime && p.startTime <= nowHHMM) blocked = "This period has already started.";
-    else if (locked.has(lockId)) blocked = "This period is already in an adjustment.";
-    else if (substituted.has(p.slot.id)) blocked = "A substitute is already covering this period.";
-    else if (await sessionExists(db, c, p.slot.assignmentId, date, p.slot.periodNumber)) blocked = "Attendance is already taken for this period.";
+    // Any section of the batch being unavailable blocks the whole batch (it cannot be split between two people).
+    for (const m of unit) {
+      const lockId = slotLockId(date, { sectionId: m.slot.sectionId, day: m.slot.day, periodNumber: m.slot.periodNumber, fromFacultyId: requesterId });
+      if (date === today && m.startTime && m.startTime <= nowHHMM) blocked = "This period has already started.";
+      else if (locked.has(lockId)) blocked = "This period is already in an adjustment.";
+      else if (substituted.has(m.slot.id)) blocked = "A substitute is already covering this period.";
+      else if (await sessionExists(db, c, m.slot.assignmentId, date, m.slot.periodNumber)) blocked = "Attendance is already taken for this period.";
+      if (blocked) break;
+    }
 
     const window = { startTime: p.startTime, endTime: p.endTime };
     const byFaculty = new Map<string, { id: string; subjectName: string }[]>();
-    for (const a of bySection.get(p.slot.sectionId) ?? []) {
+    // Anyone teaching in at least one of the batch's sections can take an elective period (they only record its attendance).
+    for (const m of unit) for (const a of bySection.get(m.slot.sectionId) ?? []) {
       if (a.facultyId === requesterId) continue;
       byFaculty.set(a.facultyId, [...(byFaculty.get(a.facultyId) ?? []), { id: a.id, subjectName: a.subjectName }]);
     }
@@ -196,7 +207,8 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
       const day = days.get(fid);
       if (!f || !day) continue;
       const swaps: SwapOption[] = [];
-      for (const q of day.periods) {
+      // An elective class is not swapped (yet): it is only handed over.
+      for (const q of isElective ? [] : day.periods) {
         if (!giveable(q, fid)) continue;
         const myAssignments = myBySection.get(q.slot.sectionId) ?? [];
         if (!myAssignments.length) continue;
@@ -217,7 +229,9 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
         });
       }
       candidates.push({
-        facultyId: fid, name: f.name, department: f.department ?? "", assignments,
+        facultyId: fid, name: f.name, department: f.department ?? "",
+        // The colleague records the elective's own attendance: its subject is the only "subject" to pick.
+        assignments: isElective ? [{ id: p.slot.assignmentId, subjectName: p.slot.subjectName }] : assignments,
         busy: busyMessage(f.name, clashWith(day.busy, window)),
         swaps,
       });
@@ -229,6 +243,13 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
       slotId: p.slot.id, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
       sectionId: p.slot.sectionId, sectionName, department: p.slot.department, subjectName: p.slot.subjectName,
       assignmentId: p.slot.assignmentId, blocked, candidates: arrangedCandidates,
+      ...(isElective ? {
+        elective: {
+          groupId: p.slot.electiveGroupId!, batch: p.slot.electiveBatch!,
+          ...((p.slot as { displayCode?: string }).displayCode ? { displayCode: (p.slot as { displayCode?: string }).displayCode } : {}),
+          slots: unit.map((m) => ({ slotId: m.slot.id, sectionId: m.slot.sectionId, sectionName: nameOf(m), assignmentId: m.slot.assignmentId })),
+        },
+      } : {}),
     });
   }
   return { requester, periods: out };
@@ -283,6 +304,7 @@ export async function createAdjustment(db: Firestore, c: string, actor: Actor, i
   const p = periods.find((x) => x.slotId === input.slotId);
   if (!p) throw new AdjustmentError("This period is not on the timetable for that date.");
   if (p.blocked) throw new AdjustmentError(p.blocked, 409);
+  if (p.elective && input.kind === "SWAP") throw new AdjustmentError("An elective class can't be swapped. Use Adjust to hand it to a colleague.");
   const cand = p.candidates.find((x) => x.facultyId === input.toFacultyId);
   if (!cand) throw new AdjustmentError("This colleague doesn't teach that section, so they can't take the period with their own subject.");
   if (input.kind === "ADJUST" && cand.busy) throw new AdjustmentError(cand.busy, 409);
@@ -291,8 +313,23 @@ export async function createAdjustment(db: Firestore, c: string, actor: Actor, i
 
   const people = await loadFaculty(db, c, [input.toFacultyId]);
   const to = people.get(input.toFacultyId)!;
-  const fromSlot = (await getFacultyPeriodsForDate(db, c, requester.id, input.date)).find((x) => x.slot.id === p.slotId)!;
-  const legs: ClassAdjustmentLeg[] = [legOf(p, requester, to, toAssignment, await subjectIdOf(db, c, toAssignment.id), fromSlot)];
+  const myDay = await getFacultyPeriodsForDate(db, c, requester.id, input.date);
+  let legs: ClassAdjustmentLeg[];
+  if (p.elective) {
+    // One leg per section of the batch, all to the same colleague; they record attendance under the giver's own assignment of each section.
+    const { groupId, batch, displayCode } = p.elective;
+    legs = p.elective.slots.map((s) => {
+      const mine = myDay.find((x) => x.slot.id === s.slotId);
+      if (!mine) throw new AdjustmentError("This period is not on the timetable for that date.");
+      return {
+        ...legOf({ ...p, slotId: s.slotId, sectionId: s.sectionId, sectionName: s.sectionName }, requester, to, { id: s.assignmentId, subjectName: mine.slot.subjectName }, mine.slot.subjectId, mine),
+        elective: { groupId, batch, ...(displayCode ? { displayCode } : {}) },
+      };
+    });
+  } else {
+    const fromSlot = myDay.find((x) => x.slot.id === p.slotId)!;
+    legs = [legOf(p, requester, to, toAssignment, await subjectIdOf(db, c, toAssignment.id), fromSlot)];
+  }
 
   if (input.kind === "SWAP") {
     const s = cand.swaps.find((x) => x.slotId === input.swapSlotId);
@@ -359,7 +396,18 @@ function summaryOf(l: ClassAdjustmentLeg) {
 }
 
 export function describe(a: Pick<ClassAdjustment, "date" | "legs">): string {
-  return `${dmy(a.date)} - ${a.legs.map((l) => `${l.sectionName} ${periodLabel(l)} to ${l.toFacultyName} (${l.toSubjectName})`).join("; ")}`;
+  // The sections of one elective batch period read as one class: "Elective B1 - CSE-A, CSE-B Period 3 to X".
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  for (const l of a.legs) {
+    if (!l.elective) { parts.push(`${l.sectionName} ${periodLabel(l)} to ${l.toFacultyName} (${l.toSubjectName})`); continue; }
+    const key = `${l.elective.groupId}|${l.elective.batch}|${l.periodNumber}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const sections = a.legs.filter((x) => x.elective && `${x.elective.groupId}|${x.elective.batch}|${x.periodNumber}` === key).map((x) => x.sectionName).join(", ");
+    parts.push(`${l.toSubjectName} (elective ${l.elective.batch}) ${sections} ${periodLabel(l)} to ${l.toFacultyName}`);
+  }
+  return `${dmy(a.date)} - ${parts.join("; ")}`;
 }
 
 export async function notifyFaculty(db: Firestore, c: string, facultyId: string, type: string, title: string, message: string) {

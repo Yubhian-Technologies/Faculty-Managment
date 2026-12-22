@@ -10,7 +10,7 @@ import {
   FlaskConical,
   BookOpen,
   Filter,
-  Sparkles,
+  CalendarCheck,
   Info,
   CalendarDays,
   LayoutGrid,
@@ -238,7 +238,7 @@ export function WeeklyTimetableMatrix({
               }}
               className="h-8 text-xs px-2.5 gap-1.5 border-dashed"
             >
-              <Sparkles className="h-3.5 w-3.5 text-primary" />
+              <CalendarCheck className="h-3.5 w-3.5 text-primary" />
               <span className="hidden sm:inline">Today ({DAY_LABELS[todayDay]?.slice(0, 3)})</span>
               <span className="sm:hidden">Today</span>
             </Button>
