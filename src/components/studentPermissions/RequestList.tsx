@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
@@ -255,7 +256,7 @@ function RequestCard({
             {!open && p.students.length > 6 && (
               <button
                 type="button"
-                className="inline-flex min-h-8 items-center rounded px-1.5 text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-10 items-center rounded px-1.5 text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => setOpen(true)}
                 aria-expanded={open}
               >
@@ -289,7 +290,7 @@ function RequestCard({
                 href={f.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-9 max-w-full items-center gap-1 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7"
+                className="inline-flex min-h-10 max-w-full items-center gap-1 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7"
               >
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 <span className="truncate">{f.name}</span>
@@ -319,7 +320,7 @@ function RequestCard({
                 {p.afterProof.remark ? `: "${p.afterProof.remark}"` : ""}. Attendance remains On Duty while you re-upload.
               </p>
             ) : p.afterProof?.status === "SUBMITTED" ? (
-              <p className="text-blue-800 font-medium">
+              <p className="text-primary font-medium">
                 Post-event proof submitted — awaiting HOD review. Attendance is On Duty until verified or rejected.
               </p>
             ) : (
@@ -653,6 +654,9 @@ const COPY: Record<
   },
 };
 
+// Radix Select items cannot have an empty value, so "all" travels as this marker.
+const ALL_VALUE = "__ALL__";
+
 function StatusFilter({
   value,
   onChange,
@@ -669,18 +673,18 @@ function StatusFilter({
     { value: "REVOKED", label: "Revoked" },
   ];
   return (
-    <select
-      aria-label="Filter by status"
-      className="h-11 w-full rounded-md border bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:w-auto"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      {OPTIONS.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <Select value={value || ALL_VALUE} onValueChange={(v) => onChange(v === ALL_VALUE ? "" : v)}>
+      <SelectTrigger aria-label="Filter by status" className="h-11 w-full sm:h-9 sm:w-auto sm:min-w-40">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {OPTIONS.map((o) => (
+          <SelectItem key={o.value || ALL_VALUE} value={o.value || ALL_VALUE}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -804,19 +808,19 @@ export function RequestList({
     <>
       <div className="mb-3 grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap">
         {depts.length > 1 && (
-          <select
-            aria-label="Filter by department"
-            className="h-11 w-full rounded-md border bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:w-auto"
-            value={dept}
-            onChange={(e) => setDept(e.target.value)}
-          >
-            <option value="">All departments</option>
-            {depts.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
+          <Select value={dept || ALL_VALUE} onValueChange={(v) => setDept(v === ALL_VALUE ? "" : v)}>
+            <SelectTrigger aria-label="Filter by department" className="h-11 w-full sm:h-9 sm:w-auto sm:min-w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_VALUE}>All departments</SelectItem>
+              {depts.map((d) => (
+                <SelectItem key={d} value={d}>
+                  {d}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
         <StatusFilter value={status} onChange={setStatus} />
         <span className="text-xs text-muted-foreground sm:ml-auto" role="status">
