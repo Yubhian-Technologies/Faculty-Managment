@@ -10,10 +10,12 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
 import { forgetHeldRoles } from "@/lib/auth/liveRoles";
 import { seatBlockReason } from "@/lib/roles/seatEligibility";
+import { sanitizeOfficeHrefs } from "@/lib/departments/officeAccess";
+import { officeAccessRef } from "@/lib/attendance/officeCorrectionAccess";
 
 /**
- * Appointing one of the department's OWN faculty as its office head, and
- * standing them back down again.
+ * Appointing the department's OWN faculty / Technical staff as Department Office delegates (several, each with
+ * their own modules - the office work is divided between them), and standing them back down again.
  *
  * The post used to mean a separate login created from scratch, with its own
  * college email and temporary password (`role: "DEPARTMENT_OFFICE"`, see
@@ -40,6 +42,9 @@ import { seatBlockReason } from "@/lib/roles/seatEligibility";
  */
 
 const SEAT = "DEPARTMENT_OFFICE";
+// A department may share its office work between several delegates (each with their own modules, see
+// ./access). Capped so the roster stays a short, readable list.
+const MAX_OFFICE_DELEGATES = 10;
 
 // The HOD's own department, and the fact that they are a real HOD rather than
 // the office head they appointed. Both checks are the same ones
@@ -62,25 +67,28 @@ async function hodContext() {
   return { session, db, scope, department };
 }
 
-// Whoever currently holds the post for `department` - either a faculty member
-// carrying the seat, or a standalone login from before this was a seat.
-async function currentHolder(
+// Everyone who currently holds the post for `department` - faculty carrying the seat, plus any standalone login
+// from before this was a seat.
+async function currentHolders(
   db: FirebaseFirestore.Firestore,
   collegeId: string,
   department: string
-): Promise<{ uid: string; name: string } | null> {
+): Promise<{ uid: string; name: string }[]> {
   const users = db.collection("colleges").doc(collegeId).collection("users");
   const [seated, legacy] = await Promise.all([
     users.where("seatRoles", "array-contains", SEAT).get(),
     users.where("role", "==", SEAT).where("department", "==", department).get(),
   ]);
-  const match =
-    seated.docs.find((d) => {
-      const u = d.data() as { department?: string; isActive?: boolean };
-      return u.department === department && u.isActive !== false;
-    }) ?? legacy.docs.find((d) => (d.data() as { isActive?: boolean }).isActive !== false);
-  if (!match) return null;
-  return { uid: match.id, name: (match.data() as { name?: string }).name ?? "Unknown" };
+  const out = new Map<string, { uid: string; name: string }>();
+  for (const d of seated.docs) {
+    const u = d.data() as { department?: string; isActive?: boolean; name?: string };
+    if (u.department === department && u.isActive !== false) out.set(d.id, { uid: d.id, name: u.name ?? "Unknown" });
+  }
+  for (const d of legacy.docs) {
+    const u = d.data() as { isActive?: boolean; name?: string };
+    if (u.isActive !== false) out.set(d.id, { uid: d.id, name: u.name ?? "Unknown" });
+  }
+  return Array.from(out.values());
 }
 
 async function writeAudit(
@@ -110,8 +118,13 @@ export async function POST(request: Request) {
     if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
     const { session, db, scope, department } = ctx;
 
-    const { uid } = (await readJsonBody(request)) as { uid?: string };
+    const { uid, hrefs: rawHrefs } = (await readJsonBody(request)) as { uid?: string; hrefs?: unknown };
     if (!uid) return NextResponse.json({ error: "Select a faculty or staff member." }, { status: 400 });
+    // Optional: the modules this delegate gets (else they follow the department's list).
+    const hrefs = rawHrefs === undefined || rawHrefs === null ? null : sanitizeOfficeHrefs(rawHrefs);
+    if (rawHrefs !== undefined && rawHrefs !== null && !hrefs) {
+      return NextResponse.json({ error: "hrefs must be a list of known modules" }, { status: 400 });
+    }
 
     const users = db.collection("colleges").doc(session.collegeId).collection("users");
     const targetSnap = await users.doc(uid).get();
@@ -159,10 +172,10 @@ export async function POST(request: Request) {
     const officeOnly = await officeOnlyBlock(db, session.collegeId, { uid, name: target.name });
     if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
 
-    const holder = await currentHolder(db, session.collegeId, department);
-    if (holder) {
+    const holders = await currentHolders(db, session.collegeId, department);
+    if (holders.length >= MAX_OFFICE_DELEGATES) {
       return NextResponse.json(
-        { error: `${department} already has a Department Office head (${holder.name}). Remove them first.` },
+        { error: `${department} already has ${MAX_OFFICE_DELEGATES} Department Office delegates. Remove one first.` },
         { status: 409 }
       );
     }
@@ -170,9 +183,15 @@ export async function POST(request: Request) {
     await users.doc(uid).update({ seatRoles: FieldValue.arrayUnion(SEAT), updatedAt: new Date() });
     // So their very next request sees the new authority instead of waiting out
     // the held-roles cache.
+    if (hrefs) {
+      await officeAccessRef(db, session.collegeId, department).set(
+        { department, members: { [uid]: { hrefs } }, updatedBy: session.uid, updatedAt: new Date() },
+        { merge: true }
+      );
+    }
     forgetHeldRoles(session.collegeId, uid);
     await writeAudit(db, session.collegeId, session.uid, "DEPARTMENT_OFFICE_APPOINTED", uid, {
-      name: target.name ?? "", department,
+      name: target.name ?? "", department, modules: hrefs ? hrefs.length : "all",
     });
 
     return NextResponse.json({ ok: true });
@@ -220,6 +239,10 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "They are not the Department Office head" }, { status: 400 });
     }
 
+    // Their personal module list goes with the post (best effort: the removal above has already happened).
+    await officeAccessRef(db, session.collegeId, department)
+      .set({ members: { [uid]: FieldValue.delete() } }, { merge: true })
+      .catch((e) => console.error("[college/department-office DELETE] member list not cleared", e));
     forgetHeldRoles(session.collegeId, uid);
     await writeAudit(db, session.collegeId, session.uid, "DEPARTMENT_OFFICE_REMOVED", uid, {
       name: target.name ?? "", department,

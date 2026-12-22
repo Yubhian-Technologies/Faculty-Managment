@@ -26,3 +26,14 @@ export function studentBlock(status: string | undefined): string | null {
 export function inchargeCovers(cells: { departmentName: string; year: number }[], student: { department: string; year: number }): boolean {
   return cells.some((c) => c.departmentName === student.department && c.year === student.year);
 }
+
+/**
+ * Why a student's elective batch can't change now, or null. Once a batch has its faculty, its classes (one assignment +
+ * timetable slot per section its students sat in) are fixed - moving a student into, out of or between such batches,
+ * relabelling it, or removing / re-picking the subject would leave a section without (or with a stale) class.
+ */
+export function batchLockBlock(from: string, to: string, locked: ReadonlySet<string>): string | null {
+  if (from === to) return null;
+  const label = [from, to].find((b) => b && locked.has(b));
+  return label ? `Batch ${label} already has a faculty assigned. Remove the faculty from the batch first` : null;
+}

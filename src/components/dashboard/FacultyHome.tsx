@@ -134,7 +134,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
     show.attendance,
   );
   const balances = useHomeQuery<{ leaveTypes?: Balance[] }>(uid, "leave", "/api/leave/balances", show.leave);
-  const leaveRequests = useHomeQuery<{ requests?: LeaveRequest[] }>(uid, "leave-requests", "/api/leave/applications", show.leave);
+  const myLeave = useHomeQuery<{ requests?: LeaveRequest[] }>(uid, "my-leave", "/api/leave/applications", show.leave);
   const adjustments = useHomeQuery<{ items?: unknown[] }>(uid, "adjustments", "/api/leave/adjustment-requests", show.adjustments);
   const assignReq = useHomeQuery<{ requests?: { status?: string; incomingForMe?: boolean }[] }>(uid, "assign-req", "/api/college/faculty-assignment-requests",
     user?.role === "PANEL_MEMBER" && !hidden("/panel/assignment-requests")); // faculty only: an HOD / Principal in "My Work" has no Incharge duties here
@@ -200,7 +200,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const unack = nextDuties.filter((d) => d.status === "PUBLISHED");
   if (unack.length) attention.push({ key: "duty", tone: "blue", href: "/panel/invigilation", action: "Acknowledge",
     text: <>Invigilation duty {dayText(unack[0].date)} {unack[0].from}{unack[0].room ? ` · Room ${unack[0].room}` : ""}{unack.length > 1 ? ` (+${unack.length - 1} more)` : ""}</> });
-  const recentLeaves = (leaveRequests.data?.requests ?? []).filter((r) => !r.isLateAttendancePenalty);
+  const recentLeaves = (myLeave.data?.requests ?? []).filter((r) => !r.isLateAttendancePenalty);
   const sevenDaysAgoMs = now.getTime() - 330 * 60_000 - 7 * 24 * 3600e3; // `now` is IST-shifted
   // Their own leave still to be decided (a substitute accepting is not an approval).
   for (const r of recentLeaves.filter((l) => approverOf(l.status)).slice(0, 2)) {

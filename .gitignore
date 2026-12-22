@@ -63,3 +63,7 @@ AUDIT_FIX_LOG.md
 firestore-debug.log
 firebase-debug.log
 ui-debug.log
+
+# local bug-report MCP server (reads production data through .env)
+/mcp/
+/.mcp.json

@@ -13,6 +13,7 @@ import type { CustomNavLayout, CustomPageSummary, UserRole } from "@/types";
 interface CustomNavResponse {
   pages: CustomPageSummary[];
   order: CustomNavLayout["order"];
+  edits?: CustomNavLayout["edits"];
 }
 
 /**
@@ -45,7 +46,7 @@ export function useCustomNav() {
     (items: NavItem[], hiddenHrefs: readonly string[]): NavItem[] => {
       if (!data || !role) return items;
       const customItems = customPagesToNavItems(data.pages, [role], customPageHref);
-      return applyNavLayout(items, { order: data.order[role], customItems, hiddenHrefs });
+      return applyNavLayout(items, { order: data.order[role], customItems, hiddenHrefs, edits: data.edits?.[role] });
     },
     [data, role]
   );

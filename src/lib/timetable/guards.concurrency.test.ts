@@ -66,7 +66,7 @@ describe("under query-range-blind isolation", () => {
       expect(r.filter((x) => x.ok), `seed ${seed}`).toHaveLength(MAX_FACULTY_PER_SUBJECT);
       expect(fake.list(`${C}/teachingAssignments`), `seed ${seed}`).toHaveLength(MAX_FACULTY_PER_SUBJECT);
     }
-  });
+  }, 30_000); // 20 seeded runs of 8 writers: over the default 5 s on a slower machine
 
   it("assignment creation: two subjects for one cell -> one wins and the loser leaves nothing", async () => {
     for (let seed = 1; seed <= 20; seed++) {

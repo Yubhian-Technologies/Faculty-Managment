@@ -25,7 +25,7 @@ interface ListResponse { myFacultyId: string; mine: Row[]; isHod: boolean; canAr
 
 interface SwapOption { slotId: string; periodNumber: number; startTime: string; endTime: string; sectionName: string; subjectName: string; myAssignments: { id: string; subjectName: string }[]; blocked: string | null }
 interface CandidateOption { facultyId: string; name: string; department: string; assignments: { id: string; subjectName: string }[]; busy: string | null; swaps: SwapOption[] }
-interface PeriodOption { slotId: string; periodNumber: number; startTime: string; endTime: string; sectionName: string; subjectName: string; blocked: string | null; candidates: CandidateOption[] }
+interface PeriodOption { slotId: string; periodNumber: number; startTime: string; endTime: string; sectionName: string; subjectName: string; blocked: string | null; candidates: CandidateOption[]; elective?: { batch: string; slots: { sectionName: string }[] } }
 interface OptionsResponse { faculty: { id: string; name: string }; periods: PeriodOption[]; noClassReason: string | null; error?: string }
 
 const STATUS_LABEL: Record<ClassAdjustment["status"], string> = { PENDING: "Waiting", ACCEPTED: "In Force", DECLINED: "Declined", CANCELLED: "Cancelled" };
@@ -49,6 +49,7 @@ function niceDate(iso: string): string {
 }
 function legText(l: ClassAdjustmentLeg): string {
   const time = l.startTime && l.endTime ? ` (${l.startTime}-${l.endTime})` : "";
+  if (l.elective) return `${l.sectionName} · Period ${l.periodNumber}${time}: ${l.fromFacultyName} (${l.fromSubjectName}, elective ${l.elective.batch}) → ${l.toFacultyName} takes the attendance`;
   return `${l.sectionName} · Period ${l.periodNumber}${time}: ${l.fromFacultyName} (${l.fromSubjectName}) → ${l.toFacultyName} teaches ${l.toSubjectName}`;
 }
 
@@ -427,7 +428,12 @@ function AdjustDialog({ onClose, onDone, myFacultyId, departmentFaculty, initial
 
           {period && (
             <div className="space-y-1.5">
-              <Label>Colleague Teaching {period.sectionName}</Label>
+              <Label>{period.elective ? `Colleague For Elective ${period.elective.batch} (${period.sectionName})` : `Colleague Teaching ${period.sectionName}`}</Label>
+              {period.elective && (
+                <p className="text-xs text-muted-foreground">
+                  This elective batch is handed over as one class for all its sections. The colleague takes its attendance only; an elective cannot be swapped.
+                </p>
+              )}
               {candidates.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   {kind === "SWAP" ? "No colleague teaching this section has a period that day in a section you teach." : "No other faculty teach this section."}

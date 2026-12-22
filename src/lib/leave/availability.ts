@@ -63,6 +63,9 @@ export interface SubstitutePick {
   date: string;
   periodNumber: number;
   subjectName?: string;
+  /** With `sectionId`: one subject taught to several sections in one period is one class, not a double booking. */
+  subjectId?: string;
+  sectionId?: string;
 }
 
 export interface SubstituteConflict extends SubstitutePick {
@@ -94,14 +97,18 @@ export function findSubstituteConflicts(
   opts: { isCoveringAt?: (facultyId: string, dateISO: string, periodNumber: number) => boolean } = {}
 ): SubstituteConflict[] {
   const conflicts: SubstituteConflict[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, SubstitutePick[]>();
   for (const pick of picks) {
     const key = `${pick.substituteFacultyId}|${pick.date}|${pick.periodNumber}`;
-    if (seen.has(key)) {
-      conflicts.push({ ...pick, reason: "DUPLICATE_IN_SUBMISSION" });
+    const earlier = seen.get(key);
+    if (earlier) {
+      const sameClass = !!pick.subjectId && !!pick.sectionId
+        && earlier.every((e) => e.subjectId === pick.subjectId && !!e.sectionId && e.sectionId !== pick.sectionId);
+      if (sameClass) earlier.push(pick);
+      else conflicts.push({ ...pick, reason: "DUPLICATE_IN_SUBMISSION" });
       continue;
     }
-    seen.add(key);
+    seen.set(key, [pick]);
     if (opts.isCoveringAt?.(pick.substituteFacultyId, pick.date, pick.periodNumber)) {
       conflicts.push({ ...pick, reason: "ALREADY_COVERING" });
     }

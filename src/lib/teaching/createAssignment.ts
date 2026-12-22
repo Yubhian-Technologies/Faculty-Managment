@@ -27,6 +27,8 @@ export interface AssignmentSlotRequest {
   classroom?: string;
   allowSplit?: boolean;
   labBatch?: string;
+  /** A lab the route has already checked (lib/labs/labService resolveLabForSlot); `classroom` then carries its display name. */
+  labId?: string;
 }
 
 export interface CreateAssignmentInput {
@@ -151,6 +153,7 @@ async function createAssignmentWithSlotsUnwrapped(input: CreateAssignmentInput):
           periodNumber: slot.periodNumber,
           classroom: slot.classroom ?? null,
           ...(slot.labBatch ? { labBatch: slot.labBatch } : {}),
+          ...(slot.labId ? { labId: slot.labId } : {}),
           ...(timetableSemester != null ? { semester: timetableSemester } : {}),
           academicYear: input.currentAcademicYear,
           createdAt: now,

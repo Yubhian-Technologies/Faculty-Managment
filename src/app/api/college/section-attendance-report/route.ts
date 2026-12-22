@@ -8,6 +8,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { fetchSectionStudentsWithFormer } from "@/lib/students/sectionRoster";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
+import { teachesSection } from "@/lib/faculty/teachesSection";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
 import { countsFromJoining, effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { countFullyAbsentDays, indexSessions, isOnDutyMark, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
@@ -246,13 +247,14 @@ export async function GET(request: Request) {
       }
     }
 
-    // A class incharge (a faculty login, PANEL_MEMBER) may report on the
-    // sections they are in charge of - and only those. Section.facultyInchargeUid
+    // A faculty login (PANEL_MEMBER) may report on a section they are class
+    // incharge of or currently teach - and only those. Section.facultyInchargeUid
     // holds their login uid or, on older records, their FacultyMember doc id.
     if (session.role === "PANEL_MEMBER") {
       const candidateIds = await getFacultyIdCandidates(db, session.collegeId, session.uid);
-      if (!section.facultyInchargeUid || !candidateIds.includes(section.facultyInchargeUid)) {
-        return NextResponse.json({ error: "You are not the class incharge of this section" }, { status: 403 });
+      const isIncharge = !!section.facultyInchargeUid && candidateIds.includes(section.facultyInchargeUid);
+      if (!isIncharge && !(await teachesSection(collegeRef, sectionId, candidateIds))) {
+        return NextResponse.json({ error: "You do not teach this section and are not its class in-charge." }, { status: 403 });
       }
     }
 

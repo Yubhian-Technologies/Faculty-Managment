@@ -12,6 +12,7 @@ import {
   Search,
   Square,
   Users,
+  Phone,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -386,7 +387,7 @@ export function ShiftRotationRosterView({
                           </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                          <span>📱 {staff.contactNumber}</span>
+                          <span className="inline-flex items-center gap-1"><Phone className="h-3 w-3" />{staff.contactNumber}</span>
                           {staff.departmentName && <span> · {staff.departmentName}</span>}
                         </p>
                       </div>

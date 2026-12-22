@@ -12,6 +12,7 @@ import { ACTIVE_HOD_DEPT_COOKIE } from "@/lib/roles/activeHodDepartment";
 import { fetchMatchingStudents } from "@/lib/students/paginatedList";
 import { loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import { nowInIndia } from "@/lib/leave/dayCounter";
+import { admissionTypeOf } from "@/lib/students/admissionType";
 import { resolveRollupDepartmentNames } from "@/lib/students/departmentRollup";
 import type { DepartmentWithId } from "@/lib/college/academicStructure";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, GripVertical, Plus, Trash2, Wand2 } from "lucide-react";
+import { Download, GripVertical, Plus, Trash2, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -182,7 +182,7 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
       <div className="space-y-2 rounded-md border bg-muted/20 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-medium">Semester {semLabel(s.semester, year)} Dates (from this calendar)</p>
-          {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => setSem(s.semester, (x) => ({ ...x, map: suggestMap(x.rows) }))}><Wand2 className="mr-1 h-3.5 w-3.5" />Auto-Select</Button>}
+          {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => setSem(s.semester, (x) => ({ ...x, map: suggestMap(x.rows) }))}><ListChecks className="mr-1 h-3.5 w-3.5" />Auto-Select</Button>}
         </div>
         <div className="grid gap-2 md:grid-cols-2">
           {MAP_FIELDS.map((f) => {

@@ -23,7 +23,7 @@
  *   node scripts/merge-subjects.mjs --college=<id> --group=<keepId>:<dupId>,<dupId> [--group=...]   (dry run)
  *   ... --apply
  */
-import { FieldPath } from "firebase-admin/firestore";
+import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import { init, parseArgs, writeBackup, banner } from "./lib/scriptKit.mjs";
 
 const { apply, opt, flag } = parseArgs();
@@ -221,10 +221,17 @@ for (const g of groups) {
       plan.writes.push({ ref: d.ref, data: moved, merge: false });
       continue;
     }
-    const upd = deepReplace(data, idMap, snap);
+    // A document can be touched by several groups (e.g. a timetable draft holding Library AND Seminar slots).
+    // Each group must build on what the earlier groups already wrote, or the last group's write undoes theirs.
+    const prev = plan.writes.find((w) => w.ref.path === d.ref.path && !w.merge);
+    const upd = deepReplace(prev ? prev.data : data, idMap, snap);
     for (const [k, v] of Object.entries(snap)) if (k in data) upd[k] = v;
-    plan.writes.push({ ref: d.ref, data: upd, merge: false });
+    if (prev) prev.data = upd; else plan.writes.push({ ref: d.ref, data: upd, merge: false });
   }
+
+  // ---- the kept subject remembers the duplicates' codes, so a results file still using one matches it --------
+  const oldCodes = [...new Set(subs.slice(1).flatMap((s) => [s.get("code"), ...(s.get("previousCodes") ?? [])]).filter((c) => c && c !== keep.code && !c.includes("__MERGED_") && !(keep.previousCodes ?? []).includes(c)))];
+  if (oldCodes.length) { backup(subs[0].ref, keep); plan.writes.push({ ref: subs[0].ref, merge: true, data: { previousCodes: FieldValue.arrayUnion(...oldCodes) } }); console.log(`  kept subject will remember old code(s): ${oldCodes.join(", ")}`); }
 
   // ---- the duplicate subjects themselves ---------------------------------------------------------------------
   for (const s of subs.slice(1)) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -181,7 +181,7 @@ export function HodBulkAdjustDialog({ faculty, onClose, onDone }: { faculty: Fac
                         options={cover.map((c) => ({ value: c.facultyId, label: `${c.name} (can take ${c.can} of ${keys.length})` }))}
                         onValueChange={(v) => setPicks((p) => coverWith(days, keys, v, p))} />
                       <Button type="button" variant="outline" size="sm" disabled={keys.length === 0} onClick={() => setPicks((p) => suggest(days, keys, p))}>
-                        <Sparkles className="mr-1.5 h-3.5 w-3.5" />Suggest for the Rest
+                        <ListChecks className="mr-1.5 h-3.5 w-3.5" />Suggest for the Rest
                       </Button>
                     </div>
                   </div>

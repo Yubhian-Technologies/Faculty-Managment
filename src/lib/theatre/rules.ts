@@ -315,18 +315,19 @@ export function cleanFoodItemInput(body: Record<string, unknown>): { ok: true; v
   return { ok: true, value };
 }
 
-/** A picture-less item still gets a recognisable icon, chosen from words in its name. */
+/** A picture-less item still gets a recognisable icon, chosen from words in its name. Returns a lucide icon name. */
 const FOOD_ICONS: [RegExp, string][] = [
-  [/pizza/i, "🍕"], [/pop\s*corn/i, "🍿"], [/burger/i, "🍔"], [/hot\s*dog/i, "🌭"], [/sandwich|toast/i, "🥪"],
-  [/fries|french/i, "🍟"], [/nacho|taco|wrap|roll/i, "🌮"], [/samosa|puff|patty|pastry|croissant/i, "🥐"],
-  [/ice\s*cream|kulfi|cone|sundae/i, "🍦"], [/cake|brownie|muffin|pastry/i, "🍰"], [/choco|candy|toffee/i, "🍫"],
-  [/coffee|tea|chai/i, "☕"], [/water|bisleri|aqua/i, "💧"], [/juice|mango|lime|lemon|orange/i, "🧃"],
-  [/coke|cola|pepsi|sprite|fanta|thums|soda|soft\s*drink|drink|shake|milk|mojito/i, "🥤"],
-  [/noodle|pasta|maggi/i, "🍜"], [/biryani|rice|pulao|meal/i, "🍛"], [/chips|lays|kurkure|snack|nuts|mixture/i, "🍟"],
-  [/egg/i, "🥚"], [/chicken|nugget/i, "🍗"], [/cookie|biscuit/i, "🍪"], [/donut|doughnut/i, "🍩"], [/fruit|apple|banana/i, "🍎"],
+  [/pizza/i, "Pizza"], [/pop\s*corn/i, "Popcorn"], [/burger|hot\s*dog|sandwich|toast|nacho|taco|wrap|roll/i, "Sandwich"],
+  [/fries|french|chips|lays|kurkure|snack|nuts|mixture/i, "Wheat"],
+  [/samosa|puff|patty|pastry|croissant/i, "Croissant"], [/ice\s*cream|kulfi|cone|sundae/i, "IceCreamCone"],
+  [/cake|brownie|muffin/i, "Cake"], [/choco|candy|toffee/i, "Candy"], [/coffee|tea|chai/i, "Coffee"],
+  [/water|bisleri|aqua/i, "GlassWater"],
+  [/juice|mango|lime|lemon|orange|coke|cola|pepsi|sprite|fanta|thums|soda|soft\s*drink|drink|shake|milk|mojito/i, "CupSoda"],
+  [/noodle|pasta|maggi|biryani|rice|pulao|meal/i, "Soup"], [/egg/i, "Egg"], [/chicken|nugget/i, "Drumstick"],
+  [/cookie|biscuit/i, "Cookie"], [/donut|doughnut/i, "Donut"], [/fruit|apple|banana/i, "Apple"],
 ];
 export function foodIcon(name: string): string {
-  return FOOD_ICONS.find(([re]) => re.test(name))?.[1] ?? "🍽️";
+  return FOOD_ICONS.find(([re]) => re.test(name))?.[1] ?? "Utensils";
 }
 
 export const FOOD_STATUS_NEXT: Record<string, string[]> = {

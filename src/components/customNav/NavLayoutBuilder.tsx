@@ -18,7 +18,7 @@ import {
 import { useAdminColleges } from "@/hooks/useAdminColleges";
 import { toast } from "@/hooks/useToast";
 import { CUSTOMIZABLE_ROLES } from "@/lib/customNav/roles";
-import { buildRows, insertRow, mergeHidden, moveRow, toOrder, type BuilderRow } from "@/lib/customNav/builderModel";
+import { buildRows, insertRow, mergeHidden, moveRow, renameSection, setSection, toEdits, toOrder, type BuilderRow } from "@/lib/customNav/builderModel";
 import { ROLE_LABELS, customPageHref } from "@/types";
 import type { CustomNavLayout, CustomPage, CustomPageSummary, NavVisibilitySettings, UserRole } from "@/types";
 
@@ -54,7 +54,7 @@ export function NavLayoutBuilder() {
     return out;
   }, [visibility, role]);
 
-  const keyOf = (rs: BuilderRow[], h: Set<string>) => JSON.stringify([rs.map((r) => r.href), Array.from(h).sort()]);
+  const keyOf = (rs: BuilderRow[], h: Set<string>) => JSON.stringify([rs.map((r) => [r.href, r.label, r.module]), Array.from(h).sort()]);
 
   const load = useCallback(async () => {
     if (!collegeId) return;
@@ -67,7 +67,7 @@ export function NavLayoutBuilder() {
       if (!navRes.ok || !visRes.ok) throw new Error();
       const nav = (await navRes.json()) as { pages: CustomPageSummary[]; layout: CustomNavLayout };
       const vis = (await visRes.json()) as { settings: NavVisibilitySettings };
-      const nextRows = buildRows(role, builtIn, nav.pages, nav.layout.order[role]);
+      const nextRows = buildRows(role, builtIn, nav.pages, nav.layout.order[role], nav.layout.edits?.[role]);
       const nextHidden = new Set(vis.settings.hiddenItems?.[role] ?? []);
       setVisibility(vis.settings);
       setRows(nextRows);
@@ -84,14 +84,16 @@ export function NavLayoutBuilder() {
   useEffect(() => { void load(); }, [load]);
 
   const dirty = keyOf(rows, hidden) !== savedKey;
+  const sections = useMemo(() => Array.from(new Set(rows.map((r) => r.module).filter(Boolean))), [rows]);
 
   function moveTo(from: number, to: number) { setRows((rs) => moveRow(rs, from, to)); }
+  function setLabel(i: number, label: string) { setRows((rs) => rs.map((r, k) => (k === i ? { ...r, label } : r))); }
   function toggleHidden(href: string) {
     setHidden((prev) => { const n = new Set(prev); if (n.has(href)) n.delete(href); else n.add(href); return n; });
   }
 
   async function saveOrder(nextRows: BuilderRow[]) {
-    const res = await fetch("/api/admin/custom-nav", json({ collegeId, role, order: toOrder(nextRows) }));
+    const res = await fetch("/api/admin/custom-nav", json({ collegeId, role, order: toOrder(nextRows), edits: toEdits(nextRows) }));
     if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Unable to save the order");
   }
 
@@ -115,7 +117,7 @@ export function NavLayoutBuilder() {
   }
 
   async function onCreated(page: CustomPage) {
-    const row: BuilderRow = { href: customPageHref(page.id), label: page.title, iconName: page.iconName, module: page.section ?? "", kind: "custom", pageId: page.id, enabled: page.enabled };
+    const row: BuilderRow = { href: customPageHref(page.id), label: page.title, iconName: page.iconName, defaultLabel: page.title, defaultModule: page.section ?? "", module: page.section ?? "", kind: "custom", pageId: page.id, enabled: page.enabled };
     const next = insertRow(rows, (addAt ?? rows.length), row);
     setAddAt(null);
     setRows(next);
@@ -145,7 +147,7 @@ export function NavLayoutBuilder() {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Dashboard tabs</CardTitle>
-        <CardDescription>Number, reorder, show or hide the tabs in a role&apos;s sidebar for one college, and add tabs with custom pages. Built-in tabs can be moved and switched off, but not edited.</CardDescription>
+        <CardDescription>Number, reorder, rename, show or hide the tabs in a role&apos;s sidebar for one college, move a tab to another section (type a new name to start one), rename sections, and add tabs with custom pages.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -167,6 +169,16 @@ export function NavLayoutBuilder() {
 
         {dirty && <p className="text-sm text-amber-700">You have unsaved changes.</p>}
 
+        {sections.length > 0 && (
+          <div className="space-y-1">
+            <Label>Sections</Label>
+            <div className="flex flex-wrap gap-2">
+              {sections.map((sec) => <SectionName key={sec} name={sec} onRename={(to) => setRows((rs) => renameSection(rs, sec, to))} />)}
+            </div>
+          </div>
+        )}
+        <datalist id="nav-sections">{sections.map((sec) => <option key={sec} value={sec} />)}</datalist>
+
         {loading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : (
@@ -179,8 +191,16 @@ export function NavLayoutBuilder() {
                   <li className={`flex items-center gap-2 rounded-md border px-2 py-1.5 ${off ? "bg-muted/40 text-muted-foreground" : "bg-card"}`}>
                     <PositionInput value={i + 1} max={rows.length} onMove={(n) => moveTo(i, n - 1)} />
                     <NavIcon name={row.iconName} className="h-4 w-4 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{row.label}</span>
-                    {row.module && <Badge variant="outline" className="hidden sm:inline-flex max-w-32 truncate">{row.module}</Badge>}
+                    <Input
+                      value={row.label} maxLength={60} aria-label="Tab name"
+                      title={row.label !== row.defaultLabel ? `Renamed from "${row.defaultLabel}"` : undefined}
+                      className="h-7 min-w-0 flex-1 px-1.5 text-sm font-medium"
+                      onChange={(e) => setLabel(i, e.target.value)}
+                    />
+                    <SectionInput
+                      value={row.module}
+                      onCommit={(v) => setRows((rs) => setSection(rs, i, v))}
+                    />
                     {row.kind === "custom" && <Badge>Custom</Badge>}
                     {row.kind === "custom" && row.enabled === false && <Badge variant="secondary">Page off</Badge>}
                     {moveModuleHidden(moduleHidden, row) && <Badge variant="secondary" title="Hidden by a module setting in Settings > Navigation Visibility.">Module hidden</Badge>}
@@ -241,6 +261,34 @@ export function NavLayoutBuilder() {
         onConfirm={() => void deletePage()}
       />
     </Card>
+  );
+}
+
+// A section's name; edit it and press Enter / leave the box to rename the whole section.
+function SectionName({ name, onRename }: { name: string; onRename: (to: string) => void }) {
+  const [draft, setDraft] = useState(name);
+  return (
+    <Input
+      value={draft} maxLength={40} aria-label={`Rename section ${name}`} className="h-7 w-44 px-2 text-xs"
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => { const t = draft.trim(); if (t && t !== name) onRename(t); else setDraft(name); }}
+      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+    />
+  );
+}
+
+// A tab's section: pick an existing one or type a new name; empty = top of the sidebar, no header.
+function SectionInput({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => { if (draft !== null && draft.trim() !== value) onCommit(draft); setDraft(null); };
+  return (
+    <Input
+      list="nav-sections" value={draft ?? value} maxLength={40} placeholder="General" aria-label="Section"
+      className="hidden h-7 w-36 px-1.5 text-xs sm:block"
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setDraft(null); }}
+    />
   );
 }
 

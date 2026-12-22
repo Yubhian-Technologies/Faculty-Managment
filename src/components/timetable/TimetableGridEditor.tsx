@@ -3,6 +3,9 @@
 import { istDateKey } from "@/lib/attendance/istTime";
 import { FacultyTimetableLookup } from "@/components/timetable/FacultyTimetableLookup";
 import { AttendanceAssigneeDialog } from "@/components/timetable/AttendanceAssigneeDialog";
+import { AssignLabDialog } from "@/components/timetable/AssignLabDialog";
+import { labsApi } from "@/components/labs/labsApi";
+import { labDisplayName } from "@/lib/labs/labRules";
 import { CounsellingPeriodsButton } from "@/components/timetable/CounsellingPeriodsButton";
 import { CrtPeriodsButton } from "@/components/timetable/CrtPeriodsButton";
 import { isCrtReplaced, isOverlaySlot } from "@/lib/timetable/overlay";
@@ -168,8 +171,17 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   const [mergeMode, setMergeMode] = useState(false);
   // "Attendance assignee": pick cells on the grid (assignMode), press Done, then the dialog (assignOpen) asks
   // subject -> faculty -> batch -> mid for those cells.
+  // The same pick-cells flow also drives "Set lab" (assignKind): which dialog Done opens.
   const [assignMode, setAssignMode] = useState(false);
+  const [assignKind, setAssignKind] = useState<"attendance" | "lab">("attendance");
   const [assignOpen, setAssignOpen] = useState(false);
+  // Lab names by id, so a draft period (which keeps only the lab's id) can show where it is held.
+  const [labNames, setLabNames] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    labsApi.list().then((r) => { if (!cancelled) setLabNames(new Map(r.labs.map((l) => [l.id, labDisplayName(l)]))); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
   const [assignPick, setAssignPick] = useState<{ day: DayOfWeek; period: number }[]>([]);
   const [mergePick, setMergePick] = useState<{ day: DayOfWeek; periods: number[] }>({ day: "MON", periods: [] });
   // "w.e.f" date printed on the timetable, asked for in the publish dialog.
@@ -390,6 +402,20 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
     const per = cells.map((c) => new Map(rawCellEntriesFor(c.day, c.period).filter((e) => !e.isPinned).map((e) => [e.slot.subjectId, e.slot.subjectName] as const)));
     if (per.length === 0) return [];
     return Array.from(per[0], ([id, name]) => ({ id, name })).filter((s) => per.every((m) => m.has(s.id)));
+  }
+
+  // "Set lab": a draft period of `subjectId` in the picked cells (the API checks access against its assignment) ...
+  function draftAssignmentIdFor(subjectId: string): string | undefined {
+    for (const c of assignPick) {
+      const hit = rawCellEntriesFor(c.day, c.period).find((e) => !e.isPinned && e.slot.subjectId === subjectId);
+      if (hit) return hit.slot.assignmentId;
+    }
+    return undefined;
+  }
+  // ... and the lab all of that subject's picked periods already hold ("" when they differ or have none).
+  function currentLabIdFor(subjectId: string): string {
+    const labs = new Set(assignPick.flatMap((c) => rawCellEntriesFor(c.day, c.period).filter((e) => !e.isPinned && e.slot.subjectId === subjectId).map((e) => e.slot.labId ?? "")));
+    return labs.size === 1 ? [...labs][0] : "";
   }
 
   async function patchMerge(action: "merge" | "unmerge", day: DayOfWeek, assignmentId: string, from: number, to: number): Promise<boolean> {
@@ -1345,13 +1371,20 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
           {mode === "draft" && (
             <div className="ml-auto flex flex-wrap items-center gap-2">
               {isEditing && !mergeMode && myAssignmentIds.length > 0 && (!assignMode ? (
-                <Button size="sm" variant="outline" onClick={() => { setAssignMode(true); setAssignPick([]); setSelected(null); }}>
-                  Attendance assignee
-                </Button>
+                <>
+                  <Button size="sm" variant="outline" onClick={() => { setAssignKind("attendance"); setAssignMode(true); setAssignPick([]); setSelected(null); }}>
+                    Attendance assignee
+                  </Button>
+                  {!isCrossDepartment && (
+                    <Button size="sm" variant="outline" onClick={() => { setAssignKind("lab"); setAssignMode(true); setAssignPick([]); setSelected(null); }}>
+                      Set lab
+                    </Button>
+                  )}
+                </>
               ) : (
                 <>
                   <span className="text-xs text-muted-foreground">
-                    Click the cells{assignPick.length > 0 ? ` (${assignPick.length} selected)` : ""}, then press Done
+                    {assignKind === "lab" ? "Click the periods of a practical subject" : "Click the cells"}{assignPick.length > 0 ? ` (${assignPick.length} selected)` : ""}, then press Done
                   </span>
                   <Button size="sm" disabled={assignPick.length < 1} onClick={() => setAssignOpen(true)}>Done</Button>
                   <Button size="sm" variant="ghost" onClick={() => { setAssignMode(false); setAssignPick([]); }}>Cancel</Button>
@@ -1712,9 +1745,12 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                                   ) : (
                                     <p className="text-[11px] text-muted-foreground mt-0.5">{slot.facultyName}</p>
                                   )}
-                                  {"classroom" in slot && slot.classroom && (
+                                  {"classroom" in slot && slot.classroom ? (
                                     <p className="text-[11px] text-muted-foreground">{slot.classroom}</p>
-                                  )}
+                                  ) : slot.labId && labNames.get(slot.labId) ? (
+                                    // A draft period carries only the lab's id; its name is shown here until it is published.
+                                    <p className="text-[11px] text-muted-foreground">{labNames.get(slot.labId)}</p>
+                                  ) : null}
                                   {/* Why this period is locked. */}
                                   {isLocked && (
                                     <p className="mt-1 text-[10px] font-medium text-amber-700">
@@ -1890,7 +1926,17 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
       </Dialog>
 
       {/* Attendance assignee: who takes the picked cells - subject, faculty, batch, mid. Mounted fresh on each opening. */}
-      {assignOpen && <AttendanceAssigneeDialog
+      {assignOpen && assignKind === "lab" && <AssignLabDialog
+        onOpenChange={setAssignOpen}
+        sectionId={sectionId}
+        semesterBody={semesterBody}
+        cells={assignPick}
+        subjects={assignSubjectsOf(assignPick)}
+        assignmentIdFor={draftAssignmentIdFor}
+        currentLabIdFor={currentLabIdFor}
+        onApplied={(s) => { setDraft((d) => (d ? { ...d, slots: s, status: "DRAFT" } : d)); setAssignMode(false); setAssignPick([]); }}
+      />}
+      {assignOpen && assignKind === "attendance" && <AttendanceAssigneeDialog
         onOpenChange={setAssignOpen}
         sectionId={sectionId}
         semesterBody={semesterBody}
