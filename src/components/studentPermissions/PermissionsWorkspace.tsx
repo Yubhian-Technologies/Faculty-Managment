@@ -264,7 +264,7 @@ export function PermissionsWorkspace({
                   <>
                     <span
                       aria-hidden="true"
-                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold leading-none tabular-nums ${
+                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold leading-none tabular-nums ${
                         selected
                           ? "bg-primary text-primary-foreground"
                           : "bg-muted text-muted-foreground"

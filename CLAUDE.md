@@ -178,6 +178,10 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 
 ## Coding Conventions & Guardrails
 
+### Visual design: `DESIGN.md`
+
+- Follow `DESIGN.md` (project root) for every new or changed screen: semantic color tokens only (no raw hex), the 4px / 8px spacing scale, the fixed type hierarchy, 1px borders instead of shadows.
+
 ### UI language (style guide: "Vishnu People - UI Language Style Guide and Audit")
 
 - Errors: "Unable to [verb] [object]." + reason / next step - never "Failed to", "Could not", "Couldn't", "Something went wrong". Generic server messages are fixed strings: 401 "You do not have access, or your session has expired. Sign in again to continue.", 500 "Unable to complete the request. Try again; if it continues, contact the administrator.", 404 "<Object> not found. It may have been deleted."

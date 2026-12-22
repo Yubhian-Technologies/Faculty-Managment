@@ -16,7 +16,7 @@ import { EmptyState, formatPeriods, formatRange, ListSkeleton, LoadError, stageL
 // mentor, class incharge and faculty. Material 3 shapes (tonal surfaces, large corner radius, state layers) built from
 // this app's own colour tokens and primitives.
 
-const SURFACE = "rounded-2xl border border-border/60 bg-card shadow-sm";
+const SURFACE = "rounded-xl border border-border/60 bg-card shadow-sm";
 const STATE = "transition-colors hover:bg-primary/[0.06] active:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const SEAT_LABELS: Record<RegisterSeat, string> = { OVERSIGHT: "My Students", MENTOR: "My Mentees", INCHARGE: "My Class", FACULTY: "Involving Me" };
@@ -34,7 +34,7 @@ function useSeats(): RegisterSeat[] {
 function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" aria-pressed={active} onClick={onClick}
-      className={`min-h-9 shrink-0 rounded-lg border px-3 text-sm ${STATE} ${active ? "border-transparent bg-primary/15 font-medium text-primary" : "border-border text-muted-foreground"}`}>
+      className={`min-h-10 shrink-0 rounded-lg border px-3 text-sm ${STATE} ${active ? "border-transparent bg-primary/15 font-medium text-primary" : "border-border text-muted-foreground"}`}>
       {children}
     </button>
   );
@@ -72,7 +72,7 @@ function Detail({ request, onClose }: { request: PermissionRequestView | null; o
   const files = p ? [...p.proof, ...(p.afterProof?.files ?? [])] : [];
   return (
     <Dialog open={!!request} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-3xl sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         {request && p && (
           <>
             <DialogHeader>
@@ -82,7 +82,7 @@ function Detail({ request, onClose }: { request: PermissionRequestView | null; o
             <div className="space-y-4 text-sm">
               <StatusBadge request={request} />
               <p className="whitespace-pre-wrap break-words">{p.description}</p>
-              <dl className="grid gap-3 rounded-2xl bg-muted/50 p-3 sm:grid-cols-2">
+              <dl className="grid gap-3 rounded-md bg-muted/50 p-3 sm:grid-cols-2">
                 <div><dt className="text-xs text-muted-foreground">Dates</dt><dd>{formatRange(p.fromDate, p.toDate)}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Periods</dt><dd>{formatPeriods(p.periods, p.periodsByDate)}</dd></div>
                 {p.venue && <div><dt className="text-xs text-muted-foreground">Place</dt><dd className="break-words">{p.venue}</dd></div>}
@@ -95,7 +95,7 @@ function Detail({ request, onClose }: { request: PermissionRequestView | null; o
                   <ul className="space-y-1">
                     {files.map((f) => (
                       <li key={f.url}>
-                        <a href={f.url} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-primary ${STATE}`}>
+                        <a href={f.url} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-primary ${STATE}`}>
                           <ExternalLink className="h-4 w-4 shrink-0" aria-hidden /><span className="break-all">{f.name}</span>
                         </a>
                         {f.uploadedBy?.onBehalf && <span className="text-xs text-muted-foreground"> added by {f.uploadedBy.name} for the student</span>}

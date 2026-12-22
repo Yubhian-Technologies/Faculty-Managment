@@ -46,7 +46,7 @@ export function StatusBadge({
     : null;
   const afterMap = {
     PENDING: { label: "On Duty · Proof Pending", className: "border-amber-200 bg-amber-50 text-amber-800" },
-    SUBMITTED: { label: "On Duty · Proof Submitted", className: "border-blue-200 bg-blue-50 text-blue-800" },
+    SUBMITTED: { label: "On Duty · Proof Submitted", className: "border-primary/20 bg-primary/10 text-primary" },
     RETURNED: { label: "On Duty · Proof Returned", className: "border-amber-300 bg-amber-50 text-amber-900" },
     VERIFIED: { label: "Verified · Present", className: "border-emerald-200 bg-emerald-50 text-emerald-800" },
     REJECTED: { label: "Proof Rejected · Absent", className: "border-red-200 bg-red-50 text-red-800" },
