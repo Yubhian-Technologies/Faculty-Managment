@@ -285,9 +285,10 @@ export function StudentDashboardHome() {
               meter={
                 !holiday && schedule.totalCount > 0
                   ? [
-                      { value: schedule.completedCount, color: GOOD },
-                      { value: schedule.current ? 1 : 0, color: "var(--primary)" },
-                      { value: schedule.upcomingCount, color: "var(--muted)" },
+                      // The bar reads each value as a percentage of its width, so give each part's share of the day.
+                      { value: (schedule.completedCount / schedule.totalCount) * 100, color: GOOD },
+                      { value: ((schedule.current ? 1 : 0) / schedule.totalCount) * 100, color: "var(--primary)" },
+                      { value: (schedule.upcomingCount / schedule.totalCount) * 100, color: "var(--muted)" },
                     ]
                   : undefined
               }
