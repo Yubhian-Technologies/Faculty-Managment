@@ -37,7 +37,7 @@ beforeEach(() => {
   h.auth = new FakeAuth();
   h.session = { collegeId: "c1", uid: "hod1", role: "HOD" };
   h.db = new FakeFirestore({
-    [`${C}/facultyMembers/f1`]: { legalName: "Dr Rao", department: "CSE", employeeId: "EMP0001" },
+    [`${C}/facultyMembers/f1`]: { legalName: "DR RAO", department: "CSE", employeeId: "EMP0001" },
     [`${C}/facultyMembers/f2`]: { legalName: "Has Login", department: "CSE", userUid: "existing" },
     [`${C}/facultyMembers/f3`]: { legalName: "Other Dept", department: "ECE" },
   });
@@ -49,7 +49,7 @@ describe("POST /faculty/[id]/login (F2)", () => {
     expect(res.status).toBe(201);
     const { uid } = await res.json();
     expect(h.auth.users.get(uid)).toMatchObject({ email: "rao@vit.edu", password: "longenough1" });
-    expect(h.db.get(`${C}/users/${uid}`)).toMatchObject({ role: "PANEL_MEMBER", name: "Dr Rao", department: "CSE" });
+    expect(h.db.get(`${C}/users/${uid}`)).toMatchObject({ role: "PANEL_MEMBER", name: "DR RAO", department: "CSE" });
     expect(h.db.get(`systemUsers/${uid}`)).toMatchObject({ role: "PANEL_MEMBER", collegeId: "c1" });
     expect(h.db.get(`${C}/facultyMembers/f1`)).toMatchObject({ userUid: uid });
   });

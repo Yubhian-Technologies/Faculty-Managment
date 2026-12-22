@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -80,7 +81,7 @@ export async function PATCH(request: Request) {
     const now = new Date();
     const updates: Record<string, unknown> = { updatedAt: now, ...buildPersonalDetailsUpdate(body) };
 
-    if (body.name !== undefined && body.name.trim()) updates.name = body.name.trim();
+    if (body.name !== undefined && body.name.trim()) updates.name = formatNameWithTitle(body.name); // Name-case standard
     if (body.email !== undefined && body.email.trim()) updates.email = body.email.trim();
     // Only Principal/VP self-assign these - every other role gets them set by admin/HR
     if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
@@ -107,7 +108,7 @@ export async function PATCH(request: Request) {
     if ((body.name !== undefined && body.name.trim()) || body.profilePhotoUrl !== undefined) {
       await db.collection("systemUsers").doc(session.uid).set(
         {
-          ...(body.name !== undefined && body.name.trim() ? { name: body.name.trim() } : {}),
+          ...(body.name !== undefined && body.name.trim() ? { name: formatNameWithTitle(body.name) } : {}),
           ...(body.profilePhotoUrl !== undefined ? { profilePhotoUrl: body.profilePhotoUrl } : {}),
         },
         { merge: true }

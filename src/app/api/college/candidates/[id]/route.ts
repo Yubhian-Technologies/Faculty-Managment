@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -68,7 +69,7 @@ export async function PATCH(
     const { resumeUrl, name, email, phone } = body;
 
     if (resumeUrl !== undefined) updates.resumeUrl = resumeUrl;
-    if (name !== undefined) updates.name = name;
+    if (name !== undefined) updates.name = formatNameWithTitle(name); // Name-case standard
     if (email !== undefined) updates.email = email;
     if (phone !== undefined) {
       if (!/^\d{10}$/.test(phone.trim())) {

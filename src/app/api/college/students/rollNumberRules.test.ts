@@ -105,31 +105,31 @@ describe("bulk import - Regd. No rules", () => {
 
   it("accepts new rolls, and rejects a repeat within the same file (even with different formatting)", async () => {
     const { POST } = await import("@/app/api/college/students/import-excel/route");
-    const res = await POST(post("/import", { records: [importRow("26A91A0001", "First"), importRow("26A91A0002", "Second"), importRow("26-a91a0001", "Repeat")] }));
+    const res = await POST(post("/import", { records: [importRow("26A91A0001", "FIRST"), importRow("26A91A0002", "Second"), importRow("26-a91a0001", "Repeat")] }));
     const json = await res.json() as { created: number; failed: { row: number; error: string }[] };
     expect(json.created).toBe(2);
     expect(json.failed).toHaveLength(1);
     expect(json.failed[0].row).toBe(4);
-    expect(json.failed[0].error).toContain("already assigned to First");
+    expect(json.failed[0].error).toContain("already assigned to FIRST");
     expect(importedStudents().map((d) => d.rollNumber).sort()).toEqual(["26A91A0001", "26A91A0002"]);
   });
 
   it("claims each imported roll globally", async () => {
     const { POST } = await import("@/app/api/college/students/import-excel/route");
-    await POST(post("/import", { records: [importRow("26A91A0001", "First")] }));
+    await POST(post("/import", { records: [importRow("26A91A0001", "FIRST")] }));
     expect(h.db.get("studentUsernames/26A91A0001")).toMatchObject({ collegeId: "c1", active: true, rollKey: "26a91a0001" });
   });
 
   it("rejects a roll that a student of ANOTHER college already holds, without naming them, and writes nothing for that row", async () => {
     const { POST } = await import("@/app/api/college/students/import-excel/route");
-    const res = await POST(post("/import", { records: [importRow("99-z99z0001", "Cross College Clash"), importRow("26A91A0003", "Fine")] }));
+    const res = await POST(post("/import", { records: [importRow("99-z99z0001", "Cross College Clash"), importRow("26A91A0003", "FINE")] }));
     const json = await res.json() as { created: number; failed: { row: number; error: string }[] };
     expect(json.created).toBe(1);
     expect(json.failed).toHaveLength(1);
     expect(json.failed[0].row).toBe(2);
     expect(json.failed[0].error).toMatch(/another college/);
     expect(JSON.stringify(json)).not.toContain("Other College Zed");
-    expect(importedStudents().map((d) => d.name)).toEqual(["Fine"]);
+    expect(importedStudents().map((d) => d.name)).toEqual(["FINE"]);
     expect(h.db.get("studentUsernames/99Z99Z0001")).toMatchObject({ collegeId: "c9", studentDocId: "z1" }); // untouched
   });
 
@@ -146,12 +146,12 @@ describe("bulk import - Regd. No rules", () => {
     const { POST } = await import("@/app/api/college/students/import-excel/route");
     const realBatch = h.db.batch.bind(h.db);
     h.db.batch = () => { const b = realBatch(); b.commit = async () => { throw new Error("firestore unavailable"); }; return b; };
-    const res = await POST(post("/import", { records: [importRow("26A91A0001", "First")] }));
+    const res = await POST(post("/import", { records: [importRow("26A91A0001", "FIRST")] }));
     // Whatever the response, no claim is left behind blocking the retry.
     expect([200, 201, 500]).toContain(res.status);
     expect(h.db.get("studentUsernames/26A91A0001")).toBeUndefined();
     h.db.batch = realBatch;
-    const retry = await POST(post("/import", { records: [importRow("26A91A0001", "First")] }));
+    const retry = await POST(post("/import", { records: [importRow("26A91A0001", "FIRST")] }));
     expect((await retry.json() as { created: number }).created).toBe(1);
   });
 });
@@ -159,7 +159,7 @@ describe("bulk import - Regd. No rules", () => {
 describe("bulk import - login passwords (S1)", () => {
   it("a row with a Password column gets a login with exactly that password; the password is stored nowhere else and not echoed", async () => {
     const { POST } = await import("@/app/api/college/students/import-excel/route");
-    const res = await POST(post("/import", { records: [importRow("26A91A0001", "First", { loginPassword: "Given-by-office-1" }), importRow("26A91A0002", "Second")] }));
+    const res = await POST(post("/import", { records: [importRow("26A91A0001", "FIRST", { loginPassword: "Given-by-office-1" }), importRow("26A91A0002", "Second")] }));
     const text = await res.text();
     const json = JSON.parse(text) as { created: number; loginsCreated: number; loginFailed: unknown[] };
     expect(json).toMatchObject({ created: 2, loginsCreated: 1, loginFailed: [] });
@@ -177,19 +177,19 @@ describe("bulk import - login passwords (S1)", () => {
 
   it("a weak password rejects ITS row only, before anything is written for it", async () => {
     const { POST } = await import("@/app/api/college/students/import-excel/route");
-    const res = await POST(post("/import", { records: [importRow("26A91A0001", "Weak", { loginPassword: "abc" }), importRow("26A91A0002", "Good", { loginPassword: "Long-enough-1" })] }));
+    const res = await POST(post("/import", { records: [importRow("26A91A0001", "Weak", { loginPassword: "abc" }), importRow("26A91A0002", "GOOD", { loginPassword: "Long-enough-1" })] }));
     const json = await res.json() as { created: number; failed: { row: number; error: string }[]; loginsCreated: number };
     expect(json.created).toBe(1);
     expect(json.loginsCreated).toBe(1);
     expect(json.failed).toEqual([{ row: 2, rollNumber: "26A91A0001", error: expect.stringMatching(/at least/) }]);
-    expect(importedStudents().map((d) => d.name)).toEqual(["Good"]);
+    expect(importedStudents().map((d) => d.name)).toEqual(["GOOD"]);
     expect(h.db.get("studentUsernames/26A91A0001")).toBeUndefined();
   });
 
   it("a login that cannot be created never undoes the imported student; it is reported per row", async () => {
     const { POST } = await import("@/app/api/college/students/import-excel/route");
     h.auth.failNext.createUser = new Error("auth down");
-    const res = await POST(post("/import", { records: [importRow("26A91A0001", "First", { loginPassword: "Long-enough-1" })] }));
+    const res = await POST(post("/import", { records: [importRow("26A91A0001", "FIRST", { loginPassword: "Long-enough-1" })] }));
     const json = await res.json() as { created: number; loginsCreated: number; loginFailed: { row: number; rollNumber: string; error: string }[] };
     expect(json.created).toBe(1);
     expect(json.loginsCreated).toBe(0);
@@ -217,7 +217,7 @@ describe("single add - Regd. No rules", () => {
       const res = await POST(post("/api/college/students", { ...body, rollNumber }));
       expect(res.status).toBe(201);
     }
-    const saved = [...h.db.docs.entries()].filter(([p, d]) => /^colleges\/c1\/students\/[^/]+$/.test(p) && d.name === "New Student").map(([, d]) => d);
+    const saved = [...h.db.docs.entries()].filter(([p, d]) => /^colleges\/c1\/students\/[^/]+$/.test(p) && d.name === "NEW STUDENT").map(([, d]) => d);
     expect(saved).toHaveLength(3);
     expect(saved.every((d) => d.rollNumber === "" && d.rollNumberUpper === undefined)).toBe(true);
   });

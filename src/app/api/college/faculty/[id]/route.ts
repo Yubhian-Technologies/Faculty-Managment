@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { expireFacultySlots } from "@/lib/timetable/facultySlots";
+import { standardizeNameFields } from "@/lib/names/personName";
 import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -274,6 +275,8 @@ export async function PATCH(
     // easily-incomplete hand-rolled whitelist (a prior version of this route
     // omitted pfNumber/motherTongue/languagesKnown/height/weightKg entirely,
     // so those silently failed to save on edit).
+    // Name-case standard: upper-case name, title in its own field.
+    standardizeNameFields(body);
     Object.assign(updates, buildPersonalDetailsUpdate(body));
 
     // Non-personal string fields

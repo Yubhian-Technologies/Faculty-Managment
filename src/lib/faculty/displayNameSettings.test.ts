@@ -17,7 +17,7 @@ describe("website display name setting", () => {
     const f = { displaySurname: "AV", displayName: "VENU GOPAL" };
     expect(displayNameFor(f, { publicProfile: true }, "publicProfile", "Dr.Venu")).toBe("AV.VENU GOPAL");
     expect(displayNameFor(f, { publicProfile: false }, "publicProfile", "Dr.Venu")).toBe("Dr.Venu");
-    expect(displayNameFor({ ...f, honorific: "Dr." }, { publicProfile: true }, "publicProfile", "x")).toBe("Dr.AV.VENU GOPAL");
+    expect(displayNameFor({ ...f, honorific: "Dr." }, { publicProfile: true }, "publicProfile", "x")).toBe("DR.AV.VENU GOPAL");
   expect(displayNameFor({ displaySurname: "AV" }, { publicProfile: true }, "publicProfile", "Dr.Venu")).toBe("Dr.Venu");
   });
   it("swaps slot faculty for display copies and leaves the stored ones alone", () => {

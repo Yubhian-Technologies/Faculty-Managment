@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { expireFacultySlots } from "@/lib/timetable/facultySlots";
+import { standardizeNameFields } from "@/lib/names/personName";
 import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { resolveDisplayName } from "@/lib/faculty/displayName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -179,6 +180,7 @@ export async function PATCH(request: Request) {
     const facultyDoc = facultySnap.docs[0];
     const now = new Date();
 
+    standardizeNameFields(body); // Name-case standard
     const facultyUpdates: Record<string, unknown> = { updatedAt: now, ...buildPersonalDetailsUpdate(body) };
     // Name (as per PAN) (nameAsPerPan) is optional and is written by
     // buildPersonalDetailsUpdate above like nameAsPerAadhar - an explicit empty

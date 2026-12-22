@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { normalizePersonName } from "@/lib/names/personName";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -414,6 +415,7 @@ export async function POST(request: Request) {
       }
 
       // A row needs a Regd. No OR a Student Mobile No (either one is enough) - checked with the mobile rules below.
+      if (row.name) row.name = normalizePersonName(row.name); // Name-case standard
       if (!row.name?.trim()) { failed.push({ row: rowNum, rollNumber: row.rollNumber ?? "-", error: "Name is required." }); continue; }
       // Section may be blank for an "unassigned" import (a whole branch cohort
       // loaded before its sections exist); such rows must instead name a

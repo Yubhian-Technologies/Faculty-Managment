@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
+import { standardizeNameFields } from "@/lib/names/personName";
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
@@ -391,6 +392,7 @@ export async function POST(request: Request) {
     // PAN) is deliberately NOT required here - Full Name (as per SSC)
     // (legalName) is the faculty member's only identity/display name; Name (as
     // per PAN) (nameAsPerPan) is optional statutory detail, independent of it.
+    standardizeNameFields(body); // Name-case standard: upper-case name, title in its own field
     if (!mobileNoFromBody(body) || !body.legalName || !body.gender || !body.dateOfBirth || !body.aadharNo || !body.panNo || !body.ratificationStatus) {
       return NextResponse.json({ error: "Missing required personal details - Mobile No, Full Name (as per SSC), Gender, Date of Birth, Aadhar No, PAN No, and Ratification Status are all required" }, { status: 400 });
     }
