@@ -6,22 +6,24 @@ import { personalPatchBody, personalRecordFromDoc } from "./personalRecord";
 describe("facultyDisplayName", () => {
   it("is legalName when there's no honorific", () => {
     expect(facultyDisplayName({ legalName: "  ANITHA REDDY " })).toBe("ANITHA REDDY");
+    expect(facultyDisplayName({ legalName: "Anitha  Reddy" })).toBe("ANITHA REDDY");
+    expect(facultyDisplayName({ legalName: "Dr. Anitha Reddy" })).toBe("DR.ANITHA REDDY");
   });
 
   it("prefixes the admin-curated honorific when the record has one, as Honorific.Name", () => {
-    expect(facultyDisplayName({ legalName: "ANITHA REDDY", honorific: "Dr." })).toBe("Dr.ANITHA REDDY");
-    expect(facultyDisplayName({ legalName: " ANITHA REDDY ", honorific: " Dr. " })).toBe("Dr.ANITHA REDDY");
+    expect(facultyDisplayName({ legalName: "ANITHA REDDY", honorific: "Dr." })).toBe("DR.ANITHA REDDY");
+    expect(facultyDisplayName({ legalName: " ANITHA REDDY ", honorific: " Dr. " })).toBe("DR.ANITHA REDDY");
   });
 
   it("never doubles the period when the catalog entry already has one", () => {
-    expect(facultyDisplayName({ legalName: "ANITHA REDDY", honorific: "Dr" })).toBe("Dr.ANITHA REDDY");
-    expect(facultyDisplayName({ legalName: "ANITHA REDDY", honorific: "Dr." })).toBe("Dr.ANITHA REDDY");
+    expect(facultyDisplayName({ legalName: "ANITHA REDDY", honorific: "Dr" })).toBe("DR.ANITHA REDDY");
+    expect(facultyDisplayName({ legalName: "ANITHA REDDY", honorific: "Dr." })).toBe("DR.ANITHA REDDY");
   });
 
-  it("shows the honorific as first capital then small letters", () => {
-    expect(facultyDisplayName({ legalName: "ANITHA REDDY", honorific: "MRS" })).toBe("Mrs.ANITHA REDDY");
-    expect(facultyDisplayName({ legalName: "ANITHA REDDY", honorific: "DR." })).toBe("Dr.ANITHA REDDY");
-    expect(facultyDisplayName({ legalName: "RAVI", honorific: "mr" })).toBe("Mr.RAVI");
+  it("shows the honorific in capitals as MR. / MRS. / DR.", () => {
+    expect(facultyDisplayName({ legalName: "ANITHA REDDY", honorific: "MRS" })).toBe("MRS.ANITHA REDDY");
+    expect(facultyDisplayName({ legalName: "ANITHA REDDY", honorific: "DR." })).toBe("DR.ANITHA REDDY");
+    expect(facultyDisplayName({ legalName: "RAVI", honorific: "mr" })).toBe("MR.RAVI");
   });
 
   it("never prefixes an honorific onto a blank name", () => {
@@ -64,9 +66,9 @@ describe("nameAsPerPan (independent of legalName, like nameAsPerAadhar)", () => 
 
 describe("normalizeNameTitle", () => {
   it("fixes a leading title only", () => {
-    expect(normalizeNameTitle("MRS.ANITHA REDDY")).toBe("Mrs.ANITHA REDDY");
-    expect(normalizeNameTitle("DR. RAVI")).toBe("Dr. RAVI");
-    expect(normalizeNameTitle("MR RAVI")).toBe("Mr RAVI");
+    expect(normalizeNameTitle("Mrs.ANITHA REDDY")).toBe("MRS.ANITHA REDDY");
+    expect(normalizeNameTitle("DR. RAVI")).toBe("DR.RAVI");
+    expect(normalizeNameTitle("MR RAVI")).toBe("MR RAVI");
     expect(normalizeNameTitle("MRINAL DAS")).toBe("MRINAL DAS");
   });
 });

@@ -266,7 +266,7 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
               <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="name">Full Name *</Label>
-                <Input id="name" {...register("name")} placeholder="Dr. Ananya Sharma" />
+                <Input id="name" {...register("name", { onChange: (e) => { e.target.value = e.target.value.toUpperCase(); } })} placeholder="DR.ANANYA SHARMA" />
                 {errors.name && <p className="text-sm text-destructive">{errors.name.message}</p>}
               </div>
 

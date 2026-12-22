@@ -39,9 +39,9 @@ beforeEach(() => {
   h.auth.users.set("u1", { uid: "u1", email: "rao@vit.edu", password: "p", disabled: false, customClaims: {} });
   h.db = new FakeFirestore({
     [`${C}/users/hod1`]: { name: "The HOD" },
-    [`${C}/facultyMembers/f1`]: { legalName: "Dr Rao", employeeId: "EMP0001", collegeEmail: "rao@vit.edu", userUid: "u1", department: "CSE" },
+    [`${C}/facultyMembers/f1`]: { legalName: "DR RAO", employeeId: "EMP0001", collegeEmail: "rao@vit.edu", userUid: "u1", department: "CSE" },
     [`${C}/facultyMembers/f2`]: { legalName: "Someone Else", employeeId: "EMP0002", userUid: "u2", department: "CSE" },
-    [`${C}/users/u1`]: { uid: "u1", role: "PANEL_MEMBER", name: "Dr Rao" },
+    [`${C}/users/u1`]: { uid: "u1", role: "PANEL_MEMBER", name: "DR RAO" },
     [`${C}/users/u2`]: { uid: "u2", role: "PANEL_MEMBER", name: "Someone Else" },
     "systemUsers/u1": { uid: "u1", role: "PANEL_MEMBER", collegeId: "c1" },
     "systemUsers/u2": { uid: "u2", role: "PANEL_MEMBER", collegeId: "c1" },
@@ -66,7 +66,7 @@ describe("DELETE /faculty/[id] - permanent, no archive", () => {
     expect([...h.db.docs.keys()].filter((k) => /archiv/i.test(k))).toEqual([]);
     const everything = JSON.stringify([...h.db.docs.entries()].filter(([p]) => !p.startsWith(`${C}/auditLogs/`)));
     expect(everything).not.toContain("rao@vit.edu");
-    expect(everything).not.toContain("Dr Rao");
+    expect(everything).not.toContain("DR RAO");
   });
 
   it("other faculty and their logins are untouched", async () => {
@@ -82,7 +82,7 @@ describe("DELETE /faculty/[id] - permanent, no archive", () => {
     const entries = auditDocs().filter((a) => a.action === "FACULTY_DELETED");
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ performedBy: "hod1", performedByName: "The HOD", targetId: "f1" });
-    expect(entries[0].details).toEqual({ name: "Dr Rao" });
+    expect(entries[0].details).toEqual({ name: "DR RAO" });
   });
 
   it("records other modules keep (leave requests) are not rewritten", async () => {

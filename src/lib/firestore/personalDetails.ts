@@ -1,5 +1,6 @@
 import { PERSONAL_KEY_RENAMES } from "@/lib/faculty/fieldRenames";
 import { normalizeRatificationRecords } from "@/lib/faculty/ratificationHistory";
+import { normalizePersonName } from "@/lib/names/personName";
 import type { RatificationRecord } from "@/types";
 
 // Shared field set for the personal/statutory details captured on FacultyMember
@@ -113,6 +114,8 @@ export function buildPersonalDetailsUpdate(rawBody: PersonalDetailsInput): Recor
   for (const key of STRING_FIELDS) {
     if (body[key] !== undefined) updates[key] = body[key];
   }
+  // Name-case standard (lib/names/personName.ts): Full Name (as per SSC) is stored upper case, single-spaced.
+  if (typeof updates.legalName === "string") updates.legalName = normalizePersonName(updates.legalName);
   if (typeof body.ratificationAttended === "boolean") updates.ratificationAttended = body.ratificationAttended;
   if (body.panNo !== undefined) updates.panNo = body.panNo.toUpperCase();
   if (body.ifscCode !== undefined) updates.ifscCode = body.ifscCode.toUpperCase();

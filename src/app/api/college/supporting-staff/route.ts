@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
@@ -141,7 +142,8 @@ export async function POST(request: Request) {
     // (as per SSC) is the primary identity name, so it takes precedence; Name
     // (as per PAN) is only a fallback for the rare case legalName is blank.
     // Mirrors Faculty's own `finalName` (src/app/api/college/faculty/route.ts).
-    const finalName = body.legalName.trim() || body.nameAsPerPan?.trim() || "";
+    body.legalName = formatNameWithTitle(body.legalName); // Name-case standard (staff have no title field: it stays in front of the name)
+    const finalName = body.legalName || formatNameWithTitle(body.nameAsPerPan) || "";
 
     const db = getAdminDb();
     const collegeId = session.collegeId;

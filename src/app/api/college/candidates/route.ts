@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -109,7 +110,7 @@ export async function POST(request: Request) {
       .collection("candidates")
       .add({
         collegeId: session.collegeId,
-        name: name.trim(),
+        name: formatNameWithTitle(name), // Name-case standard (a title stays in front: DR.NAME)
         email: email.trim().toLowerCase(),
         phone: phone.trim(),
         resumeUrl: resumeUrl ?? "",

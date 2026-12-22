@@ -1,4 +1,5 @@
 import { matchOption } from "@/lib/import/fieldConstraints";
+import { normalizeTitle } from "@/lib/names/personName";
 
 // The active honorific names this college has curated (colleges/{id}/
 // honorifics - see HonorificsCatalogCard). Fetched ONCE per caller (a single
@@ -13,7 +14,9 @@ export async function fetchActiveHonorificNames(
     .where("isActive", "==", true).get();
   return snap.docs
     .map((d) => (d.data() as { name?: string }).name)
-    .filter((n): n is string => !!n);
+    // Name-case standard: a college's catalog entry is used in its one standard form (MR. / MRS. / MS. / DR.).
+    .filter((n): n is string => !!n)
+    .map((n) => normalizeTitle(n));
 }
 
 // Matches a raw honorific string against an already-fetched catalog list -
@@ -31,7 +34,7 @@ export function matchHonorific(raw: string, allowedHonorifics: string[]): { name
         : "No honorifics have been added yet - add at least one under Principal Settings before this can be saved",
     };
   }
-  return { name: matched };
+  return { name: normalizeTitle(matched) };
 }
 
 // Convenience wrapper for a single-record caller (the manual Add Faculty
