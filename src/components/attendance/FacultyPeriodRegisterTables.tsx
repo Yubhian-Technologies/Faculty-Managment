@@ -7,11 +7,13 @@ import { cn } from "@/lib/utils";
 // subject taught; a row per student, a column per class (date + period); each cell is "A" (absent, red) or the number
 // of classes the student has attended so far in the subject. "OD" = on duty (not counted), "-" = not on that list.
 
-export interface RegisterColumn { date: string; periodNumber: number | null; hours: number }
-export interface RegisterStudent { id: string; rollNumber: string; name: string; cells: string[]; attended: number; section?: string }
+export interface RegisterColumn { date: string; periodNumber: number | null; hours: number; labBatch?: string }
+export interface RegisterStudent { id: string; rollNumber: string; name: string; cells: string[]; attended: number; held?: number; section?: string }
 export interface RegisterSubject {
   assignmentId: string; subjectId: string; subjectName: string; subjectCode?: string;
   classes: number; columns: RegisterColumn[]; students: RegisterStudent[];
+  /** Classes held per lab batch (own + whole-section classes); empty / missing when nothing was taken by batch. */
+  batches?: { label: string; held: number }[];
 }
 export interface RegisterData { subjects: RegisterSubject[] }
 
@@ -35,7 +37,11 @@ export function FacultyPeriodRegisterTables({ data }: { data: RegisterData }) {
               <h3 className="text-base font-semibold">
                 {sub.subjectName}{sub.subjectCode ? <span className="ml-2 text-sm font-normal text-muted-foreground">({sub.subjectCode})</span> : null}
               </h3>
-              <p className="text-xs text-muted-foreground">{sub.classes} class{sub.classes === 1 ? "" : "es"} · {sub.students.length} students</p>
+              <p className="text-xs text-muted-foreground">
+                {sub.batches && sub.batches.length > 0
+                  ? <>{sub.classes} class{sub.classes === 1 ? "" : "es"} in all · {sub.batches.map((b) => `${b.label}: ${b.held} held`).join(" · ")} · {sub.students.length} students</>
+                  : <>{sub.classes} class{sub.classes === 1 ? "" : "es"} · {sub.students.length} students</>}
+              </p>
             </div>
 
             {sub.students.length === 0 || sub.columns.length === 0 ? (
@@ -51,6 +57,7 @@ export function FacultyPeriodRegisterTables({ data }: { data: RegisterData }) {
                       <th className="h-14 border-b border-r bg-muted/50 px-2 text-left font-semibold">Roll.No</th>
                       <th className="h-14 border-b border-r bg-muted/50 px-2 text-left font-semibold">Student Name</th>
                       {sub.students.some((s) => s.section) && <th className="h-14 border-b border-r bg-muted/50 px-2 text-left font-semibold">Section</th>}
+                      {sub.students.some((s) => s.held !== undefined) && <th className="h-14 border-b border-r bg-muted/50 px-2 text-center font-semibold">Held</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -60,6 +67,7 @@ export function FacultyPeriodRegisterTables({ data }: { data: RegisterData }) {
                         <td className="h-9 whitespace-nowrap border-b border-r px-2 font-medium">{s.rollNumber || "-"}</td>
                         <td className="h-9 max-w-[11rem] truncate whitespace-nowrap border-b border-r px-2" title={s.name}>{s.name}</td>
                         {s.section && <td className="h-9 whitespace-nowrap border-b border-r px-2">{s.section}</td>}
+                        {s.held !== undefined && <td className="h-9 border-b border-r px-2 text-center tabular-nums">{s.held}</td>}
                       </tr>
                     ))}
                   </tbody>
@@ -72,7 +80,7 @@ export function FacultyPeriodRegisterTables({ data }: { data: RegisterData }) {
                           <th key={i} className="h-14 min-w-[4.25rem] border-b border-r bg-muted/50 px-1.5 text-center font-medium leading-tight">
                             <span className="block font-semibold">{shortDate(c.date)}</span>
                             <span className="block text-[10px] text-muted-foreground">{c.periodNumber != null ? `Period${c.periodNumber}` : "Period"}</span>
-                            <span className="block text-[10px] text-muted-foreground">({c.hours})</span>
+                            <span className="block text-[10px] text-muted-foreground">({c.hours}){c.labBatch ? ` · ${c.labBatch}` : ""}</span>
                           </th>
                         ))}
                       </tr>
