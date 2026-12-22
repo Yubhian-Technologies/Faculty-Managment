@@ -61,20 +61,19 @@ export function buildSubjectsMatrixHtml(report: SubjectMatrixReport): string {
   <meta charset="utf-8" />
   <style>
     * { box-sizing: border-box; }
-    body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 0; padding: 18px 20px; font-size: 11px; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #000; margin: 0; padding: 18px 20px; font-size: 11px; }
     ${EXAM_HEADER_STYLE}
     .section { margin-top: 14px; }
-    .group-title { font-size: 12.5px; font-weight: 700; margin: 0 0 6px; padding: 4px 8px; background: #f3f4f6; border-left: 3px solid #1f2937; break-after: avoid-page; }
+    .group-title { font-size: 12.5px; font-weight: 700; margin: 0 0 6px; padding: 0; break-after: avoid-page; }
     .matrix-table { width: 100%; border-collapse: collapse; font-size: 10px; }
-    .matrix-table th, .matrix-table td { border: 1px solid #d1d5db; padding: 5px 6px; vertical-align: top; }
-    .matrix-table thead th { background: #1f2937; color: #ffffff; font-weight: 700; font-size: 9.5px; }
-    .matrix-table tbody tr:nth-child(even) { background: #f9fafb; }
+    .matrix-table th, .matrix-table td { border: 1px solid #000; padding: 5px 6px; vertical-align: top; }
+    .matrix-table thead th { font-weight: 700; font-size: 9.5px; }
     .matrix-table tbody tr { break-inside: avoid-page; }
-    .totals-row td { background: #eef2ff !important; font-weight: 700; border-top: 2px solid #4b5563; }
+    .totals-row td { font-weight: 700; border-top: 2px solid #000; }
     .align-left { text-align: left; }
     .align-center { text-align: center; }
     .align-right { text-align: right; }
-    .grand-summary { margin-top: 14px; padding: 8px 10px; border: 1px solid #9ca3af; background: #f9fafb; font-size: 11px; break-inside: avoid-page; }
+    .grand-summary { margin-top: 14px; padding: 8px 10px; border: 1px solid #000; font-size: 11px; break-inside: avoid-page; }
   </style>
 </head>
 <body>
@@ -83,7 +82,7 @@ export function buildSubjectsMatrixHtml(report: SubjectMatrixReport): string {
     lines: [report.subtitle],
     title: report.title,
     meta: [
-      [`Total Subjects: <strong>${report.grandTotals.count}</strong>`, `Generated: ${esc(report.generatedAt)}`],
+      [`Total Subjects: <strong>${report.grandTotals.count}</strong>`, `Date: ${esc(report.generatedAt)}`],
     ],
   })}
   ${sectionsHtml}

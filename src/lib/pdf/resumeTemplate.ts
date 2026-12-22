@@ -272,7 +272,7 @@ export function detailTable(rows: string): string {
 export function docLinkRow(label: string, url?: string): string {
   if (!label) return "";
   return `<div class="entry"><div class="entry-row"><span class="l">${esc(label)}</span>${
-    url ? `<span class="r"><a href="${esc(url)}" target="_blank" style="color:#1d4ed8;text-decoration:none;">View ↗</a></span>` : ""
+    url ? `<span class="r"><a href="${esc(url)}" target="_blank" style="color: #000;text-decoration:none;">View ↗</a></span>` : ""
   }</div></div>`;
 }
 
@@ -382,7 +382,7 @@ export function getResumeHTML(rawData: ResumeData): string {
     data.email ? `Email: ${esc(data.email)}` : "",
     facultyMobileNo(data) ? `Mobile: ${esc(facultyMobileNo(data))}` : "",
     data.employeeId ? `Employee ID: ${esc(data.employeeId)}` : "",
-    data.resumeUrl ? `<a href="${esc(data.resumeUrl)}" target="_blank" style="color:#1d4ed8;text-decoration:none;">View Uploaded Resume ↗</a>` : "",
+    data.resumeUrl ? `<a href="${esc(data.resumeUrl)}" target="_blank" style="color: #000;text-decoration:none;">View Uploaded Resume ↗</a>` : "",
   ].filter(Boolean);
 
   // ── Education ────────────────────────────────────────────────────────────
@@ -656,7 +656,7 @@ export function getResumeHTML(rawData: ResumeData): string {
   ${on("otherInfo") ? renderSection("Other Information", otherInfoBody) : ""}
   ${on("financial") ? renderSection("Financial Standing", financialBody) : ""}
 
-  <div class="footer">Generated on ${esc(formatDMY(new Date()))} - Confidential, for internal institutional use only.</div>
+  <div class="footer">Date: ${esc(formatDMY(new Date()))}. For internal use of the institution only.</div>
 </div>
 </body>
 </html>`;
@@ -672,7 +672,7 @@ export const DOCUMENT_STYLES = `
   * { box-sizing: border-box; }
   html { background: #ffffff; color-scheme: light only; }
   html, body { margin: 0; padding: 0; }
-  body { font-family: Calibri, Arial, Helvetica, sans-serif; font-size: 12.5px; line-height: 1.45; color: #111827; background: #ffffff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: Calibri, Arial, Helvetica, sans-serif; font-size: 12.5px; line-height: 1.45; color: #000; background: #ffffff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
   /* Nothing may run past its box: long words, URLs, emails and names wrap
      wherever they have to instead of overflowing or overlapping a neighbour. */
@@ -683,44 +683,44 @@ export const DOCUMENT_STYLES = `
      the top/bottom breathing room supplied per-page via page.pdf()'s margin. */
   .page { width: 210mm; background: #ffffff; padding: 0 15mm 8mm; }
 
-  .resume-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 10px; }
+  .resume-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 10px; }
   .header-left { display: flex; align-items: center; gap: 14px; flex: 1 1 55%; min-width: 0; }
-  .avatar { width: 84px; height: 105px; border-radius: 2px; object-fit: cover; object-position: top; border: 1px solid #111827; flex-shrink: 0; }
-  .avatar-fallback { width: 84px; height: 105px; border-radius: 2px; background: #111827; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: bold; flex-shrink: 0; }
-  .name { font-size: 26px; font-weight: bold; color: #000000; }
-  .subtitle { font-size: 13.5px; font-weight: 600; color: #1f2937; margin-top: 3px; }
-  .college { font-size: 12px; color: #4b5563; margin-top: 2px; }
+  .avatar { width: 84px; height: 105px; border-radius: 2px; object-fit: cover; object-position: top; border: 1px solid #000; flex-shrink: 0; }
+  .avatar-fallback { width: 84px; height: 105px; border-radius: 2px; color: #000; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: bold; flex-shrink: 0; }
+  .name { font-size: 26px; font-weight: bold; color: #000; }
+  .subtitle { font-size: 13.5px; font-weight: 600; color: #000; margin-top: 3px; }
+  .college { font-size: 12px; color: #000; margin-top: 2px; }
   .contact-block { text-align: right; font-size: 11.5px; line-height: 1.6; flex: 0 1 45%; min-width: 0; }
 
   /* Centered with flexbox (not padding + line-height) - html2canvas approximates
      font baseline position with a measurement heuristic that isn't always exact,
      so text drifts within symmetric padding instead of sitting truly centered.
      Flex centering is geometric, not font-metric-based, so it renders correctly. */
-  .section-title { display: flex; align-items: center; justify-content: center; padding: 12px 0; line-height: 1; font-weight: bold; font-size: 13px; letter-spacing: 0.6px; text-transform: uppercase; border-top: 1px solid #111827; border-bottom: 1px solid #111827; margin: 14px 0 8px; break-after: avoid-page; }
+  .section-title { display: flex; align-items: center; justify-content: center; padding: 12px 0; line-height: 1; font-weight: bold; font-size: 13px; letter-spacing: 0.6px; text-transform: uppercase; border-top: 1px solid #000; border-bottom: 1px solid #000; margin: 14px 0 8px; break-after: avoid-page; }
 
   .entry { margin-bottom: 6px; break-inside: avoid-page; }
-  .entry-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-weight: bold; font-size: 12.5px; color: #000000; }
+  .entry-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-weight: bold; font-size: 12.5px; color: #000; }
   .entry-row .l { flex: 1 1 auto; min-width: 0; }
   .entry-row .r { flex: 0 0 auto; white-space: nowrap; text-align: right; }
-  .exp-summary { margin-top: 12px; padding-top: 8px; border-top: 1px solid #d1d5db; }
-  .entry-row .r.plain, .entry-sub .r.plain { font-weight: normal; font-style: normal; font-size: 12px; color: #374151; }
-  .entry-sub { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-size: 12px; font-style: italic; color: #374151; }
+  .exp-summary { margin-top: 12px; padding-top: 8px; border-top: 1px solid #000; }
+  .entry-row .r.plain, .entry-sub .r.plain { font-weight: normal; font-style: normal; font-size: 12px; color: #000; }
+  .entry-sub { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-size: 12px; font-style: italic; color: #000; }
   .entry-sub .l { flex: 1 1 auto; min-width: 0; }
   .entry-sub .r { flex: 0 0 auto; white-space: nowrap; text-align: right; font-weight: bold; font-style: normal; }
 
   /* Academic Details: no rule under the heading - Highest Qualification sits right under it, then its own rule. */
   .section.academic .section-title { border-bottom: none; margin-bottom: 0; padding-bottom: 6px; }
-  .highest-qual { font-size: 12px; text-align: center; margin: 2px 0 8px; padding-bottom: 6px; border-bottom: 1px solid #d1d5db; }
-  .hq-tag { font-size: 11px; font-weight: bold; color: #1f2937; margin: 1px 0 3px; }
+  .highest-qual { font-size: 12px; text-align: center; margin: 2px 0 8px; padding-bottom: 6px; border-bottom: 1px solid #000; }
+  .hq-tag { font-size: 11px; font-weight: bold; color: #000; margin: 1px 0 3px; }
   .highest-qual .fk { font-weight: bold; }
   .bullets { margin: 2px 0 10px; padding: 0; list-style: none; }
   .bullets li { position: relative; padding-left: 14px; margin-bottom: 3px; font-size: 12px; break-inside: avoid-page; }
   .bullets li::before { content: "○"; position: absolute; left: 0; top: 1px; font-size: 8px; }
 
   .summary-text { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; margin: 0 0 8px; }
-  .subheading { font-weight: bold; font-size: 12px; text-transform: uppercase; letter-spacing: 0.3px; color: #111827; margin: 8px 0 3px; break-after: avoid-page; }
+  .subheading { font-weight: bold; font-size: 12px; text-transform: uppercase; letter-spacing: 0.3px; color: #000; margin: 8px 0 3px; break-after: avoid-page; }
   .subheading:first-child { margin-top: 0; }
-  .empty-note { font-size: 12px; color: #6b7280; font-style: italic; margin: 3px 0 8px; }
+  .empty-note { font-size: 12px; color: #000; font-style: italic; margin: 3px 0 8px; }
 
   /* Compact 2-up key/value grid - used for personal/financial facts, which are
      simple label:value pairs rather than narrative achievements. Built with
@@ -732,9 +732,9 @@ export const DOCUMENT_STYLES = `
   .fitem { width: 48%; margin: 0 4% 6px 0; font-size: 12px; padding: 2.5px 0; break-inside: avoid-page; }
   .fitem:nth-child(2n) { margin-right: 0; }
   .fitem-wide { width: 100%; margin-right: 0; }
-  .fitem .fk { color: #4b5563; font-weight: 600; }
+  .fitem .fk { color: #000; font-weight: 600; }
   .fitem .fk::after { content: ": "; }
-  .fitem .fv { color: #111827; }
+  .fitem .fv { color: #000; }
 
   /* vertical-align: middle explicitly - table cells default to middle in a real
      browser, but html2canvas doesn't reliably resolve that implicit default
@@ -742,12 +742,12 @@ export const DOCUMENT_STYLES = `
      down to sit on the bottom border instead of centering in the cell. */
   table.data-table { width: 100%; border-collapse: collapse; table-layout: auto; margin: 4px 0 10px; }
   table.data-table tr { break-inside: avoid-page; }
-  table.data-table th { background: #e5e7eb; color: #111827; padding: 4px 8px; font-size: 11.5px; text-align: left; vertical-align: middle; border: 1px solid #9ca3af; }
-  table.data-table td { padding: 4px 8px; font-size: 11.5px; vertical-align: middle; border: 1px solid #d1d5db; }
+  table.data-table th { color: #000; padding: 4px 8px; font-size: 11.5px; text-align: left; vertical-align: middle; border: 1px solid #000; }
+  table.data-table td { padding: 4px 8px; font-size: 11.5px; vertical-align: middle; border: 1px solid #000; }
 
   .doc-link { margin: 2px 0 6px; font-size: 11px; }
-  .doc-link a { color: #1d4ed8; text-decoration: none; }
+  .doc-link a { color: #000; text-decoration: none; }
   .doc-link a:hover { text-decoration: underline; }
 
-  .footer { margin-top: 10px; padding-top: 6px; border-top: 1px solid #d1d5db; font-size: 10px; color: #6b7280; text-align: center; }
+  .footer { margin-top: 10px; padding-top: 6px; border-top: 1px solid #000; font-size: 10px; color: #000; text-align: center; }
 `;

@@ -56,12 +56,11 @@ export function buildStrengthWorkbook(Excel: typeof ExcelJS, report: StrengthRep
   titleRow(`${ctx.selection}  |  ${ctx.statusRule}`, 10, false);
   r += 1;
 
-  const styleRow = (row: number, from: number, to: number, opts: { bold?: boolean; fill?: string } = {}) => {
+  const styleRow = (row: number, from: number, to: number, opts: { bold?: boolean } = {}) => {
     for (let col = from; col <= to; col++) {
       const c = ws.getCell(row, col);
       c.border = border;
       if (opts.bold) c.font = { ...(c.font ?? {}), bold: true };
-      if (opts.fill) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: opts.fill } };
       c.alignment = { horizontal: col <= 2 ? "left" : "center", vertical: "middle" };
     }
   };
@@ -72,14 +71,14 @@ export function buildStrengthWorkbook(Excel: typeof ExcelJS, report: StrengthRep
     ws.getCell(r, 1).value = m.label.toUpperCase();
     ws.getCell(r, 1).font = { bold: true, size: 12 };
     ws.getCell(r, 1).alignment = { horizontal: "center" };
-    styleRow(r, 1, totalCol, { fill: "FFE7EEF7" });
+    styleRow(r, 1, totalCol, { bold: true });
     r += 1;
 
     ws.getCell(r, 1).value = "SL NO";
     ws.getCell(r, 2).value = "BRANCH";
     m.years.forEach((y, i) => (ws.getCell(r, 3 + i).value = yearHeading(y)));
     ws.getCell(r, totalCol).value = "TOTAL";
-    styleRow(r, 1, totalCol, { bold: true, fill: "FFF3F4F6" });
+    styleRow(r, 1, totalCol, { bold: true });
     r += 1;
 
     m.rows.forEach((row, idx) => {
@@ -96,7 +95,7 @@ export function buildStrengthWorkbook(Excel: typeof ExcelJS, report: StrengthRep
     ws.getCell(r, 1).value = "TOTAL";
     m.years.forEach((y, i) => (ws.getCell(r, 3 + i).value = m.byYear[y] ?? 0));
     ws.getCell(r, totalCol).value = m.total;
-    styleRow(r, 1, totalCol, { bold: true, fill: "FFF3F4F6" });
+    styleRow(r, 1, totalCol, { bold: true });
     ws.getCell(r, 1).alignment = { horizontal: "center" };
     r += 2;
   }
@@ -104,13 +103,13 @@ export function buildStrengthWorkbook(Excel: typeof ExcelJS, report: StrengthRep
   ws.mergeCells(r, 1, r, lastCol - 1);
   ws.getCell(r, 1).value = "OVERALL STRENGTH";
   ws.getCell(r, lastCol).value = report.total;
-  styleRow(r, 1, lastCol, { bold: true, fill: "FFE7EEF7" });
+  styleRow(r, 1, lastCol, { bold: true });
   ws.getCell(r, 1).alignment = { horizontal: "center" };
   ws.getCell(r, 1).font = { bold: true, size: 12 };
   r += 2;
   ws.mergeCells(r, 1, r, lastCol);
-  ws.getCell(r, 1).value = `Generated ${ctx.generatedAt.toLocaleString("en-IN")} from live student records.`;
-  ws.getCell(r, 1).font = { italic: true, size: 9, color: { argb: "FF6B7280" } };
+  ws.getCell(r, 1).value = `Date: ${ctx.generatedAt.toLocaleDateString("en-GB")}`;
+  ws.getCell(r, 1).font = { italic: true, size: 9, color: { argb: "FF000000" } };
 
   ws.getColumn(1).width = 8;
   ws.getColumn(2).width = 30;
@@ -222,8 +221,8 @@ export function buildPrintHtml(report: StrengthReport, ctx: ExportContext, opts:
   return `<!doctype html><html><head><meta charset="utf-8"><title>Student Strength ${esc(ctx.session)}</title><style>
   :root{--ink:#111827;--muted:#6b7280;--rule:#e5e7eb;--rule-strong:#9ca3af;--tint:#f3f4f6;--accent:#1d4ed8}
   @page{size:A4;margin:14mm 12mm;
-    @bottom-left{content:${cssStr("Generated " + ctx.generatedAt.toLocaleString("en-IN") + " from live student records.")};font:9px "Segoe UI",Roboto,Arial,sans-serif;color:#6b7280}
-    @bottom-right{content:"Page " counter(page) " of " counter(pages);font:9px "Segoe UI",Roboto,Arial,sans-serif;color:#6b7280}}
+    @bottom-left{content:${cssStr("Date: " + ctx.generatedAt.toLocaleDateString("en-GB"))};font:9px "Segoe UI",Roboto,Arial,sans-serif;color: #000}
+    @bottom-right{content:"Page " counter(page) " of " counter(pages);font:9px "Segoe UI",Roboto,Arial,sans-serif;color: #000}}
   html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body{font-family:"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--ink);margin:0;font-size:11px;line-height:1.35}
   header.hd{border-bottom:2px solid var(--accent);padding-bottom:8px;margin-bottom:14px}
@@ -238,7 +237,7 @@ export function buildPrintHtml(report: StrengthReport, ctx: ExportContext, opts:
   th{background:var(--tint);color:var(--muted);font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;border-bottom:1px solid var(--rule-strong);text-align:right}
   th:first-child{text-align:left}
   td.n{text-align:right;font-variant-numeric:tabular-nums}
-  td.nil{color:#c4c8ce}
+  td.nil{color: #000}
   td.b,tr.tot td:last-child{background:var(--tint);font-weight:700}
   tbody tr:last-child td{border-bottom:0}
   tr.tot td{font-weight:700;border-top:1.5px solid var(--ink);border-bottom:0}
@@ -263,7 +262,7 @@ export function buildPrintHtml(report: StrengthReport, ctx: ExportContext, opts:
   ${report.matrices.map(matrixHtml).join("")}
   <div class="overall"><span>OVERALL STRENGTH</span><span>${report.total}</span></div>
   ${sections}
-  <p class="foot">Generated ${esc(ctx.generatedAt.toLocaleString("en-IN"))} from live student records.</p>
+  <p class="foot">Date: ${esc(ctx.generatedAt.toLocaleDateString("en-GB"))}</p>
   </body></html>`;
 }
 

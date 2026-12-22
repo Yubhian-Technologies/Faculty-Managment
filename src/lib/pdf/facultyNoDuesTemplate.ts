@@ -1,12 +1,10 @@
 import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
-import { fetchCollegeLogoUrl, logoSrc } from "@/lib/pdf/logo";
 
 // The college's printed staff "No Dues Certificate". Only the faculty member's own details are filled in; the dates,
 // every clearance line and the Principal's signature are left blank to be completed by hand. A4 landscape, one page.
 
 export interface FacultyNoDuesData {
   collegeName: string;
-  logoUrl?: string;
   place: string;
   name: string;
   department: string;
@@ -30,9 +28,9 @@ export function getFacultyNoDuesHTML(d: FacultyNoDuesData): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>No Dues Certificate</title><style>
   @page { size: A4 landscape; margin: 0; }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #2b4a8b; font-size: 18px; }
+  body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 18px; }
   .page { width: 297mm; padding: 20mm 20mm 16mm; background: #fff; }
-  .head { position: relative; padding: 0 31mm; min-height: 24mm; text-align: center; font-weight: bold; }
+  .head { position: relative; padding: 0; min-height: 20mm; text-align: center; font-weight: bold; }
   .logo { position: absolute; left: 0; top: 0; max-width: 27mm; max-height: 24mm; }
   .college { font-size: 21px; text-transform: uppercase; }
   .auto { font-size: 21px; margin-top: 1.5mm; }
@@ -45,13 +43,12 @@ export function getFacultyNoDuesHTML(d: FacultyNoDuesData): string {
   .row { display: flex; align-items: baseline; min-height: 10.5mm; }
   .k { width: 62mm; flex: none; }
   .colon { width: 7mm; flex: none; }
-  .v { max-width: 85mm; color: #111; padding-right: 3mm; }
-  .emailv { color: #111; }
+  .v { max-width: 85mm; color: #000; padding-right: 3mm; }
+  .emailv { color: #000; }
   .sign { display: flex; justify-content: space-between; margin-top: 16mm; }
   .sign span:last-child { margin-right: 14%; }
   </style></head><body><div class="page">
   <div class="head">
-    <img class="logo" src="${logoSrc(d.logoUrl)}" alt="College logo" />
     <div class="college">${esc(title)}</div>
     ${autonomous ? `<div class="auto">(AUTONOMOUS)</div>` : ""}
     <div class="titlerow"><span class="form">NO DUES CERTIFICATE</span><span class="topdate">Date :</span></div>
@@ -68,13 +65,13 @@ export function getFacultyNoDuesHTML(d: FacultyNoDuesData): string {
   </div></body></html>`;
 }
 
-export async function downloadFacultyNoDues(person: Omit<FacultyNoDuesData, "collegeName" | "place" | "logoUrl">): Promise<void> {
+export async function downloadFacultyNoDues(person: Omit<FacultyNoDuesData, "collegeName" | "place">): Promise<void> {
   const res = await fetch("/api/college/info", { cache: "no-store" });
   if (!res.ok) throw new Error("Unable to download the No Dues certificate.");
   const info = (await res.json()) as { name?: string; city?: string };
   const safe = person.name.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   await renderHtmlToPdf(
-    getFacultyNoDuesHTML({ ...person, logoUrl: await fetchCollegeLogoUrl(), collegeName: info.name ?? "", place: info.city ?? "" }),
+    getFacultyNoDuesHTML({ ...person, collegeName: info.name ?? "", place: info.city ?? "" }),
     `no-dues-certificate-${safe}.pdf`,
     { landscape: true, fitOnePage: true },
   );

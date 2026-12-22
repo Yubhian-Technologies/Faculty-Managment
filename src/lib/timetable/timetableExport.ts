@@ -324,7 +324,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
       let lines = 0;
       cellSlots.forEach((s, bi) => {
         if (bi > 0) {
-          richText.push({ text: "\n" + DIVIDER + "\n", font: { size: 8, color: { argb: "FF9CA3AF" } } });
+          richText.push({ text: "\n" + DIVIDER + "\n", font: { size: 8, color: { argb: "FF000000" } } });
           lines += 1;
         }
         const notes = [
@@ -339,7 +339,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
           richText.push({ text: `\n(${initials})`, font: { size: 10 } });
           lines += 1;
         }
-        if (notes.length) richText.push({ text: "\n" + notes.join("\n"), font: { size: 9, color: { argb: "FF4B5563" } } });
+        if (notes.length) richText.push({ text: "\n" + notes.join("\n"), font: { size: 9, color: { argb: "FF000000" } } });
         lines += notes.length;
       });
       const cell = row.getCell(i + 2);
@@ -595,7 +595,7 @@ export async function downloadFacultyTimetableXlsx(opts: FacultyTimetableXlsxOpt
 
       if (cellSlots.length === 0) {
         cell.value = "—";
-        cell.font = { color: { argb: "FF888888" } };
+        cell.font = { color: { argb: "FF000000" } };
       } else {
         const textBlocks = cellSlots.map((slot) => {
           const assignment = assignmentById.get(slot.assignmentId);

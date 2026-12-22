@@ -205,20 +205,16 @@ describe("structured faculty Excel export - rendered file", () => {
     expect(visualWidth("CHINNAM NAVEENKUMAR")).toBeGreaterThan(19); // more than 19 characters wide
   });
 
-  it("merges no cells (a merge across the frozen columns is repainted badly by Excel) and fills every band cell", async () => {
+  it("merges no cells (a merge across the frozen columns is repainted badly by Excel) and uses no colour fills", async () => {
     const wb = renderFacultyWorkbook(ExcelJS, buildFacultyWorkbookModel([PERSON], {}, ALL_KEYS));
     const buf = await wb.xlsx.writeBuffer();
     const back = new ExcelJS.Workbook();
     await back.xlsx.load(buf as ArrayBuffer);
     for (const ws of back.worksheets) expect(Object.keys(ws.model.merges ?? {}).length + ((ws.model.merges as unknown[] | undefined)?.length ?? 0), ws.name).toBe(0);
     const main = back.getWorksheet(MAIN_SHEET_NAME)!;
-    const bandFills = new Set<string>();
-    for (let c = 1; c <= main.columnCount; c++) {
-      const fill = main.getRow(1).getCell(c).fill as { fgColor?: { argb?: string } } | undefined;
-      expect(fill?.fgColor?.argb, "band cell " + c).toBeTruthy();
-      bandFills.add(fill!.fgColor!.argb!);
+        for (let c = 1; c <= main.columnCount; c++) {
+      expect((main.getRow(1).getCell(c).fill as { pattern?: string } | undefined)?.pattern ?? "none", "band cell " + c).toBe("none");
     }
-    expect(bandFills.size).toBeGreaterThan(1); // each module has its own tint
     expect(main.getRow(1).getCell(1).value).toBe("Identity & Employment");
     expect(main.getRow(1).getCell(1).alignment?.horizontal).toBe("centerContinuous");
   });

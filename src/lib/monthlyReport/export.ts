@@ -25,22 +25,22 @@ function reportHtml(college: ReportCollege, doc: ReportDoc): string {
       <ul>${g.points.map((p) => `<li>${linkify(p)}</li>`).join("")}</ul>`).join("")}`).join("");
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 24px 36px; font-family: Arial, Helvetica, sans-serif; color: #1a1f36; font-size: 12.5px; width: 210mm; }
+    body { margin: 0; padding: 24px 36px; font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 12.5px; width: 210mm; }
     .pdf-page-header { padding-bottom: 12px; }
     .lh { display: grid; grid-template-columns: 78px 1fr 78px; align-items: center; }
     .lh img { height: 66px; }
     .lh-c { text-align: center; }
-    .lh-name { font-size: 19px; font-weight: bold; margin: 0; text-transform: uppercase; color: #13235b; }
-    .lh-sub { font-size: 11px; color: #4b5470; margin: 3px 0 0; }
-    .rule { height: 3px; background: #13235b; margin: 10px 0 2px; } .rule2 { height: 1px; background: #13235b; }
-    .title { text-align: center; font-size: 15px; font-weight: bold; letter-spacing: 1px; margin: 0 0 2px; color: #13235b; text-transform: uppercase; }
+    .lh-name { font-size: 19px; font-weight: bold; margin: 0; text-transform: uppercase; color: #000; }
+    .lh-sub { font-size: 11px; color: #000; margin: 3px 0 0; }
+    .rule { height: 3px; margin: 10px 0 2px; } .rule2 { height: 1px; }
+    .title { text-align: center; font-size: 15px; font-weight: bold; letter-spacing: 1px; margin: 0 0 2px; color: #000; text-transform: uppercase; }
     .subtitle { text-align: center; font-size: 12.5px; font-weight: bold; margin: 0 0 10px; }
-    .sec { margin: 14px 0 4px; font-size: 13px; font-weight: bold; color: #13235b; text-transform: uppercase; border-bottom: 1.5px solid #13235b; padding-bottom: 3px; }
+    .sec { margin: 14px 0 4px; font-size: 13px; font-weight: bold; color: #000; text-transform: uppercase; border-bottom: 1.5px solid #000; padding-bottom: 3px; }
     .dept { margin: 8px 0 2px; font-weight: bold; font-size: 12px; }
     ul { margin: 4px 0 6px; padding-left: 22px; } li { margin: 3px 0; line-height: 1.5; text-align: justify; }
-    a { color: #1a4fb5; word-break: break-all; }
+    a { color: #000; word-break: break-all; }
     .sign { margin-top: 56px; text-align: right; font-weight: bold; }
-    .foot { margin-top: 20px; font-size: 9.5px; color: #8a91a8; border-top: 1px solid #e1e5ef; padding-top: 6px; }
+    .foot { margin-top: 20px; font-size: 9.5px; color: #000; border-top: 1px solid #000; padding-top: 6px; }
   </style></head><body>
     <div class="pdf-page-header">
       <div class="lh"><img src="${logoSrc(college.logoUrl)}" alt="" /><div class="lh-c">
@@ -54,7 +54,7 @@ function reportHtml(college: ReportCollege, doc: ReportDoc): string {
     ${doc.subtitle ? `<p class="subtitle">${esc(doc.subtitle)}</p>` : ""}
     ${body}
     <div class="sign">PRINCIPAL</div>
-    <div class="foot">Generated on ${esc(formatDateTime(new Date()))}</div>
+    <div class="foot">Date: ${esc(new Date().toLocaleDateString("en-GB"))}</div>
   </body></html>`;
 }
 
@@ -86,7 +86,7 @@ export async function downloadDocx(college: ReportCollege, docs: ReportDoc[], fi
       })] })] : []),
       new d.Paragraph({ alignment: d.AlignmentType.CENTER, children: [new d.TextRun({ text: (college.name ?? "").toUpperCase(), bold: true, size: 30, color: navy })] }),
       ...[college.affiliation, college.address].filter((t): t is string => !!t).map((t) =>
-        new d.Paragraph({ alignment: d.AlignmentType.CENTER, children: [new d.TextRun({ text: t, size: 18, color: "4B5470" })] })),
+        new d.Paragraph({ alignment: d.AlignmentType.CENTER, children: [new d.TextRun({ text: t, size: 18, color: "000000" })] })),
       new d.Paragraph({ border: { bottom: { style: d.BorderStyle.DOUBLE, size: 6, color: navy, space: 4 } }, children: [] }),
     ],
   });

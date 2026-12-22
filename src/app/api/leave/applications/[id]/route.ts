@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import type { LeaveSpan } from "@/lib/leave/leaveDayParts";
+import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { parentHeadUids } from "@/lib/departments/hodTree";
 // The stored request's half days, for re-checking substitute periods.
 const spanOf = (r: { isHalfDay?: boolean; halfDaySession?: "FN" | "AN"; firstDayHalf?: "AN"; lastDayHalf?: "FN" }): Omit<LeaveSpan, "fromDate" | "toDate"> =>
@@ -249,7 +250,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // person's history.
       const message = `${req.employeeName} cancelled their ${wasApproved ? "approved" : "pending"} leave request (${req.totalDays} day(s)). Reason: ${cancelReason}`;
       const cancelSettings = await loadCollegeSettings(db, session.collegeId);
-      const approverStage = resolveApproverStage(cancelSettings.leaveApprovalRouting, session.role, !!req.department);
+      const approverStage = resolveApproverStage(cancelSettings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, req.department));
       if (approverStage === "HOD" && req.department) {
         const deptSnap = await db.collection("colleges").doc(session.collegeId).collection("departments")
           .where("name", "==", req.department).limit(1).get();
@@ -608,7 +609,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const existingHandover = req.handoverToUid ? { uid: req.handoverToUid, name: req.handoverToName ?? "" } : null;
 
       let approverStage = resolveApproverStageForHeldRoles(
-        settings.leaveApprovalRouting, session.roles ?? [session.role], session.role, !!identity.department
+        settings.leaveApprovalRouting, session.roles ?? [session.role], session.role, await departmentHasHod(db, session.collegeId, identity.department)
       );
       if (approverStage === "HOD" && leaveType && !leaveType.rules.unlimited) {
         const tooLong = leaveType.rules.escalateAfterDays !== undefined && totalDays > leaveType.rules.escalateAfterDays;

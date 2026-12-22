@@ -15,6 +15,12 @@ export interface OfferLetterData {
   termsAndConditions?: string;
   /** College's own logo; the default Vishnu logo when absent. */
   logoUrl?: string;
+  /** Candidate's mobile number, printed under the address as on the printed letter. */
+  candidateMobile?: string;
+  /** Who signs (printed under "For <college>"); default PRO VICE-CHANCELLOR for a university, else PRINCIPAL. */
+  signatory?: string;
+  /** "Copies to" lines; default the Principal and Accounts. */
+  copiesTo?: string[];
 }
 
 export function getOfferLetterHTML({
@@ -28,8 +34,13 @@ export function getOfferLetterHTML({
   joiningDate,
   letterDate,
   termsAndConditions,
-  logoUrl,
+  candidateMobile,
+  signatory,
+  copiesTo,
 }: OfferLetterData): string {
+  const salutation = /women/i.test(collegeName) ? "Madam" : "Sir/Madam";
+  const head = signatory || (/university/i.test(collegeName) ? "PRO VICE-CHANCELLOR" : "PRINCIPAL");
+  const copies = copiesTo?.length ? copiesTo : [`The Principal, ${collegeName}`, `Accounts & Finance Department, ${collegeName}`];
   const collegeFull = collegeAddress ? `${collegeName}, ${collegeAddress}` : collegeName;
   const interviewClause = interviewDate
     ? `With reference to your application and discussion during the interview held on ${interviewDate}, we`
@@ -44,7 +55,8 @@ export function getOfferLetterHTML({
   .page { width: 210mm; min-height: 297mm; padding: 20mm 25mm; box-sizing: border-box; }
   .letterhead { margin-bottom: 16px; }
   .letterhead img { height: 56px; width: auto; object-fit: contain; }
-  .date { text-align: right; margin-bottom: 24px; font-size: 14px; }
+  .titlerow { display: flex; justify-content: space-between; align-items: baseline; margin: 28mm 0 24px; font-size: 14px; }
+  .titlerow .ttl { font-weight: bold; margin-left: 38%; font-family: Arial, Helvetica, sans-serif; }
   p { font-size: 14px; line-height: 1.8; margin: 12px 0; }
   .signature { margin-top: 32px; }
   .to-block { margin-top: 40px; }
@@ -53,13 +65,12 @@ export function getOfferLetterHTML({
 </head>
 <body>
 <div class="page">
-  ${letterhead(logoUrl)}
-  <p class="date">Dt. ${letterDate}</p>
+  <div class="titlerow"><span class="ttl">OFFER LETTER</span><span>Dt. ${letterDate}</span></div>
 
-  <p>Dear Sir/Madam,</p>
+  <p>Dear ${salutation},</p>
 
   <p>
-    ${interviewClause} are pleased to appoint you as <strong>${designation}</strong> in the department of <strong>${department}</strong> of ${collegeFull} on the terms and conditions you have agreed during the interview.
+    ${interviewClause} are pleased to appoint you as <strong>${designation}</strong> in <strong>${department}</strong> Dept. of ${collegeFull} on the terms and conditions you have agreed during the interview.
   </p>
 
   <p>Appointment letter will be issued at the time of reporting to duty.</p>
@@ -84,17 +95,18 @@ export function getOfferLetterHTML({
   <div class="signature">
     <p>Yours faithfully,</p>
     <p style="margin-top:40px;">For ${collegeName}</p>
+    <p style="margin-top:44px;font-weight:bold;">${head}</p>
   </div>
 
   <div class="to-block">
     <p style="margin:0;">To</p>
     <p style="margin:0;">${candidateName},</p>
     ${candidateAddress ? candidateAddress.split(",").map((line) => `<p style="margin:0;">${line.trim()}</p>`).join("") : ""}
+    ${candidateMobile ? `<p style="margin:0;">Mobile No: ${candidateMobile}</p>` : ""}
   </div>
 
   <div class="copies">
-    <p>Copies to:&nbsp;&nbsp;1) The Principal, ${collegeName}</p>
-    <p style="margin-left:24px;">2) Accounts &amp; Finance Department, ${collegeName}</p>
+    ${copies.map((c, i) => `<p style="margin:0;${i ? "margin-left:24px;" : ""}">${i === 0 ? "Copies to:&nbsp;&nbsp;" : ""}${i + 1}) ${c}</p>`).join("")}
   </div>
 </div>
 </body>
