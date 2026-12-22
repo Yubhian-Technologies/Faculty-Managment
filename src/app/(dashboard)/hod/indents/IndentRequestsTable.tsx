@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { IndentStatusBadge } from "@/components/shared/indent/IndentStatusBadge";
+import { EmergencyIndentBadge } from "@/components/shared/indent/EmergencyIndentBanner";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { indentItemsTotal, INDENT_REQUEST_TYPE_LABELS, type IndentRequest } from "@/types";
 
@@ -18,7 +19,16 @@ interface IndentRequestsTableProps {
 
 export function IndentRequestsTable({ requests, isLoading, onEditRequest, onViewRequest }: IndentRequestsTableProps) {
   const columns: Column<IndentRequest & Record<string, unknown>>[] = [
-    { key: "title", header: "Title" },
+    {
+      key: "title",
+      header: "Title",
+      render: (row) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>{row.title}</span>
+          <EmergencyIndentBadge isEmergency={row.isEmergency} />
+        </div>
+      ),
+    },
     { key: "department", header: "Department", hideOnMobile: true },
     {
       key: "requestType",

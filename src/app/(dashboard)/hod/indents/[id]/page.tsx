@@ -22,6 +22,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { IndentStatusBadge } from "@/components/shared/indent/IndentStatusBadge";
+import {
+  EmergencyIndentBadge,
+  EmergencyIndentReasonCard,
+  isEmergencyIndentRequest,
+} from "@/components/shared/indent/EmergencyIndentBanner";
 import { IndentItemsTable } from "@/components/shared/indent/IndentItemsTable";
 import { QuotationsForm } from "@/components/shared/indent/QuotationsForm";
 import { IndentOrderTimeline } from "@/components/shared/indent/IndentOrderTimeline";
@@ -226,7 +231,8 @@ export default function HodIndentDetailPage() {
         title={request.title}
         description={`${request.department} · ${request.category} · Total ${formatCurrency(indentItemsTotal(request.items))}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <EmergencyIndentBadge isEmergency={isEmergencyIndentRequest(request)} />
             <Badge variant="outline">{INDENT_REQUEST_TYPE_LABELS[request.requestType]}</Badge>
             <IndentStatusBadge status={request.status} />
             <Link href="/hod/indents">
@@ -237,6 +243,8 @@ export default function HodIndentDetailPage() {
           </div>
         }
       />
+
+      <EmergencyIndentReasonCard request={request} />
 
       {request.status === "RETURNED_TO_HOD" && (
         <Card className="border-orange-300 bg-orange-50/70">
@@ -472,7 +480,12 @@ export default function HodIndentDetailPage() {
         </Card>
       )}
 
-      {request.status !== "AWAITING_GRN" && <GrnDetailsCard request={request} />}
+      {request.status !== "AWAITING_GRN" && (
+        <GrnDetailsCard
+          request={request}
+          canPrint={request.status === "COMPLETED" || !!request.grnAcceptedAt}
+        />
+      )}
 
       <IndentOrderTimeline
         request={request}

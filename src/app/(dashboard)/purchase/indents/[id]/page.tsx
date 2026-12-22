@@ -26,6 +26,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { FileUpload } from "@/components/shared/FileUpload";
 import { IndentStatusBadge } from "@/components/shared/indent/IndentStatusBadge";
+import {
+  EmergencyIndentBadge,
+  EmergencyIndentReasonCard,
+} from "@/components/shared/indent/EmergencyIndentBanner";
 import { IndentItemsTable } from "@/components/shared/indent/IndentItemsTable";
 import { QuotationsForm } from "@/components/shared/indent/QuotationsForm";
 import {
@@ -33,6 +37,7 @@ import {
   createInitialPurchaseOrder,
 } from "@/components/shared/indent/PurchaseOrderForm";
 import { PurchaseOrderDetailsCard } from "@/components/shared/indent/PurchaseOrderDetailsCard";
+import { GrnDetailsCard } from "@/components/shared/indent/GrnDetailsCard";
 import { parseNumberAndDate } from "@/components/shared/indent/NumberAndDateField";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { useAuthStore } from "@/store/authStore";
@@ -401,7 +406,8 @@ export default function PurchaseIndentDetailPage() {
           selectedHeaderQuote ? ` · Approved/Selected Quote ${formatCurrency(selectedHeaderQuote.price)}` : ""
         }`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <EmergencyIndentBadge isEmergency={request.isEmergency} />
             <Badge variant="outline">{INDENT_REQUEST_TYPE_LABELS[request.requestType]}</Badge>
             <IndentStatusBadge status={request.status} />
             <Link href="/purchase/indents">
@@ -412,6 +418,8 @@ export default function PurchaseIndentDetailPage() {
           </div>
         }
       />
+
+      <EmergencyIndentReasonCard request={request} />
 
       {request.status === "NOT_SATISFIED" && (
         <Card className="border-rose-300 bg-rose-50/70">
@@ -975,6 +983,10 @@ export default function PurchaseIndentDetailPage() {
             </div>
           </CardContent>
         </Card>
+      )}
+
+      {(request.status === "COMPLETED" || !!request.grnAcceptedAt) && (
+        <GrnDetailsCard request={request} />
       )}
 
       <Card>

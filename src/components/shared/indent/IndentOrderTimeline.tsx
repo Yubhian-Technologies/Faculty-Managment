@@ -24,6 +24,9 @@ import {
   type IndentStatus,
 } from "@/types";
 
+import { IndentStatusBadge } from "./IndentStatusBadge";
+import { isEmergencyIndentRequest } from "./EmergencyIndentBanner";
+
 type StepState = "done" | "active" | "hold" | "rejected" | "upcoming" | "stopped";
 
 interface TimelineStep {
@@ -57,6 +60,7 @@ function latestEntry(
 
 const REJECTED_STATUSES = new Set<IndentStatus>([
   "PRINCIPAL_REJECTED",
+  "MANAGEMENT_REJECTED",
   "REJECTED_BY_PURCHASE",
   "REJECTED",
 ]);
@@ -85,10 +89,23 @@ function buildSteps(
   const wasResubmittedByHod = allSubmissions.length > 1;
 
   // Reached flags derived robustly from status + timestamps + history
+  const isEmergency = isEmergencyIndentRequest(request);
   const passedPrincipal =
     s !== "PENDING_PRINCIPAL_VERIFICATION" &&
     s !== "RETURNED_TO_HOD" &&
     s !== "PRINCIPAL_REJECTED";
+
+  const passedManagement =
+    !isEmergency ||
+    (passedPrincipal &&
+      s !== "PENDING_MANAGEMENT_APPROVAL" &&
+      s !== "MANAGEMENT_REJECTED" &&
+      !(
+        s === "RETURNED_TO_PRINCIPAL" &&
+        !(history ?? []).some(
+          (h) => h.action === "PENDING_PURCHASE_REVIEW" || h.action === "PENDING_FINANCE_REVIEW"
+        )
+      ));
 
   const passedPurchase =
     isGoods &&
@@ -155,6 +172,7 @@ function buildSteps(
   // 2. Principal / VP Verification
   const prinAction = latestEntry(
     history,
+    ...(isEmergency ? (["PENDING_MANAGEMENT_APPROVAL"] as IndentStatus[]) : ([] as IndentStatus[])),
     "PENDING_PURCHASE_REVIEW",
     ...(isGoods ? ([] as IndentStatus[]) : (["PENDING_FINANCE_REVIEW"] as IndentStatus[]))
   );
@@ -190,9 +208,11 @@ function buildSteps(
     prinTime = prinReject?.at ? formatDateTime(prinReject.at) : undefined;
   } else if (passedPrincipal) {
     prinState = "done";
-    prinSubtitle = isGoods
-      ? "Accepted & forwarded to Purchase Department."
-      : "Accepted & forwarded directly to Finance.";
+    prinSubtitle = isEmergency
+      ? "Accepted & submitted to Management for emergency approval."
+      : isGoods
+        ? "Accepted & forwarded to Purchase Department."
+        : "Accepted & forwarded directly to Finance.";
     prinActor = prinAction?.byName;
     prinTime = prinAction?.at ? formatDateTime(prinAction.at) : undefined;
   }
@@ -209,6 +229,60 @@ function buildSteps(
     onAction: prinEditAction,
   });
 
+  // 2b. Management Approval (Emergency Indents only)
+  if (isEmergency) {
+    const mgmtApprove = latestEntry(history, "PENDING_PURCHASE_REVIEW", "PENDING_FINANCE_REVIEW");
+    const mgmtReject = latestEntry(history, "MANAGEMENT_REJECTED");
+    const mgmtReturn = latestEntry(history, "RETURNED_TO_PRINCIPAL");
+
+    let mgmtState: StepState = s === "PRINCIPAL_REJECTED" ? "stopped" : "upcoming";
+    let mgmtSubtitle =
+      mgmtState === "stopped"
+        ? "Stopped due to Principal rejection."
+        : "Awaiting Principal / VP acceptance.";
+    let mgmtReason: string | undefined;
+    let mgmtActor: string | undefined;
+    let mgmtTime: string | undefined;
+
+    if (s === "PENDING_MANAGEMENT_APPROVAL") {
+      mgmtState = "active";
+      mgmtSubtitle = "Waiting for Management emergency approval.";
+    } else if (s === "RETURNED_TO_PRINCIPAL" && mgmtReturn?.byRole === "MANAGEMENT") {
+      mgmtState = "hold";
+      mgmtSubtitle = "On Hold — Returned to Principal / VP by Management.";
+      mgmtReason = mgmtReturn.remarks;
+      mgmtActor = mgmtReturn.byName;
+      mgmtTime = mgmtReturn.at ? formatDateTime(mgmtReturn.at) : undefined;
+    } else if (s === "MANAGEMENT_REJECTED") {
+      mgmtState = "rejected";
+      mgmtSubtitle = "Timeline Stopped — Rejected by Management.";
+      mgmtReason = mgmtReject?.remarks;
+      mgmtActor = mgmtReject?.byName;
+      mgmtTime = mgmtReject?.at ? formatDateTime(mgmtReject.at) : undefined;
+    } else if (passedManagement) {
+      mgmtState = "done";
+      mgmtSubtitle = isGoods
+        ? "Approved by Management & forwarded to Purchase Department."
+        : "Approved by Management & forwarded directly to Finance.";
+      mgmtActor = request.managementApprovedByName ?? mgmtApprove?.byName;
+      mgmtTime = request.managementApprovedAt
+        ? formatDateTime(request.managementApprovedAt)
+        : mgmtApprove?.at
+          ? formatDateTime(mgmtApprove.at)
+          : undefined;
+    }
+
+    steps.push({
+      id: "management",
+      title: "Management Emergency Approval",
+      state: mgmtState,
+      subtitle: mgmtSubtitle,
+      reason: mgmtReason,
+      actor: mgmtActor,
+      timestamp: mgmtTime,
+    });
+  }
+
   // 3. Purchase Department (GOODS only)
   if (isGoods) {
     const purAccept = latestEntry(history, "PURCHASE_ACCEPTED", "PENDING_FINANCE_REVIEW");
@@ -217,7 +291,11 @@ function buildSteps(
     const selectedQuote = (request.quotations ?? []).find((q) => q.id === request.selectedQuotationId);
 
     let purState: StepState = isRejected ? "stopped" : "upcoming";
-    let purSubtitle = isRejected ? "Stopped because indent was rejected earlier." : "Awaiting Principal acceptance.";
+    let purSubtitle = isRejected
+      ? "Stopped because indent was rejected earlier."
+      : isEmergency
+        ? "Awaiting Management emergency approval."
+        : "Awaiting Principal acceptance.";
     let purReason: string | undefined;
     let purActor: string | undefined;
     let purTime: string | undefined;
@@ -230,12 +308,9 @@ function buildSteps(
       purSubtitle = "Verified by Purchase Dept — gathering 3+ vendor quotations.";
       purActor = purAccept?.byName;
       purTime = purAccept?.at ? formatDateTime(purAccept.at) : undefined;
-    } else if (s === "RETURNED_TO_PRINCIPAL") {
+    } else if (s === "RETURNED_TO_PRINCIPAL" && returnedToPrin?.byRole === "PURCHASE_DEPT") {
       purState = "hold";
-      purSubtitle =
-        returnedToPrin?.byRole === "PURCHASE_DEPT"
-          ? "On Hold — Returned to Principal / VP by Purchase Dept for correction."
-          : "On Hold — Returned to Principal / VP for correction.";
+      purSubtitle = "On Hold — Returned to Principal / VP by Purchase Dept for correction.";
       purReason = returnedToPrin?.remarks;
       purActor = returnedToPrin?.byName;
       purTime = returnedToPrin?.at ? formatDateTime(returnedToPrin.at) : undefined;
@@ -271,13 +346,15 @@ function buildSteps(
   const finReturn = latestEntry(history, "RETURNED_TO_PURCHASE", "RETURNED_TO_PRINCIPAL");
 
   let finState: StepState =
-    s === "PRINCIPAL_REJECTED" || s === "REJECTED_BY_PURCHASE" ? "stopped" : "upcoming";
+    s === "PRINCIPAL_REJECTED" || s === "MANAGEMENT_REJECTED" || s === "REJECTED_BY_PURCHASE" ? "stopped" : "upcoming";
   let finSubtitle =
     finState === "stopped"
       ? "Stopped due to prior rejection."
       : isGoods
         ? "Waiting for Purchase quotations."
-        : "Waiting for Principal / VP verification.";
+        : isEmergency && !passedManagement
+          ? "Waiting for Management emergency approval."
+          : "Waiting for Principal / VP verification.";
   let finReason: string | undefined;
   let finActor: string | undefined;
   let finTime: string | undefined;
