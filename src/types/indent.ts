@@ -201,6 +201,30 @@ export function computeQuotationTotals(q: {
   };
 }
 
+export function formatQuotationTaxesText(q: {
+  sgstPercent?: number;
+  cgstPercent?: number;
+  igstPercent?: number;
+  sgstAmount?: number;
+  cgstAmount?: number;
+  igstAmount?: number;
+}): string {
+  const sgst = Number(q.sgstPercent) || 0;
+  const cgst = Number(q.cgstPercent) || 0;
+  const igst = Number(q.igstPercent) || 0;
+  const taxRupees =
+    Math.round(
+      ((Number(q.sgstAmount) || 0) + (Number(q.cgstAmount) || 0) + (Number(q.igstAmount) || 0)) * 100
+    ) / 100;
+  const amountLabel = `₹${taxRupees.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const parts: string[] = [];
+  if (sgst > 0) parts.push(`SGST ${sgst}%`);
+  if (cgst > 0) parts.push(`CGST ${cgst}%`);
+  if (igst > 0) parts.push(`IGST ${igst}%`);
+  if (parts.length === 0) return taxRupees > 0 ? amountLabel : "₹0";
+  return taxRupees > 0 ? `${amountLabel} (${parts.join(" + ")})` : parts.join(" + ");
+}
+
 export function buildQuotationTermsSummary(q: {
   termsAndConditions?: string;
   paymentTerms?: string;

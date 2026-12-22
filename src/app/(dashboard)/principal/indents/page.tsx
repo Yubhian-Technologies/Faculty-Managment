@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Building2, ShoppingCart } from "lucide-react";
+import { Building2, Eye, ShoppingCart } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
@@ -165,7 +165,13 @@ export default function PrincipalIndentsPage() {
                               {item.hodName} · {formatDate(item.createdAt)}
                             </span>
                           </div>
-                          <p className="text-sm font-medium">{formatCurrency(indentItemsTotal(item.items))}</p>
+                          <div className="flex items-center justify-between pt-1">
+                            <p className="text-sm font-medium">{formatCurrency(indentItemsTotal(item.items))}</p>
+                            <Button type="button" size="sm" variant="outline" className="h-7 text-xs">
+                              <Eye className="h-3.5 w-3.5 mr-1" />
+                              Details
+                            </Button>
+                          </div>
                         </CardContent>
                       </Card>
                     </Link>

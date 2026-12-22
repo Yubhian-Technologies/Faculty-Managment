@@ -6,10 +6,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { NumberAndDateField } from "@/components/shared/indent/NumberAndDateField";
 import { numberToIndianRupeesWords } from "@/lib/budget/rupeesInWords";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import type {
-  IndentPurchaseOrder,
-  IndentPurchaseOrderItem,
-  IndentRequest,
+import {
+  formatQuotationTaxesText,
+  type IndentPurchaseOrder,
+  type IndentPurchaseOrderItem,
+  type IndentRequest,
 } from "@/types";
 
 export function createInitialPurchaseOrder(request: IndentRequest): IndentPurchaseOrder {
@@ -86,11 +87,14 @@ export function createInitialPurchaseOrder(request: IndentRequest): IndentPurcha
   const igstAmount = round2((taxable * igstPercent) / 100);
   const netWorth = round2(taxable + sgstAmount + cgstAmount + igstAmount + freight + otherCharges);
 
-  const autoTaxParts = [
-    sgstPercent > 0 ? `SGST ${sgstPercent}%` : "",
-    cgstPercent > 0 ? `CGST ${cgstPercent}%` : "",
-    igstPercent > 0 ? `IGST ${igstPercent}%` : "",
-  ].filter(Boolean);
+  const syncedTaxes = formatQuotationTaxesText({
+    sgstPercent,
+    cgstPercent,
+    igstPercent,
+    sgstAmount,
+    cgstAmount,
+    igstAmount,
+  });
 
   return {
     address: "",
@@ -122,7 +126,7 @@ export function createInitialPurchaseOrder(request: IndentRequest): IndentPurcha
       paymentTerms: selectedQuote?.paymentTerms || selectedQuote?.termsAndConditions || "",
       deliveryPeriod: selectedQuote?.expectedDeliveryDate ?? "",
       warranty: selectedQuote?.warranty ?? "",
-      taxes: selectedQuote?.taxes || autoTaxParts.join(" + "),
+      taxes: syncedTaxes,
       transport: selectedQuote?.transport ?? "",
       otherTerms:
         selectedQuote?.otherTerms ||
@@ -168,6 +172,17 @@ function recomputePo(next: IndentPurchaseOrder, customDiscount?: number): Indent
     igstAmount,
     netWorth,
     rupeesInWords: numberToIndianRupeesWords(netWorth),
+    termsAndConditions: {
+      ...next.termsAndConditions,
+      taxes: formatQuotationTaxesText({
+        sgstPercent: next.sgstPercent,
+        cgstPercent: next.cgstPercent,
+        igstPercent: next.igstPercent,
+        sgstAmount,
+        cgstAmount,
+        igstAmount,
+      }),
+    },
   };
 }
 
@@ -511,13 +526,17 @@ export function PurchaseOrderForm({ value, onChange, disabled }: PurchaseOrderFo
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-[11px] text-muted-foreground">5) Taxes</Label>
-                <Input
-                  className="h-8 text-xs"
-                  value={value.termsAndConditions.taxes}
-                  onChange={(e) => setTerm("taxes", e.target.value)}
-                  disabled={disabled}
-                />
+                <Label className="text-[11px] text-muted-foreground">5) Taxes (Total Tax)</Label>
+                <div className="h-8 flex items-center rounded-md border bg-muted/40 px-2.5 text-xs font-medium">
+                  {formatQuotationTaxesText({
+                    sgstPercent: value.sgstPercent,
+                    cgstPercent: value.cgstPercent,
+                    igstPercent: value.igstPercent,
+                    sgstAmount: value.sgstAmount,
+                    cgstAmount: value.cgstAmount,
+                    igstAmount: value.igstAmount,
+                  })}
+                </div>
               </div>
               <div className="space-y-1">
                 <Label className="text-[11px] text-muted-foreground">6) Transport</Label>
