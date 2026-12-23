@@ -10,7 +10,11 @@ const APPROVER: Partial<Record<LeaveRequestStatus, string>> = {
 };
 
 /** Who has to decide a request now; null when it isn't with an approver. */
-export function approverOf(status: LeaveRequestStatus | undefined): string | null {
+/** A Functional Unit member's request at PENDING_HOD is with their unit head (`unitRoute`), not the HOD. */
+type Routed = { approverUnitName: string } | null | undefined;
+
+export function approverOf(status: LeaveRequestStatus | undefined, unitRoute?: Routed): string | null {
+  if (status === "PENDING_HOD" && unitRoute) return `Unit Head (${unitRoute.approverUnitName})`;
   return (status && APPROVER[status]) || null;
 }
 
@@ -21,8 +25,8 @@ export function decideByText(fromDate: unknown): string {
 }
 
 /** "Waiting for HOD approval - your leave is not approved yet. It expires if not decided by 18/12/2026." */
-export function awaitingApprovalText(status: LeaveRequestStatus | undefined, fromDate: unknown): string | null {
-  const who = approverOf(status);
+export function awaitingApprovalText(status: LeaveRequestStatus | undefined, fromDate: unknown, unitRoute?: Routed): string | null {
+  const who = approverOf(status, unitRoute);
   if (!who) return null;
   const by = decideByText(fromDate);
   return `Waiting for ${who} approval - your leave is not approved yet.${by ? ` It expires if not decided by ${by}.` : ""}`;

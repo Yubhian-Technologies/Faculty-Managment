@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ApprovalError } from "@/lib/approvals";
-import { authenticate, failure } from "@/lib/studentPermissions/http";
+import { authenticate, failure } from "@/lib/http/collegeRoute";
 import { FACULTY_RAISER_ROLES } from "@/lib/studentPermissions/service";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import type { Section, StudentRecord } from "@/types";

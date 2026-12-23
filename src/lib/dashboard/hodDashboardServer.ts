@@ -21,7 +21,7 @@ import { toDate } from "@/lib/utils";
 import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester, SEMESTERS_ENDED } from "@/lib/college/semester";
 import { loadAcademicYearConfig, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
-import { indexSessions, isOnDutyMark, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
+import { indexSessions, isAttendedMark, isOnDutyMark, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
 import { isFacultyAvailable } from "@/types";
@@ -313,11 +313,10 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     const per = new Map<string, { name: string; rollNumber: string; sectionId: string; held: number; present: number }>();
     for (const s of sessions) {
       for (const e of s.entries ?? []) {
-        if (isOnDutyMark(e.status)) continue;
         const k = `${s.sectionId}|${e.studentId}`;
         const cur = per.get(k) ?? { name: e.name, rollNumber: e.rollNumber, sectionId: s.sectionId ?? "", held: 0, present: 0 };
         cur.held += 1;
-        if (e.status === "PRESENT") cur.present += 1;
+        if (isAttendedMark(e.status)) cur.present += 1;
         per.set(k, cur);
       }
     }

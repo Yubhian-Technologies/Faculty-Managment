@@ -179,10 +179,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (declinedCount === 0) {
       // Accepting is not approving: say who still has to decide, and by when.
       const stage = nowAllAccepted ? req.postAcceptanceStatus : req.status;
-      const waiting = awaitingApprovalText(stage, req.fromDate);
-      const then = stage === "PENDING_ACCEPTANCE" ? approverOf(req.postAcceptanceStatus) : null;
+      const waiting = awaitingApprovalText(stage, req.fromDate, req.unitRoute);
+      const then = stage === "PENDING_ACCEPTANCE" ? approverOf(req.postAcceptanceStatus, req.unitRoute) : null;
       await notify(
-        db, session.collegeId, req.uid, "ADJUSTMENT_ACCEPTED", waiting ? `Adjustment Accepted - ${approverOf(stage)} Approval Needed` : "Adjustment Accepted",
+        db, session.collegeId, req.uid, "ADJUSTMENT_ACCEPTED", waiting ? `Adjustment Accepted - ${approverOf(stage, req.unitRoute)} Approval Needed` : "Adjustment Accepted",
         `${entry.assigneeName} accepted your request to ${what} during your leave.` +
           (waiting ? ` ${waiting}` : then ? ` ${then} approval is needed once everyone has accepted.` : ""),
         "/panel/leave"
@@ -207,8 +207,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         action: "LEAVE_ADJUSTMENT_ANSWERED_ON_BEHALF", performedBy: session.uid, performedByName: adminName, targetId: id,
         details: { assignee: entry.assigneeName, kind: entry.kind, response: body.response, applicant: req.employeeName },
       });
-      await notify(db, session.collegeId, answeringFor, "LEAVE_ADJUSTMENT_ON_BEHALF", "Leave cover answered for you",
-        `${adminName} (College Admin) ${what} the ${entry.kind === "SUBSTITUTE" ? "class cover" : "handover"} asked of you for ${req.employeeName}'s leave.`, "/leave/adjustments");
+      await notify(db, session.collegeId, answeringFor, "LEAVE_ADJUSTMENT_ON_BEHALF", "Leave adjustment answered for you",
+        `${adminName} (College Admin) ${what} the ${entry.kind === "SUBSTITUTE" ? "class adjustment" : "handover"} asked of you for ${req.employeeName}'s leave.`, "/leave/adjustments");
     }
     // An accepted period is in force at once (even before the leave is approved): today's classes show it now.
     if (entry.kind === "SUBSTITUTE") invalidateSubstitutionCache(session.collegeId);

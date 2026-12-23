@@ -3,23 +3,23 @@ function rupees(n: number): string {
 }
 
 const BASE_STYLE = `
-  body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 0; color: #111; }
+  body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 0; color: #000; }
   .page { width: 210mm; min-height: 297mm; padding: 18mm 20mm; box-sizing: border-box; }
   .header { text-align: center; border-bottom: 3px double #1d4ed8; padding-bottom: 14px; margin-bottom: 20px; }
-  .college-name { font-size: 22px; font-weight: bold; color: #1d4ed8; margin: 0; }
+  .college-name { font-size: 22px; font-weight: bold; color: #000; margin: 0; }
   .title { text-align: center; font-size: 16px; font-weight: bold; text-decoration: underline; margin: 16px 0; letter-spacing: 1px; }
-  .meta { margin-bottom: 16px; font-size: 12px; color: #444; }
+  .meta { margin-bottom: 16px; font-size: 12px; color: #000; }
   table { width: 100%; border-collapse: collapse; margin: 16px 0; }
   /* vertical-align: middle explicitly - a real browser centers table-cell text
      by default, but html2canvas doesn't reliably resolve that implicit default,
      so text drifts down to sit on the bottom border instead of centering. */
-  th { background: #1d4ed8; color: #fff; padding: 8px 12px; font-size: 12px; text-align: left; vertical-align: middle; }
-  td { padding: 8px 12px; font-size: 12px; vertical-align: middle; border: 1px solid #ddd; }
-  tr:nth-child(even) td { background: #f8fafc; }
+  th { color: #000; padding: 8px 12px; font-size: 12px; text-align: left; vertical-align: middle; }
+  td { padding: 8px 12px; font-size: 12px; vertical-align: middle; border: 1px solid #000; }
+
   .stat-grid { display: flex; gap: 12px; margin: 16px 0; }
-  .stat-box { flex: 1; border: 1px solid #ddd; border-radius: 6px; padding: 12px; text-align: center; }
-  .stat-label { font-size: 11px; color: #666; }
-  .stat-value { font-size: 18px; font-weight: bold; color: #1d4ed8; margin-top: 4px; }
+  .stat-box { flex: 1; border: 1px solid #000; border-radius: 6px; padding: 12px; text-align: center; }
+  .stat-label { font-size: 11px; color: #000; }
+  .stat-value { font-size: 18px; font-weight: bold; color: #000; margin-top: 4px; }
 `;
 
 export function getFinanceReportHTML({
@@ -59,7 +59,7 @@ export function getFinanceReportHTML({
     <p class="college-name">${collegeName}</p>
   </div>
   <div class="title">FINANCIAL REPORT - ${periodLabel}</div>
-  <div class="meta">Generated: ${new Date(generatedAt).toLocaleString("en-IN")}</div>
+  <div class="meta">Date: ${new Date(generatedAt).toLocaleDateString("en-GB")}</div>
 
   <div class="stat-grid">
     <div class="stat-box"><div class="stat-label">Total Allocated</div><div class="stat-value">${rupees(totalAllocated)}</div></div>

@@ -37,6 +37,7 @@
 // requirement is explicit - nowhere may keep displaying the old name,
 // including historical reporting collections.
 
+import { renameDepartmentInPermissions } from "@/lib/studentPermissions/renameDepartment";
 import { DEPARTMENT_REF_FIELDS, type DepartmentRefField } from "./refFields";
 
 export interface DepartmentRenameCascadeResult {
@@ -208,6 +209,12 @@ export async function cascadeDepartmentRename(
           ? refreshArray(db, collegeRef.collection(r.collection), r, oldName, newName, departmentId, otherDepartmentNames)
           : refreshScalar(db, collegeRef.collection(r.collection), r, oldName, newName, departmentId, otherDepartmentNames),
     })),
+    // Special-shape refs (not plain fields, so not in refFields.ts): student-permission requests (scope, inbox key,
+    // year owner, students' department) and the college's per-department permission settings.
+    {
+      label: "approvalRequests[student permissions] + settings.studentPermissionConfig",
+      run: () => renameDepartmentInPermissions(db, collegeId, oldName, newName),
+    },
   ];
 
   const completedSteps: string[] = [];

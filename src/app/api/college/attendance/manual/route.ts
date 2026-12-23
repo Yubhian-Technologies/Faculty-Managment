@@ -7,17 +7,12 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
 import { isManualEditWindowOpen, MANUAL_EDIT_WINDOW_CLOSED_MESSAGE } from "@/lib/attendance/attendanceWindow";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, isHodOrUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
-import { isLateCheckIn } from "@/lib/attendance/lateStatus";
-import { collegeLateAfter } from "@/lib/attendance/attendanceTimingsServer";
-import { recordLateCheckIn, reverseLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
 import { isOnApprovedLeaveToday } from "@/lib/leave/leaveStatusToday";
-import { resolveCheckInPermission } from "@/lib/attendance/checkInPermission";
-import { applyPermission, permissionOn } from "@/lib/attendance/attendancePermissionServer";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { istDateFromParts, istMidnightUTC } from "@/lib/attendance/istTime";
 import { ROLE_DASHBOARD_PATHS } from "@/types/core";
-import { notify } from "@/lib/notify";
-import type { AttendanceRecord } from "@/types";
+import { writeManualMark } from "@/lib/attendance/manualMark";
+import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
 
 // Where a person's own "My Attendance" page lives, by role - used to build
 // the notification link when someone else marks their attendance for them.
@@ -140,8 +135,19 @@ export async function POST(request: Request) {
           { status: 403 }
         );
       }
+      // A Functional Unit member's attendance is with their unit head; the HOD views it only (Principal / VP may still mark).
+      const unitRoute = await resolveUnitRoute(db, session.collegeId, facultyId);
+      if (unitRoute) {
+        return NextResponse.json(
+          { error: `${target.name ?? "This faculty member"} works in ${unitRoute.unitName} - their unit head (${unitRoute.headName}) corrects their attendance.`, code: "WITH_UNIT_HEAD" },
+          { status: 403 }
+        );
+      }
     } else if (session.role === "COLLEGE_OFFICE" && targetOfficeOnly) {
       // The College Office marks Office-Only Faculty.
+    } else if (session.role === "COLLEGE_OFFICE" && target.role === "COLLEGE_STAFF") {
+      // ... and every supporting staff member of the college: office units (Exam Cell, IQAC ...), centrally managed
+      // staff and a department's staff alike (the HOD never marks supporting staff).
     } else if (isCollegeStaffUnitHead(session.role)) {
       // Unit head - marks a COLLEGE_STAFF member belonging to their own unit
       // (same department-string link as attendance/route.ts).
@@ -149,130 +155,28 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "You can only mark attendance for staff in your unit" }, { status: 403 });
       }
     } else {
-      // PRINCIPAL / VICE_PRINCIPAL - one tier up, marks an HOD or a unit head in the same college.
-      if (!isHodOrUnitHead(target) && !targetOfficeOnly) {
-        return NextResponse.json({ error: "You can only mark attendance for an HOD or unit head" }, { status: 403 });
+      // PRINCIPAL / VICE_PRINCIPAL - one tier up, marks an HOD or a unit head in the same college, and any supporting
+      // staff member (office units such as Exam Cell / IQAC have no one else above them to mark their attendance).
+      if (!isHodOrUnitHead(target) && !targetOfficeOnly && target.role !== "COLLEGE_STAFF") {
+        return NextResponse.json({ error: "You can only mark attendance for an HOD, a unit head or supporting staff" }, { status: 403 });
       }
     }
 
     const markerSnap = await collegeRef.collection("users").doc(session.uid).get();
     const markerName = (markerSnap.data() as { name?: string } | undefined)?.name ?? "";
 
-    const recordId = `${facultyId}_${docSuffix}`;
-    const recordRef = collegeRef.collection("attendanceRecords").doc(recordId);
-    const existingSnap = await recordRef.get();
-    const existing = existingSnap.exists ? (existingSnap.data() as AttendanceRecord) : null;
-    const now = new Date();
-
-    // A check-out can never be at or before its check-in - compare against
-    // whichever value (this request's, or the record's existing one) ends up
-    // in effect once this update applies.
-    const effectiveCheckIn = checkIn ?? existing?.checkIn;
-    const effectiveCheckOut = checkOut ?? existing?.checkOut;
-    if (effectiveCheckIn && effectiveCheckOut && effectiveCheckOut <= effectiveCheckIn) {
-      return NextResponse.json({ error: "Check-out time must be after check-in time" }, { status: 400 });
-    }
-
-    // Snapshotted onto the record whenever checkIn is being set (new or
-    // corrected) - see AttendanceRecord.permittedCheckInTime's doc-comment
-    // and check-in/route.ts for the same lookup on the live check-in path.
-    const permittedCheckInTime = checkIn
-      ? await resolveCheckInPermission(db, session.collegeId, facultyId, docSuffix)
-      : null;
-
-    const update: Record<string, unknown> = {
-      status: "PRESENT",
-      source: "MANUAL",
-      markedBy: session.uid,
-      remarks: reason,
-      updatedAt: now,
-    };
-    // The day's Late cut-off: the one already on the record, else the college's Attendance Timings now.
-    // A first mark of the day reads the person's standing Attendance Permission (its Check In By is the cut-off).
-    const existingLateAfter = (existing as { lateAfter?: string } | undefined)?.lateAfter;
-    const firstMark = checkIn && !existingLateAfter
-      ? applyPermission(await collegeLateAfter(db, session.collegeId), await permissionOn(db, session.collegeId, facultyId, docSuffix))
-      : null;
-    const lateAfter = checkIn ? (existingLateAfter ?? firstMark!.lateAfter) : undefined;
-    if (checkIn) {
-      update.checkIn = checkIn;
-      update.lateAfter = lateAfter;
-      if (firstMark?.snapshot) update.attendancePermission = firstMark.snapshot;
-      if (permittedCheckInTime) update.permittedCheckInTime = permittedCheckInTime;
-    }
-    if (checkOut) update.checkOut = checkOut;
-
-    if (!existing) {
-      await recordRef.set({
-        collegeId: session.collegeId,
-        facultyId,
-        facultyName: target.name ?? "",
-        department: target.department ?? "",
-        date: docDate,
-        dateKey: docSuffix,
-        createdAt: now,
-        ...update,
-      });
-      // Only for a brand-new record - this is someone checking in for the
-      // first time that day via their HOD/unit head instead of the
-      // self-service flow (they couldn't complete it themselves, e.g. off
-      // campus), so the same "3 late check-ins -> 0.5 CL" rule the live
-      // check-in route enforces (see lib/leave/lateAttendancePenalty.ts)
-      // should apply exactly as if they'd checked in themselves. Never
-      // A correction of an EXISTING record's time is reconciled below instead
-      // (counted once, or taken back with reverseLateCheckIn).
-      if (checkIn && isLateCheckIn(checkIn, permittedCheckInTime, lateAfter)) {
-        try {
-          await recordLateCheckIn(db, session.collegeId, facultyId, target.name ?? "", target.department ?? "", docDate);
-        } catch (err) {
-          const badBody = badBodyResponse(err);
-          if (badBody) return badBody;
-          console.error("[college/attendance/manual] late-penalty recording failed", err);
-        }
-      }
-    } else {
-      await recordRef.update(update);
-      // A corrected check-in time can change whether the day is late: the "3 late -> 0.5 CL" count follows it (added,
-      // or taken back with its deduction). Only a day the count already saw (a self / HOD check-in, never an import,
-      // never one a leave already excused) can be taken back, so nothing is counted twice.
-      if (checkIn && checkIn !== existing.checkIn) {
-        const prev = existing as AttendanceRecord & { lateAfter?: string; permittedCheckInTime?: string; lateExcused?: unknown };
-        const wasCounted = !!prev.checkIn && prev.source !== "IMPORTED" && !prev.lateExcused
-          && isLateCheckIn(prev.checkIn, prev.permittedCheckInTime, prev.lateAfter);
-        const nowLate = isLateCheckIn(checkIn, permittedCheckInTime ?? prev.permittedCheckInTime, lateAfter);
-        try {
-          if (wasCounted && !nowLate) await reverseLateCheckIn(db, session.collegeId, facultyId, docDate);
-          else if (!wasCounted && nowLate && !prev.lateExcused) await recordLateCheckIn(db, session.collegeId, facultyId, target.name ?? "", target.department ?? "", docDate);
-        } catch (err) {
-          console.error("[college/attendance/manual] late-penalty reconciliation failed", err);
-        }
-      }
-    }
-
-    await collegeRef.collection("auditLogs").add({
-      collegeId: session.collegeId,
-      action: existing ? "ATTENDANCE_CORRECTED" : "ATTENDANCE_MARKED",
-      performedBy: session.uid,
-      performedByName: markerName,
-      targetId: recordId,
-      details: { facultyId, facultyName: target.name ?? "", date: docSuffix, checkIn, checkOut, reason },
-      timestamp: now,
-    });
-
     const markerLabel =
       session.role === "HOD" ? "Your HOD"
       : session.role === "PRINCIPAL" ? "Your Principal"
       : session.role === "VICE_PRINCIPAL" ? "Your Vice Principal"
       : `Your ${unitLabelForHeadRole(session.role) ?? "unit head"}`;
-    await notify(
-      db, session.collegeId, facultyId,
-      "ATTENDANCE_MANUALLY_MARKED", "Attendance Updated",
-      `${markerLabel} manually ${existing ? "corrected" : "marked"} your attendance for ${docSuffix}: ${reason}`,
-      attendancePathForRole(target.role)
-    );
-
-    const updatedSnap = await recordRef.get();
-    return NextResponse.json({ record: { ...(updatedSnap.data() as AttendanceRecord), id: recordId } });
+    const result = await writeManualMark({
+      db, collegeId: session.collegeId, facultyId, target, docDate, docSuffix, checkIn, checkOut, reason,
+      marker: { uid: session.uid, name: markerName, label: markerLabel },
+      attendancePath: attendancePathForRole(target.role),
+    });
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    return NextResponse.json({ record: result.record });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

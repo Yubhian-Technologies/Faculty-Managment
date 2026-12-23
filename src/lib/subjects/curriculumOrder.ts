@@ -59,3 +59,22 @@ export function subjectGroupRank(s: { type?: string | null; isNonTeachingLoad?: 
   if (s.type && s.type in GROUP_RANK) return GROUP_RANK[s.type];
   return /\b(lab|laboratory|practical)\b/i.test(s.name ?? "") ? GROUP_RANK.PRACTICAL : GROUP_RANK.THEORY;
 }
+
+/** A student's subject rows in the order of the subject list under the timetable: Theory, Practical, ...
+ * Co-Curricular, each block in curriculum order. One flat list, no headings. */
+export async function inTimetableOrder<T extends { subjectId: string; code: string; name: string }>(
+  collegeRef: FirebaseFirestore.DocumentReference,
+  rows: T[],
+  department?: string,
+): Promise<T[]> {
+  const ids = [...new Set(rows.map((r) => r.subjectId).filter(Boolean))];
+  if (!ids.length) return rows;
+  const [docs, serials] = await Promise.all([
+    collegeRef.firestore.getAll(...ids.map((id) => collegeRef.collection("subjects").doc(id))),
+    curriculumSerials(collegeRef, ids, department),
+  ]);
+  const data = new Map(docs.map((d) => [d.id, d.data() as { type?: string; isNonTeachingLoad?: boolean; name?: string } | undefined]));
+  const rank = (r: T) => subjectGroupRank({ ...data.get(r.subjectId), name: data.get(r.subjectId)?.name ?? r.name });
+  return [...rows].sort((a, b) => rank(a) - rank(b)
+    || compareCurriculum({ serial: serials.get(a.subjectId), code: a.code, name: a.name }, { serial: serials.get(b.subjectId), code: b.code, name: b.name }));
+}

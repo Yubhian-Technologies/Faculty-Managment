@@ -322,7 +322,8 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
       ["Department", branch || "-"],
       ["Year / Section", `${classYear ? `${toRoman(Number(classYear))} Year ` : ""}${sectionLabel || "-"}${allSections ? ` (${picked.map((s) => s.label).join(", ")})` : ""}`],
       ["View", `${viewTitle} (${loaded.label})`],
-      ["Generated", `${new Date().toLocaleString("en-IN")}${user?.name ? ` by ${user.name}` : ""}`],
+      ["Date", new Date().toLocaleDateString("en-GB")],
+      ...(user?.name ? [["Prepared by", user.name] as [string, string]] : []),
     ];
 
     if (loaded.view === "register" && shownRegister) {
@@ -336,7 +337,7 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
           headers: ["Sl.No", "Roll.No", "Student Name", ...(allSections ? ["Section"] : []), ...sub.columns.map((c) => `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`)],
           rows: sub.students.map((st, idx) => [idx + 1, st.rollNumber, st.name, ...(allSections ? [st.section ?? ""] : []), ...st.cells]),
           leftCols: [2],
-          notes: ["A = absent, a number = classes attended so far, OD = on duty (not counted), - = not on that class's list"],
+          notes: ["A = absent, a number = classes attended so far, OD = on duty (counted as attended), - = not on that class's list"],
           isRedCell: (v, col) => col >= (allSections ? 4 : 3) && v === "A",
         })),
         signatures: ["Faculty", "HOD", "Principal"],

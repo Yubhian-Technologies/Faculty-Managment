@@ -3,7 +3,7 @@ import { getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import type { Firestore } from "firebase-admin/firestore";
 import { ApprovalError } from "@/lib/approvals";
-import * as svc from "./service";
+import { svcWithUploader as svc } from "./proofUploader.testutil";
 import type { ActingUser } from "./service";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { shiftDate } from "./rules";
@@ -17,8 +17,10 @@ import type { PermissionConfig } from "./types";
 
 const RUN = !!process.env.FIRESTORE_EMULATOR_HOST;
 const C = `perm-${Date.now().toString(36)}`;
-const D1 = "2026-11-10"; // a Tuesday: an ordinary class day
-const D2 = "2026-11-11";
+// Dates are relative to today: a request may not start more than a week in the past, so fixed dates go stale.
+const nextTuesday = (from: string) => { let d = shiftDate(from, 1); while (new Date(`${d}T00:00:00Z`).getUTCDay() !== 2) d = shiftDate(d, 1); return d; };
+const D1 = nextTuesday(istDateKey()); // a Tuesday: an ordinary class day
+const D2 = shiftDate(D1, 1);
 let db: Firestore;
 const col = (name: string) => db.collection("colleges").doc(C).collection(name);
 
@@ -112,9 +114,9 @@ describe.skipIf(!RUN)("student permissions (emulator)", () => {
     expect(sess.status).toBe("SUBMITTED");
   });
 
-  it("the on-duty period is left out of the student's held count", async () => {
+  it("the on-duty period counts as held AND attended (never lowers the percentage)", async () => {
     const sess = (await col("studentAttendance").doc(`asg1_${D1}_2`).get()).data()!;
-    expect(tallyStudent(indexSessions([sess as never]), "s1")).toEqual({ held: 0, attended: 0 });
+    expect(tallyStudent(indexSessions([sess as never]), "s1")).toEqual({ held: 1, attended: 1 });
     expect(tallyStudent(indexSessions([sess as never]), "s2")).toEqual({ held: 1, attended: 1 });
   });
 
@@ -124,7 +126,7 @@ describe.skipIf(!RUN)("student permissions (emulator)", () => {
       { studentId: "s1", rollNumber: "S1", name: "x", status: null }, { studentId: "s3", rollNumber: "S3", name: "x", status: null },
     ], day, 5);
     expect(entries.map((e) => e.status)).toEqual(["ON_DUTY", null]);
-    expect(await loadOnDutyDay(db, C, "2026-12-01")).toBeNull();
+    expect(await loadOnDutyDay(db, C, shiftDate(D1, 20))).toBeNull();
   });
 
   it("the requester sees the outcome; revoking restores the original mark and lifts the coverage", async () => {
@@ -155,7 +157,7 @@ describe.skipIf(!RUN)("student permissions (emulator)", () => {
 
   it("validation: proof required, over-long, unknown type, switched-off college", async () => {
     await fail(svc.createStudentRequest(db, stu("stu2"), input({ proof: [] })), "INVALID");
-    await fail(svc.createStudentRequest(db, stu("stu2"), input({ fromDate: "2026-11-20", toDate: "2026-12-30" })), "INVALID");
+    await fail(svc.createStudentRequest(db, stu("stu2"), input({ fromDate: shiftDate(D1, 10), toDate: shiftDate(D1, 50) })), "INVALID");
     await fail(svc.createStudentRequest(db, stu("stu2"), input({ categoryId: "nope" })), "INVALID");
     await fail(svc.createStudentRequest(db, stu("nobody"), input()), "INVALID"); // login not linked to a student
   });
@@ -182,7 +184,7 @@ describe.skipIf(!RUN)("student permissions (emulator)", () => {
     await svc.writeConfig(db, principal, proposed);
 
     // certifications -> incharge then HOD; hackathons (other group) -> the built-in default (HOD)
-    const cert = await svc.createStudentRequest(db, stu("stu1"), input({ categoryId: "certifications.nptel", fromDate: "2026-11-24", toDate: "2026-11-24" }));
+    const cert = await svc.createStudentRequest(db, stu("stu1"), input({ categoryId: "certifications.nptel", fromDate: shiftDate(D1, 14), toDate: shiftDate(D1, 14) }));
     expect(cert.pendingKey).toBe("CLASS_INCHARGE|ci1");
     expect((await svc.listInbox(db, incharge)).map((r) => r.id)).toContain(cert.id);
     await fail(svc.decide(db, hod, cert.id, "APPROVE"), "FORBIDDEN"); // not their stage yet
@@ -202,10 +204,10 @@ describe.skipIf(!RUN)("student permissions (emulator)", () => {
     await svc.writeConfig(db, hod, hodOk);
     await fail(svc.writeConfig(db, hodEce, { ...hodOk, departments: { ...hodOk.departments, CSE: { hodCanConfigure: true } } }), "FORBIDDEN");
 
-    const viaDept = await svc.createStudentRequest(db, stu("stu1"), input({ fromDate: "2026-12-02", toDate: "2026-12-02" }));
+    const viaDept = await svc.createStudentRequest(db, stu("stu1"), input({ fromDate: shiftDate(D1, 21), toDate: shiftDate(D1, 21) }));
     expect(viaDept.pendingKey).toBe("VICE_PRINCIPAL|*");
     expect((await svc.listInbox(db, vp)).map((r) => r.id)).toContain(viaDept.id);
-    await fail(svc.createStudentRequest(db, stu("stu2"), input({ fromDate: "2026-12-03", toDate: "2026-12-09" })), "INVALID"); // dept limit: 3 days
+    await fail(svc.createStudentRequest(db, stu("stu2"), input({ fromDate: shiftDate(D1, 22), toDate: shiftDate(D1, 28) })), "INVALID"); // dept limit: 3 days
     await svc.cancelRequest(db, stu("stu1"), viaDept.id);
   });
 

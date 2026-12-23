@@ -21,7 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { loadOptions, listRequests, type ListView } from "./api";
+import { loadOptions, countRequests, type ListView } from "./api";
 import { ConfigPanel } from "./ConfigPanel";
 import { PermissionRegister } from "./PermissionRegister";
 import { RequestForm } from "./RequestForm";
@@ -99,8 +99,10 @@ export function PermissionsWorkspace({
 
   // BUG FIX: never land on a tab that isn't currently visible (e.g. "section"
   // before the class-representative check resolves).
+  // The page opens on a list (history, or the pending inbox), never straight on the form: the form shows only once
+  // the person chooses New Request.
   const [tab, setTab] = useState<PermissionTab>(
-    () => tabs.find((t) => t !== "section") ?? tabs[0],
+    () => tabs.find((t) => t !== "section" && t !== "new") ?? tabs[0],
   );
 
   // If the selected tab disappears (role change, options re-fetch), fall back.
@@ -111,6 +113,9 @@ export function PermissionsWorkspace({
   }, [visibleTabs, tab]);
 
   const [version, setVersion] = useState(0); // remounts the lists after a new request
+  // Routing stays mounted once opened, so unsaved changes survive a look at another tab.
+  const [routingOpened, setRoutingOpened] = useState(false);
+  if (tab === "routing" && !routingOpened) setRoutingOpened(true);
 
   // Count badges for the decision-bearing tabs, refreshed alongside the lists.
   const countable = useMemo(
@@ -123,10 +128,10 @@ export function PermissionsWorkspace({
     queryFn: async () => {
       const entries = await Promise.all(
         countable.map(
-          async (t) => [t, (await listRequests(COUNTED[t]!)).length] as const,
+          async (t) => [t, await countRequests(COUNTED[t]!)] as const,
         ),
       );
-      return Object.fromEntries(entries) as Record<string, number>;
+      return Object.fromEntries(entries) as Record<string, { count: number; more: boolean }>;
     },
     enabled: countable.length > 0,
     staleTime: 15_000,
@@ -260,19 +265,19 @@ export function PermissionsWorkspace({
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">{meta.label}</span>
                 <span className="sm:hidden">{meta.short}</span>
-                {typeof count === "number" && count > 0 && (
+                {count && count.count > 0 && (
                   <>
                     <span
                       aria-hidden="true"
-                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold leading-none tabular-nums ${
+                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold leading-none tabular-nums ${
                         selected
                           ? "bg-primary text-primary-foreground"
                           : "bg-muted text-muted-foreground"
                       }`}
                     >
-                      {count > 99 ? "99+" : count}
+                      {count.more ? `${count.count}+` : count.count}
                     </span>
-                    <span className="sr-only">{`, ${count} pending`}</span>
+                    <span className="sr-only">{`, ${count.more ? "more than " : ""}${count.count} pending`}</span>
                   </>
                 )}
               </button>
@@ -283,8 +288,9 @@ export function PermissionsWorkspace({
 
       <div
         key={tab}
+        hidden={tab === "routing"}
         role="tabpanel"
-        id={`perm-panel-${tab}`}
+        id={tab === "routing" ? undefined : `perm-panel-${tab}`}
         aria-labelledby={`perm-tab-${tab}`}
         tabIndex={0}
         className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150"
@@ -315,8 +321,12 @@ export function PermissionsWorkspace({
           />
         )}
         {tab === "register" && <PermissionRegister />}
-        {tab === "routing" && <ConfigPanel />}
       </div>
+      {routingOpened && (
+        <div hidden={tab !== "routing"} role="tabpanel" id="perm-panel-routing" aria-labelledby="perm-tab-routing">
+          <ConfigPanel />
+        </div>
+      )}
     </div>
   );
 }

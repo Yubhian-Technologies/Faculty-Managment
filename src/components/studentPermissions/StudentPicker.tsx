@@ -38,15 +38,15 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
   }
 
   async function search() {
-    if (query.trim().length < 3) { toast({ title: "Type at least 3 characters of the Regd. No" }); return; }
+    if (query.trim().length < 3) { toast({ title: "Enter at least 3 characters of the Regd. No." }); return; }
     try { setResults(await lookupSearch(query.trim())); }
-    catch { toast({ variant: "destructive", title: "Search failed" }); }
+    catch { toast({ variant: "destructive", title: "Unable to search students. Try again." }); }
   }
 
   function toggle(s: PickerStudent, on: boolean) {
     if (on) {
       if (chosen.has(s.id)) return;
-      if (selected.length >= max) { toast({ variant: "destructive", title: `At most ${max} students per request` }); return; }
+      if (selected.length >= max) { toast({ variant: "destructive", title: `Unable to add more students. A request takes at most ${max} students.` }); return; }
       onChange([...selected, s]);
     } else onChange(selected.filter((x) => x.id !== s.id));
   }
@@ -54,7 +54,7 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
   function toggleAll(on: boolean) {
     if (!on) { const ids = new Set(roster.map((r) => r.id)); onChange(selected.filter((s) => !ids.has(s.id))); return; }
     const add = roster.filter((r) => !chosen.has(r.id));
-    if (selected.length + add.length > max) { toast({ variant: "destructive", title: `At most ${max} students per request` }); return; }
+    if (selected.length + add.length > max) { toast({ variant: "destructive", title: `Unable to add more students. A request takes at most ${max} students.` }); return; }
     onChange([...selected, ...add]);
   }
 
@@ -133,7 +133,7 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
             {selected.map((s) => (
               <Badge key={s.id} variant="secondary" className="h-auto max-w-full gap-1 whitespace-normal break-words py-0.5 pr-0.5 text-left">
                 {s.rollNumber} · {s.name}
-                <button type="button" aria-label={`Remove ${s.name}`} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-background/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-5 sm:w-5" onClick={() => toggle(s, false)}><X className="h-3 w-3" /></button>
+                <button type="button" aria-label={`Remove ${s.name}`} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded hover:bg-background/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-6 sm:w-6" onClick={() => toggle(s, false)}><X className="h-3 w-3" /></button>
               </Badge>
             ))}
           </div>

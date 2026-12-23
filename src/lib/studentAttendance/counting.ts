@@ -18,12 +18,16 @@ import { countsFromJoining } from "./joiningDate";
 // per (assignment, date, period), so there is nothing to dedupe.
 
 /**
- * An ON_DUTY mark (an approved permission) counts as neither held nor attended:
- * that period is left out of the student's percentage altogether, so being away
- * on official work can't lower it - and can't inflate it either. Every place
- * that turns marks into held/attended must go through this.
+ * An ON_DUTY mark (an approved permission) counts as HELD and ATTENDED, exactly like Present
+ * (decided 22/12/2026): being away on approved duty must never lower a percentage, and leaving
+ * the period out instead made a student's percentage stuck while a proof was pending. The mark
+ * stays "On Duty" for display. Every place that turns marks into held/attended must go through
+ * `isAttendedMark`.
  */
 export const isOnDutyMark = (mark: string | null | undefined): boolean => mark === "ON_DUTY";
+
+/** Does this mark count as attended? Present, and On Duty (an approved permission). */
+export const isAttendedMark = (mark: string | null | undefined): boolean => mark === "PRESENT" || mark === "ON_DUTY";
 
 export interface CountableSession {
   subjectId: string;
@@ -58,9 +62,8 @@ export function tallyStudent(sessions: IndexedSession[], studentId: string, join
   for (const { session, marks } of sessions) {
     if (!marks.has(studentId)) continue;
     if (!countsFromJoining(session.date, joinedOn)) continue;
-    if (isOnDutyMark(marks.get(studentId))) continue;
     held += 1;
-    if (marks.get(studentId) === "PRESENT") attended += 1;
+    if (isAttendedMark(marks.get(studentId))) attended += 1;
   }
   return { held, attended };
 }
@@ -71,10 +74,9 @@ export function tallyStudentBySubject(sessions: IndexedSession[], studentId: str
   for (const { session, marks } of sessions) {
     if (!marks.has(studentId)) continue;
     if (!countsFromJoining(session.date, joinedOn)) continue;
-    if (isOnDutyMark(marks.get(studentId))) continue;
     const cur = out.get(session.subjectId) ?? { held: 0, attended: 0 };
     cur.held += 1;
-    if (marks.get(studentId) === "PRESENT") cur.attended += 1;
+    if (isAttendedMark(marks.get(studentId))) cur.attended += 1;
     out.set(session.subjectId, cur);
   }
   return out;
@@ -100,7 +102,7 @@ export function countFullyAbsentDays(
     if (!countsFromJoining(session.date, joinedOn)) continue;
     const day = byDate.get(session.date) ?? { held: 0, absent: 0 };
     day.held += 1;
-    if (marks.get(studentId) !== "PRESENT") day.absent += 1;
+    if (!isAttendedMark(marks.get(studentId))) day.absent += 1;
     byDate.set(session.date, day);
   }
   let days = 0;

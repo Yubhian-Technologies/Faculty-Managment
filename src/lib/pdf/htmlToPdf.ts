@@ -575,8 +575,60 @@ async function renderHtmlToPdfDocument(html: string, existingPdf?: jsPDF, opts: 
 
 /** Renders `html` to a PDF and saves it to disk as `filename` (should end in .pdf). */
 export async function renderHtmlToPdf(html: string, filename: string, opts?: PdfRenderOptions): Promise<void> {
+  const key = await contentKey([html], opts);
+  const kept = key ? takeCached(key) : null;
+  if (kept) { showBlob(kept, filename); return; }
   const pdf = await renderHtmlToPdfDocument(html, undefined, opts);
+  if (key) keepCached(key, pdf.output("blob"));
   pdf.save(filename);
+}
+
+// ── Repeat downloads ──────────────────────────────────────────────────────────
+// Drawing a PDF is slow. When the very same document is asked for again in this tab, the copy built a moment ago
+// is shown again instead of being drawn and saved a second time. "The same" is exact: the key is a SHA-256 of the complete HTML (every figure, date and
+// name in it) plus the layout options, so any change in the data gives a different key and a fresh PDF. The copies
+// live in this tab's memory only, a few at a time, and expire after ten minutes.
+const KEEP_MS = 10 * 60 * 1000;
+const KEEP_MAX = 4;
+const kept = new Map<string, { blob: Blob; at: number }>();
+
+async function contentKey(htmls: string[], opts?: PdfRenderOptions): Promise<string | null> {
+  try {
+    if (typeof crypto === "undefined" || !crypto.subtle) return null;
+    const bytes = new TextEncoder().encode(JSON.stringify([htmls, opts ?? null]));
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return null; // no hash available: just build it again
+  }
+}
+
+function takeCached(key: string): Blob | null {
+  const hit = kept.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > KEEP_MS) { kept.delete(key); return null; }
+  return hit.blob;
+}
+
+function keepCached(key: string, blob: Blob): void {
+  const now = Date.now();
+  for (const [k, v] of kept) if (now - v.at > KEEP_MS) kept.delete(k);
+  kept.set(key, { blob, at: now });
+  while (kept.size > KEEP_MAX) kept.delete(kept.keys().next().value as string);
+}
+
+/** Opens the copy built earlier in a new tab (the browser's PDF viewer) instead of saving the file a second time. */
+function showBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener";
+  a.title = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), KEEP_MS);
 }
 
 /** Renders several print-ready HTML documents, one after another, into ONE
@@ -585,10 +637,14 @@ export async function renderHtmlToPdf(html: string, filename: string, opts?: Pdf
  *  file instead of one PDF per section. */
 export async function renderMultiHtmlToPdf(htmls: string[], filename: string, opts?: PdfRenderOptions): Promise<void> {
   if (htmls.length === 0) throw new Error("Nothing to export.");
+  const key = await contentKey(htmls, opts);
+  const hit = key ? takeCached(key) : null;
+  if (hit) { showBlob(hit, filename); return; }
   let pdf: jsPDF | undefined;
   for (const html of htmls) {
     pdf = await renderHtmlToPdfDocument(html, pdf, opts);
   }
+  if (key) keepCached(key, pdf!.output("blob"));
   pdf!.save(filename);
 }
 

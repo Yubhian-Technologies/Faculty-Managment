@@ -21,14 +21,14 @@ describe("sidebar headings appear once", () => {
     expect(repeatedHeadings(items)).toEqual([]);
   });
 
-  it("keeps the College Admin's Leave Cover Requests under the one Administration heading", () => {
+  it("keeps the College Admin's Leave Adjustment Requests under the one Administration heading", () => {
     const items = filterVisibleNavItems(getCollegeAdminNavItems(), [], [], "COLLEGE_ADMIN", true);
     const heading = (label: string) => {
       const idx = items.findIndex((i) => i.label === label);
       for (let k = idx; k >= 0; k--) if (items[k].section) return items[k].section;
       return undefined;
     };
-    expect(heading("Leave Cover Requests")).toBe("Administration");
+    expect(heading("Leave Adjustment Requests")).toBe("Administration");
     expect(heading("Audit Logs")).toBe("Administration");
   });
 

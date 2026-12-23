@@ -18,6 +18,7 @@ interface NotifiablePermission {
   reason: string;
   status: PermissionRequestStatus;
   decisionNote?: string;
+  unitRoute?: import("@/types/functionalUnit").UnitRoute;
 }
 
 // Server-only. Kept out of types/permission.ts so that file stays importable
@@ -35,6 +36,12 @@ export async function notifyPermissionRequested(
 ): Promise<void> {
   const title = "Permission Request";
   const message = `${request.employeeName} has requested permission for ${describe(request)} - ${request.reason}`;
+
+  if (request.status === "PENDING_HOD" && request.unitRoute) {
+    // A Functional Unit member: their unit head decides (in the head's own college).
+    await notify(db, request.unitRoute.headCollegeId, request.unitRoute.headUid, "PERMISSION_REQUESTED", title, message, "/functional-units/permissions");
+    return;
+  }
 
   if (request.status === "PENDING_HOD" && request.department) {
     // The department's own HOD, resolved the same way the OD-proof notifier

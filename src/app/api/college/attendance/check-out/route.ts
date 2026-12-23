@@ -12,7 +12,7 @@ import { earlyCheckOutState } from "@/lib/attendance/earlyCheckOutServer";
 import { CLASSES_LEFT_MESSAGE, EARLY_REASON_MESSAGE } from "@/lib/attendance/earlyCheckOut";
 import { checkOutClasses } from "@/lib/attendance/checkInRuleServer";
 import { CLASSES_NOT_MARKED_MESSAGE } from "@/lib/attendance/checkInRule";
-import type { College } from "@/types";
+import { attendanceSettingsFor } from "@/lib/functionalUnits/attendanceSettings";
 
 const ROLES = ["PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
 
@@ -84,13 +84,13 @@ export async function POST(request: Request) {
     }
     const collegeRef = db.collection("colleges").doc(session.collegeId);
 
-    const collegeSnap = await collegeRef.get();
-    const college = collegeSnap.data() as College | undefined;
-    if (!college?.campusLocation) {
-      return NextResponse.json({ error: "Campus location is not configured for your college — contact your Super Admin" }, { status: 400 });
+    // The college's area, or - for a Functional Unit member - the unit's (lib/functionalUnits/attendanceSettings.ts).
+    const place = await attendanceSettingsFor(db, session.collegeId, session.uid);
+    if (!place.campusLocation) {
+      return NextResponse.json({ error: place.areaMissingMessage }, { status: 400 });
     }
 
-    const geofence = checkCampusGeofence(latitude, longitude, college.campusLocation);
+    const geofence = checkCampusGeofence(latitude, longitude, place.campusLocation);
     if (!geofence.withinBounds) {
       return NextResponse.json({ error: geofence.message }, { status: 403 });
     }

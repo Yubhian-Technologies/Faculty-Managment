@@ -8,6 +8,8 @@ import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { isCollegeStaffUnitHead, unitLabelForHeadRole, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { collegeLateAfter } from "@/lib/attendance/attendanceTimingsServer";
+import { personLateAfter } from "@/lib/functionalUnits/attendanceSettings";
+import { mapLimit } from "@/lib/firestore/sharedReads";
 import { recordLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { istDateFromParts, istMidnightUTC } from "@/lib/attendance/istTime";
@@ -204,10 +206,15 @@ export async function POST(request: Request) {
     // silently never counts toward the penalty the way the exact same
     // arrival would have if checked in live that day.
     const lateRows: ValidRow[] = [];
-    // The college's Late cut-off (Attendance Timings), stored on each imported check-in.
-    const lateAfter = await collegeLateAfter(db, collegeId);
+    // The college's Late cut-off (Attendance Timings), stored on each imported check-in; a Functional Unit member's
+    // is the unit's (one lookup per person in the file).
+    const collegeCutoff = await collegeLateAfter(db, collegeId);
+    const uidsWithCheckIn = [...new Set(validRows.filter((vr, i) => vr.checkIn && !existingSnaps[i].exists).map((vr) => vr.uid))];
+    const cutoffOf = new Map<string, string>();
+    await mapLimit(uidsWithCheckIn, 10, async (uid) => { cutoffOf.set(uid, await personLateAfter(db, collegeId, uid)); });
 
     validRows.forEach((vr, i) => {
+      const lateAfter = cutoffOf.get(vr.uid) ?? collegeCutoff;
       if (existingSnaps[i].exists) {
         skipped.push({ row: vr.row, employeeId: vr.employeeId, date: vr.docSuffix, reason: "Already has an attendance record for this date" });
         return;

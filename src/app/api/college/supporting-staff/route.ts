@@ -195,11 +195,18 @@ export async function POST(request: Request) {
     }
 
     // Designation checked here, after the department is known: a Technical designation can be limited to departments.
-    const designationResult = await resolveDesignation(db, collegeId, staffCategory, designation, department || undefined);
-    if ("error" in designationResult) {
-      return NextResponse.json({ error: designationResult.error }, { status: 400 });
+    // Non-technical (office) staff need no designation; technical staff still do.
+    if (!designation?.trim() && staffCategory === "TECHNICAL") {
+      return NextResponse.json({ error: "Designation is required." }, { status: 400 });
     }
-    const resolvedDesignation = designationResult.name;
+    let resolvedDesignation = "" as SupportingStaffDesignation;
+    if (designation?.trim()) {
+      const designationResult = await resolveDesignation(db, collegeId, staffCategory, designation, department || undefined);
+      if ("error" in designationResult) {
+        return NextResponse.json({ error: designationResult.error }, { status: 400 });
+      }
+      resolvedDesignation = designationResult.name as SupportingStaffDesignation;
+    }
 
     // One employee-ID rule for faculty and staff (lib/firestore/employeeIds.ts):
     // not held by another staff member of this college, nor by any faculty member.

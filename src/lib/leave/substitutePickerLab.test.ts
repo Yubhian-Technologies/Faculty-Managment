@@ -28,3 +28,32 @@ describe("substitute picker", () => {
     ]);
   });
 });
+
+describe("substitute picker tiers", () => {
+  it("puts the section's own teachers first (tier 1), then the requester's department (2), then other departments (3)", async () => {
+    const db = new FakeFirestore({
+      [`${C}/timetableSlots/slotT`]: slot(1, "subT", "Thermodynamics"),
+      [`${C}/subjects/subT`]: { type: "THEORY" },
+      [`${C}/sections/sec1`]: { name: "A" },
+      [`${C}/facultyMembers/fSec`]: { legalName: "Section Teacher", department: "CE", status: "ACTIVE", designation: "Assistant Professor" },
+      [`${C}/facultyMembers/fDept`]: { legalName: "Same Dept", department: "ME", status: "ACTIVE", designation: "Assistant Professor" },
+      [`${C}/facultyMembers/fOther`]: { legalName: "Other Dept", department: "EEE", status: "ACTIVE", designation: "Assistant Professor" },
+      [`${C}/teachingAssignments/aSec`]: { facultyId: "fSec", sectionId: "sec1", subjectName: "Maths", subjectType: "THEORY" },
+    }) as unknown as FirebaseFirestore.Firestore;
+    const [p] = await buildPeriodCoverage(db, "c1", "fA", "ME", DATE, DATE, new Set());
+    expect(Object.fromEntries(p.candidates.map((c) => [c.facultyId, c.tier]))).toEqual({ fSec: 1, fDept: 2, fOther: 3 });
+    expect(p.candidates.map((c) => c.facultyId)).toEqual(["fSec", "fDept", "fOther"]);
+  });
+  it("a lab period's section teacher is tier 1 even though they have no own subject there", async () => {
+    const db = new FakeFirestore({
+      [`${C}/timetableSlots/slotH`]: slot(6, "subH", "Heat Transfer Lab"),
+      [`${C}/subjects/subH`]: { type: "PRACTICAL" },
+      [`${C}/sections/sec1`]: { name: "A" },
+      [`${C}/facultyMembers/fSec`]: { legalName: "Section Teacher", department: "CE", status: "ACTIVE", designation: "Assistant Professor" },
+      [`${C}/teachingAssignments/aSec`]: { facultyId: "fSec", sectionId: "sec1", subjectName: "Maths", subjectType: "THEORY" },
+    }) as unknown as FirebaseFirestore.Firestore;
+    const [p] = await buildPeriodCoverage(db, "c1", "fA", "ME", DATE, DATE, new Set());
+    expect(p.candidates[0]).toMatchObject({ facultyId: "fSec", tier: 1 });
+    expect(p.candidates[0].ownSubject).toBeUndefined();
+  });
+});

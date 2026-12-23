@@ -47,8 +47,8 @@ export function MidMarksUploadDialog({ planId, midNumber, subjectId, subjectCode
     const layout = sheet.layout ?? { questions: [1, 2, 3, 4, 5].map((n) => ({ label: `Q${n}`, max: 0 })), paperMax: 0 };
     const labels = layout.questions.map((q) => q.label);
     ws.addRow([...FIXED_HEADERS, ...labels]).font = { bold: true };
-    ws.addRow(["Max Marks", "", "", "", ...layout.questions.map((q) => (q.max || ""))]).font = { bold: true, color: { argb: "FF1D4ED8" } };
-    ws.addRow(["Paper Max", layout.paperMax || ""]).font = { bold: true, color: { argb: "FF1D4ED8" } };
+    ws.addRow(["Max Marks", "", "", "", ...layout.questions.map((q) => (q.max || ""))]).font = { bold: true, color: { argb: "FF000000" } };
+    ws.addRow(["Paper Max", layout.paperMax || ""]).font = { bold: true, color: { argb: "FF000000" } };
     for (const s of sheet.sections) {
       for (const st of s.students) {
         ws.addRow([st.roll, st.name, s.name, st.absent ? "AB" : "", ...layout.questions.map((_, i) => st.values[`L${i + 1}`] ?? "")]);

@@ -21,10 +21,15 @@ const TIMETABLE_INCHARGE_HREFS = [
 // Class Fees (/panel/fees): the class in-charge's own sections' fees - nothing to show anyone else.
 const SECTION_INCHARGE_HREFS = ["/panel/students", "/panel/students/batches", "/panel/section", "/panel/students/class-representatives", "/panel/fees"];
 const LAB_BATCHES_HREF = "/panel/students/batches";
+// Office (non-technical) supporting staff have no classes, so no class adjustments or CRT attendance: their menu is
+// Leave, Payslips and Attendance only.
+const NON_TECHNICAL_STAFF_HIDDEN_HREFS = ["/leave/adjustments", "/college-staff/mark-attendance"];
 const QUESTION_BANK_HREFS = ["/panel/mid-bank"];
 // Faculty > Mid Marks: only where the Exam Cell turned on the Faculty Mid Marks Page (examSettings/mid.midMarksPage).
 const MID_MARKS_HREFS = ["/panel/mid-marks"];
 const INTERNAL_EXAM_HREFS = ["/panel/internal-exam"];
+// Faculty > Budget: only for a faculty member an HOD has named budget in-charge on a department budget.
+const BUDGET_INCHARGE_HREFS = ["/panel/budget"];
 // Mid Timetable shows for students and faculty only once a timetable they may see is published.
 const MID_TIMETABLE_HREFS = ["/student/mid-timetable", "/panel/mid-timetable"];
 const MID_TIMETABLE_ROLES: UserRole[] = ["STUDENT", "PANEL_MEMBER"];
@@ -153,6 +158,8 @@ export function useNavVisibility() {
       }
       if (assignments.questionBank === false) QUESTION_BANK_HREFS.forEach((h) => hrefs.add(h));
       if (assignments.internalExam === false) INTERNAL_EXAM_HREFS.forEach((h) => hrefs.add(h));
+      if (assignments.budgetIncharge === false) BUDGET_INCHARGE_HREFS.forEach((h) => hrefs.add(h));
+      if (assignments.nonTechnicalStaff === true && primary === "COLLEGE_STAFF") NON_TECHNICAL_STAFF_HIDDEN_HREFS.forEach((h) => hrefs.add(h));
     }
     return Array.from(hrefs);
   }, [raw, primary, seatRoles, collegeAdmin, assignments, officeAllowed.hrefs, wantsTimetable, hasTimetable, hasDuties, hasCertificates, midMarksPage]);

@@ -64,8 +64,8 @@ describe("history + today equals the single pass (exact parity)", () => {
     expect(historyTallies([], [{ id: "a" }, { id: "b" }])).toEqual({});
     expect(combineTally({}, { held: 0, attended: 0 }, "a")).toEqual({ held: 0, attended: 0 });
     const sessions = [{ subjectId: "x", date: "2026-09-01", entries: [{ studentId: "od", status: "ON_DUTY" }, { studentId: "late", status: "PRESENT" }] }];
-    // On duty is neither held nor attended; "late" joined after the session day, so it does not count for them.
-    expect(historyTallies(sessions, [{ id: "od" }, { id: "late", joinedOn: "2026-09-10" }, { id: "none" }])).toEqual({});
+    // On duty is held and attended; "late" joined after the session day, so it does not count for them.
+    expect(historyTallies(sessions, [{ id: "od" }, { id: "late", joinedOn: "2026-09-10" }, { id: "none" }])).toEqual({ od: [1, 1] });
     expect(historyTallies(sessions, [{ id: "late" }])).toEqual({ late: [1, 1] });
   });
 });

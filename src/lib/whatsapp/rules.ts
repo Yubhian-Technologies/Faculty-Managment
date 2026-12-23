@@ -309,14 +309,13 @@ export interface AbsentEntry { studentId: string; status: string | null }
 export interface AbsentSession { periodNumber?: number; subjectName?: string; entries: AbsentEntry[] }
 
 /**
- * Today's absences per student from the day's SUBMITTED sessions: periods marked, periods absent (on duty is not
- * absent and not counted as held), the subjects missed, and each absent period ("P2 - Physics"). Only students absent
+ * Today's absences per student from the day's SUBMITTED sessions: periods marked, periods absent (on duty counts as held, never as absent), the subjects missed, and each absent period ("P2 - Physics"). Only students absent
  * for at least `minAbsent` periods.
  */
 export function absentToday(sessions: AbsentSession[], minAbsent: number): Map<string, { held: number; absent: number; subjects: string[]; periods: { n: number; subject: string }[] }> {
   const per = new Map<string, { held: number; absent: number; subjects: string[]; periods: { n: number; subject: string }[] }>();
   for (const s of sessions) for (const e of s.entries ?? []) {
-    if (!e.studentId || e.status == null || e.status === "ON_DUTY") continue;
+    if (!e.studentId || e.status == null) continue;
     const p = per.get(e.studentId) ?? { held: 0, absent: 0, subjects: [], periods: [] };
     p.held += 1;
     if (e.status === "ABSENT") {

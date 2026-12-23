@@ -11,6 +11,7 @@ import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import {
   buildQuotationTermsSummary,
   computeQuotationTotals,
+  formatQuotationTaxesText,
   type IndentItem,
   type IndentQuotation,
   type IndentQuotationItemPrice,
@@ -96,7 +97,14 @@ export function QuotationsForm({
           "transport" in patch ||
           "otherTerms" in patch
         ) {
-          if (!merged.termsAndConditions?.trim() || merged.termsAndConditions === buildQuotationTermsSummary(q)) {
+          const prevSummary = buildQuotationTermsSummary({
+            paymentTerms: q.paymentTerms,
+            warranty: q.warranty,
+            taxes: q.taxes,
+            transport: q.transport,
+            otherTerms: q.otherTerms,
+          });
+          if (!q.termsAndConditions?.trim() || q.termsAndConditions === prevSummary) {
             merged.termsAndConditions = buildQuotationTermsSummary({
               paymentTerms: merged.paymentTerms,
               warranty: merged.warranty,
@@ -124,7 +132,12 @@ export function QuotationsForm({
     });
     const nextBasic = Math.round(nextItems.reduce((sum, it) => sum + it.total, 0) * 100) / 100;
     const totals = computeQuotationTotals({ ...q, itemPrices: nextItems, basicPrice: nextBasic });
-    updateQuotation(q.id, { itemPrices: nextItems, basicPrice: totals.basicPrice, price: totals.total });
+    updateQuotation(q.id, {
+      itemPrices: nextItems,
+      basicPrice: totals.basicPrice,
+      price: totals.total,
+      taxes: formatQuotationTaxesText(totals),
+    });
   }
 
   function updatePricing(
@@ -136,8 +149,14 @@ export function QuotationsForm({
       >
     >
   ) {
-    const totals = computeQuotationTotals({ ...q, ...patch });
-    updateQuotation(q.id, { ...patch, basicPrice: totals.basicPrice, price: totals.total });
+    const next = { ...q, ...patch };
+    const totals = computeQuotationTotals(next);
+    updateQuotation(q.id, {
+      ...patch,
+      taxes: formatQuotationTaxesText(totals),
+      basicPrice: totals.basicPrice,
+      price: totals.total,
+    });
   }
 
   function addQuotation() {
@@ -277,10 +296,13 @@ export function QuotationsForm({
                     </p>
                     {q.warranty && <p><span className="text-muted-foreground">Warranty:</span> {q.warranty}</p>}
                     {q.paymentTerms && <p><span className="text-muted-foreground">Payment Terms:</span> {q.paymentTerms}</p>}
-                    {q.taxes && <p><span className="text-muted-foreground">Taxes:</span> {q.taxes}</p>}
+                    <p>
+                      <span className="text-muted-foreground">Taxes:</span>{" "}
+                      {formatQuotationTaxesText(totals)}
+                    </p>
                     {q.transport && <p><span className="text-muted-foreground">Transport:</span> {q.transport}</p>}
                     {q.otherTerms && <p><span className="text-muted-foreground">Other Terms:</span> {q.otherTerms}</p>}
-                    {q.termsAndConditions && (
+                    {!q.warranty && !q.paymentTerms && !q.taxes && !q.transport && !q.otherTerms && q.termsAndConditions && (
                       <p className="pt-0.5 text-muted-foreground">{q.termsAndConditions}</p>
                     )}
                     {!q.warranty && !q.paymentTerms && !q.taxes && !q.transport && !q.otherTerms && !q.termsAndConditions && (
@@ -293,24 +315,13 @@ export function QuotationsForm({
                       Amount &amp; Tax Summary
                     </p>
                     <div className="flex justify-between"><span className="text-muted-foreground">Basic Price</span><span>{formatCurrency(totals.basicPrice)}</span></div>
-                    {totals.discount > 0 && (
-                      <div className="flex justify-between"><span className="text-muted-foreground">Discount</span><span>-{formatCurrency(totals.discount)}</span></div>
-                    )}
-                    {totals.sgstPercent > 0 && (
-                      <div className="flex justify-between"><span className="text-muted-foreground">SGST ({totals.sgstPercent}%)</span><span>{formatCurrency(totals.sgstAmount)}</span></div>
-                    )}
-                    {totals.cgstPercent > 0 && (
-                      <div className="flex justify-between"><span className="text-muted-foreground">CGST ({totals.cgstPercent}%)</span><span>{formatCurrency(totals.cgstAmount)}</span></div>
-                    )}
-                    {totals.igstPercent > 0 && (
-                      <div className="flex justify-between"><span className="text-muted-foreground">IGST ({totals.igstPercent}%)</span><span>{formatCurrency(totals.igstAmount)}</span></div>
-                    )}
-                    {totals.freight > 0 && (
-                      <div className="flex justify-between"><span className="text-muted-foreground">Freight</span><span>{formatCurrency(totals.freight)}</span></div>
-                    )}
-                    {totals.otherCharges > 0 && (
-                      <div className="flex justify-between"><span className="text-muted-foreground">Other Charges</span><span>{formatCurrency(totals.otherCharges)}</span></div>
-                    )}
+                    <div className="flex justify-between"><span className="text-muted-foreground">Discount</span><span>{totals.discount > 0 ? `-${formatCurrency(totals.discount)}` : formatCurrency(0)}</span></div>
+                    <div className="flex justify-between"><span className="text-muted-foreground">SGST ({totals.sgstPercent}%)</span><span>{formatCurrency(totals.sgstAmount)}</span></div>
+                    <div className="flex justify-between"><span className="text-muted-foreground">CGST ({totals.cgstPercent}%)</span><span>{formatCurrency(totals.cgstAmount)}</span></div>
+                    <div className="flex justify-between"><span className="text-muted-foreground">IGST ({totals.igstPercent}%)</span><span>{formatCurrency(totals.igstAmount)}</span></div>
+                    <div className="flex justify-between"><span className="text-muted-foreground">Total Tax (GST)</span><span>{formatCurrency(totals.sgstAmount + totals.cgstAmount + totals.igstAmount)}</span></div>
+                    <div className="flex justify-between"><span className="text-muted-foreground">Freight</span><span>{formatCurrency(totals.freight)}</span></div>
+                    <div className="flex justify-between"><span className="text-muted-foreground">Other Charges</span><span>{formatCurrency(totals.otherCharges)}</span></div>
                     <div className="flex justify-between border-t pt-1 font-bold text-emerald-700">
                       <span>Total Quoted Amount</span>
                       <span>{formatCurrency(q.price)}</span>
@@ -456,13 +467,10 @@ export function QuotationsForm({
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-[11px] text-muted-foreground">Taxes</Label>
-                        <Input
-                          className="h-8 text-xs"
-                          value={q.taxes ?? ""}
-                          onChange={(e) => updateQuotation(q.id, { taxes: e.target.value })}
-                          placeholder="e.g. 18% GST Extra / Inclusive"
-                        />
+                        <Label className="text-[11px] text-muted-foreground">Taxes (Total Tax)</Label>
+                        <div className="h-8 flex items-center rounded-md border bg-muted/40 px-2.5 text-xs font-medium">
+                          {formatQuotationTaxesText(totals)}
+                        </div>
                       </div>
                       <div className="space-y-1">
                         <Label className="text-[11px] text-muted-foreground">Transport</Label>
@@ -478,11 +486,15 @@ export function QuotationsForm({
                         <Textarea
                           className="text-xs"
                           rows={2}
-                          value={q.otherTerms ?? q.termsAndConditions}
+                          value={
+                            q.otherTerms ??
+                            (!q.warranty && !q.paymentTerms && !q.taxes && !q.transport
+                              ? q.termsAndConditions
+                              : "")
+                          }
                           onChange={(e) =>
                             updateQuotation(q.id, {
                               otherTerms: e.target.value,
-                              termsAndConditions: e.target.value,
                             })
                           }
                           placeholder="Additional quotation terms & conditions..."
@@ -599,6 +611,12 @@ export function QuotationsForm({
                         }
                         className="h-8 w-32 text-right text-xs"
                       />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label className="text-xs text-muted-foreground font-normal">Total Tax (GST)</Label>
+                      <span className="w-32 text-right font-medium text-foreground">
+                        {formatCurrency(totals.sgstAmount + totals.cgstAmount + totals.igstAmount)}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between border-t pt-2 text-sm font-bold">
                       <span>Total Amount (Net Worth)</span>

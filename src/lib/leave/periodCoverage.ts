@@ -219,6 +219,12 @@ export interface SubstituteCandidate {
   /** They teach this very class with the requester in this period (a shared lab: same section + subject) - busy in
    *  the timetable only because they are already there, so they are offered (first). */
   coTeaching?: boolean;
+  /** Which list they belong to in the picker: 1 = teaches this section (free now), 2 = the requester's own department,
+   *  3 = another department. The picker offers the lowest tier that has anyone, so the usual choice comes first and
+   *  other departments appear only when nobody nearer is free. */
+  tier?: 1 | 2 | 3;
+  /** In the requester's own department (a tier 1 person can be too): the picker's department list. */
+  sameDepartment?: boolean;
 }
 
 export interface PeriodCoverageEntry extends RequiredPeriod {
@@ -501,18 +507,23 @@ export async function buildPeriodCoverage(
   const midEnded = await midEndedAssignmentIds(db, collegeId);
 
   // Who teaches each affected section (current assignments): they'd teach their own subject there as a substitute.
-  const ownBySection = new Map<string, Map<string, { subjectName?: string; subjectType?: string }[]>>();
+  const ownBySection = new Map<string, Map<string, { subjectId?: string; subjectName?: string; subjectType?: string }[]>>();
   const sectionIds = Array.from(new Set(required.map((r) => r.sectionId).filter(Boolean)));
   for (const ids of chunk(sectionIds, 30)) {
     const snap = await collegeRef.collection("teachingAssignments").where("sectionId", "in", ids).get();
     for (const d of snap.docs) {
-      const a = d.data() as { sectionId: string; facultyId?: string; subjectName?: string; subjectType?: string; isPast?: boolean };
+      const a = d.data() as { sectionId: string; facultyId?: string; subjectId?: string; subjectName?: string; subjectType?: string; isPast?: boolean };
       if (a.isPast || !a.facultyId || midEnded.has(d.id)) continue;
       const bySub = ownBySection.get(a.sectionId) ?? new Map();
       bySub.set(a.facultyId, [...(bySub.get(a.facultyId) ?? []), a]);
       ownBySection.set(a.sectionId, bySub);
     }
   }
+
+  // A lab of theirs there is never offered for a theory period (lib/leave/substituteTeaching.ts).
+  const ownSubjectIds = usableDocIds(new Set([...ownBySection.values()].flatMap((m) => [...m.values()].flat().map((a) => a.subjectId ?? ""))));
+  const ownLabIds = new Set((ownSubjectIds.length ? await db.getAll(...ownSubjectIds.map((id) => collegeRef.collection("subjects").doc(id))) : [])
+    .filter((s) => isLabSubjectType(s.get("type"))).map((s) => s.id));
 
   // Each department's arranged faculty order (Arrange Order on Staff Profiles), read once for every period's list.
   const arrangedOrders = await loadArrangedOrdersSafe(db, collegeId);
@@ -539,10 +550,14 @@ export async function buildPeriodCoverage(
         !unavailability.isCoveringAt(f.id, period.date, period.periodNumber, applicantUid)
       )
       .map((f) => {
-        const own = period.isLab || period.isCounselling || period.classSlots ? null : pickOwnAssignment(ownBySection.get(period.sectionId)?.get(f.id) ?? []);
+        const own = period.isLab || period.isCounselling || period.classSlots ? null : pickOwnAssignment((ownBySection.get(period.sectionId)?.get(f.id) ?? []).filter((a) => !ownLabIds.has(a.subjectId ?? "")));
         // A co-counsellor is offered like a co-teacher, but has their own students - not "already in this class".
         const co = !period.isCounselling && isBusy(f.id) && coTeaches(f.id);
-        return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", ...(own?.subjectName ? { ownSubject: own.subjectName } : {}), ...(co ? { coTeaching: true } : {}) };
+        // Teaches this section - lab and counselling periods included (they have no "own subject" there, but are still the section's people).
+        const teachesSection = !!co || (ownBySection.get(period.sectionId)?.get(f.id)?.length ?? 0) > 0;
+        const tier: 1 | 2 | 3 = teachesSection ? 1 : (f.department ?? "") === department ? 2 : 3;
+        const sameDepartment = (f.department ?? "") === department;
+        return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", tier, sameDepartment, ...(own?.subjectName ? { ownSubject: own.subjectName } : {}), ...(co ? { coTeaching: true } : {}) };
       })
       // People who teach the section first (they teach their own subject), then own department - the usual choice
       // stays at the top of a list that now spans the college - then by name within each group.

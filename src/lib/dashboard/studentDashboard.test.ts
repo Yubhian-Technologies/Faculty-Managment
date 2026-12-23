@@ -15,7 +15,7 @@ import type { MidTimetable } from "@/types";
 import type { StudentResultsView } from "@/lib/examResults/studentResults";
 
 describe("collectStudentDailyCounts & dailyStudentTrend", () => {
-  it("counts per-day held and attended excluding ON_DUTY and other students", () => {
+  it("counts per-day held and attended counting ON_DUTY as attended, and excluding other students", () => {
     const sessions = [
       {
         date: "2026-09-02",
@@ -46,12 +46,12 @@ describe("collectStudentDailyCounts & dailyStudentTrend", () => {
 
     const counts = collectStudentDailyCounts(sessions, "s1");
     expect(counts).toEqual([
-      { date: "2026-09-01", held: 2, attended: 1 },
+      { date: "2026-09-01", held: 3, attended: 2 },
       { date: "2026-09-02", held: 1, attended: 1 },
     ]);
 
     expect(dailyStudentTrend(counts, 14, "2026-09-02")).toEqual([
-      { date: "2026-09-01", pct: 50 },
+      { date: "2026-09-01", pct: 66.7 },
       { date: "2026-09-02", pct: 100 },
     ]);
   });

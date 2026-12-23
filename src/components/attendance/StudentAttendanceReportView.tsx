@@ -510,7 +510,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
       ["Section", exportSections.map((r) => r.name).join(", ")],
       ["Period", rangeText],
       ["Filters applied", appliedChips.filter((c) => c !== rangeText).join("; ") || "None"],
-      ["Generated", new Date().toLocaleString("en-IN")],
+      ["Date", new Date().toLocaleDateString("en-GB")],
     ];
     for (const sec of exportSections) {
       const t = detailedFlatTable(sec, SHORTAGE_PERCENT, withBatch);

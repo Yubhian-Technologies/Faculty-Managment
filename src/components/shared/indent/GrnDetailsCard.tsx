@@ -158,13 +158,13 @@ function printGrnDocument(request: IndentRequest) {
       g
         ? `<div class="box">
             <div class="summary-row"><span>Gross</span><span>${escapeHtml(formatCurrency(g.gross))}</span></div>
-            ${g.discount !== 0 ? `<div class="summary-row"><span>Discount (-)</span><span>${escapeHtml(formatCurrency(g.discount))}</span></div>` : ""}
-            ${g.sgst !== 0 ? `<div class="summary-row"><span>SGST (+)</span><span>${escapeHtml(formatCurrency(g.sgst))}</span></div>` : ""}
-            ${g.cgst !== 0 ? `<div class="summary-row"><span>CGST (+)</span><span>${escapeHtml(formatCurrency(g.cgst))}</span></div>` : ""}
-            ${g.igst !== 0 ? `<div class="summary-row"><span>IGST (+)</span><span>${escapeHtml(formatCurrency(g.igst))}</span></div>` : ""}
-            ${g.otherCharges !== 0 ? `<div class="summary-row"><span>Other Charges (+)</span><span>${escapeHtml(formatCurrency(g.otherCharges))}</span></div>` : ""}
-            ${g.freight !== 0 ? `<div class="summary-row"><span>Freight (+)</span><span>${escapeHtml(formatCurrency(g.freight))}</span></div>` : ""}
-            ${g.roundoff !== 0 ? `<div class="summary-row"><span>Roundoff</span><span>${escapeHtml(formatCurrency(g.roundoff))}</span></div>` : ""}
+            <div class="summary-row"><span>Discount (-)</span><span>${escapeHtml(formatCurrency(g.discount ?? 0))}</span></div>
+            <div class="summary-row"><span>SGST (+)</span><span>${escapeHtml(formatCurrency(g.sgst ?? 0))}</span></div>
+            <div class="summary-row"><span>CGST (+)</span><span>${escapeHtml(formatCurrency(g.cgst ?? 0))}</span></div>
+            <div class="summary-row"><span>IGST (+)</span><span>${escapeHtml(formatCurrency(g.igst ?? 0))}</span></div>
+            <div class="summary-row"><span>Other Charges (+)</span><span>${escapeHtml(formatCurrency(g.otherCharges ?? 0))}</span></div>
+            <div class="summary-row"><span>Freight (+)</span><span>${escapeHtml(formatCurrency(g.freight ?? 0))}</span></div>
+            <div class="summary-row"><span>Roundoff</span><span>${escapeHtml(formatCurrency(g.roundoff ?? 0))}</span></div>
             <div class="summary-row summary-total"><span>Grand Total</span><span>${escapeHtml(formatCurrency(g.grandTotal))}</span></div>
           </div>`
         : "<div></div>"
@@ -287,13 +287,13 @@ export function GrnDetailsCard({
               </div>
               <div className="rounded-md border bg-muted/20 p-3 space-y-1">
                 <div className="flex justify-between"><span className="text-muted-foreground">Gross</span><span>{formatCurrency(g.gross)}</span></div>
-                {g.discount !== 0 && <div className="flex justify-between"><span className="text-muted-foreground">Discount (-)</span><span>{formatCurrency(g.discount)}</span></div>}
-                {g.sgst !== 0 && <div className="flex justify-between"><span className="text-muted-foreground">SGST (+)</span><span>{formatCurrency(g.sgst)}</span></div>}
-                {g.cgst !== 0 && <div className="flex justify-between"><span className="text-muted-foreground">CGST (+)</span><span>{formatCurrency(g.cgst)}</span></div>}
-                {g.igst !== 0 && <div className="flex justify-between"><span className="text-muted-foreground">IGST (+)</span><span>{formatCurrency(g.igst)}</span></div>}
-                {g.otherCharges !== 0 && <div className="flex justify-between"><span className="text-muted-foreground">Other Charges (+)</span><span>{formatCurrency(g.otherCharges)}</span></div>}
-                {g.freight !== 0 && <div className="flex justify-between"><span className="text-muted-foreground">Freight (+)</span><span>{formatCurrency(g.freight)}</span></div>}
-                {g.roundoff !== 0 && <div className="flex justify-between"><span className="text-muted-foreground">Roundoff</span><span>{formatCurrency(g.roundoff)}</span></div>}
+                <div className="flex justify-between"><span className="text-muted-foreground">Discount (-)</span><span>{formatCurrency(g.discount ?? 0)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">SGST (+)</span><span>{formatCurrency(g.sgst ?? 0)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">CGST (+)</span><span>{formatCurrency(g.cgst ?? 0)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">IGST (+)</span><span>{formatCurrency(g.igst ?? 0)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Other Charges (+)</span><span>{formatCurrency(g.otherCharges ?? 0)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Freight (+)</span><span>{formatCurrency(g.freight ?? 0)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Roundoff</span><span>{formatCurrency(g.roundoff ?? 0)}</span></div>
                 <div className="flex justify-between border-t pt-1.5 text-sm font-bold">
                   <span>Grand Total</span>
                   <span className="text-emerald-700">{formatCurrency(g.grandTotal)}</span>

@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { dmy } from "@/lib/utils";
 import { WEEKDAYS, WEEKDAY_LABELS, addDays, weekdaysLabel, type AttendancePermission } from "@/lib/attendance/attendancePermission";
 
@@ -16,14 +17,15 @@ export interface PermissionPerson { uid: string; name: string; department: strin
 export interface PermissionSettings { lateAfter: string; endTime: string | null; today: string; windowStart: string }
 type ClassAfter = { weekday: number; periodNumber: number; startTime: string; endTime: string; subjectName: string };
 
-// Handles three flows in one form:
+// Handles four flows in one form:
+//   - "GIVE": HOD / Principal gives a permission to someone directly.
 //   - "REQUEST": faculty / HOD requests an attendance permission for themselves (no backdates).
 //   - "MODIFY_APPROVE": HOD / Principal modifies a pending request's dates / days / times and clicks Done to accept.
 //   - "EDIT": HOD / Principal edits an already-active permission.
 type DialogProps = {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  mode: "REQUEST" | "MODIFY_APPROVE" | "EDIT";
+  mode: "GIVE" | "REQUEST" | "MODIFY_APPROVE" | "EDIT";
   settings?: PermissionSettings | null;
   editing?: (AttendancePermission & { canEdit?: boolean }) | null;
   onSaved: () => void;
@@ -59,6 +61,21 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
   const [warnings, setWarnings] = useState<ClassAfter[] | null>(null);
 
   const isRequest = mode === "REQUEST";
+  const isGive = mode === "GIVE";
+  const [personUid, setPersonUid] = useState("");
+  const [people, setPeople] = useState<PermissionPerson[] | null>(null);
+  useEffect(() => {
+    if (!open || !isGive) return;
+    let cancelled = false;
+    fetch("/api/college/attendance/permissions?people=1", { cache: "no-store" })
+      .then(async (r) => {
+        const d = (await r.json()) as { people?: PermissionPerson[]; error?: string };
+        if (!r.ok) throw new Error(d.error ?? "Unable to load the faculty list.");
+        if (!cancelled) setPeople(d.people ?? []);
+      })
+      .catch((e: unknown) => { if (!cancelled) { setPeople([]); toast({ variant: "destructive", title: (e as Error).message }); } });
+    return () => { cancelled = true; };
+  }, [open, isGive]);
   const isModifyApprove = mode === "MODIFY_APPROVE";
   const minFrom = isRequest
     ? settings?.today
@@ -70,6 +87,7 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
     setBusy(true);
     try {
       const payload = {
+        ...(isGive ? { uid: personUid } : {}),
         from,
         to,
         weekdays,
@@ -78,13 +96,14 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
         ...(isModifyApprove ? { decisionNote: decisionNote.trim() || undefined } : { reason }),
       };
 
-      if ((isRequest || isModifyApprove) && checkOutFrom && !confirmed) {
-        const dryUrl = isRequest ? "/api/college/attendance/permissions" : `/api/college/attendance/permissions/${editing!.id}`;
-        const dryBody = isRequest
+      const creating = isRequest || isGive;
+      if ((creating || isModifyApprove) && checkOutFrom && !confirmed) {
+        const dryUrl = creating ? "/api/college/attendance/permissions" : `/api/college/attendance/permissions/${editing!.id}`;
+        const dryBody = creating
           ? { ...payload, dryRun: true }
           : { action: "MODIFY_AND_APPROVE", ...payload, expectedUpdatedAt: editing!.updatedAt, dryRun: true };
         const dry = await fetch(dryUrl, {
-          method: isRequest ? "POST" : "PATCH",
+          method: creating ? "POST" : "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(dryBody),
         });
@@ -97,7 +116,7 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
         }
       }
 
-      const res = isRequest
+      const res = creating
         ? await fetch("/api/college/attendance/permissions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -117,7 +136,9 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
       const r = d.rejudged;
       const extra = r && (r.lateRemoved || r.lateAdded)
         ? ` Late days re-checked: ${r.lateRemoved} no longer late${r.lateAdded ? `, ${r.lateAdded} now late` : ""}.` : "";
-      const title = isRequest
+      const title = isGive
+        ? `Permission given.${extra}`
+        : isRequest
         ? "Permission request sent."
         : isModifyApprove
           ? `Permission modified & accepted.${extra}`
@@ -132,9 +153,11 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
     }
   }
 
-  const valid = Boolean(from && to && weekdays.length > 0 && (checkInBy || checkOutFrom) && (isModifyApprove || reason.trim()));
+  const valid = Boolean(from && to && weekdays.length > 0 && (checkInBy || checkOutFrom) && (isModifyApprove || reason.trim()) && (!isGive || personUid));
 
-  const title = isRequest
+  const title = isGive
+    ? "Give Attendance Permission"
+    : isRequest
     ? "Request Attendance Permission"
     : isModifyApprove
       ? `Modify & Accept - ${editing?.name ?? ""}`
@@ -164,12 +187,20 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
             <DialogFooter className="gap-2">
               <Button variant="outline" onClick={() => setWarnings(null)}>Back</Button>
               <Button onClick={() => void save(true)} loading={busy}>
-                {isRequest ? "Send Request Anyway" : "Done"}
+                {isGive ? "Give Permission Anyway" : isRequest ? "Send Request Anyway" : "Done"}
               </Button>
             </DialogFooter>
           </div>
         ) : (
           <div className="space-y-4">
+            {isGive && (
+              <div className="space-y-1.5">
+                <Label>Faculty</Label>
+                <PersonSearchSelect value={personUid} placeholder={people ? "Select a faculty member" : "Loading…"}
+                  options={(people ?? []).map((p) => ({ value: p.uid, label: p.name, hint: p.department }))}
+                  onValueChange={(v) => setPersonUid(v)} />
+              </div>
+            )}
             {editing && (
               <div className="rounded-md border bg-muted/40 p-3 text-sm space-y-1">
                 <p className="font-medium">{editing.name} <span className="text-xs font-normal text-muted-foreground">· {editing.department}</span></p>
@@ -241,7 +272,7 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
             <DialogFooter className="gap-2">
               <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
               <Button onClick={() => void save(false)} loading={busy} disabled={!valid}>
-                {isRequest ? "Send Request" : isModifyApprove ? "Done" : "Save"}
+                {isGive ? "Give Permission" : isRequest ? "Send Request" : isModifyApprove ? "Done" : "Save"}
               </Button>
             </DialogFooter>
           </div>

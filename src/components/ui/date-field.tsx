@@ -131,18 +131,6 @@ export const DateField = React.forwardRef<HTMLInputElement, Props>(function Date
           inner,
         )}
       />
-      <input
-        ref={attach}
-        type="date"
-        name={name}
-        min={min}
-        max={max}
-        disabled={disabled}
-        tabIndex={-1}
-        aria-hidden="true"
-        onChange={onPick}
-        className="pointer-events-none absolute bottom-0 right-0 h-full w-10 opacity-0"
-      />
       <button
         type="button"
         onClick={openCalendar}
@@ -153,6 +141,25 @@ export const DateField = React.forwardRef<HTMLInputElement, Props>(function Date
       >
         <CalendarDays className="h-4 w-4" />
       </button>
+      {/* Lies over the calendar button, so a tap or click lands on the date input itself: several phone browsers ignore
+          showPicker() on an input that cannot be touched. Keyboard users still reach the button above. */}
+      <input
+        ref={attach}
+        type="date"
+        name={name}
+        min={min}
+        max={max}
+        disabled={disabled}
+        tabIndex={-1}
+        aria-hidden="true"
+        title="Open Calendar"
+        onChange={onPick}
+        onClick={openCalendar}
+        className={cn(
+          "absolute bottom-0 right-0 h-full w-10 cursor-pointer opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer",
+          (disabled || readOnly) && "pointer-events-none",
+        )}
+      />
     </div>
   );
 });

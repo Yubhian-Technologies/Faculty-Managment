@@ -1,6 +1,6 @@
 import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import type { Firestore, Transaction, WriteBatch } from "firebase-admin/firestore";
-import { isOnDutyMark } from "./counting";
+import { isAttendedMark } from "./counting";
 
 // Per-student, per-day attendance tally - what the student dashboard reads
 // instead of scanning the whole department's sessions (see
@@ -19,7 +19,7 @@ import { isOnDutyMark } from "./counting";
 // rather than adds, so it also repairs any drift.
 //
 // Counting rule is exactly counting.ts: only SUBMITTED sessions, only students on
-// the session's roster, ON_DUTY counts as neither held nor attended.
+// the session's roster, ON_DUTY counts as held and attended (like Present).
 
 export type TallyMode = "off" | "shadow" | "on";
 
@@ -62,8 +62,7 @@ export function sessionContribution(s: TallySession | null | undefined): Map<str
   const out = new Map<string, Pair>();
   if (!s || s.status !== "SUBMITTED") return out;
   for (const e of s.entries) {
-    if (isOnDutyMark(e.status)) { out.delete(e.studentId); continue; }
-    out.set(e.studentId, [1, e.status === "PRESENT" ? 1 : 0]);
+    out.set(e.studentId, [1, isAttendedMark(e.status) ? 1 : 0]);
   }
   return out;
 }

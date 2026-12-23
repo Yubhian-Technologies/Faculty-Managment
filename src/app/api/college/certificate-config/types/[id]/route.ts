@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { actingUser, authenticate, failure, readJson } from "@/lib/certifications/http";
-import { ADMIN_ROLES, typeInUse } from "@/lib/certifications/configured";
+import { SETUP_EDIT_ROLES, typeInUse } from "@/lib/certifications/configured";
 import { saveType } from "@/lib/certifications/configRoutes";
 import { typesCol } from "@/lib/certifications/store";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -13,7 +13,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const session = await authenticate(...ADMIN_ROLES);
+    const session = await authenticate(...SETUP_EDIT_ROLES);
     const db = getAdminDb();
     const user = await actingUser(db, session);
     const type = await saveType(db, user, await readJson(request), id);
@@ -26,7 +26,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const session = await authenticate(...ADMIN_ROLES);
+    const session = await authenticate(...SETUP_EDIT_ROLES);
     const db = getAdminDb();
     const user = await actingUser(db, session);
     const ref = typesCol(db, session.collegeId).doc(id);

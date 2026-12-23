@@ -264,16 +264,8 @@ export function buildFacultyWorkbookModel(
 
 // ─── Rendering (exceljs) ───────────────────────────────────────────────────
 
-const HEADER_FILL = "FF1F4E79";
-const TITLE_FILL = "FFDDEBF7";
-const SHADE_FILL = "FFF5F8FC";
 const BORDER = { style: "thin" as const, color: { argb: "FFD0D7E2" } };
 const BORDERS = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER };
-// One soft tint per profile module, so the Faculty sheet's bands read apart at a glance.
-const MODULE_FILLS: Partial<Record<ExportModuleKey, string>> = {
-  core: "FFDDEBF7", personal: "FFE2EFDA", qualification: "FFFFF2CC", experience: "FFFCE4D6",
-  research: "FFE4DFEC", mentorship: "FFDDEBF7", financial: "FFE2EFDA", others: "FFFFF2CC", "teaching-load": "FFFCE4D6",
-};
 const MIN_WIDTH = 9;
 const MAX_WIDTH = 48;
 // Excel draws the filter arrow over the right ~16px of every header cell - a header needs room beside its text.
@@ -311,7 +303,6 @@ function sheetLink(sheet: string, row: number): string {
 
 function styleHeader(cell: Cell) {
   cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
-  cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: HEADER_FILL } };
   cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
   cell.border = BORDERS;
 }
@@ -330,12 +321,10 @@ function renderSheet(wb: Workbook, model: SheetModel): Worksheet {
   const bandRow = ws.getRow(1);
   bandRow.height = 22;
   for (const b of model.bands) {
-    const fill = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: (b.module && MODULE_FILLS[b.module]) || TITLE_FILL } };
     for (let c = b.from; c <= b.to; c++) {
       const cell = bandRow.getCell(c + 1);
       if (c === b.from) cell.value = b.label;
       cell.font = { bold: true, size: isMain ? 10 : 12, color: { argb: "FF1F3864" } };
-      cell.fill = fill;
       cell.alignment = { vertical: "middle", horizontal: isMain ? "centerContinuous" : "left", indent: !isMain && c === b.from ? 1 : 0 };
       cell.border = BORDERS;
     }
@@ -373,7 +362,6 @@ function renderSheet(wb: Workbook, model: SheetModel): Worksheet {
         wrapText: model.multiline[c] || (kind !== "date" && visualWidth(textOf(v)) + 2 > MAX_WIDTH),
       };
       cell.border = BORDERS;
-      if (model.shaded[r]) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: SHADE_FILL } };
     });
   });
 

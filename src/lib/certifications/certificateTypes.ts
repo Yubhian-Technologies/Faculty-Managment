@@ -31,6 +31,7 @@ const NO_DUE_DEF: CertificateTypeDef = {
 };
 
 export function getCertificateTypeDef(key: "NO_DUE"): CertificateTypeDef {
+  void key; // one prototype type today; the key keeps callers explicit for when there are more
   return NO_DUE_DEF;
 }
 

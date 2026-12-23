@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
-  ExternalLink,
   FileText,
   Receipt,
   RotateCcw,
@@ -30,19 +29,17 @@ import {
   EmergencyIndentBadge,
   EmergencyIndentReasonCard,
 } from "@/components/shared/indent/EmergencyIndentBanner";
-import { IndentItemsTable } from "@/components/shared/indent/IndentItemsTable";
 import { QuotationsForm } from "@/components/shared/indent/QuotationsForm";
 import {
   PurchaseOrderForm,
   createInitialPurchaseOrder,
 } from "@/components/shared/indent/PurchaseOrderForm";
-import { PurchaseOrderDetailsCard } from "@/components/shared/indent/PurchaseOrderDetailsCard";
-import { GrnDetailsCard } from "@/components/shared/indent/GrnDetailsCard";
+import { IndentDocumentsTabs } from "@/components/shared/indent/IndentDocumentsTabs";
 import { parseNumberAndDate } from "@/components/shared/indent/NumberAndDateField";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 import {
   INDENT_REQUEST_TYPE_LABELS,
   indentItemsTotal,
@@ -858,192 +855,11 @@ export default function PurchaseIndentDetailPage() {
         </Card>
       )}
 
-      {request.status !== "APPROVED" &&
-        request.status !== "PO_RETURNED_TO_PURCHASE" &&
-        !(request.status === "GOODS_PURCHASED" && !request.poApprovedAt) && (
-        <PurchaseOrderDetailsCard request={request} />
-      )}
-
-      {request.gatePassNumber && (
-        <Card>
-          <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Truck className="h-4 w-4 text-sky-600" />
-              Gate Pass &amp; Delivery Status
-            </CardTitle>
-            <IndentStatusBadge status={request.status} />
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 rounded-md border bg-muted/20 p-3 text-xs">
-              <div>
-                <span className="text-muted-foreground">Sl. No.: </span>
-                <span className="font-medium">{request.gatePassNumber}</span>
-              </div>
-              {request.gatePassDispatchDate && (
-                <div>
-                  <span className="text-muted-foreground">Date: </span>
-                  <span className="font-medium">{request.gatePassDispatchDate}</span>
-                </div>
-              )}
-              {request.gatePassSupplierName && (
-                <div>
-                  <span className="text-muted-foreground">Supplier: </span>
-                  <span className="font-medium">{request.gatePassSupplierName}</span>
-                </div>
-              )}
-              {request.gatePassMaterialName && (
-                <div className="sm:col-span-2">
-                  <span className="text-muted-foreground">Material: </span>
-                  <span className="font-medium">{request.gatePassMaterialName}</span>
-                </div>
-              )}
-              {request.gatePassQuantity && (
-                <div>
-                  <span className="text-muted-foreground">Quantity: </span>
-                  <span className="font-medium">{request.gatePassQuantity}</span>
-                </div>
-              )}
-              {request.gatePassVehicleNumber && (
-                <div>
-                  <span className="text-muted-foreground">Vehicle No.: </span>
-                  <span className="font-medium">{request.gatePassVehicleNumber}</span>
-                </div>
-              )}
-              {request.gatePassUnloadingPoint && (
-                <div>
-                  <span className="text-muted-foreground">Unloading Point: </span>
-                  <span className="font-medium">{request.gatePassUnloadingPoint}</span>
-                </div>
-              )}
-              {request.gatePassInTime && (
-                <div>
-                  <span className="text-muted-foreground">In Time: </span>
-                  <span className="font-medium">{request.gatePassInTime}</span>
-                </div>
-              )}
-              {request.gatePassOutTime && (
-                <div>
-                  <span className="text-muted-foreground">Out Time: </span>
-                  <span className="font-medium">{request.gatePassOutTime}</span>
-                </div>
-              )}
-              {request.gatePassRemarks && (
-                <div className="col-span-2 sm:col-span-3">
-                  <span className="text-muted-foreground">Other Info: </span>
-                  <span className="font-medium">{request.gatePassRemarks}</span>
-                </div>
-              )}
-            </div>
-            {request.gatePassUrl && (
-              <div>
-                <a
-                  href={request.gatePassUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-primary underline font-medium text-xs"
-                >
-                  {request.gatePassFileName ?? "View Gate Pass"}
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </div>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className={request.receivedAt ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "text-muted-foreground"}>
-                {request.receivedAt ? "✓ Received" : "Pending: Received"}
-              </Badge>
-              <Badge variant="outline" className={request.installedAt ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "text-muted-foreground"}>
-                {request.installedAt ? "✓ Installed" : "Pending: Installed"}
-              </Badge>
-              <Badge variant="outline" className={request.demonstratedAt ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "text-muted-foreground"}>
-                {request.demonstratedAt ? "✓ Demonstration Done" : "Pending: Demonstration"}
-              </Badge>
-              <Badge
-                variant="outline"
-                className={
-                  request.status === "NOT_SATISFIED"
-                    ? "border-rose-300 bg-rose-50 text-rose-800"
-                    : request.satisfactionStatus === "SATISFIED"
-                      ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                      : "text-muted-foreground"
-                }
-              >
-                {request.status === "NOT_SATISFIED"
-                  ? "Pending: Not Satisfied"
-                  : request.satisfactionStatus === "SATISFIED"
-                    ? "✓ Satisfied"
-                    : "Pending: Satisfaction"}
-              </Badge>
-              <Badge variant="outline" className={request.status === "COMPLETED" ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "text-muted-foreground"}>
-                {request.status === "COMPLETED"
-                  ? `✓ Completed (GRN #${request.grnNumber ?? ""})`
-                  : request.grnNumber
-                    ? `Pending: Principal GRN Acceptance (#${request.grnNumber})`
-                    : "Pending: GRN"}
-              </Badge>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {(request.status === "COMPLETED" || !!request.grnAcceptedAt) && (
-        <GrnDetailsCard request={request} />
-      )}
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Requested Items</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <IndentItemsTable items={request.items} readOnly />
-        </CardContent>
-      </Card>
-
-      {!canQuote && request.quotations && request.quotations.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Vendor Quotations</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <QuotationsForm
-              quotations={request.quotations}
-              indentItems={request.items}
-              selectedQuotationId={request.selectedQuotationId}
-              readOnly
-            />
-          </CardContent>
-        </Card>
-      )}
-
-      {request.receiptUrl && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Purchase Receipt</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm space-y-1">
-            <div className="flex flex-wrap items-center gap-4">
-              <a
-                href={request.receiptUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-primary underline font-medium"
-              >
-                {request.receiptFileName ?? "View Receipt"}
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-              {typeof request.receiptAmount === "number" && (
-                <span>Amount Paid: {formatCurrency(request.receiptAmount)}</span>
-              )}
-            </div>
-            {request.receiptUploadedByName && (
-              <p className="text-xs text-muted-foreground">
-                Uploaded by {request.receiptUploadedByName}
-                {request.receiptUploadedAt ? ` on ${formatDate(request.receiptUploadedAt)}` : ""}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
+      <IndentDocumentsTabs
+        request={request}
+        viewerRole="PURCHASE_DEPT"
+        hideQuotations={canQuote}
+      />
     </div>
   );
 }

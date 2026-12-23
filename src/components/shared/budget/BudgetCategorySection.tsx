@@ -1,14 +1,35 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/utils";
 import { BudgetItemsTable } from "@/components/shared/budget/BudgetItemsTable";
-import { reconcileExtrasForCategory, sectionTotal, BUDGET_PRIORITY_LABELS, type BudgetCategoryGroup, type BudgetPriority, type BudgetRequestItem } from "@/types";
+import { reconcileExtrasForCategory, sectionTotal, BUDGET_PRIORITY_LABELS, type BudgetCategoryGroup, type BudgetPriority, type BudgetRequestItem, type BudgetSuggestions } from "@/types";
+
+// The lines a category starts with, when the form can fill them in by itself: Staff Salaries from Payroll (one line
+// per faculty member), anything else from the department's last approved budget. Fresh ids so a copy never clashes.
+function suggestedLines(category: string, suggestions: BudgetSuggestions | null | undefined): { items: BudgetRequestItem[]; note: string } | null {
+  if (!suggestions || !category) return null;
+  if (category === "Staff Salaries") {
+    if (suggestions.staffSalaries.length === 0) return null;
+    const [y, m] = suggestions.payMonth.split("-");
+    return {
+      items: suggestions.staffSalaries.map((i) => ({ ...i, extras: { ...i.extras } })),
+      note: `Generated for ${suggestions.staffSalaries.length} active faculty from Payroll (pay as of ${m}/${y}), monthly salary x 12. Remove anyone who should not be budgeted.`,
+    };
+  }
+  const prev = suggestions.previous;
+  const group = prev ? [...prev.nonRecurring, ...prev.recurring].find((g) => g.category === category) : undefined;
+  if (!prev || !group || group.items.length === 0) return null;
+  return {
+    items: group.items.map((i) => ({ ...i, id: crypto.randomUUID(), extras: { ...i.extras }, customFields: (i.customFields ?? []).map((f) => ({ ...f })) })),
+    note: `Filled from the approved budget "${prev.title}" (${prev.academicYear}). Review the quantities and prices.`,
+  };
+}
 
 const BUDGET_PRIORITY_OPTIONS = Object.keys(BUDGET_PRIORITY_LABELS) as BudgetPriority[];
 
@@ -29,16 +50,37 @@ interface CategoryGroupCardProps {
   department?: string;
   // HOD's own Create Budget Request form only - see BudgetCategorySection.
   showPriority?: boolean;
+  suggestions?: BudgetSuggestions | null;
 }
 
-function CategoryGroupCard({ group, categories, onChange, onRemove, removable, department, showPriority }: CategoryGroupCardProps) {
+function CategoryGroupCard({ group, categories, onChange, onRemove, removable, department, showPriority, suggestions }: CategoryGroupCardProps) {
   const isCustom = !!group.category && !(categories as readonly string[]).includes(group.category);
   const [selectValue, setSelectValue] = useState(isCustom ? "Other" : group.category);
   const [customCategory, setCustomCategory] = useState(isCustom ? group.category : "");
+  const [note, setNote] = useState("");
 
+  const isBlank = group.items.every((i) => !i.title.trim() && !i.price);
+  const available = suggestedLines(group.category, suggestions);
+
+  // Picking a category on an empty group fills it in by itself; a group the HOD has already typed in is never overwritten.
   function applyCategory(category: string) {
+    const fill = isBlank ? suggestedLines(category, suggestions) : null;
+    if (fill) {
+      onChange({ ...group, category, items: fill.items });
+      setNote(fill.note);
+      return;
+    }
+    setNote("");
     const items = reconcileExtrasForCategory(group.items, category);
     onChange({ ...group, category, items });
+  }
+
+  // The button: regenerate / reload on purpose (replaces the lines).
+  function reload() {
+    const fill = suggestedLines(group.category, suggestions);
+    if (!fill) return;
+    onChange({ ...group, items: fill.items });
+    setNote(fill.note);
   }
 
   function handleSelectChange(value: string) {
@@ -104,6 +146,19 @@ function CategoryGroupCard({ group, categories, onChange, onRemove, removable, d
           </Button>
         )}
       </div>
+      {(note || available) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/30 px-3 py-2">
+          <p className="text-xs text-muted-foreground">
+            {note || (group.category === "Staff Salaries" ? "Generate the faculty list from Payroll." : "Start from last year's approved lines.")}
+          </p>
+          {available && (
+            <Button type="button" variant="outline" size="sm" onClick={reload}>
+              <RefreshCw className="h-3.5 w-3.5 mr-1" />
+              {group.category === "Staff Salaries" ? "Refresh from Payroll" : "Fill from Last Year"}
+            </Button>
+          )}
+        </div>
+      )}
       <BudgetItemsTable
         items={group.items}
         onChange={(items) => onChange({ ...group, items })}
@@ -170,9 +225,11 @@ interface BudgetCategorySectionProps {
   onReasonChange?: (itemId: string, reason: string) => void;
   // HOD's own Create Budget Request form/view only - see CategoryGroupCard.
   showPriority?: boolean;
+  // Lines the form fills in by itself when a category is picked (Staff Salaries from Payroll, the rest from last year).
+  suggestions?: BudgetSuggestions | null;
 }
 
-export function BudgetCategorySection({ label, categories, groups, onChange, readOnly = false, department, selectable, selectedIds, onToggleItem, itemReasons, onReasonChange, showPriority }: BudgetCategorySectionProps) {
+export function BudgetCategorySection({ label, categories, groups, onChange, readOnly = false, department, selectable, selectedIds, onToggleItem, itemReasons, onReasonChange, showPriority, suggestions }: BudgetCategorySectionProps) {
   function updateGroup(id: string, updated: BudgetCategoryGroup) {
     onChange?.(groups.map((g) => (g.id === id ? updated : g)));
   }
@@ -221,6 +278,7 @@ export function BudgetCategorySection({ label, categories, groups, onChange, rea
               removable={groups.length > 1}
               department={department}
               showPriority={showPriority}
+              suggestions={suggestions}
             />
           )
         )}

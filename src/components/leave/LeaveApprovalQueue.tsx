@@ -565,6 +565,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      {r.unitRoute && <Badge variant="outline">With Unit Head · {r.unitRoute.approverUnitName}</Badge>}
                       <Badge variant="secondary">
                         {isOtherRequest ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!]}
                       </Badge>
@@ -762,6 +763,12 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
                       </div>
                     )}
 
+                    {r.unitRoute ? (
+                      // A Functional Unit member's leave: the unit head decides it; the HOD only views it.
+                      <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+                        With the unit head of {r.unitRoute.approverUnitName} ({r.unitRoute.headName}). You can view this request but not decide it.
+                      </p>
+                    ) : (<>
                     <div className="space-y-1.5">
                       <label className="text-xs text-muted-foreground">Remarks (optional)</label>
                       <Textarea
@@ -788,6 +795,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
                           : isHodOtherDecision ? "Forward to Principal" : "Approve"}
                       </Button>
                     </div>
+                    </>)}
                   </CardContent>
                 )}
               </Card>

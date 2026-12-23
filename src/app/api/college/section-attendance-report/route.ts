@@ -11,7 +11,7 @@ import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
 import { teachesSection } from "@/lib/faculty/teachesSection";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
 import { countsFromJoining, effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
-import { countFullyAbsentDays, indexSessions, isOnDutyMark, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
+import { countFullyAbsentDays, indexSessions, isAttendedMark, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
 import { bfSubjectRows, loadSectionBroughtForward, mergeBfTallies, type BfRange, type BfRecord } from "@/lib/studentAttendance/broughtForward";
 import { isShortageByPercent } from "@/lib/studentAttendance/shortage";
 import { matchesCurrentSemester } from "@/lib/college/semester";
@@ -613,7 +613,7 @@ export async function GET(request: Request) {
         return sum + (list.length - counselling.length) + onceEach;
       }, 0);
       // Summed from the per-student rows above, so the footer uses the same rule as every row:
-      // on-duty periods are in neither number and the percentage is calcPercent's 2 decimals.
+      // on-duty periods count as held and attended and the percentage is calcPercent's 2 decimals.
       const totalPresentMarks = allRows.reduce((sum, s) => sum + s.overall.attended, 0);
       const totalPossibleMarks = allRows.reduce((sum, s) => sum + s.overall.held, 0);
       const summary = {
@@ -700,10 +700,9 @@ export async function GET(request: Request) {
             for (const { session: r, marks } of indexedBySubject.get(sub.subjectId) ?? []) {
               if (!marks.has(stu.id)) continue; // not on this session's roster (other lab batch / joined later)
               if (!countsFromJoining(r.date, joinedOn)) continue;
-              if (isOnDutyMark(marks.get(stu.id))) continue; // on duty: neither held nor attended (counting.ts)
               const wi = weekIndexForDate(r.date);
               weekTotal[wi] += 1;
-              if (marks.get(stu.id) === "PRESENT") weekPresent[wi] += 1;
+              if (isAttendedMark(marks.get(stu.id))) weekPresent[wi] += 1; // on duty counts as attended (counting.ts)
             }
             // calcPercent (2 decimals), like every other report: a whole-number round turned 74.6% into 75% and hid a shortage.
             const weeks = weekPresent.map((p, i) => calcPercent(p, weekTotal[i]));

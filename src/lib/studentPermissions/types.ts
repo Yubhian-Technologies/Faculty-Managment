@@ -22,6 +22,10 @@ export function allowedStages(requesterType: string): PermissionStage[] {
 /** Used until the Principal (or a delegated HOD) configures something else. */
 export const defaultRoute = (_requesterType: string): StageId[] => ["HOD"];
 
+/** Proof-after-event deadline: `days` after the LAST covered day (0 = no deadline); `remind` switches the reminders on. */
+export interface ProofDueRule { days: number; remind: boolean }
+export const DEFAULT_PROOF_DUE: ProofDueRule = { days: 7, remind: true };
+
 export interface PermissionLimits extends Record<string, unknown> {
   /** Longest a single request may run, in calendar days. */
   maxDays: number;
@@ -31,6 +35,10 @@ export interface PermissionLimits extends Record<string, unknown> {
   proofByType?: Record<string, boolean>;
   /** Per permission type (a category id or a group id): is proof collected after the event? */
   proofLaterByType?: Record<string, boolean>;
+  /** The college's / department's general proof deadline and reminders (a type entry beats it). See resolveProofDue. */
+  proofDue?: ProofDueRule;
+  /** Per permission type (a category id or a group id): its own proof deadline and reminders. */
+  proofDueByType?: Record<string, ProofDueRule>;
   /** Per permission type: the roles that may raise it (see REQUESTER_ROLES). Absent = anyone who can raise requests. */
   requestersByType?: Record<string, string[]>;
   /** Preferred notice before the first day. Advisory: a shorter one is flagged "late", not refused. */
@@ -97,6 +105,8 @@ export interface AfterProofState {
   decidedBy?: { uid: string; name: string };
   decidedAt?: string;
   remark?: string;
+  /** Last day (YYYY-MM-DD, IST) to upload the proof; absent = no deadline. Set when the permission is approved. */
+  dueDate?: string;
   /** True when an approver closed proof collection by marking documents as received without an upload. */
   markedReceived?: boolean;
 }
@@ -145,6 +155,10 @@ export interface PermissionPayload {
   proofLater?: boolean;
   /** State of post-approval proof submission and verification, present once approved with proofLater. */
   afterProof?: AfterProofState;
+  /** The deadline rule that applied when the request was raised (the reminders read `remind`; the due date is set on approval). */
+  proofDue?: ProofDueRule;
+  /** True while approved proof-after-event proof is still to be received or decided - the reminder sweep's one equality query. */
+  proofOpen?: boolean;
   /** Set when an approved permission is revoked: it ended from this IST date + time; earlier days and started periods keep their On Duty. */
   revokedFrom?: { date: string; time: string; /** The HOD's choice for attendance already recorded; absent on older revocations (= kept). */ pastAttendance?: PastAttendanceChoice; byUid?: string; byName?: string; at?: string };
   /** Set while an approver has sent the request back for correction (see edit.ts). */
@@ -152,7 +166,7 @@ export interface PermissionPayload {
 }
 
 /** The login performing an action, with its CURRENT roles (primary + seats). */
-export interface ActingUser { uid: string; name: string; collegeId: string; roles: readonly string[] }
+export type { ActingUser } from "@/lib/http/collegeRoute";
 export type PermissionRequest = ApprovalRequest<PermissionPayload>;
 
 /** Approvals-engine context: who is acting, with which roles. */

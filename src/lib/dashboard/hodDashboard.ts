@@ -1,4 +1,4 @@
-import { isOnDutyMark } from "@/lib/studentAttendance/counting";
+import { isAttendedMark, isOnDutyMark } from "@/lib/studentAttendance/counting";
 
 // Pure figures for the HOD dashboard (components/hod/HodDashboardHome.tsx, GET /api/college/hod/dashboard). The
 // server loads; everything that turns records into numbers lives here so it can be tested.
@@ -146,11 +146,10 @@ export function sectionAttendanceToday(sessions: TodaySession[]): SectionToday[]
   for (const s of sessions) {
     const cur = by.get(s.sectionId) ?? { counted: 0, present: 0, perStudent: new Map() };
     for (const e of s.entries) {
-      if (isOnDutyMark(e.status)) continue;
       cur.counted += 1;
       const st = cur.perStudent.get(e.studentId) ?? { held: 0, present: 0 };
       st.held += 1;
-      if (e.status === "PRESENT") { cur.present += 1; st.present += 1; }
+      if (isAttendedMark(e.status)) { cur.present += 1; st.present += 1; }
       cur.perStudent.set(e.studentId, st);
     }
     by.set(s.sectionId, cur);
@@ -172,9 +171,8 @@ export function dailyTrend(sessions: TodaySession[], days: number, upTo: string)
     if (s.date > upTo) continue;
     const d = by.get(s.date) ?? { counted: 0, present: 0 };
     for (const e of s.entries) {
-      if (isOnDutyMark(e.status)) continue;
       d.counted += 1;
-      if (e.status === "PRESENT") d.present += 1;
+      if (isAttendedMark(e.status)) d.present += 1;
     }
     by.set(s.date, d);
   }

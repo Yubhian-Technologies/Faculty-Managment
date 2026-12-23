@@ -10,10 +10,10 @@ const KNOWN = new Set(PLACEHOLDER_GROUPS.flatMap((g) => g.items.map((i) => i.key
 describe("starter catalogue", () => {
   const items = starterCatalog();
 
-  it("has the 28 certificates, each with a unique code and its own template", () => {
-    expect(items).toHaveLength(28);
-    expect(new Set(items.map((i) => i.type.code)).size).toBe(28);
-    expect(new Set(items.map((i) => i.templateId)).size).toBe(28);
+  it("has the 29 certificates, each with a unique code and its own template", () => {
+    expect(items).toHaveLength(29);
+    expect(new Set(items.map((i) => i.type.code)).size).toBe(29);
+    expect(new Set(items.map((i) => i.templateId)).size).toBe(29);
   });
 
   it("every type and template passes the same checks as an admin save", () => {

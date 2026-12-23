@@ -19,7 +19,7 @@ import { getMissingRequiredPersonalFields, SUPPORTING_STAFF_REQUIRED_PERSONAL_FI
 import { SupportingStaffModuleEditor, type SupportingStaffEditRecord } from "@/components/supportingStaff/SupportingStaffModuleEditor";
 import { getSupportingStaffProfileModules } from "@/lib/supportingStaff/profileModules";
 import { useCollegeType } from "@/hooks/useCollegeType";
-import { useActiveDepartments } from "@/hooks/useActiveDepartments";
+import { StaffDepartmentSelect } from "@/components/supportingStaff/StaffDepartmentSelect";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
 import { PHONE_REGEX, EMAIL_REGEX, APAAR_REGEX } from "@/lib/validations";
@@ -33,7 +33,7 @@ const schema = z.object({
   collegeEmail: z.string().regex(EMAIL_REGEX, "Invalid email address").optional().or(z.literal("")),
   password: z.string().min(8, "Password must be at least 8 characters"),
   mobileNo: z.string().min(1, "Mobile No is required").regex(PHONE_REGEX, "Mobile No must be exactly 10 digits, starting with 6, 7, 8 or 9"),
-  designation: z.string().min(1, "Designation is required"),
+  designation: z.string().optional(),
   highestQualification: z.string().min(1, "Highest Qualification is required"),
   joiningDate: z.string().min(1, "Joining date is required"),
   employeeCategory: z.string().min(1, "Employee Category is required"),
@@ -67,7 +67,6 @@ export default function NewNonTechnicalStaffPage() {
   const user = useAuthStore((s) => s.user);
   const isLibrary = user?.role === "LIBRARY";
   const listPath = isLibrary ? "/library/staff" : "/college-office/non-technical-staff";
-  const departments = useActiveDepartments();
   const [record, setRecord] = useState<SupportingStaffEditRecord>({});
   const [extraPhones, setExtraPhones] = useState<{ label?: string; number: string }[]>([]);
   const [photoUrl, setPhotoUrl] = useState<string | undefined>(undefined);
@@ -261,11 +260,15 @@ export default function NewNonTechnicalStaffPage() {
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
-                    <Label>Designation *</Label>
-                    <Select value={designation} onValueChange={(v) => setValue("designation", v)}>
-                      <SelectTrigger><SelectValue placeholder="Select designation" /></SelectTrigger>
-                      <SelectContent><DesignationOptions kind="non-technical" /></SelectContent>
+                    <Label>Designation</Label>
+                    <Select value={designation || "__none__"} onValueChange={(v) => setValue("designation", v === "__none__" ? "" : v)}>
+                      <SelectTrigger><SelectValue placeholder="No designation" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">No designation</SelectItem>
+                        <DesignationOptions kind="non-technical" />
+                      </SelectContent>
                     </Select>
+                    <p className="text-xs text-muted-foreground">Optional. Office staff work under a unit or department and need none.</p>
                     {errors.designation && <p className="text-sm text-destructive">{errors.designation.message}</p>}
                   </div>
                   <div className="space-y-2">
@@ -284,14 +287,8 @@ export default function NewNonTechnicalStaffPage() {
                 ) : (
                   <div className="space-y-2">
                     <Label>Department</Label>
-                    <Select value={department || "__none__"} onValueChange={(v) => setValue("department", v === "__none__" ? "" : v)}>
-                      <SelectTrigger><SelectValue placeholder="Centrally managed (no department)" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__">Centrally managed (no department)</SelectItem>
-                        {departments.map((d) => <SelectItem key={d.id} value={d.name}>{d.name}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                    <p className="text-xs text-muted-foreground">Optional. Leave unassigned for centrally managed roles such as Librarian or Accountant.</p>
+                    <StaffDepartmentSelect value={department ?? ""} onChange={(v) => setValue("department", v)} />
+                    <p className="text-xs text-muted-foreground">Optional. Pick an office unit (Exam Cell, IQAC ...) for office staff, or a department. Add units in Office Units; leave unassigned for centrally managed roles.</p>
                   </div>
                 )}
 

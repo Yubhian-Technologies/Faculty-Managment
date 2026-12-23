@@ -36,7 +36,7 @@ export function registerCells(ordered: readonly RegisterSession[], studentId: st
   const cells = ordered.map((r) => {
     const entry = (r.entries ?? []).find((e) => e.studentId === studentId);
     if (!entry) return "-";
-    if (isOnDutyMark(entry.status)) return "OD";
+    if (isOnDutyMark(entry.status)) { attended += 1; return "OD"; } // On Duty is attended (counting.ts); printed as OD
     if (entry.status === "PRESENT") { attended += 1; return String(attended); }
     return "A";
   });
