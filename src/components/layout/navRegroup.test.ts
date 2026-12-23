@@ -221,6 +221,9 @@ const EXPECTED: Record<string, string[]> = {
   ]
 };
 
+// The shared Circulars and Notices inbox (/documents) is in these menus.
+for (const r of ["HOD", "PANEL_MEMBER", "STUDENT"]) EXPECTED[r].push("/documents");
+
 describe("sidebar regrouping", () => {
   for (const [role, hrefs] of Object.entries(EXPECTED)) {
     it(`${role} keeps exactly its routes, dashboard first`, () => {
