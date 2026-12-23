@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { badBodyResponse } from "@/lib/http/readJsonBody";
 import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import type { BudgetRequest } from "@/types";
 
@@ -34,7 +34,7 @@ export async function GET(
 
     const [usersSnap, exited] = await Promise.all([
       college.collection("users").where("department", "==", req.department).get(),
-      exitedFacultyUidsOrNone(db, session.collegeId),
+      unavailableFacultyUidsOrNone(db, session.collegeId),
     ]);
     const candidates = usersSnap.docs
       .filter((d) => {

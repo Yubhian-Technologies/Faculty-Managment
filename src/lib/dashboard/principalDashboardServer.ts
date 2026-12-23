@@ -3,6 +3,7 @@ import { nowInIndia } from "@/lib/leave/dayCounter";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { syllabusCol } from "@/lib/subjects/syllabusServer";
 import { LEAVE_TYPE_LABELS, type LeaveTypeCode } from "@/types/leave";
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import type { DashFilter } from "./hodDashboardServer";
 
 // Principal dashboard extras (the shared today / semester figures come from hodDashboardServer.ts with the whole
@@ -25,9 +26,11 @@ async function compute(db: Firestore, collegeId: string) {
   const today = nowInIndia().dateISO;
   const from = `${today.slice(0, 8)}01`;
   const snap = await db.collection("colleges").doc(collegeId).collection("attendanceRecords")
-    .where("dateKey", ">=", from).where("dateKey", "<=", today).select("department", "status").get();
+    .where("dateKey", ">=", from).where("dateKey", "<=", today).select("department", "status", "facultyId").get();
+  const unavailable = await unavailableFacultyUidsOrNone(db, collegeId);
   const by = new Map<string, { present: number; marked: number }>();
   for (const d of snap.docs) {
+    if (unavailable.has(String(d.get("facultyId") ?? ""))) continue;
     const department = String(d.get("department") ?? "").trim();
     const status = String(d.get("status") ?? "");
     if (!department || !(IN.has(status) || status === "ABSENT")) continue;

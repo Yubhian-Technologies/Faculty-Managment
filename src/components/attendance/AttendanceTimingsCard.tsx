@@ -12,7 +12,7 @@ import { SelfCheckInMethodSection } from "@/components/attendance/SelfCheckInMet
 import { lateAfterOf, MAX_GRACE_MINUTES } from "@/lib/attendance/attendanceTimings";
 
 // Principal / VP / College Office: the college's start time and grace minutes for faculty and staff self check-in.
-// A check-in after start + grace is Late (a reason is asked for, and 3 late check-ins = 0.5 CL). Saved per college;
+// A check-in after start + grace is Late (a reason is asked for). Saved per college;
 // each day keeps the cut-off it was recorded with (api/college/settings/attendance-timings).
 export function AttendanceTimingsCard() {
   const [startTime, setStartTime] = useState("09:00");
@@ -58,7 +58,7 @@ export function AttendanceTimingsCard() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base"><Clock className="h-4 w-4" />Attendance Timings</CardTitle>
         <CardDescription>
-          When faculty and staff are expected to check in. A check-in after the start time plus the grace minutes is Late: a reason is asked for, and three late check-ins deduct half a day of CL.
+          When faculty and staff are expected to check in. A check-in after the start time plus the grace minutes is Late: and a reason is asked for. The College Office sets whether late check-ins deduct CL.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

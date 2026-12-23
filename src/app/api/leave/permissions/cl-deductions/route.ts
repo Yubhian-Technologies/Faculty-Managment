@@ -7,7 +7,7 @@ import { REQUESTS_COL, BALANCES_COL, balanceDocId } from "@/lib/leave/balanceEng
 
 const PAGE = 20;
 
-// GET ?cursor= - the caller's own automatic Casual Leave deductions for late check-ins (3 late = 0.5 CL).
+// GET ?cursor= - the caller's own automatic Casual Leave deductions for late check-ins (the college's rule, lib/leave/lateDeductionRule.ts).
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember(

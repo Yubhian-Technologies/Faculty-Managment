@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
-import { exitedFacultyUids } from "@/lib/auth/readOnlyFacultyLookup";
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 
 // Who can sit on an interview panel HR schedules for a hiring request (names and roles only - not the staff
 // accounts list): the request's HOD (always on it), the Principal / VP / College Admin / Director (ticked by
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     const hodUid = String(v.get("hodUid") ?? "");
 
     const usersSnap = await college.collection("users").select("name", "role", "department", "isActive").get();
-    const exited = await exitedFacultyUids(db, session.collegeId).catch(() => new Set<string>());
+    const exited = await unavailableFacultyUidsOrNone(db, session.collegeId);
     const people = usersSnap.docs
       .filter((d) => d.get("isActive") !== false && !exited.has(d.id))
       .map((d) => ({ uid: d.id, name: String(d.get("name") ?? ""), role: String(d.get("role") ?? ""), department: String(d.get("department") ?? "") }));

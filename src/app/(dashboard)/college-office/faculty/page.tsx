@@ -18,6 +18,7 @@ import type { FacultyMember, Designation } from "@/types";
 
 import { OfficeOnlyBadge, ResearchMatchChips, SeatBadges } from "@/components/faculty/facultyListCells";
 import { ResearchAreaFilter } from "@/components/faculty/ResearchAreaFilter";
+import { FilterSelect, STATUS_OPTIONS, matchesStatus } from "@/components/faculty/FacultyListFilters";
 import { filterByResearchArea } from "@/lib/faculty/researchAreas";
 
 type FacultyRow = Record<string, unknown> & FacultyMember;
@@ -35,6 +36,7 @@ export default function CollegeOfficeFacultyPage() {
   const [faculty, setFaculty] = useState<FacultyRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [researchFilter, setResearchFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [emailTarget, setEmailTarget] = useState<{ id: string; employeeId: string; name: string } | null>(null);
 
@@ -52,7 +54,7 @@ export default function CollegeOfficeFacultyPage() {
     toast({ variant: "success", title: "Public profile link copied" });
   }
 
-  const shownFaculty = useMemo(() => filterByResearchArea(faculty, researchFilter), [faculty, researchFilter]);
+  const shownFaculty = useMemo(() => filterByResearchArea(faculty.filter((f) => matchesStatus(f, statusFilter)), researchFilter), [faculty, statusFilter, researchFilter]);
 
   const columns: Column<FacultyRow>[] = [
     {
@@ -131,7 +133,12 @@ export default function CollegeOfficeFacultyPage() {
 
       <DataTable
         data={shownFaculty}
-        filterComponent={<ResearchAreaFilter faculty={faculty} value={researchFilter} onChange={setResearchFilter} />}
+        filterComponent={
+          <div className="flex flex-wrap items-center gap-2">
+            <ResearchAreaFilter faculty={faculty} value={researchFilter} onChange={setResearchFilter} />
+            <FilterSelect label="Status" allLabel="Active & Retainership" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} />
+          </div>
+        }
         columns={columns}
         isLoading={isLoading}
         keyExtractor={(r) => r.id as string}

@@ -512,7 +512,7 @@ export async function GET(request: Request) {
       facultyIds.map((id) => collegeRef.collection("facultyMembers").doc(id).get())
     );
     const faculty = facultySnaps
-      .filter((s) => s.exists)
+      .filter((s) => s.exists && isFacultyAvailable((s.data() as FacultyMember).status))
       .map((s) => {
         const f = s.data() as FacultyMember;
         return { facultyId: s.id, name: facultyDisplayName(f), designation: f.designation, department: f.department ?? "" };
