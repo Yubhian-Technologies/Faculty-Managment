@@ -270,3 +270,22 @@ describe("publishSectionDraft - concurrency (F-21)", () => {
     }
   });
 });
+
+describe("publishSectionDraft - Mid 1 / Mid 2 periods at the same time", () => {
+  const mid = (slot: DS, midScope: number) => ({ ...slot, midScope });
+  it("lets a faculty free after Mid 1 take a Mid 2 class in the hour of their Mid 1 class", async () => {
+    const fake = new FakeFirestore();
+    // Y1 P3 overlaps Y2 P2 in clock time; f1's other class is Mid 1, the new one Mid 2.
+    section(fake, "s1", 1, [mid(ds("a1", "f1", "MON", 3), 2)]);
+    liveSlot(fake, "other", { sectionId: "s2", courseId: "co1", year: 2, facultyId: "f1", assignmentId: "x", day: "MON", periodNumber: 2, midScope: 1 });
+    expect(await publishSectionDraft({ ...input(fake, "s1", 1), timingLookup: lookup })).toMatchObject({ ok: true, published: 1 });
+  });
+  it("still warns when the two are the same Mid, or when either one runs all semester", async () => {
+    for (const [newMid, oldMid] of [[1, 1], [2, undefined], [undefined, 1]] as const) {
+      const fake = new FakeFirestore();
+      section(fake, "s1", 1, [newMid ? mid(ds("a1", "f1", "MON", 3), newMid) : ds("a1", "f1", "MON", 3)]);
+      liveSlot(fake, "other", { sectionId: "s2", courseId: "co1", year: 2, facultyId: "f1", assignmentId: "x", day: "MON", periodNumber: 2, ...(oldMid ? { midScope: oldMid } : {}) });
+      expect(await publishSectionDraft({ ...input(fake, "s1", 1), timingLookup: lookup })).toMatchObject({ ok: false, code: "FACULTY_OVERLAP" });
+    }
+  });
+});
