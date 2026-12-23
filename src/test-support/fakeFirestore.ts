@@ -94,6 +94,8 @@ function mergeInto(target: Data, patch: Data) {
   for (const [k, v] of Object.entries(patch)) {
     if (isDeleteSentinel(v)) delete target[k];
     else if (isPlainObject(v) && isPlainObject(target[k])) mergeInto(target[k] as Data, v);
+    // A new nested map: as Firestore does, a delete marker inside it simply leaves that field out.
+    else if (isPlainObject(v)) { target[k] = {}; mergeInto(target[k] as Data, v); }
     else target[k] = resolveValue(v, target[k]);
   }
 }

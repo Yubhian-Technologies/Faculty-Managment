@@ -54,6 +54,42 @@ const CR_ITEMS: NavItem[] = [
   { label: "Permissions", href: `${CR_BASE}/permissions`, iconName: "ShieldCheck", roles: ["STUDENT"] },
 ];
 
+// A faculty member / HOD who heads a Functional Unit (or a sub-unit) works as that too: "Working as" offers
+// "Unit Head - <unit>" beside their own work. Like the Class Representative it is a context, not a seat - head
+// power comes live from the unit document (lib/functionalUnits/server.ts), never from the session.
+export const UNIT_CONTEXT = "FUNCTIONAL_UNIT" as WorkContextKey;
+export const UNIT_BASE = "/functional-units";
+const UNIT_ROLES: readonly string[] = ["PANEL_MEMBER", "HOD"];
+// The unit head's own menu (pages under /functional-units, components/functionalUnits/workspace). Sub-Units only for a main unit's head.
+const unitItems = (headsMain: boolean): NavItem[] => {
+  const r: UserRole[] = ["PANEL_MEMBER", "HOD"];
+  return [
+    { label: "Unit Dashboard", href: UNIT_BASE, iconName: "LayoutDashboard", roles: r },
+    { label: "Members", href: `${UNIT_BASE}/members`, iconName: "UsersRound", roles: r },
+    ...(headsMain ? [{ label: "Sub-Units", href: `${UNIT_BASE}/sub-units`, iconName: "Building", roles: r }] : []),
+    { label: "Leave Approvals", href: `${UNIT_BASE}/leave`, iconName: "CalendarClock", roles: r },
+    { label: "Permissions", href: `${UNIT_BASE}/permissions`, iconName: "ShieldCheck", roles: r },
+    { label: "Attendance", href: `${UNIT_BASE}/attendance`, iconName: "ClipboardCheck", roles: r },
+    { label: "Student Attendance", href: `${UNIT_BASE}/students`, iconName: "GraduationCap", roles: r },
+    { label: "Unit Settings", href: `${UNIT_BASE}/settings`, iconName: "Settings", roles: r },
+  ];
+};
+
+// The "Working as" list once the login heads a unit (null = heads none): the unit's entry before "My Work"
+// ("My Work" is added when the login holds no seats, so the switcher is drawn at all).
+export function withUnitContext(
+  contexts: WorkContext[], headed: { id: string; name: string; sub?: boolean }[], pathname: string,
+): { contexts: WorkContext[]; onUnitPage: boolean; headsMain: boolean } | null {
+  if (headed.length === 0) return null;
+  const label = headed.length === 1 ? `${headed[0].sub ? "Sub-Unit Head" : "Main Head"} - ${headed[0].name}` : "Unit Head";
+  const base = contexts.length > 0 ? contexts : [{ key: "ME" as WorkContextKey, label: "My Work" }];
+  return {
+    contexts: [...base.filter((c) => c.key !== "ME"), { key: UNIT_CONTEXT, label }, ...base.filter((c) => c.key === "ME")],
+    onUnitPage: pathname === UNIT_BASE || pathname.startsWith(`${UNIT_BASE}/`),
+    headsMain: headed.some((u) => !u.sub),
+  };
+}
+
 const ownsPath = (items: NavItem[], path: string) =>
   items.some((i) => path === i.href || (i.href !== "/" && path.startsWith(i.href + "/")));
 
@@ -69,6 +105,13 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
     staleTime: 5 * 60_000,
   });
   const roles = user?.roles ?? user?.seatRoles ?? [];
+  // The units this login heads itself (none = no Unit Head context). Asked once per 2 minutes.
+  const { data: headedUnits } = useQuery({
+    queryKey: ["functional-unit-head", user?.collegeId, uid],
+    queryFn: () => fetch("/api/college/functional-units?view=exists").then((r) => (r.ok ? r.json() : {})).then((d: { headed?: { id: string; name: string; sub?: boolean }[] }) => d.headed ?? []),
+    enabled: !!user?.collegeId && !isCollegeAdminRole(user?.realRole) && [user?.role, ...roles].some((r) => !!r && UNIT_ROLES.includes(r)),
+    staleTime: 2 * 60_000,
+  });
   // The college's departments, only to word a sub-department's "Working as" entry as "Parent (Child)" (display only).
   const { data: deptTree } = useQuery({
     queryKey: ["departments", "work-context-labels", user?.collegeId],
@@ -123,9 +166,15 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
       active: current,
     };
   }
+  const contexts = label(getWorkContexts(user.role, roles, hodDepartments));
+  const unit = withUnitContext(contexts, headedUnits ?? [], pathname);
+  if (unit) {
+    if (unit.onUnitPage) return { items: unitItems(unit.headsMain), contexts: unit.contexts, active: UNIT_CONTEXT };
+    return { items: getNavItemsForContext(user.role, roles, active ?? "ME"), contexts: unit.contexts, active: active ?? ("ME" as WorkContextKey) };
+  }
   return {
     items: getNavItemsForContext(user.role, roles, active ?? "ME"),
-    contexts: label(getWorkContexts(user.role, roles, hodDepartments)),
+    contexts,
     active,
   };
 }

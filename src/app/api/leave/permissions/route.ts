@@ -13,6 +13,7 @@ import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { resolveApproverStage, approverStageToStatus } from "@/lib/leave/approvalRouting";
 import { notifyPermissionRequested } from "@/lib/leave/permissionNotify";
 import { createPermissionOnce } from "@/lib/leave/permissionCreate";
+import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequest, type PermissionRequestStatus } from "@/types/permission";
 
 const COL = "permissionRequests";
@@ -137,6 +138,8 @@ export async function POST(request: Request) {
     const settings = await loadCollegeSettings(db, session.collegeId);
     const stage = resolveApproverStage(settings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, identity.department));
     const status: PermissionRequestStatus = approverStageToStatus(stage);
+    // A Functional Unit member: the HOD tier is their unit head's (lib/functionalUnits/leaveRoute.ts); the HOD only views it.
+    const unitRoute = stage === "HOD" ? await resolveUnitRoute(db, session.collegeId, session.uid) : null;
     const scope = stage === "HOD" ? identity.department ?? "" : "*";
     const pendingKey = `${stage}|${scope}`;
 
@@ -157,6 +160,7 @@ export async function POST(request: Request) {
       chain: [stage],
       stageIndex: 0,
       pendingKey,
+      ...(unitRoute ? { unitRoute } : {}),
       createdAt: now,
       updatedAt: now,
     };
