@@ -15,7 +15,7 @@ export async function exportFinanceReportExcel(report: FinanceReportSummary): Pr
     { metric: "Total Utilized", value: report.totalUtilized },
     { metric: "Total Payments", value: report.totalPayments },
     { metric: "Pending Approvals", value: report.pendingApprovals },
-    { metric: "Generated At", value: new Date(report.generatedAt).toLocaleString("en-IN") },
+    { metric: "Date", value: new Date(report.generatedAt).toLocaleDateString("en-GB") },
   ]);
   summarySheet.getRow(1).font = { bold: true };
 

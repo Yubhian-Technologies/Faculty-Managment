@@ -142,6 +142,9 @@ export async function POST(request: Request) {
       }
     } else if (session.role === "COLLEGE_OFFICE" && targetOfficeOnly) {
       // The College Office marks Office-Only Faculty.
+    } else if (session.role === "COLLEGE_OFFICE" && target.role === "COLLEGE_STAFF") {
+      // ... and every supporting staff member of the college: office units (Exam Cell, IQAC ...), centrally managed
+      // staff and a department's staff alike (the HOD never marks supporting staff).
     } else if (isCollegeStaffUnitHead(session.role)) {
       // Unit head - marks a COLLEGE_STAFF member belonging to their own unit
       // (same department-string link as attendance/route.ts).
@@ -149,9 +152,10 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "You can only mark attendance for staff in your unit" }, { status: 403 });
       }
     } else {
-      // PRINCIPAL / VICE_PRINCIPAL - one tier up, marks an HOD or a unit head in the same college.
-      if (!isHodOrUnitHead(target) && !targetOfficeOnly) {
-        return NextResponse.json({ error: "You can only mark attendance for an HOD or unit head" }, { status: 403 });
+      // PRINCIPAL / VICE_PRINCIPAL - one tier up, marks an HOD or a unit head in the same college, and any supporting
+      // staff member (office units such as Exam Cell / IQAC have no one else above them to mark their attendance).
+      if (!isHodOrUnitHead(target) && !targetOfficeOnly && target.role !== "COLLEGE_STAFF") {
+        return NextResponse.json({ error: "You can only mark attendance for an HOD, a unit head or supporting staff" }, { status: 403 });
       }
     }
 

@@ -10,6 +10,7 @@ import { resolveFaceRegisteredAt } from "@/lib/attendance/registration";
 import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, isHodOrUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { getWorkingDayWeightsForRole } from "@/lib/attendance/workingDays";
+import { attachLeaveTypesToMonthlyRecords } from "@/lib/attendance/rosterLeaveType";
 import type { AttendanceRecord, AttendanceSummary, UserRole } from "@/types";
 
 export async function GET(request: Request) {
@@ -139,12 +140,13 @@ export async function GET(request: Request) {
       facultyName,
       department,
     }, new Date(), workingDayDates);
+    const enrichedRecords = await attachLeaveTypesToMonthlyRecords(db, session.collegeId, facultyId, filledRecords);
 
     return NextResponse.json({
       personName,
       registered: !!registeredAt,
       summary,
-      records: filledRecords,
+      records: enrichedRecords,
     });
   } catch (err) {
     if (

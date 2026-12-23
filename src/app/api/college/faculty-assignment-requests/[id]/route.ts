@@ -8,10 +8,14 @@ import { notify } from "@/lib/notify";
 import { getHodDepartmentScope, getDepartmentTreeNames, canHodManageFacultyDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { isTimetableInchargeForDepartment } from "@/lib/departments/timetableIncharge";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { isFacultyAvailable } from "@/types";
+import { isFacultyAvailable, type SubjectType } from "@/types";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
+import { createAssignmentWithSlots } from "@/lib/teaching/createAssignment";
+import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
+import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { replaceAssignmentFaculty } from "@/lib/teaching/replaceFaculty";
 import { allocationFields, facultyNamesText, requestAllocations } from "@/lib/teaching/requestAllocations";
-import { matchesCurrentSemester, resolveCurrentSemester, loadEffectiveTiming } from "@/lib/college/semester";
+import { matchesCurrentSemester, resolveCurrentSemester, resolveRequestedSemester, loadEffectiveTiming } from "@/lib/college/semester";
 import {
   expandDeclaredBusy, loadUserRole, notifyLendRecipients, requesterRequestsLink, requesterTimetableLink,
 } from "@/lib/timetable/declaredBusy";
@@ -238,7 +242,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       await reqRef.update({ status: "DECLINED", declineReason: body.declineReason ?? "", updatedAt: now });
       await notify(
         db, session.collegeId, reqData.requestedBy, "FACULTY_ASSIGNMENT_DECLINED",
-        "Faculty assignment request declined",
+        "Faculty allocation request declined",
         `${reqData.targetDepartmentName} couldn't lend a faculty member for ${reqData.subjectName} (Section ${reqData.sectionName})`,
         requesterRequestsLink(requesterRole)
       );
@@ -255,8 +259,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!facultySnap.exists) return NextResponse.json({ error: "Faculty record not found. It may have been deleted." }, { status: 404 });
     const faculty = facultySnap.data() as { legalName?: string; department?: string; status?: string };
     const allocatedName = facultyDisplayName(faculty);
-    // Defense-in-depth: the lending department's own picker already filters
-    // to available faculty, but facultyId is still trusted input here.
+    // Defense-in-depth: block Office-Only and unavailable faculty across allocate/reallocate/replace.
+    const officeOnly = await officeOnlyBlock(db, session.collegeId, { facultyId });
+    if (officeOnly) {
+      return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
+    }
     if (!isFacultyAvailable(faculty.status)) {
       return NextResponse.json({ error: "That faculty member is not currently available for teaching assignments" }, { status: 409 });
     }
@@ -297,6 +304,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "This faculty is already allocated to this request" }, { status: 409 });
     }
     const writer = { uid: session.uid, name: session.email || session.role };
+
+    if (!isReplace && reqData.courseId && reqData.year != null) {
+      const semCheck = await resolveRequestedSemester(db, session.collegeId, reqData.courseId, reqData.year, reqData.timetableSemester ?? null, now, { forWrite: true });
+      if (!semCheck.ok) {
+        return NextResponse.json({ error: semCheck.error }, { status: 409 });
+      }
+    }
 
     // Accepting a Replace Faculty request: the SAME assignment moves to this faculty (timetable, attendance, marks -
     // replaceAssignmentFaculty), and the request closes with it. Nothing new is created.
@@ -397,11 +411,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ ok: true, teachingAssignmentId: target.teachingAssignmentId });
     }
 
-    const taRef = collegeRef.collection("teachingAssignments").doc();
-    await taRef.set({
+    const allocatedAs = allocatedName || body.facultyName || "";
+    const [subjectSnap, deptIndex, currentAcademicYear] = await Promise.all([
+      collegeRef.collection("subjects").doc(reqData.subjectId).get(),
+      loadDepartmentIndex(db, session.collegeId),
+      resolveCollegeAcademicYear(db, session.collegeId),
+    ]);
+    const subjectData = subjectSnap.data() as {
+      type?: SubjectType; shortCode?: string; isCustom?: boolean; isNonTeachingLoad?: boolean; excludeFromResume?: boolean;
+    } | undefined;
+    const timetableSemester = reqData.timetableSemester ?? null;
+    const assignmentDoc = stampDepartmentIds({
       collegeId: session.collegeId,
       facultyId,
-      facultyName: allocatedName || body.facultyName || "",
+      facultyName: allocatedAs,
       department: reqData.requestingDepartment,
       departmentId: course?.departmentId ?? "",
       courseId: reqData.courseId,
@@ -412,6 +435,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       subjectId: reqData.subjectId,
       subjectName: reqData.subjectName,
       subjectCode: reqData.subjectCode,
+      ...(subjectData?.shortCode ? { shortCode: subjectData.shortCode } : {}),
+      ...(subjectData?.type ? { subjectType: subjectData.type } : {}),
+      ...(subjectData?.isCustom || subjectData?.type === "NON_TEACHING" || subjectData?.isNonTeachingLoad || subjectData?.excludeFromResume
+        ? { excludeFromResume: true }
+        : {}),
+      ...(subjectData?.type === "NON_TEACHING" || subjectData?.isNonTeachingLoad ? { isNonTeachingLoad: true } : {}),
       hoursPerWeek: reqData.hoursPerWeek,
       assignedBy: session.uid,
       assignedByName: session.role,
@@ -419,19 +448,49 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       updatedAt: now,
       assignmentAcademicYear: "",
       assignmentSemester: "",
-    });
+      ...(timetableSemester != null ? { timetableSemester } : {}),
+    }, deptIndex);
 
-    const allocatedAs = allocatedName || body.facultyName || "";
+    const created = await createAssignmentWithSlots({
+      db,
+      collegeId: session.collegeId,
+      assignment: assignmentDoc,
+      facultyId,
+      facultyName: allocatedAs,
+      sectionId: reqData.sectionId,
+      sectionName: reqData.sectionName ?? "",
+      subjectId: reqData.subjectId,
+      subjectName: reqData.subjectName ?? "",
+      courseId: reqData.courseId,
+      year: reqData.year,
+      department: reqData.requestingDepartment,
+      timetableSemester,
+      isPast: false,
+      isLab: subjectData?.type === "PRACTICAL",
+      slots: [],
+      currentAcademicYear,
+      writer: session.uid,
+      now,
+    });
+    if (!created.ok) {
+      return NextResponse.json({ error: created.error }, { status: 409 });
+    }
+
     const nextAllocations = [
       ...requestAllocations(reqData),
-      { facultyId, facultyName: allocatedAs, teachingAssignmentId: taRef.id, busyPeriods: [], allocatedBy: session.uid },
+      { facultyId, facultyName: allocatedAs, teachingAssignmentId: created.id, busyPeriods: [], allocatedBy: session.uid },
     ];
-    await reqRef.update({
-      status: "ALLOCATED",
-      allocatedBy: reqData.allocatedBy ?? session.uid,
-      ...allocationFields(nextAllocations),
-      updatedAt: now,
-    });
+    try {
+      await reqRef.update({
+        status: "ALLOCATED",
+        allocatedBy: reqData.allocatedBy ?? session.uid,
+        ...allocationFields(nextAllocations),
+        updatedAt: now,
+      });
+    } catch (updateErr) {
+      await collegeRef.collection("teachingAssignments").doc(created.id).delete().catch(() => undefined);
+      throw updateErr;
+    }
 
     await collegeRef.collection("auditLogs").add({
       collegeId: session.collegeId,
@@ -450,7 +509,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       requesterRequestsLink(requesterRole)
     );
 
-    return NextResponse.json({ ok: true, teachingAssignmentId: taRef.id, allocatedCount: nextAllocations.length });
+    return NextResponse.json({ ok: true, teachingAssignmentId: created.id, allocatedCount: nextAllocations.length });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

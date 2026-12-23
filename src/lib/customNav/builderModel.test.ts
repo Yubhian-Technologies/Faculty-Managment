@@ -53,3 +53,28 @@ describe("mergeHidden", () => {
     expect(mergeHidden(["/a"], ["/a"], new Set())).toEqual([]);
   });
 });
+
+import { renameSection, setSection, toEdits } from "./builderModel";
+import type { BuilderRow } from "./builderModel";
+
+const row = (href: string, module: string, label = href): BuilderRow =>
+  ({ href, label, iconName: "X", defaultLabel: href, defaultModule: module, module, kind: "builtin" });
+
+describe("section and label edits", () => {
+  it("moves a tab to the end of its new section", () => {
+    const rows = [row("/a", "S1"), row("/b", "S1"), row("/c", "S2"), row("/d", "S2")];
+    const out = setSection(rows, 0, "S2");
+    expect(out.map((r) => r.href)).toEqual(["/b", "/c", "/d", "/a"]);
+    expect(out[3].module).toBe("S2");
+  });
+
+  it("renames a whole section", () => {
+    const out = renameSection([row("/a", "S1"), row("/b", "S2")], "S1", " New ");
+    expect(out.map((r) => r.module)).toEqual(["New", "S2"]);
+  });
+
+  it("saves only what differs from the defaults", () => {
+    const rows = [row("/a", "S1"), { ...row("/b", "S1"), label: "Renamed", module: "S2" }, { ...row("/c", "S1"), module: "" }];
+    expect(toEdits(rows)).toEqual([{ href: "/b", label: "Renamed", section: "S2" }, { href: "/c", section: "General" }]);
+  });
+});

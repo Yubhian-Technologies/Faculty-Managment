@@ -1,7 +1,7 @@
 "use client";
 
 import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
-import { periodsTouch } from "@/lib/timetable/periodAdjacency";
+import { groupCompletionPeriods } from "@/lib/attendance/completionGrouping";
 import { dmy, formatDateTime } from "@/lib/utils";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
@@ -61,35 +61,16 @@ interface PeriodRow {
   /** By Class: who teaches this period (each row carries its own teacher). */
   facultyId?: string;
   facultyName?: string;
+  /** Effective lab batch for a split lab period (keeps Batch A and Batch B cards separate). */
+  labBatch?: string | null;
   /** Open elective batch metadata so all sections of one elective batch appear as one card. */
   electiveGroupId?: string | null;
   electiveBatch?: string | null;
 }
 
-// Back-to-back periods of one class (same assignment, same teacher, next period number) are one card.
+// Back-to-back periods of one class (same assignment, same teacher, same lab batch, next period number) are one card.
 // In By Faculty mode, all sections of the same open-elective batch in the same/consecutive period(s) also merge into one card.
-function groupConsecutive(rows: PeriodRow[], mergeElectives = false): PeriodRow[][] {
-  const groups: PeriodRow[][] = [];
-  for (const p of [...rows].sort((a, b) => a.periodNumber - b.periodNumber)) {
-    const isElective = mergeElectives && !!p.electiveGroupId && !!p.electiveBatch;
-    const last = groups.find((g) => {
-      const prev = g[g.length - 1];
-      if (isElective) {
-        return (
-          prev.electiveGroupId === p.electiveGroupId &&
-          prev.electiveBatch === p.electiveBatch &&
-          prev.facultyId === p.facultyId &&
-          // The same period (one batch across sections) or the next one - but across a Lunch / Short Break it is a new card.
-          (p.periodNumber === prev.periodNumber || (p.periodNumber === prev.periodNumber + 1 && periodsTouch(prev.endTime, p.startTime)))
-        );
-      }
-      return prev.assignmentId === p.assignmentId && prev.facultyId === p.facultyId && p.periodNumber === prev.periodNumber + 1 && periodsTouch(prev.endTime, p.startTime);
-    });
-    if (last) last.push(p);
-    else groups.push([p]);
-  }
-  return groups;
-}
+const groupConsecutive = groupCompletionPeriods;
 
 function statusBadgeClass(status: PeriodStatus): string {
   switch (status) {
@@ -386,7 +367,7 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
                   <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(status)}`}>{text}</span>
                 );
                 return (
-                  <Card key={`${first.facultyId ?? ""}-${first.electiveGroupId ?? first.assignmentId}-${first.electiveBatch ?? ""}-${first.periodNumber}`}>
+                  <Card key={`${first.facultyId ?? ""}-${first.electiveGroupId ?? first.assignmentId}-${first.electiveBatch ?? ""}-${first.labBatch ?? ""}-${first.periodNumber}`}>
                     <CardContent className="space-y-2 p-4 text-sm">
                       <div className="flex items-start justify-between gap-2">
                         <p className="font-medium">{distinctPeriods.length > 1 ? `Periods ${distinctPeriods[0]}-${distinctPeriods[distinctPeriods.length - 1]}` : `Period ${first.periodNumber}`}</p>
@@ -395,7 +376,7 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
                       <p>{first.subjectName}</p>
                       {first.facultyName && <p className="text-xs font-medium">{nameFor("attendanceLeave", { facultyId: first.facultyId }, first.facultyName)}</p>}
                       <p className="text-xs text-muted-foreground">
-                        Year {first.year}{distinctSections.length ? ` / ${distinctSections.join(", ")}` : ""}{first.electiveBatch ? ` · Batch ${first.electiveBatch}` : ""}
+                        Year {first.year}{distinctSections.length ? ` / ${distinctSections.join(", ")}` : ""}{first.labBatch ? ` · ${first.labBatch}` : ""}{first.electiveBatch ? ` · Batch ${first.electiveBatch}` : ""}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {sameStatus
@@ -439,7 +420,7 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
                 </thead>
                 <tbody className="divide-y">
                   {periods.map((p) => (
-                    <tr key={p.periodNumber} className="bg-background">
+                    <tr key={`${p.assignmentId}-${p.labBatch ?? ""}-${p.periodNumber}`} className="bg-background">
                       <td className="px-4 py-3 whitespace-nowrap">{p.periodNumber}</td>
                       <td className="px-4 py-3 whitespace-nowrap">{p.startTime}–{p.endTime}</td>
                       <td className="px-4 py-3 whitespace-nowrap">{p.subjectName}</td>

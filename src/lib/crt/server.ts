@@ -7,6 +7,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { notify } from "@/lib/notify";
 import { CRT_SLOT_KIND } from "@/lib/timetable/overlay";
 import { forgetCrtReplacers } from "@/lib/timetable/crtReplace";
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 import { CRT_COLLECTION } from "./mirror";
@@ -197,6 +198,7 @@ export async function syncCrtSlots(db: Firestore, collegeId: string, sectionId: 
       else await ref.update({ isPast: true, updatedAt: new Date() }).catch(() => undefined);
     }
   }
+  if (plan.remove.length > 0) expireFacultySlots(collegeId); // the markers' shared timetable lists (lib/timetable/facultySlots.ts)
 
   let added = 0; let updated = 0;
   const now = new Date();
@@ -235,6 +237,7 @@ export async function syncCrtSlots(db: Firestore, collegeId: string, sectionId: 
     if (exists) updated++; else added++;
   }
   forgetCrtReplacers();
+  if (items.length > 0) expireFacultySlots(collegeId);
   return { added, removed: plan.remove.length, updated };
 }
 

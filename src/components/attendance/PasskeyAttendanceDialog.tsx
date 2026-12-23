@@ -52,8 +52,13 @@ function looksLikeComputer(): boolean {
   return !((/Android|Linux/i.test(ua) && !/CrOS/i.test(ua)) && touchPoints() > 0 && screenShort() > 0 && screenShort() <= 500);
 }
 
-function webauthnMessage(err: unknown): string {
+/** A phone that no longer holds the saved check-in (a new or reset phone, another Google / Apple account) refuses with
+ *  the same NotAllowedError as a cancelled prompt, so a check-in says both and points to the way out. */
+function webauthnMessage(err: unknown, checkIn = false, canUseFace = false): string {
   const name = (err as { name?: string })?.name;
+  if (name === "NotAllowedError" && checkIn) {
+    return `Phone unlock was cancelled, timed out, or this phone no longer has your saved check-in (a new or reset phone, or a different Google / Apple account). Try again${canUseFace ? ", use Face Scan Instead," : ""} or ask your HOD to reset your check-in registration (the Principal for an HOD).`;
+  }
   if (name === "NotAllowedError") return "Phone unlock was cancelled or timed out. Try again.";
   if (name === "InvalidStateError") return "This phone is already registered.";
   if (name === "NotSupportedError" || name === "SecurityError") return "This browser can't use phone fingerprint / face unlock here. Open the site in Chrome or Safari on your phone.";
@@ -215,7 +220,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
       setStage("success");
       onSuccess();
     } catch (err) {
-      fail(webauthnMessage(err));
+      fail(webauthnMessage(err, true, !!onUseFace));
     }
   }
 

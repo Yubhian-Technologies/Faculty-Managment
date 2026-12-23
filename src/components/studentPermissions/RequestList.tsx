@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
@@ -46,6 +47,7 @@ import {
   stageLabel,
   StatusBadge,
 } from "./statusBadge";
+import { changedValues, EditFields, editValuesOf, needsPastChoice, RevokeChoice, type EditValues } from "./manageFields";
 
 // A list of requests with the actions that make sense in that context:
 //   mine       - withdraw while pending
@@ -66,7 +68,6 @@ const when = (iso: string) =>
     minute: "2-digit",
   });
 
-const todayIST = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 const HISTORY_VERB: Record<string, string> = {
   SUBMIT: "raised request",
@@ -76,6 +77,10 @@ const HISTORY_VERB: Record<string, string> = {
   REVOKE: "revoked approval",
   SKIP: "(skipped)",
   ESCALATE: "moved the request up (no answer in time)",
+  EDIT: "edited the request",
+  RETURN: "sent it back for correction",
+  RESUBMIT: "resubmitted it",
+  DOCUMENT: "added documents",
 };
 
 function Route({ request }: { request: PermissionRequestView }) {
@@ -251,7 +256,7 @@ function RequestCard({
             {!open && p.students.length > 6 && (
               <button
                 type="button"
-                className="inline-flex min-h-8 items-center rounded px-1.5 text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-10 items-center rounded px-1.5 text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => setOpen(true)}
                 aria-expanded={open}
               >
@@ -259,6 +264,12 @@ function RequestCard({
               </button>
             )}
           </div>
+        )}
+
+        {request.status === "PENDING" && p.correction?.status === "OPEN" && (
+          <p className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900" role="status">
+            Sent back by {p.correction.requestedBy.name} for correction: {p.correction.remark}
+          </p>
         )}
 
         <Route request={request} />
@@ -279,7 +290,7 @@ function RequestCard({
                 href={f.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-9 max-w-full items-center gap-1 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7"
+                className="inline-flex min-h-10 max-w-full items-center gap-1 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7"
               >
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 <span className="truncate">{f.name}</span>
@@ -309,7 +320,7 @@ function RequestCard({
                 {p.afterProof.remark ? `: "${p.afterProof.remark}"` : ""}. Attendance remains On Duty while you re-upload.
               </p>
             ) : p.afterProof?.status === "SUBMITTED" ? (
-              <p className="text-blue-800 font-medium">
+              <p className="text-primary font-medium">
                 Post-event proof submitted — awaiting HOD review. Attendance is On Duty until verified or rejected.
               </p>
             ) : (
@@ -401,6 +412,7 @@ function RequestCard({
             )}
             {(view === "inbox" || (view === "oversight" && overseer)) &&
               request.status === "PENDING" &&
+              p.correction?.status !== "OPEN" &&
               !mine && (
                 <>
                   <Button
@@ -482,7 +494,21 @@ function RequestCard({
                   </Button>
                 </>
               )}
-            {view === "oversight" && request.status === "APPROVED" && !mine && request.payload.toDate >= todayIST() && (
+            {mine && request.status === "PENDING" && p.correction?.status === "OPEN" && (
+              <Button size="sm" className="col-span-2" onClick={() => onAct({ request, action: "RESUBMIT", needsRemark: false })}>
+                Correct and Resubmit
+              </Button>
+            )}
+            {(view === "inbox" || view === "oversight") && !mine && (request.status === "PENDING" || request.status === "APPROVED") && (
+              <>
+                <Button size="sm" variant="outline" onClick={() => onAct({ request, action: "EDIT", needsRemark: false })}>Edit</Button>
+                <Button size="sm" variant="outline" onClick={() => onAct({ request, action: "ADD_DOCUMENTS", needsRemark: false })}>Add Document</Button>
+                {request.status === "PENDING" && p.correction?.status !== "OPEN" && (
+                  <Button size="sm" variant="outline" className="col-span-2" onClick={() => onAct({ request, action: "RETURN_FOR_CORRECTION", needsRemark: true })}>Send Back</Button>
+                )}
+              </>
+            )}
+            {view === "oversight" && request.status === "APPROVED" && !mine && (
               <Button
                 size="sm"
                 variant="outline"
@@ -556,7 +582,7 @@ const COPY: Record<
     done: "Approval revoked",
     remarkLabel: "Reason (optional)",
     warning:
-      "The permission ends from the next period. Attendance already taken stays as marked.",
+      "Later days and periods are always given back.",
   },
   RETRY: {
     title: "Retry the attendance update?",
@@ -592,6 +618,33 @@ const COPY: Record<
     remarkLabel: "Reason (required)",
     warning: "Removes On Duty permission and marks covered periods Absent.",
   },
+  EDIT: {
+    title: "Edit this request",
+    confirm: "Save Changes",
+    done: "Request updated",
+    remarkLabel: "Reason for the change (optional)",
+    warning: "The requester is told, and the change is recorded with the values before and after.",
+  },
+  RETURN_FOR_CORRECTION: {
+    title: "Send back for correction?",
+    confirm: "Send Back",
+    done: "Request sent back",
+    remarkLabel: "What needs to be corrected (required)",
+    warning: "Nobody can decide the request until the requester resubmits it.",
+  },
+  RESUBMIT: {
+    title: "Correct and resubmit",
+    confirm: "Resubmit",
+    done: "Request resubmitted",
+    remarkLabel: "Note (optional)",
+  },
+  ADD_DOCUMENTS: {
+    title: "Add documents",
+    confirm: "Add Documents",
+    done: "Documents added",
+    remarkLabel: "",
+    warning: "Documents are added to the request; earlier ones are kept (PDF, PNG, or JPEG).",
+  },
   MARK_DOCS_RECEIVED: {
     title: "Mark documents as received?",
     confirm: "Mark Received & Present",
@@ -600,6 +653,9 @@ const COPY: Record<
     warning: "Closes proof collection without an upload and marks covered periods Present.",
   },
 };
+
+// Radix Select items cannot have an empty value, so "all" travels as this marker.
+const ALL_VALUE = "__ALL__";
 
 function StatusFilter({
   value,
@@ -617,18 +673,18 @@ function StatusFilter({
     { value: "REVOKED", label: "Revoked" },
   ];
   return (
-    <select
-      aria-label="Filter by status"
-      className="h-11 w-full rounded-md border bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:w-auto"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      {OPTIONS.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <Select value={value || ALL_VALUE} onValueChange={(v) => onChange(v === ALL_VALUE ? "" : v)}>
+      <SelectTrigger aria-label="Filter by status" className="h-11 w-full sm:h-9 sm:w-auto sm:min-w-40">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {OPTIONS.map((o) => (
+          <SelectItem key={o.value || ALL_VALUE} value={o.value || ALL_VALUE}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -659,6 +715,8 @@ export function RequestList({
   const [pending, setPending] = useState<Pending>(null);
   const [remark, setRemark] = useState("");
   const [proofLaterOverride, setProofLaterOverride] = useState(false);
+  const [pastAttendance, setPastAttendance] = useState<"KEEP" | "REMOVE" | "">("");
+  const [edit, setEdit] = useState<EditValues | null>(null);
   const [proofFiles, setProofFiles] = useState<{ url: string; name: string }[]>([]);
   const [uploadingProof, setUploadingProof] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -692,17 +750,22 @@ export function RequestList({
       toast({ variant: "destructive", title: "Add a reason" });
       return;
     }
-    if (pending.action === "SUBMIT_PROOF" && proofFiles.length === 0) {
+    if ((pending.action === "SUBMIT_PROOF" || pending.action === "ADD_DOCUMENTS") && proofFiles.length === 0) {
       toast({ variant: "destructive", title: "Upload at least one proof file" });
       return;
     }
     setBusy(true);
     try {
+      const changes = edit && (pending.action === "EDIT" || pending.action === "RESUBMIT") ? changedValues(pending.request, edit) : undefined;
       const extra = pending.action === "APPROVE"
         ? { proofLater: proofLaterOverride }
-        : pending.action === "SUBMIT_PROOF"
+        : pending.action === "SUBMIT_PROOF" || pending.action === "ADD_DOCUMENTS"
           ? { files: proofFiles }
-          : undefined;
+          : pending.action === "REVOKE" && pastAttendance
+            ? { pastAttendance }
+            : changes
+              ? { changes }
+              : undefined;
       await actOnRequest(
         pending.request.id,
         pending.action,
@@ -745,19 +808,19 @@ export function RequestList({
     <>
       <div className="mb-3 grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap">
         {depts.length > 1 && (
-          <select
-            aria-label="Filter by department"
-            className="h-11 w-full rounded-md border bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:w-auto"
-            value={dept}
-            onChange={(e) => setDept(e.target.value)}
-          >
-            <option value="">All departments</option>
-            {depts.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
+          <Select value={dept || ALL_VALUE} onValueChange={(v) => setDept(v === ALL_VALUE ? "" : v)}>
+            <SelectTrigger aria-label="Filter by department" className="h-11 w-full sm:h-9 sm:w-auto sm:min-w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_VALUE}>All departments</SelectItem>
+              {depts.map((d) => (
+                <SelectItem key={d} value={d}>
+                  {d}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
         <StatusFilter value={status} onChange={setStatus} />
         <span className="text-xs text-muted-foreground sm:ml-auto" role="status">
@@ -784,6 +847,8 @@ export function RequestList({
                 setRemark("");
                 setProofLaterOverride(!!p.request.payload.proofLater);
                 setProofFiles([]);
+                setPastAttendance("");
+                setEdit(p.action === "EDIT" || p.action === "RESUBMIT" ? editValuesOf(p.request) : null);
                 setPending(p);
               }}
             />
@@ -797,7 +862,7 @@ export function RequestList({
           if (!o) setPending(null);
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{copy?.title}</DialogTitle>
             <DialogDescription>
@@ -823,7 +888,13 @@ export function RequestList({
               </span>
             </label>
           )}
-          {pending?.action === "SUBMIT_PROOF" && (
+          {pending?.action === "REVOKE" && needsPastChoice(pending.request) && (
+            <RevokeChoice value={pastAttendance} onChange={setPastAttendance} />
+          )}
+          {edit && pending && (pending.action === "EDIT" || pending.action === "RESUBMIT") && (
+            <EditFields request={pending.request} value={edit} onChange={setEdit} />
+          )}
+          {(pending?.action === "SUBMIT_PROOF" || pending?.action === "ADD_DOCUMENTS") && (
             <div className="space-y-2">
               <input
                 ref={proofFileRef}
@@ -915,7 +986,10 @@ export function RequestList({
                   : "default"
               }
               loading={busy}
-              disabled={busy || uploadingProof || (!!pending?.needsRemark && !remark.trim()) || (pending?.action === "SUBMIT_PROOF" && proofFiles.length === 0)}
+              disabled={busy || uploadingProof || (!!pending?.needsRemark && !remark.trim())
+                || ((pending?.action === "SUBMIT_PROOF" || pending?.action === "ADD_DOCUMENTS") && proofFiles.length === 0)
+                || (pending?.action === "REVOKE" && needsPastChoice(pending.request) && !pastAttendance)
+                || (pending?.action === "EDIT" && !!edit && Object.keys(changedValues(pending.request, edit)).length === 0)}
               onClick={() => void confirm()}
             >
               {copy?.confirm}

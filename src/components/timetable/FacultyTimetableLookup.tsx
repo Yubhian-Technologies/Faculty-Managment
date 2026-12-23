@@ -142,7 +142,7 @@ export function FacultyTimetableLookup({ ownOnly = false, embedded = false }: { 
           title={ownOnly ? "My Timetable" : "Faculty Timetable"}
           description={ownOnly
             ? "Your real weekly schedule - every period you are booked for, across every course and section"
-            : "Look up any department's faculty and their real schedule - read-only, useful before sending or allocating an Assignment Request, or marking busy periods"}
+            : "Look up any department's faculty and their real schedule - read-only, useful before sending or allocating a Faculty Allocation Request, or marking busy periods"}
         />
       )}
 

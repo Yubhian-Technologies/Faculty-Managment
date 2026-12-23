@@ -5,6 +5,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { approverOf, awaitingApprovalText } from "@/lib/leave/approvalWaiting";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { allAdjustmentsAccepted, deriveSubstituteStatus, notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
 import { loadUnavailability, findSubstituteConflicts, describeSubstituteConflict } from "@/lib/leave/availability";
@@ -155,8 +156,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           date: p.date,
           periodNumber: p.periodNumber,
           subjectName: p.subjectName,
+          subjectId: p.subjectId,
+          sectionId: p.sectionId,
         })),
-        { isCoveringAt: unavailability.isCoveringAt }
+        { isCoveringAt: (facultyId, date, period) => unavailability.isCoveringAt(facultyId, date, period, req.uid) }
       );
       if (conflicts.length > 0) {
         return NextResponse.json({ error: describeSubstituteConflict(conflicts[0]) }, { status: 409 });
@@ -174,10 +177,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const what = entry.kind === "SUBSTITUTE" ? "cover your class(es)" : "be your handover contact";
     if (declinedCount === 0) {
+      // Accepting is not approving: say who still has to decide, and by when.
+      const stage = nowAllAccepted ? req.postAcceptanceStatus : req.status;
+      const waiting = awaitingApprovalText(stage, req.fromDate);
+      const then = stage === "PENDING_ACCEPTANCE" ? approverOf(req.postAcceptanceStatus) : null;
       await notify(
-        db, session.collegeId, req.uid, "ADJUSTMENT_ACCEPTED", "Adjustment Accepted",
+        db, session.collegeId, req.uid, "ADJUSTMENT_ACCEPTED", waiting ? `Adjustment Accepted - ${approverOf(stage)} Approval Needed` : "Adjustment Accepted",
         `${entry.assigneeName} accepted your request to ${what} during your leave.` +
-          (nowAllAccepted ? " Your leave request is now with your approver." : ""),
+          (waiting ? ` ${waiting}` : then ? ` ${then} approval is needed once everyone has accepted.` : ""),
         "/panel/leave"
       );
       if (nowAllAccepted && req.postAcceptanceStatus) {

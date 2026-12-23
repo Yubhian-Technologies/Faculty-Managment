@@ -10,6 +10,7 @@ import { dmy } from "@/lib/utils";
 import type { ExamFeeNotification, ExamFeeSubject, ExamRegistration, StudentRecord } from "@/types";
 import { chargeFor, cleanNotification, closingDate, fineFor, MAX_FEE, payable, pickItems } from "./rules";
 import { notificationsCol, registrationRef, registrationsCol, emptyRegistration } from "./refs";
+import { feeAttendance } from "./timetableSubjects";
 import { branchOf, eligibleStudents, eligibleSubjectIds, notificationSubjects, type FeeStudent } from "./subjects";
 
 export type Actor = { uid: string; name: string };
@@ -163,6 +164,10 @@ async function viewFor(db: Firestore, c: string, n: ExamFeeNotification, s: FeeS
     lastDate: n.lastDate, slabs: n.slabs, open: n.status === "PUBLISHED" && fine !== null && !reg?.blocked,
     fineDue: fine === null ? 0 : Math.max(0, fine - (reg?.finePaid ?? 0)), blocked: reg?.blocked?.reason ?? null, subjects,
     receipts: (reg?.payments ?? []).map((p) => ({ paymentId: p.paymentId, receiptNo: p.receiptNo, amount: p.amount, at: p.at, refunded: !!p.refundedAt })),
+    // Regular: the student's attendance that semester in exactly these subjects (display only, never blocks payment).
+    attendance: n.examType === "REGULAR" && subjects.length > 0
+      ? await feeAttendance(db, c, s, n.year, n.semester, subjects.map((x) => x.subjectId)).catch((err) => { console.warn("[examFees] attendance", err); return null; })
+      : null,
   };
 }
 

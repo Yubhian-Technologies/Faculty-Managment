@@ -105,7 +105,8 @@ export function metaLines(meta: ExportMeta, sectionNames: string): [string, stri
     ["Section", sectionNames || "-"],
     ["Period", meta.period],
     ...(meta.filters.length ? [["Filters", meta.filters.join("; ")] as [string, string]] : []),
-    ["Generated", `${meta.generatedAt.toLocaleString("en-IN")}${meta.generatedBy ? ` by ${meta.generatedBy}` : ""}`],
+    ["Date", meta.generatedAt.toLocaleDateString("en-GB")],
+    ...(meta.generatedBy ? [["Prepared by", meta.generatedBy] as [string, string]] : []),
   ];
 }
 
@@ -138,8 +139,7 @@ type Worksheet = ReturnType<Workbook["addWorksheet"]>;
 
 const thin = { style: "thin" as const };
 const BORDER = { top: thin, left: thin, bottom: thin, right: thin };
-const HEAD_FILL = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FFE5E5E5" } };
-const RED = { color: { argb: "FFB91C1C" }, bold: true };
+const RED = { color: { argb: "FF000000" }, bold: true };
 
 /** Excel sheet names: <= 31 characters, none of []:*?/\, unique in the workbook. */
 export function sheetName(wanted: string, used: Set<string>): string {
@@ -178,7 +178,7 @@ function signatureRows(ws: Worksheet, width: number) {
 }
 
 function styleHeader(row: { eachCell: (fn: (c: { font: unknown; fill: unknown; border: unknown; alignment: unknown }) => void) => void }) {
-  row.eachCell((c) => { c.font = { bold: true }; c.fill = HEAD_FILL; c.border = BORDER; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; });
+  row.eachCell((c) => { c.font = { bold: true }; c.border = BORDER; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; });
 }
 
 /** The detailed report: a sheet per section (subject Held / Attended / % under each subject), plus "All Sections". */
@@ -234,7 +234,7 @@ export function buildDetailedWorkbook(Excel: ExcelModule, meta: ExportMeta, sect
       const row = ws.addRow(cells);
       ws.mergeCells(row.number, 1, row.number, lead);
       sec.subjects.forEach((_, i) => ws.mergeCells(row.number, lead + 1 + i * 3, row.number, lead + 3 + i * 3));
-      row.eachCell({ includeEmpty: true }, (c) => { c.border = BORDER; c.font = { bold: true }; c.fill = HEAD_FILL; c.alignment = { horizontal: "center" }; });
+      row.eachCell({ includeEmpty: true }, (c) => { c.border = BORDER; c.font = { bold: true }; c.alignment = { horizontal: "center" }; });
       row.getCell(1).alignment = { horizontal: "right" };
     };
     const shownHeld = Math.max(0, ...sec.rows.map((r) => r.shown.held));
@@ -370,7 +370,7 @@ const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g,
 
 const PRINT_CSS = `
   @page{size:A4 landscape;margin:10mm}
-  body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;font-size:10px}
+  body{font-family:Arial,Helvetica,sans-serif;color: #000;margin:0;font-size:10px}
   .page{page-break-after:always}.page:last-child{page-break-after:auto}
   table.head{margin:0 auto;border-collapse:collapse}table.head td{padding:2px 6px;text-align:center}
   table.head img{width:64px;height:64px;object-fit:contain}
@@ -378,12 +378,12 @@ const PRINT_CSS = `
   h2{font-size:13px;text-align:center;margin:8px 0 4px}
   .meta{display:flex;flex-wrap:wrap;gap:2px 18px;justify-content:center;margin:0 0 8px;font-size:10px}
   .meta b{font-weight:bold}
-  table.rep{border-collapse:collapse;width:100%}table.rep th,table.rep td{border:1px solid #888;padding:2px 3px;text-align:center}
-  table.rep th{background:#e5e5e5}table.rep td.l{text-align:left}
-  .low{color:#b91c1c;font-weight:bold}tr.foot td{font-weight:bold;background:#f0f0f0}
+  table.rep{border-collapse:collapse;width:100%}table.rep th,table.rep td{border:1px solid #000;padding:2px 3px;text-align:center}
+  table.rep th{}table.rep td.l{text-align:left}
+  .low{color: #000;font-weight:bold}tr.foot td{font-weight:bold;}
   tr{page-break-inside:avoid}thead{display:table-header-group}
   .sign{display:flex;justify-content:space-between;margin:40px 30px 0;font-weight:bold}
-  .note{color:#555;margin-top:6px}`;
+  .note{color: #000;margin-top:6px}`;
 
 function printHeading(meta: ExportMeta, logoSrc: string, title: string, sectionNames: string): string {
   const [name, ...rest] = letterheadLines(meta.college);

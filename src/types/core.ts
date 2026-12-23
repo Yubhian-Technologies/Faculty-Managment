@@ -2552,13 +2552,16 @@ export const TRAINING_ENTRY_TYPE_LABELS: Record<TrainingEntryType, string> = {
   OFFICE_AUTOMATION: "Office Automation Training",
   OTHER: "Other",
 };
-export type TrainingParticipationRole = "PARTICIPATED" | "CONDUCTED";
+// RESOURCE_PERSON: spoke at a program another institution ran (FDP, workshop, guest lecture ...). Profile only - a leave
+// event request is still Participated or Conducted.
+export type TrainingParticipationRole = "PARTICIPATED" | "CONDUCTED" | "RESOURCE_PERSON";
 export const TRAINING_PARTICIPATION_ROLE_LABELS: Record<
   TrainingParticipationRole,
   string
 > = {
   PARTICIPATED: "Participated",
   CONDUCTED: "Conducted",
+  RESOURCE_PERSON: "Resource Person",
 };
 export type CertificationType = "INDUSTRY" | "VEDIC";
 export const CERTIFICATION_TYPE_LABELS: Record<CertificationType, string> = {
@@ -3354,6 +3357,8 @@ export type NotificationType =
   | "LEAVE_PENDING_APPROVAL"
   | "LEAVE_APPROVED"
   | "LEAVE_REJECTED"
+  | "LEAVE_CANCELLED"
+  | "LEAVE_REVOKED"
   | "LEAVE_OD_PROOF_PENDING_VERIFICATION"
   // Late-attendance permission (see types/permission.ts)
   | "PERMISSION_REQUESTED"
@@ -3600,6 +3605,7 @@ export type AuditAction =
   | "LEAVE_PRINCIPAL_APPROVED"
   | "LEAVE_REJECTED"
   | "LEAVE_CANCELLED"
+  | "LEAVE_REVOKED"
   | "LEAVE_EXPIRED"
   | "LEAVE_COVERAGE_ADJUSTED"
   | "LEAVE_HISTORY_IMPORTED"
@@ -3621,6 +3627,7 @@ export type AuditAction =
   | "ATTENDANCE_MARKED"
   | "ATTENDANCE_CORRECTED"
   | "LATE_CHECKIN_PERMISSION_GRANTED"
+  | "PERMISSION_DUPLICATE_CANCELLED"
   // Payroll module
   | "SALARY_STRUCTURE_CREATED"
   | "PAYROLL_PROCESSED"
@@ -3638,6 +3645,8 @@ export type AuditAction =
   | "GRIEVANCE_RESOLVED"
   // Budget module
   | "BUDGET_REQUEST_SUBMITTED"
+  | "BUDGET_REQUEST_PRINCIPAL_ACCEPTED"
+  | "BUDGET_REQUEST_EDITED"
   | "BUDGET_REQUEST_VERIFIED"
   | "BUDGET_REQUEST_RETURNED"
   | "BUDGET_REQUEST_REJECTED"

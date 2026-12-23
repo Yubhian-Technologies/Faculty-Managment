@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate } from "@/lib/utils";
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, BedDouble, Building2, Eye, Phone, Users } from "lucide-react";
@@ -49,12 +50,7 @@ function formatTime(ms: number): string {
 }
 
 function fmtDate(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDate(new Date(ms));
 }
 
 function yearLabel(y: number | null): string {

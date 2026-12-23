@@ -1,6 +1,7 @@
 "use client";
 
 import { useAppliedFilters } from "@/hooks/useAppliedFilters";
+import { MyPermissionRequests } from "@/components/leave/MyPermissionRequests";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { useEffect, useState, useCallback } from "react";
 import { CalendarDays, Info, LogIn, ScanFace } from "lucide-react";
@@ -222,6 +223,7 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
       </div>
 
       <MyAttendancePermissionList state={myPermissions} />
+      <MyPermissionRequests />
 
       {noData && (
         <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
@@ -283,6 +285,11 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
                       <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(rec.status)}`}>
                         {ATTENDANCE_STATUS_LABELS[rec.status]}
                       </span>
+                      {rec.leaveTypeLabel && (
+                        <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800">
+                          {rec.leaveTypeLabel}
+                        </span>
+                      )}
                       {rec.status === "PRESENT" && isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter) && (
                         <span className="inline-flex items-center rounded-full border border-red-200 bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">
                           Late

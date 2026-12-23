@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Wand2, X } from "lucide-react";
+import { Plus, Split, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -154,7 +154,7 @@ export function AllotSectionPanel({ plan, onAllotted }: { plan: ExamSeatingPlan;
 
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="outline" onClick={autoDivide} disabled={todo.length === 0}>
-                <Wand2 className="h-4 w-4 mr-1" /> Auto-divide
+                <Split className="h-4 w-4 mr-1" /> Auto-divide
               </Button>
               <Button
                 size="sm" variant="outline" disabled={offeredRooms.length === 0 || remaining <= 0}

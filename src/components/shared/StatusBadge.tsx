@@ -1,9 +1,9 @@
 import { Badge } from "@/components/ui/badge";
-import { WORKFLOW_STATUS_LABELS } from "@/types";
-import type { WorkflowStatus, CandidateStatus } from "@/types";
+import { BUDGET_REQUEST_STATUS_LABELS, WORKFLOW_STATUS_LABELS } from "@/types";
+import type { WorkflowStatus, CandidateStatus, BudgetRequestStatus } from "@/types";
 import { cn } from "@/lib/utils";
 
-type Status = WorkflowStatus | CandidateStatus | string;
+type Status = WorkflowStatus | CandidateStatus | BudgetRequestStatus | string;
 
 const variantMap: Record<string, string> = {
   PENDING: "pending",
@@ -20,6 +20,18 @@ const variantMap: Record<string, string> = {
   OFFER_PENDING: "modified",
   OFFER_SENT: "completed",
   ARRIVED: "approved",
+  // Budget request statuses
+  PENDING_SUBMISSION: "pending",
+  PENDING_PRINCIPAL_VERIFICATION: "pending",
+  PRINCIPAL_ACCEPTED: "waitlisted",
+  RETURNED_TO_HOD: "modified",
+  L1_FROZEN: "in_progress",
+  PRINCIPAL_REJECTED: "rejected",
+  FINANCE_APPROVED: "approved",
+  FINANCE_REJECTED: "rejected",
+  PENDING_MANAGEMENT_APPROVAL: "pending",
+  RETURNED_TO_PRINCIPAL: "modified",
+  MANAGEMENT_REJECTED: "rejected",
 };
 
 interface StatusBadgeProps {
@@ -29,7 +41,10 @@ interface StatusBadgeProps {
 
 export function StatusBadge({ status, className }: StatusBadgeProps) {
   const variant = (variantMap[status] ?? "default") as Parameters<typeof Badge>[0]["variant"];
-  const label = WORKFLOW_STATUS_LABELS[status as WorkflowStatus] ?? status;
+  const label =
+    WORKFLOW_STATUS_LABELS[status as WorkflowStatus] ??
+    BUDGET_REQUEST_STATUS_LABELS[status as BudgetRequestStatus] ??
+    status;
 
   return (
     <Badge variant={variant} className={cn("capitalize", className)}>

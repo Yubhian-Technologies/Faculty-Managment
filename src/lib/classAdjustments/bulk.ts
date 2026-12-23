@@ -113,7 +113,7 @@ export async function buildRangeOptions(db: Firestore, c: string, facultyId: str
   // A few dates at a time: each one reads the faculty member's day and every candidate's day.
   for (let i = 0; i < dates.length; i += 3) {
     const part = await Promise.all(dates.slice(i, i + 3).map(async (date) => {
-      const r = await buildOptions(db, c, facultyId, date, { noLimit: true });
+      const r = await buildOptions(db, c, facultyId, date, { noLimit: true, shared: true });
       return { date, requester: r.requester, periods: r.periods, noClassReason: r.noClassReason ?? null };
     }));
     for (const p of part) {

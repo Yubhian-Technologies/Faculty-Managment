@@ -33,6 +33,12 @@ export async function GET(request: Request) {
       // ever covered the first, silently dropping their other department(s)'
       // rosters from the export.
       const departmentNames = [...scope.ownDepartmentNames, ...scope.childDepartmentNames].filter(Boolean);
+      // The department's supporting staff (the Staff Attendance page) instead of its faculty.
+      if (requestedScope === "staff") {
+        const staffRoster = (await resolveAllCollegeStaffRoster(db, session.collegeId)).filter((m) => departmentNames.includes(m.department));
+        const rows = await buildRosterMonthlySummary(db, session.collegeId, staffRoster, year, month);
+        return NextResponse.json({ scope: "staff", department: "supporting-staff", rows });
+      }
       const roster = await resolveDepartmentRoster(db, session.collegeId, departmentNames);
       const rows = await buildRosterMonthlySummary(db, session.collegeId, roster, year, month);
       return NextResponse.json({ scope: "department", department: scope.ownDepartmentNames.join(", ") || scope.departmentName, rows });
@@ -40,7 +46,7 @@ export async function GET(request: Request) {
 
     // The College Office's college-wide views: faculty export like the Principal's (college or one department),
     // and every supporting staff member of the college (scope=staff).
-    if (session.role === "COLLEGE_OFFICE" && requestedScope === "staff") {
+    if ((session.role === "COLLEGE_OFFICE" || session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") && requestedScope === "staff") {
       const roster = await resolveAllCollegeStaffRoster(db, session.collegeId);
       const rows = await buildRosterMonthlySummary(db, session.collegeId, roster, year, month);
       return NextResponse.json({ scope: "staff", department: "supporting-staff", rows });

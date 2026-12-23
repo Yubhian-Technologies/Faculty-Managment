@@ -120,6 +120,12 @@ export interface CertificateTemplate {
   marksKind?: "SEMESTER" | "CONSOLIDATED" | "TRANSCRIPT";
   /** Shown below the body (a note, "This certificate is issued on request ..."). */
   footer?: string;
+  /** Plain layout of the printed form: leave out the "No: / Date:" line under the letterhead. */
+  hideMeta?: boolean;
+  /** Print "Date : <issue date>" at the foot, left of the signature (as the printed Transfer Certificate). */
+  dateAtFoot?: boolean;
+  /** FORM: a line printed above the rows ("The following student has NO DUES"). */
+  intro?: string;
   showQr: boolean;
   showPhoto?: boolean;
   catalogKey?: string;

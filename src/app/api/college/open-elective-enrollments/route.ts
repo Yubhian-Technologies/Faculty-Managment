@@ -7,7 +7,8 @@ import { readJsonBody, badBodyResponse } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
-import { cleanTerm, enrollmentId, studentBlock } from "@/lib/openElectives/enrollmentRules";
+import { batchLockBlock, cleanTerm, enrollmentId, studentBlock } from "@/lib/openElectives/enrollmentRules";
+import { lockedBatches } from "@/lib/openElectives/batchRoster";
 import { enrollAuthority } from "@/lib/openElectives/enrollAuthority";
 import { groupMatchesTerm, groupTermLabel, type GroupTerm } from "@/lib/openElectives/groupRules";
 import { compareStudentsForList } from "@/lib/students/listOrder";
@@ -138,6 +139,13 @@ export async function POST(request: Request) {
     if (!auth.any) return NextResponse.json({ error: "You do not have access to enroll students." }, { status: 403 });
 
     const snaps = await Promise.all(studentIds.map((id) => col(db, session.collegeId, "students").doc(id).get()));
+    // A batch that already has its faculty has its classes fixed per section: its students can't be moved, relabelled or removed.
+    const locked = await lockedBatches(db, session.collegeId, groupId, term.semester);
+    const current = new Map<string, string>();
+    if (locked.size > 0) {
+      const docs = await db.getAll(...snaps.map((sn) => col(db, session.collegeId, "openElectiveEnrollments").doc(enrollmentId(groupId, term.academicYear, term.semester, sn.id))));
+      for (const d of docs) if (d.exists) current.set(String(d.get("studentId")), String(d.get("electiveBatch") ?? ""));
+    }
     const writer = new ChunkedBatch(db);
     const done: string[] = [];
     const skipped: { id: string; reason: string }[] = [];
@@ -148,6 +156,9 @@ export async function POST(request: Request) {
       if (!(await auth.canEnroll(s))) { skipped.push({ id: s.id, reason: "Outside your department" }); continue; }
       if (!setBatch && subjectId && groupTerm.year && s.year !== groupTerm.year) { skipped.push({ id: s.id, reason: `Not in Year ${groupTerm.year}` }); continue; }
       const ref = col(db, session.collegeId, "openElectiveEnrollments").doc(enrollmentId(groupId, term.academicYear, term.semester, s.id));
+      // Relabelling goes to the new label; removing or re-picking the subject clears the batch.
+      const lock = batchLockBlock(current.get(s.id) ?? "", setBatch ? electiveBatch : "", locked);
+      if (lock) { skipped.push({ id: s.id, reason: lock }); continue; }
       if (setBatch) {
         if (!(await ref.get()).exists) { skipped.push({ id: s.id, reason: "Not enrolled in this group" }); continue; }
         writer.update(ref, { electiveBatch });

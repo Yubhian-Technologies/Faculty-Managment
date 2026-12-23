@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { normalizePersonName } from "@/lib/names/personName";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -357,7 +358,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // 2. Name.
       let newName: string | undefined;
       if ("name" in details) {
-        const sent = typeof details.name === "string" ? details.name.trim() : "";
+        const sent = normalizePersonName(details.name); // Name-case standard
         if (!sent) addProblem("name", "Name is required");
         else if (sent.length > 200) addProblem("name", "Name must be 200 characters or fewer");
         else if (sent !== (student.name ?? "").trim()) newName = sent;

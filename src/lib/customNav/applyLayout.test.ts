@@ -102,3 +102,17 @@ describe("customPagesToNavItems", () => {
   });
 });
 
+describe("applyNavLayout edits", () => {
+  it("groups a moved tab with its new section, so no heading is shown twice", () => {
+    const out = applyNavLayout(base, { edits: [{ href: "/e", section: "Staff" }], order: ["/a", "/b", "/c", "/d", "/e"] });
+    expect(out.map((x) => x.section).filter(Boolean)).toEqual(["Staff", "Reports"]);
+    expect(hrefs(out)).toEqual(["/a", "/b", "/c", "/e", "/d"]);
+  });
+
+  it("renames a tab and puts it under another section", () => {
+    const out = applyNavLayout(base, { order: ["/a", "/b", "/e", "/c", "/d"], edits: [{ href: "/e", label: "Five", section: "Staff" }] });
+    expect(out.map((x) => [x.href, x.label, x.section])).toEqual([
+      ["/a", "/a", undefined], ["/b", "/b", "Staff"], ["/e", "Five", undefined], ["/c", "/c", undefined], ["/d", "/d", "Reports"],
+    ]);
+  });
+});

@@ -1,6 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import type { LeaveSpan } from "@/lib/leave/leaveDayParts";
+import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
+import { parentHeadUids } from "@/lib/departments/hodTree";
 // The stored request's half days, for re-checking substitute periods.
 const spanOf = (r: { isHalfDay?: boolean; halfDaySession?: "FN" | "AN"; firstDayHalf?: "AN"; lastDayHalf?: "FN" }): Omit<LeaveSpan, "fromDate" | "toDate"> =>
   ({ isHalfDay: r.isHalfDay, halfDaySession: r.halfDaySession, firstDayHalf: r.firstDayHalf, lastDayHalf: r.lastDayHalf });
@@ -34,8 +36,9 @@ import { evaluateLeaveCertificate } from "@/lib/leave/leaveCertificate";
 import { notifyCertificateSubmitted, notifyCertificateDecision, notifyCertificateRequested } from "@/lib/leave/leaveCertificateNotify";
 import { syncApprovedLeaveToAttendance, revokeFutureLeaveFromAttendance } from "@/lib/leave/attendanceSync";
 import { notify, notifyRole } from "@/lib/notify";
+import { checkApproverRevokePermission } from "@/lib/leave/revocation";
 import { emitWorkflowNotification } from "@/lib/notifications/workflowNotifications";
-import { validatePeriodSubstitutions, notifySubstitutes, type PeriodSubstitutionInput } from "@/lib/leave/periodCoverage";
+import { validatePeriodSubstitutions, notifySubstitutes, notifySubstitutesLeaveRevoked, type PeriodSubstitutionInput } from "@/lib/leave/periodCoverage";
 import {
   buildAdjustmentRequests, notifyAdjustmentAssignees, notifyPendingApprover, mergeSubstituteEntry, withdrawSupersededPeriods,
 } from "@/lib/leave/adjustmentRequests";
@@ -123,7 +126,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "PLACEMENT_DEPT", "PURCHASE_DEPT"
     );
     const body = (await readJsonBody(request)) as {
-      action?: "APPROVE" | "REJECT" | "CANCEL" | "EDIT" | "PROPOSE_COVERAGE" | "REVISE_ADJUSTMENT"
+      action?: "APPROVE" | "REJECT" | "CANCEL" | "REVOKE" | "EDIT" | "PROPOSE_COVERAGE" | "REVISE_ADJUSTMENT"
         | "SUBMIT_OD_PROOF" | "VERIFY_OD_PROOF" | "REJECT_OD_PROOF" | "REQUEST_OD_PROOF"
         | "SUBMIT_CERTIFICATE" | "VERIFY_CERTIFICATE" | "REJECT_CERTIFICATE" | "REQUEST_CERTIFICATE";
       remarks?: string;
@@ -155,6 +158,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     if (body.action === "CANCEL" && !body.reason?.trim()) {
       return NextResponse.json({ error: "A reason is required to cancel a leave request" }, { status: 400 });
+    }
+    if (body.action === "REVOKE" && !body.reason?.trim()) {
+      return NextResponse.json({ error: "A reason is required to revoke a leave request" }, { status: 400 });
     }
     if (body.action === "REJECT_OD_PROOF" && !body.reason?.trim()) {
       return NextResponse.json({ error: "A reason is required to reject proof of duty" }, { status: 400 });
@@ -233,6 +239,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       });
       if (wasApproved) {
         await revokeFutureLeaveFromAttendance(db, session.collegeId, req, id);
+        await notifySubstitutesLeaveRevoked(db, session.collegeId, req, "cancelled");
       }
       await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_CANCELLED", performedBy: session.uid, performedByName: req.employeeName, targetId: id, details: { wasApproved, cancelReason } });
 
@@ -243,13 +250,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // person's history.
       const message = `${req.employeeName} cancelled their ${wasApproved ? "approved" : "pending"} leave request (${req.totalDays} day(s)). Reason: ${cancelReason}`;
       const cancelSettings = await loadCollegeSettings(db, session.collegeId);
-      const approverStage = resolveApproverStage(cancelSettings.leaveApprovalRouting, session.role, !!req.department);
+      const approverStage = resolveApproverStage(cancelSettings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, req.department));
       if (approverStage === "HOD" && req.department) {
         const deptSnap = await db.collection("colleges").doc(session.collegeId).collection("departments")
           .where("name", "==", req.department).limit(1).get();
         const hodUid = (deptSnap.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
         if (hodUid) {
-          await notify(db, session.collegeId, hodUid, "LEAVE_CANCELLED", "Leave Request Cancelled", message, `/hod/leave-history/${req.uid}`);
+          for (const uid of new Set([hodUid, ...(await parentHeadUids(db, session.collegeId, req.department))])) await notify(db, session.collegeId, uid, "LEAVE_CANCELLED", "Leave Request Cancelled", message, `/hod/leave-history/${req.uid}`);
         }
       } else if (approverStage === "MANAGEMENT") {
         await notifyRole(db, session.collegeId, "MANAGEMENT", "LEAVE_CANCELLED", "Leave Request Cancelled", message);
@@ -263,6 +270,65 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         await notifyRole(db, session.collegeId, "PRINCIPAL", "LEAVE_CANCELLED", "Leave Request Cancelled", message, "/principal/leave-approvals");
       }
 
+      return NextResponse.json({ ok: true });
+    }
+
+    // ─── Revoke approved leave (HOD / Principal / Vice Principal) ─────────────
+    if (body.action === "REVOKE") {
+      const hodDepts = session.role === "HOD"
+        ? await resolveHodDepartments(db, session.collegeId, session.uid)
+        : [];
+      const perm = checkApproverRevokePermission(req, { uid: session.uid, role: session.role, hodDepts });
+      if (!perm.ok) {
+        return NextResponse.json({ error: perm.error }, { status: perm.status });
+      }
+      const revokeReason = body.reason!.trim();
+      const revokerName = actingName(session, session.email) || session.role;
+      const revokerLabel = session.role === "HOD"
+        ? (actingName(session, session.email) ? `${actingName(session, session.email)} (HOD)` : "your HOD")
+        : revokerName;
+
+      const revokedType = req.leaveTypeCode ? LEAVE_TYPE_SEED.find((t) => t.code === req.leaveTypeCode) : undefined;
+      let revokeBalance: BalanceEffect | undefined;
+      if (req.leaveTypeCode && revokedType && !revokedType.rules.unlimited) {
+        const committedDays = req.totalDays - (req.lopDays ?? 0);
+        if (committedDays > 0) {
+          revokeBalance = { kind: "RELEASE_APPROVAL", uid: req.uid, code: req.leaveTypeCode, year, days: committedDays };
+        }
+      }
+
+      await transitionLeaveRequest({
+        db, collegeId: session.collegeId, id,
+        expected: { status: req.status, updatedAt: req.updatedAt },
+        balance: revokeBalance,
+        buildUpdate: () => ({
+          status: "REVOKED",
+          revokeReason,
+          revokedByUid: session.uid,
+          revokedByName: revokerName,
+          revokedByRole: session.role,
+          revokedAt: now,
+          updatedAt: now,
+        }),
+      });
+      await revokeFutureLeaveFromAttendance(db, session.collegeId, req, id);
+      await notifySubstitutesLeaveRevoked(db, session.collegeId, req, "revoked");
+      await writeAuditLogSafe(db, session.collegeId, {
+        action: "LEAVE_REVOKED",
+        performedBy: session.uid,
+        performedByName: revokerName,
+        targetId: id,
+        details: { revokeReason, employeeUid: req.uid, employeeName: req.employeeName },
+      });
+      await notify(
+        db,
+        session.collegeId,
+        req.uid,
+        "LEAVE_REVOKED",
+        "Leave Request Revoked",
+        `Your approved leave request (${req.totalDays} day(s)) was revoked by ${revokerLabel}. Reason: ${revokeReason}`,
+        "/panel/leave",
+      );
       return NextResponse.json({ ok: true });
     }
 
@@ -543,7 +609,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const existingHandover = req.handoverToUid ? { uid: req.handoverToUid, name: req.handoverToName ?? "" } : null;
 
       let approverStage = resolveApproverStageForHeldRoles(
-        settings.leaveApprovalRouting, session.roles ?? [session.role], session.role, !!identity.department
+        settings.leaveApprovalRouting, session.roles ?? [session.role], session.role, await departmentHasHod(db, session.collegeId, identity.department)
       );
       if (approverStage === "HOD" && leaveType && !leaveType.rules.unlimited) {
         const tooLong = leaveType.rules.escalateAfterDays !== undefined && totalDays > leaveType.rules.escalateAfterDays;

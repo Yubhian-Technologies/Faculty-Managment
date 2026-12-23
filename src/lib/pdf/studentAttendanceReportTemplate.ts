@@ -45,40 +45,40 @@ export function studentAttendanceReportHTML(d: StudentReportData): string {
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>Student Attendance Report</title><style>
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 24px 32px; font-family: Arial, Helvetica, sans-serif; color: #1a1f36; font-size: 12px; width: 210mm; }
+    body { margin: 0; padding: 24px 32px; font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 12px; width: 210mm; }
     .lh { display: grid; grid-template-columns: 78px 1fr 78px; align-items: center; }
     .lh img { height: 66px; }
     .lh-c { text-align: center; }
-    .lh-name { font-size: 19px; font-weight: bold; letter-spacing: .3px; margin: 0; text-transform: uppercase; color: #13235b; }
-    .lh-sub { font-size: 11px; color: #4b5470; margin: 3px 0 0; }
-    .rule { height: 3px; background: #13235b; margin: 10px 0 2px; }
-    .rule2 { height: 1px; background: #13235b; margin: 0 0 14px; }
-    .title { text-align: center; font-size: 15px; font-weight: bold; letter-spacing: 1.5px; margin: 0; color: #13235b; }
+    .lh-name { font-size: 19px; font-weight: bold; letter-spacing: .3px; margin: 0; text-transform: uppercase; color: #000; }
+    .lh-sub { font-size: 11px; color: #000; margin: 3px 0 0; }
+    .rule { height: 3px; margin: 10px 0 2px; }
+    .rule2 { height: 1px; margin: 0 0 14px; }
+    .title { text-align: center; font-size: 15px; font-weight: bold; letter-spacing: 1.5px; margin: 0; color: #000; }
     .title { margin-bottom: 14px; }
     table.facts { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
-    table.facts td { border: 1px solid #c9cfe0; padding: 6px 9px; font-size: 12px; }
-    table.facts td.k { background: #f2f4fa; color: #4b5470; width: 16%; font-weight: bold; white-space: nowrap; }
+    table.facts td { border: 1px solid #000; padding: 6px 9px; font-size: 12px; }
+    table.facts td.k { color: #000; width: 16%; font-weight: bold; white-space: nowrap; }
     table.facts td.v { width: 33%; font-weight: 600; }
     .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
-    .tile { border: 1px solid #c9cfe0; border-radius: 6px; padding: 9px 8px; text-align: center; background: #fafbfe; }
-    .tile .tv { font-size: 18px; font-weight: bold; color: #13235b; }
-    .tile .tl { font-size: 10.5px; color: #4b5470; margin-top: 2px; text-transform: uppercase; letter-spacing: .4px; }
-    .tile.good .tv { color: #0b7a2e; } .tile.bad .tv { color: #c0262d; }
+    .tile { border: 1px solid #000; border-radius: 6px; padding: 9px 8px; text-align: center; }
+    .tile .tv { font-size: 18px; font-weight: bold; color: #000; }
+    .tile .tl { font-size: 10.5px; color: #000; margin-top: 2px; text-transform: uppercase; letter-spacing: .4px; }
+    .tile.good .tv { color: #000; } .tile.bad .tv { color: #000; }
     table.subj { width: 100%; border-collapse: collapse; }
-    table.subj th { background: #13235b; color: #fff; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; padding: 7px 8px; border: 1px solid #13235b; }
-    table.subj td { border: 1px solid #c9cfe0; padding: 5px 8px; font-size: 12px; }
-    table.subj tbody tr:nth-child(even) td { background: #f7f8fc; }
+    table.subj th { color: #000; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; padding: 7px 8px; border: 1px solid #000; }
+    table.subj td { border: 1px solid #000; padding: 5px 8px; font-size: 12px; }
+
     table.subj td.n { text-align: center; font-variant-numeric: tabular-nums; }
-    table.subj td.low { color: #c0262d; font-weight: bold; }
-    table.subj td.ok { color: #0b7a2e; }
-    table.subj tfoot td { background: #e6eaf5; font-weight: bold; border: 1px solid #13235b; }
-    .sec { margin: 16px 0 6px; font-size: 13px; font-weight: bold; letter-spacing: 1px; color: #13235b; text-transform: uppercase; border-bottom: 2px solid #13235b; padding-bottom: 4px; }
-    table.subj td.ab { color: #c0262d; font-weight: bold; }
-    .none { font-size: 11.5px; color: #4b5470; margin: 6px 0 0; }
-    .note { margin-top: 10px; font-size: 10.5px; color: #4b5470; line-height: 1.5; }
+    table.subj td.low { color: #000; font-weight: bold; }
+    table.subj td.ok { color: #000; }
+    table.subj tfoot td { font-weight: bold; border: 1px solid #000; }
+    .sec { margin: 16px 0 6px; font-size: 13px; font-weight: bold; letter-spacing: 1px; color: #000; text-transform: uppercase; border-bottom: 2px solid #000; padding-bottom: 4px; }
+    table.subj td.ab { color: #000; font-weight: bold; }
+    .none { font-size: 11.5px; color: #000; margin: 6px 0 0; }
+    .note { margin-top: 10px; font-size: 10.5px; color: #000; line-height: 1.5; }
     .sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 48px; text-align: center; font-size: 12px; font-weight: bold; }
-    .sign div { border-top: 1px solid #1a1f36; padding-top: 6px; }
-    .foot { margin-top: 20px; display: flex; justify-content: space-between; font-size: 9.5px; color: #8a91a8; border-top: 1px solid #e1e5ef; padding-top: 6px; }
+    .sign div { border-top: 1px solid #000; padding-top: 6px; }
+    .foot { margin-top: 20px; display: flex; justify-content: space-between; font-size: 9.5px; color: #000; border-top: 1px solid #000; padding-top: 6px; }
   </style></head><body>
     <div class="lh"><img src="${logoSrc(d.college.logoUrl)}" alt="" /><div class="lh-c">
       <p class="lh-name">${esc(d.college.name)}</p>
@@ -116,7 +116,7 @@ export function studentAttendanceReportHTML(d: StudentReportData): string {
     </p>
 
     <div class="sign"><div>Class In-charge</div><div>Head of the Department</div><div>Principal</div></div>
-    <div class="foot"><span>${esc(d.college.name)}</span><span>Generated on ${esc(formatDateTime(new Date()))}</span></div>
+    <div class="foot"><span>${esc(d.college.name)}</span><span>Date: ${esc(new Date().toLocaleDateString("en-GB"))}</span></div>
   </body></html>`;
 }
 

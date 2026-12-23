@@ -41,7 +41,7 @@ export function calcDurationDays(from: string | undefined, to: string | undefine
 // (ProfileFieldsView.tsx's MentorshipModule) hides the same fields the form
 // does for the same entry, instead of re-deciding the rule itself.
 export function trainingEntryHidesBeneficiaries(item: Pick<TrainingEntry, "participatedOrConducted" | "type">): boolean {
-  return item.participatedOrConducted === "PARTICIPATED" || item.type === "MOOC";
+  return item.participatedOrConducted === "PARTICIPATED" || item.participatedOrConducted === "RESOURCE_PERSON" || item.type === "MOOC";
 }
 
 // MOOC/Certification report their duration in weeks; every other type reports
@@ -403,10 +403,12 @@ interface TrainingEntryFieldsProps {
   // Event Request form only: the certificate is added when the event is closed, not when it is requested.
   hideCertificate?: boolean;
   // New Event Request form only: earliest allowed From/To date (YYYY-MM-DD).
+  // Profile forms only: offers Resource Person as a role.
+  allowResourcePerson?: boolean;
   minFromDate?: string;
 }
 
-export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, ownerFacultyName, hideCertificate, minFromDate }: TrainingEntryFieldsProps) {
+export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, ownerFacultyName, hideCertificate, minFromDate, allowResourcePerson }: TrainingEntryFieldsProps) {
   // An entry loaded from an un-migrated Firestore doc still has the legacy key
   // names - lift it so the form shows that data (callers hand in already-lifted
   // lists, so that the merged patch never mixes old and new keys).
@@ -526,7 +528,7 @@ export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, own
                   : undefined}
               ><SelectValue placeholder="Select" /></SelectTrigger>
               <SelectContent>
-                {Object.entries(TRAINING_PARTICIPATION_ROLE_LABELS).map(([k, label]) => (
+                {Object.entries(TRAINING_PARTICIPATION_ROLE_LABELS).filter(([k]) => k !== "RESOURCE_PERSON" || (allowResourcePerson && !isConductedOnlyStudentsOnly)).map(([k, label]) => (
                   <SelectItem key={k} value={k}>{label}</SelectItem>
                 ))}
               </SelectContent>
@@ -567,7 +569,7 @@ export function TrainingEntryFields({ item: rawItem, update, ownerFacultyId, own
             </SelectContent>
           </Select>
         </div>
-        <TextInput label="Place" value={item.place} onChange={(v) => update({ place: v })} placeholder="Bhimavaram" />
+        <TextInput label={item.participatedOrConducted === "RESOURCE_PERSON" ? "College / Institution and Place" : "Place"} value={item.place} onChange={(v) => update({ place: v })} placeholder="Bhimavaram" />
         <div className="space-y-2">
           <Label>Mode of the Program</Label>
           <Select value={item.modeOfTheProgram ?? ""} onValueChange={(v) => update({ modeOfTheProgram: v as TrainingProgramMode })}>

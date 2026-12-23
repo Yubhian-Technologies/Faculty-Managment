@@ -10,7 +10,7 @@ import {
   FileSpreadsheet,
   FileText,
   Loader2,
-  Sparkles,
+  CirclePlus,
   Upload,
   UsersRound,
   XCircle,
@@ -509,7 +509,7 @@ export default function LocationStaffBulkImportPage() {
             {importResult.newDepartmentsCreated && importResult.newDepartmentsCreated.length > 0 && (
               <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-md">
                 <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  <CirclePlus className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                   Auto-created {importResult.newDepartmentsCreated.length} new campus department(s):
                 </p>
                 <div className="flex flex-wrap gap-1.5 mt-2">
@@ -568,7 +568,7 @@ export default function LocationStaffBulkImportPage() {
                 )}
                 {newDeptsInFile.length > 0 && (
                   <span className="text-amber-600 dark:text-amber-400 font-medium inline-flex items-center gap-1">
-                    • <Sparkles className="h-3 w-3" /> {newDeptsInFile.length} new department(s) will be created ({newDeptsInFile.join(", ")})
+                    • <CirclePlus className="h-3 w-3" /> {newDeptsInFile.length} new department(s) will be created ({newDeptsInFile.join(", ")})
                   </span>
                 )}
               </p>
@@ -653,7 +653,7 @@ export default function LocationStaffBulkImportPage() {
                                   className="text-[9px] bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 px-1 py-0 gap-0.5"
                                   title="New department; it will be created on the campus."
                                 >
-                                  <Sparkles className="h-2.5 w-2.5 inline" />
+                                  <CirclePlus className="h-2.5 w-2.5 inline" />
                                   New
                                 </Badge>
                               </div>

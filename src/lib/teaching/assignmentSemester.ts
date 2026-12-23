@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { displayDate } from "@/lib/college/academicSession";
 import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester, SEMESTERS_ENDED } from "@/lib/college/semester";
 import { semesterState } from "@/lib/college/semesterPhase";
 import { fromStored, istDay } from "@/lib/college/semesterDates";
@@ -61,4 +62,69 @@ export async function markEndedAssignments<T extends AssignmentSemesterFields>(d
   const status = assignmentSemesterClassifier(db, collegeId, now);
   const ended = await Promise.all(list.map(async (a) => !a.isPast && (await status(a)) === "ENDED"));
   return list.map((a, i) => (ended[i] ? { ...a, semesterEnded: true as const } : a));
+}
+
+export interface CompletedSemesterCheckInput {
+  isPast?: boolean;
+  semesterStatus?: string | null;
+  timetableSemester?: number | null;
+  semester?: number | null;
+  academicYear?: string | null;
+  courseId?: string;
+  year?: number | null;
+}
+
+/**
+ * Returns a rejection message if an assignment belongs to a completed semester (Semester End has passed),
+ * regardless of what `isPast` the client sends. Manual resume-only `isPast: true` rows without a completed
+ * course-year semester remain editable so faculty/HOD can still update historical pass % / feedback.
+ */
+export function completedSemesterLockError(
+  a: CompletedSemesterCheckInput,
+  timing: Pick<CourseYearTiming, "semesters" | "pastSemesters"> | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  if (a.semesterStatus === "ENDED") {
+    return "This assignment belongs to a completed semester and cannot be changed.";
+  }
+  const semNum = a.timetableSemester ?? a.semester ?? null;
+  if (semNum == null || !timing) return null;
+
+  const today = istDay(now);
+  const live = fromStored(timing.semesters);
+  const past = fromStored(timing.pastSemesters);
+  const all = [...live, ...past];
+
+  const bySession = a.academicYear
+    ? all.find((s) => s.semester === semNum && s.academicYear === a.academicYear)
+    : undefined;
+  const entry = bySession ?? live.find((s) => s.semester === semNum) ?? past.find((s) => s.semester === semNum);
+  if (entry && entry.end < today) {
+    return `Semester ${semNum} ended on ${displayDate(entry.end)}. Completed semester data is kept as history and can't be changed.`;
+  }
+
+  if (live.length > 0) {
+    const liveEntry = live.find((s) => s.semester === semNum);
+    const sessionReplaced = !!liveEntry && !!a.academicYear && !!liveEntry.academicYear && a.academicYear !== liveEntry.academicYear;
+    if (!liveEntry || sessionReplaced) {
+      return `Semester ${semNum} has already ended. Completed semester data is kept as history and can't be changed.`;
+    }
+  }
+  return null;
+}
+
+/** Loads the course-year's effective timing and checks `completedSemesterLockError`. */
+export async function loadCompletedSemesterLockError(
+  db: Firestore,
+  collegeId: string,
+  a: CompletedSemesterCheckInput,
+  now: Date = new Date(),
+): Promise<string | null> {
+  if (a.semesterStatus === "ENDED") {
+    return "This assignment belongs to a completed semester and cannot be changed.";
+  }
+  const semNum = a.timetableSemester ?? a.semester ?? null;
+  if (semNum == null || !a.courseId || a.year == null) return null;
+  const timing = await loadEffectiveTiming(db, collegeId, a.courseId, Number(a.year));
+  return completedSemesterLockError(a, timing, now);
 }

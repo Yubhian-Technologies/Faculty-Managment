@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { EmergencyIndentBadge } from "@/components/shared/indent/EmergencyIndentBanner";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { cn, formatCurrency, formatDateTime } from "@/lib/utils";
@@ -20,22 +21,36 @@ import {
 } from "@/types";
 
 const STATUS_STYLES: Record<string, string> = {
+  PENDING_PRINCIPAL_VERIFICATION: "bg-amber-100 text-amber-800 border-amber-200",
   PENDING_PURCHASE_REVIEW: "bg-yellow-100 text-yellow-800 border-yellow-200",
+  PURCHASE_ACCEPTED: "bg-indigo-100 text-indigo-800 border-indigo-200",
   REJECTED_BY_PURCHASE: "bg-red-100 text-red-800 border-red-200",
+  PRINCIPAL_REJECTED: "bg-red-100 text-red-800 border-red-200",
   RETURNED_TO_HOD: "bg-orange-100 text-orange-800 border-orange-200",
-  PENDING_FINANCE_REVIEW: "bg-yellow-100 text-yellow-800 border-yellow-200",
+  RETURNED_TO_PRINCIPAL: "bg-orange-100 text-orange-800 border-orange-200",
+  PENDING_FINANCE_REVIEW: "bg-blue-100 text-blue-800 border-blue-200",
   RETURNED_TO_PURCHASE: "bg-orange-100 text-orange-800 border-orange-200",
   REJECTED: "bg-red-100 text-red-800 border-red-200",
   APPROVED: "bg-green-100 text-green-800 border-green-200",
-  GOODS_PURCHASED: "bg-blue-100 text-blue-800 border-blue-200",
+  PO_PENDING_FINANCE: "bg-blue-100 text-blue-800 border-blue-200",
+  PO_RETURNED_TO_PURCHASE: "bg-orange-100 text-orange-800 border-orange-200",
+  PO_APPROVED: "bg-cyan-100 text-cyan-800 border-cyan-200",
+  GOODS_PURCHASED: "bg-cyan-100 text-cyan-800 border-cyan-200",
+  GATE_PASS_ISSUED: "bg-sky-100 text-sky-800 border-sky-200",
+  GOODS_RECEIVED: "bg-teal-100 text-teal-800 border-teal-200",
+  GOODS_INSTALLED: "bg-teal-100 text-teal-800 border-teal-200",
+  DEMO_COMPLETED: "bg-teal-100 text-teal-800 border-teal-200",
+  NOT_SATISFIED: "bg-rose-100 text-rose-800 border-rose-200",
+  AWAITING_GRN: "bg-purple-100 text-purple-800 border-purple-200",
+  GRN_PENDING_PRINCIPAL: "bg-violet-100 text-violet-800 border-violet-200",
   COMPLETED: "bg-emerald-100 text-emerald-800 border-emerald-200",
 };
 
 const LIMIT = 30;
 
 type Row =
-  | { kind: "INDENT"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string }
-  | { kind: "CLEARANCE"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string };
+  | { kind: "INDENT"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string; isEmergency?: boolean }
+  | { kind: "CLEARANCE"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string; isEmergency?: boolean };
 
 function toMillis(value: unknown): number {
   if (value && typeof (value as { toMillis?: () => number }).toMillis === "function") {
@@ -58,10 +73,12 @@ export default function PurchaseLatestPage() {
         const indentRows: Row[] = indents.map((r) => ({
           kind: "INDENT", id: r.id, title: r.title, department: r.department, hodName: r.hodName,
           status: r.status, amount: indentItemsTotal(r.items), updatedAt: r.updatedAt, href: `/purchase/indents/${r.id}`,
+          isEmergency: r.isEmergency,
         }));
         const clearanceRows: Row[] = clearances.map((r) => ({
           kind: "CLEARANCE", id: r.id, title: r.items, department: r.department, hodName: r.hodName,
           status: r.status, amount: r.estimatedAmount, updatedAt: r.updatedAt, href: `/purchase/clearance/${r.id}`,
+          isEmergency: r.isEmergency,
         }));
         setRows(
           [...indentRows, ...clearanceRows]
@@ -94,9 +111,14 @@ export default function PurchaseLatestPage() {
         <div className="space-y-3">
           {rows.map((row) => (
             <Link key={`${row.kind}-${row.id}`} href={row.href}>
-              <Card className="hover:shadow-md transition-shadow cursor-pointer">
+              <Card className={cn("hover:shadow-md transition-shadow cursor-pointer", row.isEmergency && "border-red-300 bg-red-50/20")}>
                 <CardContent className="p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0 space-y-1">
+                    {row.isEmergency && (
+                      <div>
+                        <EmergencyIndentBadge isEmergency />
+                      </div>
+                    )}
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-sm truncate">{row.title}</span>
                       <Badge variant="outline" className="text-xs shrink-0">

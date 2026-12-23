@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Download, FileText, RefreshCw, Sparkles } from "lucide-react";
+import { AlertTriangle, Download, FileText, RefreshCw, FilePlus } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -183,7 +183,7 @@ function BankPaperGenerator({ levels }: { levels: BloomLevel[] }) {
 
           <div className="flex flex-wrap justify-end gap-2">
             {ready.length > 1 && <Button variant="outline" onClick={() => void download(ready, "all")} loading={busy === "all"}><Download className="mr-1.5 h-4 w-4" />Download all ({ready.length}) as one PDF</Button>}
-            <Button onClick={() => void generate()} loading={busy === "generate"} disabled={!planId || !date}><Sparkles className="mr-1.5 h-4 w-4" />{result ? "Generate again" : "Generate papers"}</Button>
+            <Button onClick={() => void generate()} loading={busy === "generate"} disabled={!planId || !date}><FilePlus className="mr-1.5 h-4 w-4" />{result ? "Generate again" : "Generate papers"}</Button>
           </div>
         </CardContent>
       </Card>

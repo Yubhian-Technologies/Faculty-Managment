@@ -2,6 +2,7 @@ import type { Firestore, Query, Transaction } from "firebase-admin/firestore";
 import { ApprovalError } from "./types";
 import type { ApprovalRequest } from "./types";
 import type { ApprovalStore, ListOptions } from "./ports";
+import { chunkFilters, clampLimit, mergePage, type SearchSpec, type SearchOptions } from "./search";
 
 // Firestore adapter for ApprovalStore.
 //
@@ -69,7 +70,31 @@ export function createFirestoreStore(db: Firestore): ApprovalStore<Transaction> 
     return parts.flat().sort(byNewest as (a: ApprovalRequest<P>, b: ApprovalRequest<P>) => number).slice(0, opts?.limit ?? DEFAULT_LIMIT);
   }
 
+  /** One chunk of a spec = one indexed query. A missing index is an error to deploy, never a reason to read everything. */
+  async function searchChunk<P>(collegeId: string, spec: SearchSpec, filters: ReturnType<typeof chunkFilters>[number], limit: number, before?: string) {
+    let q: Query = col(db, collegeId).where("kind", "==", spec.kind);
+    if (spec.status) q = q.where("status", "==", spec.status);
+    for (const f of filters) q = q.where(f.field, f.op, f.value as never);
+    q = q.orderBy("createdAt", "desc");
+    if (before) q = q.startAfter(before);
+    try {
+      return (await q.limit(limit + 1).get()).docs.map((d) => d.data() as ApprovalRequest<P>);
+    } catch (err) {
+      if ((err as { code?: number }).code === FAILED_PRECONDITION) {
+        console.error("[approvals] search needs a composite index - deploy firestore.indexes.json:", spec.filters.map((f) => f.field).join(", "));
+        throw new ApprovalError("INVALID", "This list is not ready yet. Ask the administrator to deploy the latest database indexes.", 503);
+      }
+      throw err;
+    }
+  }
+
   return {
+    async search<P>(collegeId: string, spec: SearchSpec, opts?: SearchOptions) {
+      const limit = clampLimit(opts?.limit);
+      const parts = await Promise.all(chunkFilters(spec).map((filters) => searchChunk<P>(collegeId, spec, filters, limit, opts?.before)));
+      return mergePage(parts, limit);
+    },
+
     async create(req) {
       try {
         await col(db, req.collegeId).doc(req.id).create(clean(req));

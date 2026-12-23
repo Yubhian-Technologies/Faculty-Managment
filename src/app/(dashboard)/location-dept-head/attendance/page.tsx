@@ -13,6 +13,7 @@ import {
   AlertCircle,
   RefreshCw,
   Clock,
+  Siren,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -509,7 +510,7 @@ export default function LocationDeptAttendancePage() {
                       )}
                       {attendance?.isEmergencyDuty && (
                         <Badge className="bg-amber-600 text-white text-[10px] px-1.5 py-0 font-semibold">
-                          🚨 Emergency Duty
+                          <Siren className="mr-1 inline h-3.5 w-3.5" />Emergency Duty
                         </Badge>
                       )}
                       {!status && (
@@ -575,7 +576,7 @@ export default function LocationDeptAttendancePage() {
                             </SelectItem>
                           ))}
                           <SelectItem value={EMERGENCY_DUTY_SHIFT_ID} className="text-amber-600 font-semibold">
-                            🚨 {EMERGENCY_DUTY_SHIFT_NAME}
+                            <Siren className="mr-1 inline h-3.5 w-3.5" />{EMERGENCY_DUTY_SHIFT_NAME}
                           </SelectItem>
                           {!staff.shiftId && (
                             <SelectItem value={EXTRA_DUTY_SHIFT_ID}>{EXTRA_DUTY_SHIFT_NAME}</SelectItem>

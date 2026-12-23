@@ -24,6 +24,15 @@ function nowForDateTimeInput(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function toDateTimeLocalInput(value?: string): string {
+  if (!value) return nowForDateTimeInput();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return value;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return nowForDateTimeInput();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 interface EmergencyBudgetFormProps {
   editingRequest?: BudgetRequest | null;
   onCancel: () => void;
@@ -39,7 +48,9 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
   const [emergencyReason, setEmergencyReason] = useState(editingRequest?.emergencyReason ?? "");
   const [academicYear, setAcademicYear] = useState(editingRequest?.academicYear ?? "");
   const [title, setTitle] = useState(editingRequest?.title ?? "");
-  const [requestDate, setRequestDate] = useState(editingRequest?.requestDate ?? nowForDateTimeInput());
+  const [requestDate, setRequestDate] = useState(() =>
+    editingRequest ? toDateTimeLocalInput(editingRequest.requestDate) : nowForDateTimeInput(),
+  );
   const [goodsGroups, setGoodsGroups] = useState<BudgetCategoryGroup[]>(
     editingRequest?.nonRecurring?.length ? editingRequest.nonRecurring : [emptyBudgetCategoryGroup()]
   );
@@ -52,7 +63,9 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
     e.preventDefault();
 
     const groups = emergencyType === "GOODS" ? goodsGroups : nonGoodsGroups;
-    const cleaned = groups.filter((g) => g.items.some((i) => i.title.trim()));
+    const cleaned = groups
+      .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
+      .filter((g) => g.items.length > 0);
 
     if (!academicYear.trim() || !title.trim() || !requestDate || !department.trim() || !emergencyReason.trim() || cleaned.length === 0) {
       toast({

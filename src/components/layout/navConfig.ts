@@ -106,6 +106,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Budget", href: "/management/budget", iconName: "PiggyBank", roles: ["MANAGEMENT"], section: "Reports" },
   { label: "Budget History", href: "/management/indents", iconName: "ClipboardList", roles: ["MANAGEMENT"] },
   { label: "Attendance", href: "/management/attendance", iconName: "ClipboardCheck", roles: ["MANAGEMENT"] },
+  { label: "Emergency Indents", href: "/management/emergency-indents", iconName: "AlertCircle", roles: ["MANAGEMENT"], section: "Approvals" },
   { label: "Leave Approvals", href: "/management/leave-approvals", iconName: "CalendarClock", roles: ["MANAGEMENT"], section: "HR" },
   { label: "Fee Concessions", href: "/management/fee-concessions", iconName: "HandCoins", roles: ["MANAGEMENT"], section: "Student Fees" },
   { label: "Meetings", href: "/management/meetings", iconName: "Users", roles: ["MANAGEMENT"] },
@@ -210,6 +211,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Semester Results", href: "/exam-cell/semester-results", iconName: "GraduationCap", roles: ["EXAM_CELL"], section: "Results", legacyModule: "General" },
   { label: "Result Rules", href: "/exam-cell/result-rules", iconName: "Settings2", roles: ["EXAM_CELL"], legacyModule: "General" },
   { label: "Results Analysis", href: "/exam-cell/results-analysis", iconName: "BarChart3", roles: ["EXAM_CELL"], legacyModule: "General" },
+  // Shown only where the Super Admin switched exam fees on (nav-visibility hides it elsewhere).
+  { label: "Exam Fees", href: "/exam-cell/exam-fees", iconName: "IndianRupee", roles: ["EXAM_CELL"], legacyModule: "General" },
   // Replaces the No Due prototype's "PC & CMM Requests" (that page still opens for its old records).
   { label: "Certificates", href: "/certificates", iconName: "FileCheck", roles: ["EXAM_CELL"], section: "Student Services", legacyModule: "General" },
   { label: "Attendance Reports", href: "/exam-cell/attendance-report", iconName: "BarChart3", roles: ["EXAM_CELL"], section: "Attendance", legacyModule: "General" },
@@ -270,10 +273,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Day Report", href: "/principal/day-report", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   // WhatsApp messages to parents, whole college (automatic + HODs' Mid marks reports) - components/whatsapp/college.
   { label: "WhatsApp Notifications", href: "/principal/whatsapp", iconName: "MessageSquare", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
-  // Departments' Monthly Reports, department-wise / consolidated - components/monthlyReport.
-  { label: "Monthly Report", href: "/principal/monthly-report", iconName: "FileText", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
-  // HOD meeting requests (accept / decline / propose a time) and the college meeting history - components/meetings.
-  { label: "Meetings", href: "/principal/meetings", iconName: "Users", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Counselling", href: "/principal/counselling", iconName: "UserCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Academics", "Academic Management"] },
   { label: "Student Permissions", href: "/principal/student-permissions", iconName: "ShieldCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Academic Management"] },
   // The shared certificate workspace (approve / issue / register / setup of the configurable certificates).
@@ -283,6 +282,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Profile Completion", href: "/principal/faculty/profile-completion", iconName: "ClipboardCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Staff & HR", "Staff & HR Management"] },
   // Was "Attendance": faculty / staff daily check-in / check-out (principal/attendance-report/page.tsx).
   { label: "Faculty Attendance", href: "/principal/attendance-report", iconName: "ClipboardCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
+  // Read-only daily attendance of every supporting staff member (all units): who is in, late or on leave today.
+  { label: "Staff Attendance", href: "/principal/staff-attendance", iconName: "ClipboardCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   // Deciding a leave request is Principal/VP authority, not College Admin's -
   // see the matching guard in api/leave/applications/[id]/route.ts.
   { label: "Leave Approvals", href: "/principal/leave-approvals", iconName: "CalendarClock", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
@@ -290,10 +291,18 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Leave Register", href: "/principal/leave-history", iconName: "History", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Academics", legacyModule: "Academic Management" },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
+  // Labs of every department (the Principal / VP can manage any; the College Office sees the schedule only).
+  { label: "Labs", href: "/principal/labs", iconName: "FlaskConical", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Holidays", href: "/principal/holiday-calendar", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   // The academic calendar and, taken from it, each semester's Semester Start / Class-Work Start / Class-Work End / Semester End
   // per course-year (Principal and College Admin set them).
   { label: "Academic Calendar", href: "/principal/semester-changeover", iconName: "CalendarRange", roles: ["PRINCIPAL"], legacyModule: "Academic Management" },
+  // Monthly Report and Meetings sit under Academics (between the calendar and the Mid Timetable); they used to be
+  // under Students, so `movedFrom: ["Students"]` keeps them hidden for a college that hid that group.
+  // Departments' Monthly Reports, department-wise / consolidated - components/monthlyReport.
+  { label: "Monthly Report", href: "/principal/monthly-report", iconName: "FileText", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Students"] },
+  // HOD meeting requests (accept / decline / propose a time) and the college meeting history - components/meetings.
+  { label: "Meetings", href: "/principal/meetings", iconName: "Users", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Students"] },
   { label: "Mid Timetable", href: "/principal/mid-timetable", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   { label: "Internal Marks", href: "/principal/internal-marks", iconName: "ClipboardCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   { label: "Results Analysis", href: "/principal/results-analysis", iconName: "BarChart3", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
@@ -316,7 +325,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Circulars", href: "/principal/circulars", iconName: "Megaphone", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Administration", movedFrom: ["Staff & HR", "Staff & HR Management"] },
   // Read-only list of the incidents College Office / College Admin record (red dot = not opened yet). Also what a
   // College Admin sees while working as Principal - they record incidents only from "My Work".
-  { label: "Incident Record", href: "/principal/incident-record", iconName: "ClipboardList", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
+  { label: "Incident Report", href: "/principal/incident-record", iconName: "ClipboardList", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   // Appoint people to seats (Principal, each HOD, Vice Principal, Academics, ...) - see types/roleSeats.ts.
   { label: "Role Assignments", href: "/principal/role-assignments", iconName: "UserCog", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Audit Logs", href: "/principal/audit-logs", iconName: "History", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
@@ -342,8 +351,6 @@ export const NAV_ITEMS: NavItem[] = [
   // see hod/attendance-reports/page.tsx. The old report routes still work standalone for existing links.
   { label: "Student Attendance", href: "/hod/attendance-reports", iconName: "CalendarRange", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Day Report", href: "/hod/day-report", iconName: "CalendarDays", roles: ["HOD"], module: "attendance" },
-  { label: "Monthly Report", href: "/hod/monthly-report", iconName: "FileText", roles: ["HOD"] },
-  { label: "Meetings", href: "/hod/meetings", iconName: "Users", roles: ["HOD"] },
   { label: "Import Student Attendance", href: "/hod/student-attendance-import", iconName: "Upload", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Counselling", href: "/hod/counselling", iconName: "UserCheck", roles: ["HOD"], module: "students", movedFrom: ["Department"] },
   { label: "Subject Feedback", href: "/hod/subject-feedback", iconName: "MessageSquare", roles: ["HOD"], module: "students" },
@@ -362,6 +369,8 @@ export const NAV_ITEMS: NavItem[] = [
   // Was "Attendance": the department's daily check-in / check-out (hod/faculty-attendance/page.tsx, Import reached
   // via its own internal link).
   { label: "Faculty Attendance", href: "/hod/faculty-attendance", iconName: "ClipboardCheck", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
+  // Read-only daily attendance of the department's supporting staff.
+  { label: "Staff Attendance", href: "/hod/staff-attendance", iconName: "ClipboardCheck", roles: ["HOD"], module: "attendance" },
   { label: "Leave Approvals", href: "/hod/leave-approvals", iconName: "CalendarClock", roles: ["HOD"], module: "leave-approvals", movedFrom: ["Approvals"] },
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["HOD"], keepInSeat: true, movedFrom: ["My Work"] },
   { label: "Event Requests", href: "/hod/event-requests", iconName: "CalendarCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
@@ -369,12 +378,18 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Leave Balances", href: "/hod/leave/profiles", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Subjects", href: "/hod/subjects", iconName: "Library", roles: ["HOD"], section: "Academics", legacyModule: "Department" },
   { label: "Academic Calendar", href: "/hod/academic-calendar", iconName: "CalendarRange", roles: ["HOD"] },
+  // Monthly Report and Meetings sit under Academics, as in Principal; `movedFrom` keeps them hidden where Students was.
+  { label: "Monthly Report", href: "/hod/monthly-report", iconName: "FileText", roles: ["HOD"], movedFrom: ["Students"] },
+  { label: "Meetings", href: "/hod/meetings", iconName: "Users", roles: ["HOD"], movedFrom: ["Students"] },
   { label: "Subject Allocation", href: "/hod/teaching-assignments", iconName: "BookOpen", roles: ["HOD"], module: "timetable-incharge", legacyModule: "Department" },
-  // No separate "Assignment Requests" item: it is a button on the Teaching Assignments page.
+  // No separate "Faculty Allocation Requests" item: it is a button on the Teaching Assignments page.
   // Sits directly below Teaching Assignments: subjects are assigned there first,
   // then scheduled here.
   { label: "Timetable", href: "/hod/timetable", iconName: "CalendarDays", roles: ["HOD"], module: "timetable-incharge", legacyModule: "Department" },
   // No separate "Timetable View" item: it is the Published mode of the Timetable page.
+  // The department's laboratories: who looks after each, which other departments share it, the weekly schedule and the
+  // free slots. Practical subjects are placed in a lab from Timetable > Set lab (and Subject Allocation).
+  { label: "Labs", href: "/hod/labs", iconName: "FlaskConical", roles: ["HOD"] },
   { label: "Internal Marks", href: "/hod/internal-exam", iconName: "ClipboardCheck", roles: ["HOD"], legacyModule: "Department" },
   { label: "CIE", href: "/hod/cea", iconName: "ClipboardList", roles: ["HOD"], legacyModule: "Department" },
   { label: "Mid Question Bank", href: "/hod/question-banks", iconName: "BookOpenCheck", roles: ["HOD"], legacyModule: "Department" },
@@ -388,7 +403,7 @@ export const NAV_ITEMS: NavItem[] = [
   // stays with the actual HOD. The API enforces that too - this only keeps a
   // dead link out of their sidebar. See NavItem.hideForRealRoles.
   { label: "Department Office", href: "/hod/settings/department-office", iconName: "UserCog", roles: ["HOD"], hideForRealRoles: ["DEPARTMENT_OFFICE"] },
-  { label: "Incident Record", href: "/hod/incident-record", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Approvals"] },
+  { label: "Incident Report", href: "/hod/incident-record", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Approvals"] },
   { label: "Settings", href: "/hod/settings", iconName: "Settings2", roles: ["HOD"] },
   { label: "Budget", href: "/hod/budget", iconName: "PiggyBank", roles: ["HOD"], section: "Budget & Purchases", legacyModule: "Budget & Purchase" },
   { label: "Indents", href: "/hod/indents", iconName: "ShoppingCart", roles: ["HOD"], legacyModule: "Budget & Purchase" },
@@ -418,6 +433,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Student Attendance", href: "/college-office/attendance-reports", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], movedFrom: ["Leave & Attendance"] },
   { label: "Class Timings", href: "/college-office/timings", iconName: "Clock", roles: ["COLLEGE_OFFICE"] },
   { label: "Supporting Staff", href: "/college-office/non-technical-staff", iconName: "UsersRound", roles: ["COLLEGE_OFFICE"], section: "Staff" },
+  { label: "Office Units", href: "/college-office/office-units", iconName: "Building2", roles: ["COLLEGE_OFFICE"], section: "Staff" },
   // Only the first item of a group carries `section` - the sidebar renders a
   // header for every item that sets one, so repeating it printed "STAFF" three
   // times over.
@@ -452,6 +468,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Profile Completion", href: "/principal/faculty/profile-completion", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Lab Schedule", href: "/principal/labs", iconName: "FlaskConical", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Counselling", href: "/principal/counselling", iconName: "UserCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Student Permissions", href: "/principal/student-permissions", iconName: "ShieldCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Mid Timetable", href: "/principal/mid-timetable", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
@@ -483,7 +500,7 @@ export const NAV_ITEMS: NavItem[] = [
   // TimetableIncharge in src/types/core.ts), but the page itself shows an
   // empty state for anyone else, same convention as Leave/Attendance.
   { label: "Timetable Incharge", href: "/college-staff/timetable-incharge", iconName: "UserCog", roles: ["COLLEGE_STAFF"], module: "timetable-incharge" },
-  { label: "Assignment Requests", href: "/college-staff/assignment-requests", iconName: "Send", roles: ["COLLEGE_STAFF"], module: "assignment-requests" },
+  { label: "Faculty Allocation Requests", href: "/college-staff/assignment-requests", iconName: "Send", roles: ["COLLEGE_STAFF"], module: "assignment-requests" },
   { label: "Faculty Timetable", href: "/college-staff/faculty-timetable", iconName: "CalendarSearch", roles: ["COLLEGE_STAFF"], module: "assignment-requests" },
   { label: "My Profile", href: "/college-staff/profile", iconName: "UserCircle", roles: ["COLLEGE_STAFF"], section: "Personal" },
   { label: "My Leave", href: "/college-staff/leave", iconName: "CalendarClock", roles: ["COLLEGE_STAFF"] },
@@ -501,7 +518,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Feedback Questions", href: "/academics/feedback-questions", iconName: "MessageSquare", roles: ["ACADEMICS"] },
   { label: "Timetable View", href: "/academics/timetable-view", iconName: "CalendarDays", roles: ["ACADEMICS"], section: "Academics" },
   { label: "List of Holidays", href: "/academics/holidays", iconName: "CalendarDays", roles: ["ACADEMICS"], section: "Academics" },
-  { label: "Incident Record", href: "/academics/incident-record", iconName: "ClipboardList", roles: ["ACADEMICS"] },
+  { label: "Incident Report", href: "/academics/incident-record", iconName: "ClipboardList", roles: ["ACADEMICS"] },
   { label: "My Profile", href: "/academics/profile", iconName: "UserCircle", roles: ["ACADEMICS"], section: "Personal" },
   { label: "My Leave", href: "/academics/leave", iconName: "CalendarClock", roles: ["ACADEMICS"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["ACADEMICS"] },
@@ -568,6 +585,10 @@ export const NAV_ITEMS: NavItem[] = [
   // visible per college via the Nav Visibility settings (filterVisibleNavItems).
   { label: "Dashboard", href: "/panel", iconName: "LayoutDashboard", roles: ["PANEL_MEMBER"] },
   { label: "My Timetable", href: "/panel/teaching", iconName: "BookOpen", roles: ["PANEL_MEMBER"], section: "Academics", module: "teaching-load", legacyModule: "My Work" },
+  // Holidays sits under Academics just before the calendar (as in Principal); legacyModule keeps it in its old
+  // Nav Visibility group, so a college that hid "Leave & Attendance" still hides it.
+  { label: "Holidays", href: "/panel/holidays", iconName: "CalendarDays", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
+  { label: "Lab Schedule", href: "/panel/labs", iconName: "FlaskConical", roles: ["PANEL_MEMBER"] },
   { label: "Academic Calendar", href: "/panel/academic-calendar", iconName: "CalendarRange", roles: ["PANEL_MEMBER"] },
   { label: "Internal Marks", href: "/panel/internal-exam", iconName: "ClipboardList", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   { label: "CIE Marks", href: "/panel/cea", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
@@ -608,13 +629,12 @@ export const NAV_ITEMS: NavItem[] = [
   // Only meaningful once this uid is Timetable Incharge for at least one
   // department (see isTimetableInchargeForDepartment) - shown unconditionally
   // like the entry above, same empty-state convention.
-  { label: "Subject Allocation Requests", href: "/panel/assignment-requests", iconName: "Send", roles: ["PANEL_MEMBER"], module: "assignment-requests", legacyModule: ["My Work", "Incharge Duties"] },
+  { label: "Faculty Allocation Requests", href: "/panel/assignment-requests", iconName: "Send", roles: ["PANEL_MEMBER"], module: "assignment-requests", legacyModule: ["My Work", "Incharge Duties"] },
   { label: "Apply Leave", href: "/panel/leave", iconName: "CalendarClock", roles: ["PANEL_MEMBER"], section: "My Leave & Attendance", legacyModule: "Leave & Attendance" },
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "Event Requests", href: "/panel/event-requests", iconName: "CalendarCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "Sports Requests", href: "/panel/sports-approvals", iconName: "Trophy", roles: ["PANEL_MEMBER"] },
   { label: "My Attendance", href: "/panel/attendance", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], module: "attendance", legacyModule: "Leave & Attendance" },
-  { label: "Holidays", href: "/panel/holidays", iconName: "CalendarDays", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "My Profile", href: "/panel/profile", iconName: "UserCircle", roles: ["PANEL_MEMBER"], section: "Personal" },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PANEL_MEMBER"] },
   { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["PANEL_MEMBER"] },
@@ -654,6 +674,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Class Leader
   { label: "Dashboard", href: "/class-leader", iconName: "LayoutDashboard", roles: ["CLASS_LEADER"] },
   { label: "Timetable", href: "/class-leader/timetable", iconName: "CalendarDays", roles: ["CLASS_LEADER"] },
+  { label: "Lab Schedule", href: "/class-leader/labs", iconName: "FlaskConical", roles: ["CLASS_LEADER"] },
   { label: "My Profile", href: "/class-leader/profile", iconName: "UserCircle", roles: ["CLASS_LEADER"], section: "Personal" },
 
   // Student
@@ -661,6 +682,7 @@ export const NAV_ITEMS: NavItem[] = [
   // movedFrom: a college that had hidden the old "Academics" / "Resources" group keeps these pages hidden.
   { label: "Timetable", href: "/student/timetable", iconName: "CalendarDays", roles: ["STUDENT"], section: "Academic", movedFrom: ["Academics"] },
   { label: "Academic Calendar", href: "/student/academic-calendar", iconName: "CalendarRange", roles: ["STUDENT"], movedFrom: ["Academics"] },
+  { label: "Lab Schedule", href: "/student/labs", iconName: "FlaskConical", roles: ["STUDENT"] },
   { label: "Attendance", href: "/student/attendance", iconName: "TrendingUp", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Holidays", href: "/student/holidays", iconName: "CalendarDays", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Library", href: "/student/library", iconName: "BookOpen", roles: ["STUDENT"], movedFrom: ["Resources"] },
@@ -673,6 +695,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Results", href: "/student/results", iconName: "GraduationCap", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Fee Details", href: "/student/fees", iconName: "Receipt", roles: ["STUDENT"], section: "Fees Payment", movedFrom: ["Academics"] },
   { label: "Payment History", href: "/student/payments", iconName: "FileText", roles: ["STUDENT"], movedFrom: ["Academics"] },
+  // Shown only where the Super Admin switched exam fees on (nav-visibility hides it elsewhere).
+  { label: "Exam Fees", href: "/student/exam-fees", iconName: "IndianRupee", roles: ["STUDENT"] },
   { label: "Fee Payment Notifications", href: "/student/fee-notifications", iconName: "Receipt", roles: ["STUDENT"] },
   { label: "Permissions", href: "/student/permissions", iconName: "ShieldCheck", roles: ["STUDENT"], section: "Permission Management", movedFrom: ["Academics"] },
   { label: "Gate Pass", href: "/student/gate-pass", iconName: "DoorOpen", roles: ["STUDENT"], movedFrom: ["Academics"] },
@@ -744,11 +768,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   // Purchase Department
   { label: "Dashboard", href: "/purchase", iconName: "LayoutDashboard", roles: ["PURCHASE_DEPT"] },
-  { label: "Pending Requests", href: "/purchase/pending", iconName: "Clock", roles: ["PURCHASE_DEPT"], section: "Requests" },
-  { label: "Latest Requests", href: "/purchase/latest", iconName: "History", roles: ["PURCHASE_DEPT"] },
-  { label: "All Requests", href: "/purchase/indents", iconName: "ClipboardList", roles: ["PURCHASE_DEPT"] },
-  { label: "By Category", href: "/purchase/by-category", iconName: "Tags", roles: ["PURCHASE_DEPT"] },
-  { label: "By Goods / Non-Goods", href: "/purchase/by-type", iconName: "PackageCheck", roles: ["PURCHASE_DEPT"] },
+  { label: "Indent Requests", href: "/purchase/indents", iconName: "ClipboardList", roles: ["PURCHASE_DEPT"], section: "Requests" },
   { label: "Browse by Location", href: "/purchase/browse", iconName: "MapPin", roles: ["PURCHASE_DEPT"], section: "Organization" },
   { label: "My Profile", href: "/purchase/profile", iconName: "UserCircle", roles: ["PURCHASE_DEPT"], section: "Personal" },
   { label: "My Leave", href: "/purchase/leave", iconName: "CalendarClock", roles: ["PURCHASE_DEPT"] },
@@ -1095,7 +1115,7 @@ export function getCollegeAdminNavItems(): NavItem[] {
   const have = new Set(principal.map((i) => i.label));
   const office = keepWithHeadings(
     NAV_ITEMS.filter((i) => i.roles.includes("COLLEGE_OFFICE")),
-    (i) => i.href !== "/college-office" && !isPersonalNavItem(i) && !isProfileNavItem(i) && !have.has(i.label),
+    (i) => i.href !== "/college-office" && !isPersonalNavItem(i) && !isProfileNavItem(i) && !have.has(i.label) && !i.hideForRealRoles?.includes("COLLEGE_ADMIN"),
     // The Office's own "Students" group (Semester Timings, Holidays) sits below the Principal's "Students" group
     // here, so it gets a name of its own.
     (s) => (s === "My Work" || s === "Personal" ? "Administration" : s === "Students" ? "College Office" : s)
@@ -1110,7 +1130,12 @@ export function getCollegeAdminNavItems(): NavItem[] {
     }));
   // Leave cover waiting on a named substitute: the College Admin answers it on their behalf (a stalled leave).
   const cover: NavItem[] = [{ label: "Leave Cover Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PRINCIPAL" as UserRole] }];
-  return [...principal, ...office, ...cover, ...rnd];
+  // It belongs with the other administration pages: at the end of that group, or it would be listed under whichever
+  // College Office group came before it.
+  let lastAdministration = -1;
+  principal.forEach((_, i) => { if (computeItemModule(principal, i) === "Administration") lastAdministration = i; });
+  if (lastAdministration === -1) return [...principal, ...office, ...cover, ...rnd];
+  return [...principal.slice(0, lastAdministration + 1), ...cover, ...principal.slice(lastAdministration + 1), ...office, ...rnd];
 }
 
 // A College Admin's menu: the same items under its own /college-admin URLs (the Principal's and the R&D
@@ -1406,9 +1431,9 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   ],
   PURCHASE_DEPT: [
     { label: "Home", href: "/purchase", iconName: "LayoutDashboard", roles: ["PURCHASE_DEPT"] },
-    { label: "Pending", href: "/purchase/pending", iconName: "Clock", roles: ["PURCHASE_DEPT"] },
-    { label: "Browse", href: "/purchase/browse", iconName: "MapPin", roles: ["PURCHASE_DEPT"] },
+    { label: "Action", href: "/purchase/indents?stage=action", iconName: "Clock", roles: ["PURCHASE_DEPT"] },
     { label: "Indents", href: "/purchase/indents", iconName: "ClipboardList", roles: ["PURCHASE_DEPT"] },
+    { label: "Browse", href: "/purchase/browse", iconName: "MapPin", roles: ["PURCHASE_DEPT"] },
     { label: "Profile", href: "/purchase/profile", iconName: "UserCircle", roles: ["PURCHASE_DEPT"] },
   ],
   HR: [

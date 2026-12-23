@@ -16,6 +16,8 @@ export interface DecisionFacts {
   isRecordedIncharge: boolean;
   /** For the delegated-faculty stage: the actor is the designated faculty member or department HOD. */
   isDelegatedFaculty?: boolean;
+  /** For the mentor stage: the actor is the student's mentor recorded on the request. */
+  isRecordedMentor?: boolean;
 }
 
 export function canDecideStage(f: DecisionFacts): boolean {
@@ -26,6 +28,7 @@ export function canDecideStage(f: DecisionFacts): boolean {
   const overseer = oversees(f.actorRoles);
   switch (f.stage) {
     case "CLASS_INCHARGE": return overseer || f.isRecordedIncharge;
+    case "MENTOR": return overseer || !!f.isRecordedMentor;
     case "DELEGATED_FACULTY": return overseer || !!f.isDelegatedFaculty || (f.actorRoles.includes("HOD") && f.headsRequestDepartment);
     case "HOD": return overseer || (f.actorRoles.includes("HOD") && f.headsRequestDepartment);
     case "VICE_PRINCIPAL": return overseer;

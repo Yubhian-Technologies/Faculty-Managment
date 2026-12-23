@@ -19,7 +19,8 @@ export function admissionCategoryLabel(value: unknown): string {
   if (/^CAT[- ]?A ?\(?NFR\)?$/.test(t)) return "CAT-A(NFR)";
   if (t.startsWith("CONV") || /^CAT[- ]?A ?\(?FR\)?$/.test(t)) return "CAT-A(FR)";
   if (t === "DIRECT") return "CAT-A(NFR)";
-  if (/^(MANAG|MGMT|B[- ]?CAT|CAT(EGORY)?[- ]?B\b)/.test(t)) return "CAT-B";
+  // Every Management-quota spelling: MANAGEMENT / MANAGEMENT QUOTA, MGMT, MGT, MQ, M (VWU's own one-letter code), BCAT / B CATEGORY / B-CAT, CAT-B / CAT B / CATEGORY B (with or without "MQ").
+  if (/^(MANAG|MGMT|MGT\b|B[- ]?CAT|CAT(EGORY)?[- ]?B\b|MQ$|M$)/.test(t)) return "CAT-B";
   if (t.startsWith("SPOT")) return "Spot Admission";
   if (/^(LATERAL( ENTRY)?|LE)$/.test(t)) return "Lateral Entry";
   return raw;

@@ -16,6 +16,7 @@ import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { isFacultyAvailable } from "@/types";
 import { whereIn } from "@/lib/firestore/inQuery";
 import { blockEffectiveEndTimes, resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
+import { effectiveLabBatch, loadLabBatchModes, type LabBatchModes } from "@/lib/students/labBatchMode";
 import { findColleagueMarks, type SharedSessionInfo } from "@/lib/studentAttendance/labClash";
 import { aggregateNotPosted, type PeriodSlotWithStatus } from "@/lib/studentAttendance/notPostedAggregation";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
@@ -69,6 +70,8 @@ function formatISTTime(ts: Timestamp | null | undefined): string | null {
 }
 
 type Periods = Awaited<ReturnType<typeof getFacultyPeriodsForDate>>;
+// A report: each person's slots come from the fleet-shared list (lib/timetable/facultySlots.ts), not a query per day.
+const SHARED = { sharedSlots: true } as const;
 
 /** Every section with the departments that run it; an HOD gets only the classes of their own departments. */
 async function loadClassRows(collegeRef: FirebaseFirestore.DocumentReference, hodScope: Awaited<ReturnType<typeof getHodDepartmentScope>> | null) {
@@ -87,12 +90,16 @@ async function loadClassRows(collegeRef: FirebaseFirestore.DocumentReference, ho
   return rows.filter((r) => r.departments?.some((d) => mine.has(d)));
 }
 
-function blockEndTimesFor(slots: Periods): string[] {
+function effectiveSlotBatch(p: Periods[number], labModes: LabBatchModes): string | null {
+  return effectiveLabBatch(p.slot.labBatch, labModes, p.slot.sectionId, p.slot.subjectId, p.slot.facultyId, p.slot.batchPinned, p.slot) ?? null;
+}
+
+function blockEndTimesFor(slots: Periods, labModes: LabBatchModes): string[] {
   return blockEffectiveEndTimes(
     slots.map((p) => ({
       assignmentId: p.slot.assignmentId,
       sectionId: p.slot.sectionId,
-      labBatch: p.slot.labBatch,
+      labBatch: effectiveSlotBatch(p, labModes),
       periodNumber: p.slot.periodNumber,
       endTime: p.endTime,
       startTime: p.startTime,
@@ -106,11 +113,12 @@ function blockEndTimesFor(slots: Periods): string[] {
  * `department` is the class's (the assignment's section department), used to keep an HOD to their own classes.
  */
 async function periodRows(db: FirebaseFirestore.Firestore, collegeRef: FirebaseFirestore.DocumentReference, date: string, slots: Periods, faculty?: { id: string; name: string }) {
-  const [sessions, assignments] = await Promise.all([
+  const [sessions, assignments, labModes] = await Promise.all([
     Promise.all(slots.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`).get())),
     Promise.all(slots.map((p) => collegeRef.collection("teachingAssignments").doc(p.slot.assignmentId).get())),
+    loadLabBatchModes(db, collegeRef.id, slots.map((p) => ({ sectionId: p.slot.sectionId, subjectId: p.slot.subjectId }))),
   ]);
-  const effectiveEnds = blockEndTimesFor(slots);
+  const effectiveEnds = blockEndTimesFor(slots, labModes);
   // A class several faculty teach together is marked once: the others show who marked it, never "Not Marked".
   const byColleague = await findColleagueMarks(db, collegeRef.id, date, slots, sessions.map((s) => s.get("status") === "SUBMITTED"));
   return slots.map((p, i) => {
@@ -119,6 +127,7 @@ async function periodRows(db: FirebaseFirestore.Firestore, collegeRef: FirebaseF
     const ta = assignments[i].exists ? (assignments[i].data() as TeachingAssignment) : null;
     const electiveGroupId = p.slot.electiveGroupId ?? (ta as { electiveGroupId?: string } | null)?.electiveGroupId ?? null;
     const electiveBatch = p.slot.electiveBatch ?? (ta as { electiveBatch?: string } | null)?.electiveBatch ?? null;
+    const labBatch = effectiveSlotBatch(p, labModes);
     return {
       assignmentId: p.slot.assignmentId,
       periodNumber: p.slot.periodNumber,
@@ -130,6 +139,7 @@ async function periodRows(db: FirebaseFirestore.Firestore, collegeRef: FirebaseF
       sectionName: ta?.sectionName ?? null,
       department: ta?.department ?? "",
       subjectName: p.slot.subjectName,
+      ...(labBatch ? { labBatch } : {}),
       ...(electiveGroupId ? { electiveGroupId } : {}),
       ...(electiveBatch ? { electiveBatch } : {}),
       status: byColleague[i] ? ("BY_COLLEAGUE" as const) : status,
@@ -261,10 +271,13 @@ export async function GET(request: Request) {
         // await per date (an allTime request spans up to 365 dates, which
         // serialized into hundreds of round trips otherwise).
         const perDateResults = await Promise.all(dates.map(async (d) => {
-          const slotsR = await getFacultyPeriodsForDate(db, session.collegeId, facultyId, d);
+          const slotsR = await getFacultyPeriodsForDate(db, session.collegeId, facultyId, d, undefined, SHARED);
           if (slotsR.length === 0) return null;
-          const snaps = await Promise.all(slotsR.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${d}_${p.slot.periodNumber}`).get()));
-          const effectiveEnds = blockEndTimesFor(slotsR);
+          const [snaps, labModes] = await Promise.all([
+            Promise.all(slotsR.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${d}_${p.slot.periodNumber}`).get())),
+            loadLabBatchModes(db, session.collegeId, slotsR.map((p) => ({ sectionId: p.slot.sectionId, subjectId: p.slot.subjectId }))),
+          ]);
+          const effectiveEnds = blockEndTimesFor(slotsR, labModes);
           const byColleague: (SharedSessionInfo | undefined)[] = await findColleagueMarks(db, session.collegeId, d, slotsR, snaps.map((x) => x.get("status") === "SUBMITTED"));
           // Periods a colleague marked for the shared class are not this person's to post: left out of their counts.
           const slotStatuses = slotsR.flatMap((p, i): PeriodSlotWithStatus[] => {
@@ -293,7 +306,7 @@ export async function GET(request: Request) {
         });
       }
 
-      const slots = await getFacultyPeriodsForDate(db, session.collegeId, facultyId, date);
+      const slots = await getFacultyPeriodsForDate(db, session.collegeId, facultyId, date, undefined, SHARED);
       const all = await periodRows(db, collegeRef, date, slots);
       const periods = onlyHodClasses ? all.filter((r) => onlyHodClasses!(r)) : all;
 
@@ -375,29 +388,44 @@ export async function GET(request: Request) {
 
       const timingCache = new Map();
       const sharedCache = new Map<string, Promise<SharedSessionInfo[]>>();
-      const rows: { facultyId: string; name: string; department: string; totalPeriods: number; onTime: number; late: number; notMarked: number; pending: number }[] = [];
+      const rows: {
+        facultyId: string; name: string; department: string;
+        totalPeriods: number; onTime: number; late: number; notMarked: number; pending: number;
+        byDate: Record<string, { periods: number; notMarked: number; pending: number }>;
+      }[] = [];
       for (let i = 0; i < people.length; i += 8) {
         const chunk = await Promise.all(people.slice(i, i + 8).map(async (f) => {
           const statuses: PeriodSlotWithStatus[] = [];
+          const byDate: Record<string, { periods: number; notMarked: number; pending: number }> = {};
           const only = limitTo(f);
           for (const d of dates) {
-            const slots = (await getFacultyPeriodsForDate(db, session.collegeId, f.id, d, timingCache))
+            const slots = (await getFacultyPeriodsForDate(db, session.collegeId, f.id, d, timingCache, SHARED))
               .filter((p) => !only || only.has(p.slot.assignmentId))
               .filter((p) => !classes || classes.assignmentIds.has(p.slot.assignmentId) || (!!p.slot.sectionId && classes.sectionIds.has(p.slot.sectionId)));
-            const snaps = await Promise.all(slots.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${d}_${p.slot.periodNumber}`).get()));
-            const effectiveEnds = blockEndTimesFor(slots);
+            const [snaps, labModes] = await Promise.all([
+              Promise.all(slots.map((p) => collegeRef.collection("studentAttendance").doc(`${p.slot.assignmentId}_${d}_${p.slot.periodNumber}`).get())),
+              loadLabBatchModes(db, session.collegeId, slots.map((p) => ({ sectionId: p.slot.sectionId, subjectId: p.slot.subjectId }))),
+            ]);
+            const effectiveEnds = blockEndTimesFor(slots, labModes);
             const byColleague = await findColleagueMarks(db, session.collegeId, d, slots, snaps.map((x) => x.get("status") === "SUBMITTED"), sharedCache);
+            const dayStatuses: PeriodSlotWithStatus[] = [];
             slots.forEach((p, k) => {
               if (byColleague[k]) return;
               const sess = snaps[k].exists ? (snaps[k].data() as StudentAttendanceSession) : null;
-              statuses.push({
+              const item: PeriodSlotWithStatus = {
                 periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime, assignmentId: p.slot.assignmentId,
                 status: resolvePeriodCompletionStatus({ dateISO: d, endTime: effectiveEnds[k] ?? p.endTime, session: sess }),
-              });
+              };
+              dayStatuses.push(item);
+              statuses.push(item);
             });
+            if (dayStatuses.length > 0) {
+              const dayAgg = aggregateNotPosted(dayStatuses);
+              byDate[d] = { periods: dayAgg.totalPeriods, notMarked: dayAgg.notMarked, pending: dayAgg.pending };
+            }
           }
           const agg = aggregateNotPosted(statuses);
-          return { facultyId: f.id, name: facultyDisplayName(f), department: f.department ?? "", totalPeriods: agg.totalPeriods, onTime: agg.onTime, late: agg.late, notMarked: agg.notMarked, pending: agg.pending };
+          return { facultyId: f.id, name: facultyDisplayName(f), department: f.department ?? "", totalPeriods: agg.totalPeriods, onTime: agg.onTime, late: agg.late, notMarked: agg.notMarked, pending: agg.pending, byDate };
         }));
         rows.push(...chunk);
       }
@@ -422,7 +450,7 @@ export async function GET(request: Request) {
       const people = await Promise.all(facultyIds.map((id) => collegeRef.collection("facultyMembers").doc(id).get()));
       const timingCache = new Map();
       const perFaculty = await Promise.all(people.filter((f) => f.exists).map(async (f) => {
-        const slots = (await getFacultyPeriodsForDate(db, session.collegeId, f.id, date, timingCache)).filter((p) => p.slot.sectionId === sectionIdParam);
+        const slots = (await getFacultyPeriodsForDate(db, session.collegeId, f.id, date, timingCache, SHARED)).filter((p) => p.slot.sectionId === sectionIdParam);
         return slots.length ? periodRows(db, collegeRef, date, slots, { id: f.id, name: facultyDisplayName(f.data() as FacultyMember) }) : [];
       }));
       const periods = perFaculty.flat().sort((a, b) => a.periodNumber - b.periodNumber || String(a.facultyName).localeCompare(String(b.facultyName)));

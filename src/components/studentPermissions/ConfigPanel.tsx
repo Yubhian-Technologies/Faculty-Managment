@@ -109,7 +109,7 @@ function RuleSetEditor({ rs, onChange, data, inherited }: {
   ));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="space-y-1 max-w-md">
         <Label className="text-xs">Permission type</Label>
         <Select value={sel} onValueChange={setSel}>
@@ -124,6 +124,19 @@ function RuleSetEditor({ rs, onChange, data, inherited }: {
             ))}
           </SelectContent>
         </Select>
+      </div>
+
+      <div className="max-w-md space-y-1">
+        <Label className="text-xs">Specific Faculty (for the &quot;Specific Faculty&quot; approval level)</Label>
+        <Select value={rs.limits?.delegatedFaculty?.uid ?? "none"}
+          onValueChange={(v) => { const f = data.faculty?.find((x) => x.uid === v); onChange(setLimit(rs, "delegatedFaculty", f ? { uid: f.uid, name: f.name } : undefined)); }}>
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">{inherited ? "Use the college choice" : "Nobody selected"}</SelectItem>
+            {(data.faculty ?? []).map((f) => <SelectItem key={f.uid} value={f.uid}>{f.name}{f.department ? ` · ${f.department}` : ""}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">A level with nobody to answer it (no incharge, mentor or selected faculty) is left out; a level that does not answer in its set hours moves the request up.</p>
       </div>
 
       {!entity && <div className="rounded-md border p-3 space-y-3"><p className="text-sm font-semibold">Default approval route</p>{chains("*", REQUESTERS)}</div>}
@@ -268,7 +281,7 @@ export function ConfigPanel() {
         </CardContent>
       </Card>
       {draft && (
-        <div className="sticky bottom-2 z-10 flex items-center gap-3 rounded-lg border bg-background/95 p-3 shadow-md backdrop-blur sm:hidden" role="status">
+        <div className="sticky bottom-2 z-10 flex items-center gap-3 rounded-lg border bg-background/95 p-3 backdrop-blur sm:hidden" role="status">
           <p className="min-w-0 flex-1 text-xs text-muted-foreground">You have unsaved changes.</p>
           <Button onClick={save} disabled={saving} className="min-h-11">
             <Save className="h-4 w-4 mr-1.5" aria-hidden />{saving ? "Saving…" : "Save changes"}

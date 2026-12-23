@@ -34,12 +34,16 @@ export type RequestAction =
   | "VERIFY_PROOF"
   | "RETURN_PROOF"
   | "REJECT_PROOF"
-  | "MARK_DOCS_RECEIVED";
+  | "MARK_DOCS_RECEIVED"
+  | "EDIT"
+  | "RETURN_FOR_CORRECTION"
+  | "RESUBMIT"
+  | "ADD_DOCUMENTS";
 export const actOnRequest = async (
   id: string,
   action: RequestAction,
   remark?: string,
-  extra?: { proofLater?: boolean; files?: { url: string; name: string }[] },
+  extra?: { proofLater?: boolean; files?: { url: string; name: string }[]; pastAttendance?: "KEEP" | "REMOVE"; changes?: Record<string, unknown> },
 ) =>
   (await call<{ request: PermissionRequestView }>(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify({ action, remark, ...extra }) })).request;
 
@@ -69,6 +73,7 @@ export const lookupSearch = async (q: string) => (await call<{ students: PickerS
 export interface ConfigPayload {
   config: PermissionConfig;
   departments: string[];
+  faculty?: { uid: string; name: string; department: string }[];
   groups: PermissionGroup[];
   stages: Record<"STUDENT" | "FACULTY", PermissionStage[]>;
   stageLabels: Record<PermissionStage, string>;
@@ -86,3 +91,30 @@ export async function uploadProof(file: File): Promise<{ url: string; name: stri
   if (!res.ok || !json.url) throw new Error(json.error ?? "Upload failed");
   return { url: json.url, name: json.name ?? file.name };
 }
+
+export interface AuditEntryView {
+  id: string;
+  action: string;
+  at: string;
+  actorName: string;
+  remark?: string;
+  changes?: Record<string, { from: unknown; to: unknown }>;
+}
+export const loadAudit = async (id: string) => (await call<{ audit?: AuditEntryView[] }>(`${BASE}/${id}?audit=1`)).audit ?? [];
+
+export type RegisterSeat = "OVERSIGHT" | "MENTOR" | "INCHARGE" | "FACULTY";
+export interface RegisterStudent { id: string; name: string; rollNumber: string; department: string; year: number; section: string; photoUrl?: string; email?: string; mobile?: string }
+export interface RegisterTotals { requests: number; days: number; periods: number; fullDays: number }
+export interface RegisterSummaryView extends RegisterTotals { students: (RegisterTotals & { studentId: string; name: string; rollNumber: string })[]; truncated: boolean }
+
+const register = (seat: RegisterSeat, params: Record<string, string | undefined>) => {
+  const q = new URLSearchParams({ as: seat });
+  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+  return `${BASE}/register?${q.toString()}`;
+};
+export const registerPage = (seat: RegisterSeat, p: { studentId?: string; status?: string; before?: string }) =>
+  call<{ student?: RegisterStudent; requests: PermissionRequestView[]; nextBefore: string | null }>(register(seat, p));
+export const registerSummary = async (seat: RegisterSeat, studentId?: string) =>
+  (await call<{ summary: RegisterSummaryView }>(register(seat, { summary: "1", studentId }))).summary;
+export const registerSearch = async (seat: RegisterSeat, q: string) =>
+  (await call<{ students: RegisterStudent[] }>(`${BASE}/register?as=${seat}&q=${encodeURIComponent(q)}`)).students;

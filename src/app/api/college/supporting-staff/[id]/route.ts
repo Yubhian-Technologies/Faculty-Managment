@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
@@ -243,6 +244,7 @@ export async function PATCH(
       updates.employeeId = newEmployeeId;
     }
 
+    if (typeof body.legalName === "string") body.legalName = formatNameWithTitle(body.legalName); // Name-case standard
     const stringFields = [
       "nameAsPerPan", "apaarFacultyId", "email", "mobileNo", "collegeEmail", "staffCategory", "designation", "otherDesignationTitle",
       "department", "highestQualification", "employmentType", "employeeCategory", "status", "gender", "legalName", "nameAsPerAadhar",
@@ -263,6 +265,8 @@ export async function PATCH(
       "gender", "legalName", "aadharNo", "panNo",
     ] as const;
     for (const key of REQUIRED_IF_PRESENT) {
+      // A non-technical (office) staff member may have no designation.
+      if (key === "designation" && ((body.staffCategory ?? currentCategory) as string) === "NON_TECHNICAL") continue;
       if (body[key] !== undefined && !body[key].trim()) {
         return NextResponse.json({ error: `${key} cannot be blanked out - it is a required field` }, { status: 400 });
       }
@@ -277,7 +281,7 @@ export async function PATCH(
     // staffCategory, else the record's current one) - same check the Add
     // Staff route and bulk-import route run; previously only the Edit
     // dropdown restricted this.
-    if (typeof updates.designation === "string") {
+    if (typeof updates.designation === "string" && updates.designation.trim()) {
       const effectiveCategory = (body.staffCategory ?? currentCategory) as SupportingStaffCategory;
       // Department limits apply only when the designation or department is actually changing - an unchanged
       // record never becomes unsaveable because a designation was later limited to other departments.

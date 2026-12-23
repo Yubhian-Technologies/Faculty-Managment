@@ -1,5 +1,5 @@
 ﻿import { describe, expect, it } from "vitest";
-import { orderSessions, registerCells } from "./periodRegister";
+import { heldByBatch, heldFromCells, orderSessions, registerCells } from "./periodRegister";
 
 const s = (date: string, periodNumber: number, marks: Record<string, string>) => ({
   date, periodNumber, entries: Object.entries(marks).map(([studentId, status]) => ({ studentId, status })),
@@ -27,5 +27,21 @@ describe("period-wise register cells", () => {
 
   it("marks a class the student is not on the list of with - and does not move the count", () => {
     expect(registerCells(classes, "c")).toEqual({ cells: ["1", "A", "2", "-", "3"], attended: 3 });
+  });
+});
+
+describe("held per student and per lab batch", () => {
+  it("counts only the classes on the student's list, not on-duty ones", () => {
+    expect(heldFromCells(["A", "1", "-", "OD", "2"])).toBe(3);
+  });
+
+  // VWU, Civil II year, 17-18/12/2026: batch 2 had 2 lab classes, then 1 whole-section class, then batch 1 had 2.
+  it("a batch's held = its own classes + the whole-section ones, not the total of all batches", () => {
+    const sessions = [{ labBatch: "Batch 2" }, { labBatch: "Batch 2" }, { labBatch: "" }, { labBatch: "Batch 1" }, { labBatch: "Batch 1" }];
+    expect(heldByBatch(sessions)).toEqual([{ label: "Batch 1", held: 3 }, { label: "Batch 2", held: 3 }]);
+  });
+
+  it("is empty when nothing was taken by batch", () => {
+    expect(heldByBatch([{ labBatch: null }, {}])).toEqual([]);
   });
 });

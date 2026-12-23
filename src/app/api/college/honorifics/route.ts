@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { normalizeTitle } from "@/lib/names/personName";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -45,7 +46,8 @@ export async function POST(request: Request) {
     const session = await requireCollegeMember(...MANAGE_ROLES);
     const body = (await readJsonBody(request)) as { name?: string };
 
-    const name = body.name?.trim();
+    // Name-case standard: stored as MR. / MRS. / MS. / DR. whatever way it was typed.
+    const name = normalizeTitle(body.name);
     if (!name) {
       return NextResponse.json({ error: "name is required" }, { status: 400 });
     }

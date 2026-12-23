@@ -19,7 +19,7 @@ export async function downloadRegister(run: PayrollRun, lines: PayrollLine[], co
   const deductions = run.settings.deductions.filter((d) => d.active || lines.some((l) => l.result.deductions[d.id]));
   const hasOneOffs = lines.some((l) => l.result.oneOffTotal > 0);
   const headers = ["S.No", "Emp Code", "EmpName", "Pay Days", "DEPT", "Gross_Actual", ...earnings.map((e) => e.label), ...(hasOneOffs ? ["Arrears / Other"] : []),
-    "G. SAL", ...deductions.map((d) => d.label), "Total Ded", "Net Salary"];
+    "G. SAL", ...deductions.map((d) => d.label), "Total Ded", "Net Salary", "SIGNATURE"];
   const [y, m] = run.month.split("-").map(Number);
   const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const title = ws.addRow([`${collegeName.toUpperCase()} PAY SHEET`]); title.font = { bold: true, size: 13 };
@@ -34,7 +34,7 @@ export async function downloadRegister(run: PayrollRun, lines: PayrollLine[], co
     ws.addRow([]);
     ws.addRow([label]).font = { bold: true };
     ws.addRow(headers).font = { bold: true };
-    rows.forEach((l, i) => ws.addRow([i + 1, l.employeeCode, l.name, l.payDays, l.department, ...money(l)]));
+    rows.forEach((l, i) => ws.addRow([i + 1, l.employeeCode, l.name, l.payDays, l.department, ...money(l), ""]));
     const sub = ws.addRow(["", "", `Sub Total :: ${label}`, "", "", ...sum(rows)]); sub.font = { bold: true };
   }
   ws.addRow([]);
@@ -64,7 +64,7 @@ export async function downloadRegister(run: PayrollRun, lines: PayrollLine[], co
   ws.addRow([]); ws.addRow([]);
   ws.addRow(run.settings.signatureLabels.flatMap((s) => [s, "", "", ""])).font = { bold: true };
 
-  ws.columns = headers.map((h, i) => ({ width: i === 2 ? 30 : Math.max(String(h).length + 2, 9) }));
+  ws.columns = headers.map((h, i) => ({ width: i === 2 ? 30 : h === "SIGNATURE" ? 28 : Math.max(String(h).length + 2, 9) }));
   const blob = new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = `Salaries_${monthLabel(run.month).replace(" ", "_")}.xlsx`; a.click(); URL.revokeObjectURL(a.href);

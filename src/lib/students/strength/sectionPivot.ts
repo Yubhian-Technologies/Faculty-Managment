@@ -136,6 +136,7 @@ function pivot(rows: SectionRow[], shown: SectionRow[]): DeptSections {
   }
 
   const all = new Set(rows.map((r) => columnKey(r.section, labels.get(r.section)!)));
+  const realCols = [...all].filter((k) => k !== "");
   const { branch, branchCode, branchLabel } = rows[0];
   return {
     branch,
@@ -143,7 +144,7 @@ function pivot(rows: SectionRow[], shown: SectionRow[]): DeptSections {
     label: branchLabel.trim(),
     name: branchCode || branchLabel,
     total,
-    single: all.size === 1 && !all.has(""),
+    single: realCols.length === 1,
     years: [...new Set(shown.map((r) => r.year))].sort(compareYears),
     columns: [...columns.values()].sort((a, b) => Number(a.unplaced) - Number(b.unplaced) || collator.compare(a.label, b.label)),
     cells,
@@ -161,7 +162,6 @@ export function groupSections(
 ): CourseSections[] {
   const courses = new Map<string, { label: string; depts: Map<string, SectionRow[]> }>();
   for (const r of rows) {
-    if (!opts.includeEmpty && r.count <= 0) continue;
     let course = courses.get(r.program);
     if (!course) courses.set(r.program, (course = { label: r.programLabel, depts: new Map() }));
     const dept = course.depts.get(r.branch);
@@ -171,11 +171,18 @@ export function groupSections(
 
   return [...courses].flatMap(([program, course]) => {
     const depts = [...course.depts.values()].flatMap((all) => {
-      const shown = opts.match ? all.filter(opts.match) : all;
+      const shown = all.filter((r) => (opts.includeEmpty || r.count > 0) && (!opts.match || opts.match(r)));
       return shown.length ? [pivot(all, shown)] : [];
     });
     if (depts.length === 0) return [];
-    return [{ program, label: course.label, multi: depts.filter((d) => !d.single), single: depts.filter((d) => d.single) }];
+    const singleDepts = depts.filter((d) => d.single);
+    const groupSingle = singleDepts.length > 1 || (singleDepts.length === 1 && !singleDepts[0].columns.some((c) => c.unplaced));
+    return [{
+      program,
+      label: course.label,
+      multi: groupSingle ? depts.filter((d) => !d.single) : depts,
+      single: groupSingle ? singleDepts : [],
+    }];
   });
 }
 

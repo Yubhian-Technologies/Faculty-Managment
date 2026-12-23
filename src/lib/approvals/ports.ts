@@ -1,5 +1,6 @@
 import type { Actor } from "./stateMachine";
 import type { ApprovalRequest, StageId } from "./types";
+import type { SearchOptions, SearchPage, SearchSpec } from "./search";
 
 // The seams that keep the engine independent of Firestore, of notifications and
 // of whatever is being approved. A "kind" implements ApprovalKind; the app wires
@@ -84,6 +85,11 @@ export interface ApprovalStore<Tx = unknown> {
   listOverdue<P>(collegeId: string, kind: string, nowIso: string, limit: number): Promise<ApprovalRequest<P>[]>;
   /** Requests whose after-approval step FAILED and is waiting for a retry. One single-field equality query. */
   listEffectFailed<P>(collegeId: string, kind: string, limit: number): Promise<ApprovalRequest<P>[]>;
+  /**
+   * The one general read path: every filter is answered by the store's own index, newest first, a page at a time.
+   * Specs are data (see search.ts); a store that has no index for one throws instead of loading rows to filter them.
+   */
+  search<P>(collegeId: string, spec: SearchSpec, opts?: SearchOptions): Promise<SearchPage<P>>;
   /** Requests whose `payload.<field>` array contains `value` (e.g. every request that covers a given student). */
   listByPayloadArray<P>(collegeId: string, kind: string, field: string, value: string, opts?: ListOptions): Promise<ApprovalRequest<P>[]>;
 }

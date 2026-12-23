@@ -3,6 +3,7 @@ import { EMAIL_REGEX, PHONE_REGEX } from "@/lib/validations";
 import { ROSTER_DETAIL_GROUPS, ROSTER_FIELDS, type RosterField } from "./rosterFields";
 import { normalizeStudentMobile } from "./studentMobile";
 import { rollKey } from "./rollNumberUniqueness";
+import { admissionTypeOf } from "./admissionType";
 
 // "Update student data": the College Office picks WHICH detail fields to change, downloads a template holding Regd. No
 // + those columns, fills it in and uploads it. Each row finds its student by Regd. No (compared the way the app compares
@@ -206,7 +207,7 @@ export function normalizeBulkCell(key: string, rawIn: string): CellResult {
   }
   const max = ADDRESS_KEYS.has(key) ? ADDRESS_MAX : SHORT_TEXT_MAX;
   if (raw.length > max) return bad(`is too long (max ${max} characters)`);
-  return { ok: true, value: raw };
+  return { ok: true, value: key === "admissionType" ? admissionTypeOf(raw) : raw };
 }
 
 const isBlank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim());

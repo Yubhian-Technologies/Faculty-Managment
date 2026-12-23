@@ -108,6 +108,38 @@ export interface SectionToday {
   students: number;
 }
 
+export interface PermissionDaySession {
+  sectionId?: string;
+  periodNumber?: number;
+  entries?: { studentId: string; name: string; rollNumber: string; status?: string | null }[];
+}
+
+/**
+ * Students on approved permission ALL DAY (Day Report): every class they were marked in that day is On Duty, so there
+ * is nothing left to judge and they are never in "absent all day". A student on permission for only some classes is
+ * judged on the rest (not listed here). `periods` = the periods they were on duty, ascending.
+ */
+export function studentsOnPermissionAllDay(
+  sessions: PermissionDaySession[],
+  sectionLabel: (sectionId: string) => string,
+): { name: string; rollNumber: string; section: string; periods: number[] }[] {
+  const by = new Map<string, { name: string; rollNumber: string; section: string; periods: number[]; judged: number }>();
+  for (const s of sessions) for (const e of s.entries ?? []) {
+    const k = `${s.sectionId ?? ""}|${e.studentId}`;
+    const cur = by.get(k) ?? { name: e.name, rollNumber: e.rollNumber, section: sectionLabel(s.sectionId ?? ""), periods: [], judged: 0 };
+    if (isOnDutyMark(e.status)) {
+      if (s.periodNumber != null && !cur.periods.includes(s.periodNumber)) cur.periods.push(s.periodNumber);
+    } else cur.judged += 1;
+    by.set(k, cur);
+  }
+  const out: { name: string; rollNumber: string; section: string; periods: number[] }[] = [];
+  for (const { judged, ...v } of by.values()) {
+    if (judged > 0 || v.periods.length === 0) continue;
+    out.push({ ...v, periods: [...v.periods].sort((a, b) => a - b) });
+  }
+  return out;
+}
+
 /** Each section's student attendance so far today, from its posted periods (the same marks every report counts). */
 export function sectionAttendanceToday(sessions: TodaySession[]): SectionToday[] {
   const by = new Map<string, { counted: number; present: number; perStudent: Map<string, { held: number; present: number }> }>();

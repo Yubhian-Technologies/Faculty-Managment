@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -11,6 +12,7 @@ import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { resolveApproverStage, approverStageToStatus } from "@/lib/leave/approvalRouting";
 import { notifyPermissionRequested } from "@/lib/leave/permissionNotify";
+import { createPermissionOnce } from "@/lib/leave/permissionCreate";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequest, type PermissionRequestStatus } from "@/types/permission";
 
 const COL = "permissionRequests";
@@ -133,7 +135,7 @@ export async function POST(request: Request) {
     // Principal, and a college that has re-pointed either one is honoured
     // here too rather than being second-guessed.
     const settings = await loadCollegeSettings(db, session.collegeId);
-    const stage = resolveApproverStage(settings.leaveApprovalRouting, session.role, !!identity.department);
+    const stage = resolveApproverStage(settings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, identity.department));
     const status: PermissionRequestStatus = approverStageToStatus(stage);
     const scope = stage === "HOD" ? identity.department ?? "" : "*";
     const pendingKey = `${stage}|${scope}`;
@@ -159,16 +161,18 @@ export async function POST(request: Request) {
       updatedAt: now,
     };
 
-    const ref = await db.collection("colleges").doc(session.collegeId).collection(COL).add(doc);
+    // Sending the same day and times again returns the request already there (no second record, no second notice).
+    const saved = await createPermissionOnce(db, session.collegeId, doc);
+    if (!saved.created) return NextResponse.json({ id: saved.id, status: saved.status, alreadyExists: true });
 
     try {
-      await notifyPermissionRequested(db, session.collegeId, { id: ref.id, ...doc });
+      await notifyPermissionRequested(db, session.collegeId, { id: saved.id, ...doc });
     } catch (notifyErr) {
       // The request itself is saved; a failed notification must not lose it.
       console.error("[leave/permissions POST] notify failed:", notifyErr);
     }
 
-    return NextResponse.json({ id: ref.id, status }, { status: 201 });
+    return NextResponse.json({ id: saved.id, status }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

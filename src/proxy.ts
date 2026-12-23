@@ -30,6 +30,8 @@ const PUBLIC_PATHS = [
   "/pay",
   // A visitor's own pass (lib/visitorPasses): opened from the link sent to them by its random code.
   "/visitor-pass",
+  // Private status page: gated by its own passcode (lib/status/statusAccess.ts), not by a login.
+  "/admin/status",
   "/about-team-illustration.png",
   // Letterhead logo for generated timetables (lib/timetable/logoAsset.ts) -
   // fetched by the PDF renderer and the spreadsheet export.

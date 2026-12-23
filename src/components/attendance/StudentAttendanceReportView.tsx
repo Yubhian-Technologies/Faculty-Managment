@@ -96,7 +96,10 @@ const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice
 // call, which already returns only what the signed-in role may see (an HOD only
 // gets their own department tree).
 
-export function StudentAttendanceReportView({ title = "Student Attendance", scoped, onlyOwnYears, inchargeOnly }: {
+/** A section as the faculty "Class Attendance" tab picks it, with the semester it is in today. */
+type PickableSection = SectionListItem & { currentSemester?: number | null };
+
+export function StudentAttendanceReportView({ title = "Student Attendance", scoped, onlyOwnYears, inchargeOnly, teaching }: {
   title?: string;
   /** Load only the sections the viewer is class incharge of, even if they also hold a wider role (the faculty "My class" tab). */
   inchargeOnly?: boolean;
@@ -104,8 +107,10 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
   scoped?: boolean;
   /** Offer only the semesters of years the viewer actually has a section in (a class incharge), not every semester the department runs. */
   onlyOwnYears?: boolean;
+  /** A faculty member's own classes: one Class pick (the sections they teach) and a Semester, instead of the Course / Department cascade. */
+  teaching?: boolean;
 }) {
-  const [sections, setSections] = useState<SectionListItem[]>([]);
+  const [sections, setSections] = useState<PickableSection[]>([]);
   const [isLoadingSections, setIsLoadingSections] = useState(true);
   const [courseDocs, setCourseDocs] = useState<Course[]>([]);
   const [pickedCourse, setCourse] = useState("");
@@ -148,10 +153,13 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetch(inchargeOnly ? "/api/college/sections?inchargeOnly=1" : "/api/college/sections");
+        const res = await fetch(teaching ? "/api/college/class-work-records/sections?report=1" : inchargeOnly ? "/api/college/sections?inchargeOnly=1" : "/api/college/sections");
         if (!res.ok) throw new Error("Unable to load sections");
-        const json = (await res.json()) as { sections?: SectionListItem[] };
-        setSections((json.sections ?? []).filter((s) => !!s.id));
+        const json = (await res.json()) as { sections?: (PickableSection & { sectionId?: string; label?: string })[] };
+        const list = teaching
+          ? (json.sections ?? []).map((s) => ({ ...s, id: s.sectionId ?? "", name: s.label ?? "" }))
+          : json.sections ?? [];
+        setSections(list.filter((s) => !!s.id));
         // Course length (years) decides how far up the semester list goes. Best
         // effort: without it the list stops at the highest year with a section.
         try {
@@ -168,7 +176,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
         setIsLoadingSections(false);
       }
     })();
-  }, [inchargeOnly]);
+  }, [inchargeOnly, teaching]);
 
   const courseKey = (s: SectionListItem) => s.courseName || s.courseId || "";
   const courses = useMemo(() => Array.from(new Set(sections.map(courseKey).filter(Boolean))).sort(), [sections]);
@@ -177,7 +185,8 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
   // Department filter only when there are sub-departments. Everyone else (the
   // Principal) always picks explicitly.
   const only = <T,>(options: T[], picked: T | ""): T | "" => (picked !== "" ? picked : scoped && options.length === 1 ? options[0] : "");
-  const course = only(courses, pickedCourse);
+  const pickedClass = teaching ? sections.find((s) => s.id === sectionId) : undefined;
+  const course = teaching ? (pickedClass ? courseKey(pickedClass) : "") : only(courses, pickedCourse);
   const inCourse = useMemo(() => sections.filter((s) => courseKey(s) === course), [sections, course]);
   // Derived from the SECTIONS for an HOD/faculty, because /api/college/sections
   // is role-scoped and the departments list is not - building this from the
@@ -208,7 +217,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
     return options.filter((o) => o.department);
   }, [inCourse, departmentDocs, scoped]);
   const departments = useMemo(() => departmentOptions.filter((o) => !o.coreDepartment).map((o) => o.department), [departmentOptions]);
-  const department = course ? only(departments, pickedDepartment) : "";
+  const department = teaching ? (pickedClass?.department ?? "") : course ? only(departments, pickedDepartment) : "";
   const coreDepartment = department && pickedDepartment === department ? pickedCoreDepartment : "";
   const showCourse = !scoped || courses.length !== 1;
   const showDepartment = !scoped || departments.length !== 1;
@@ -291,6 +300,11 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
   // assigned - a department configured before assignedYears existed, or one
   // left blank, still gets a usable list instead of an empty one.
   const semesterOptions = useMemo(() => {
+    if (teaching) {
+      return pickedClass
+        ? semestersInYear(semesterPlan, Number(pickedClass.year)).map((sem) => ({ key: String(sem), label: semesterLabel(semesterPlan, sem) }))
+        : [];
+    }
     const sectionYears = Array.from(new Set(
       inDepartment.map((x) => Number(x.year)).filter((y) => Number.isFinite(y) && y >= 1)
     ));
@@ -304,12 +318,14 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
     return Array.from(new Set(years))
       .sort((a, b) => a - b)
       .flatMap((y) => semestersInYear(semesterPlan, y).map((sem) => ({ key: String(sem), label: semesterLabel(semesterPlan, sem) })));
-  }, [inDepartment, assignedYears, onlyOwnYears, semesterPlan]);
+  }, [inDepartment, assignedYears, onlyOwnYears, semesterPlan, teaching, pickedClass]);
   // The year the picked semester belongs to.
   const semesterYear = semesterKey ? yearOfSemester(semesterPlan, Number(semesterKey)) : 0;
   const sectionOptions = useMemo(
-    () => inDepartment.filter((x) => Number(x.year) === semesterYear).sort((a, b) => a.name.localeCompare(b.name)),
-    [inDepartment, semesterYear]
+    () => (teaching
+      ? (pickedClass ? [pickedClass] : [])
+      : inDepartment.filter((x) => Number(x.year) === semesterYear).sort((a, b) => a.name.localeCompare(b.name))),
+    [inDepartment, semesterYear, teaching, pickedClass]
   );
 
   // Any change to a filter invalidates the report already on screen.
@@ -326,6 +342,13 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
   function pickDepartment(v: string) { setDeptPick(v); setSemesterKey(""); setSectionId(""); reset(); }
   function pickSemester(v: string) { setSemesterKey(v); setSectionId(""); reset(); }
   function pickSection(v: string) { setSectionId(v); reset(); }
+  // A class brings its own year, so its current semester is pre-picked.
+  function pickClass(v: string) {
+    const current = sections.find((s) => s.id === v)?.currentSemester;
+    setSectionId(v);
+    setSemesterKey(current != null ? String(current) : "");
+    reset();
+  }
 
   const ready = !!course && !!department && !!semesterKey && !!sectionId;
 
@@ -487,7 +510,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
       ["Section", exportSections.map((r) => r.name).join(", ")],
       ["Period", rangeText],
       ["Filters applied", appliedChips.filter((c) => c !== rangeText).join("; ") || "None"],
-      ["Generated", new Date().toLocaleString("en-IN")],
+      ["Date", new Date().toLocaleDateString("en-GB")],
     ];
     for (const sec of exportSections) {
       const t = detailedFlatTable(sec, SHORTAGE_PERCENT, withBatch);
@@ -633,7 +656,9 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
     <div className="space-y-5">
       <div>
         <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
-        <p className="text-sm text-muted-foreground">Select the course, semester, and section to view the attendance report.</p>
+        <p className="text-sm text-muted-foreground">{teaching
+          ? "Select a class you teach to view the attendance of all its subjects. A date range can be applied once the report is loaded."
+          : "Select the course, semester, and section to view the attendance report."}</p>
       </div>
 
       <Card>
@@ -644,6 +669,27 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
             </div>
           ) : sections.length === 0 ? (
             <p className="text-sm text-muted-foreground">No sections are available to you yet.</p>
+          ) : teaching ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>Class</Label>
+                <Select value={sectionId} onValueChange={pickClass}>
+                  <SelectTrigger><SelectValue placeholder="Select a class" /></SelectTrigger>
+                  <SelectContent>
+                    {sections.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>{[s.name, s.department, s.courseName].filter(Boolean).join(" · ")}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Semester</Label>
+                <Select value={semesterKey} onValueChange={(v) => { setSemesterKey(v); reset(); }} disabled={!sectionId}>
+                  <SelectTrigger><SelectValue placeholder="Select a semester" /></SelectTrigger>
+                  <SelectContent>{semesterOptions.map((o) => <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {showCourse && <div className="space-y-1.5">
@@ -685,7 +731,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
           <div className="flex flex-wrap items-center gap-3">
             <Button onClick={() => void load()} disabled={!ready || loading}>{loading && !reports ? "Loading…" : "Load Report"}</Button>
             {!ready && !isLoadingSections && sections.length > 0 && (
-              <p className="text-xs text-muted-foreground">Select a course, department, semester and section to load the report.</p>
+              <p className="text-xs text-muted-foreground">{teaching ? "Select a class and semester to load the report." : "Select a course, department, semester and section to load the report."}</p>
             )}
           </div>
         </CardContent>

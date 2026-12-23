@@ -17,11 +17,13 @@ import {
   PlusCircle,
   Route,
   ShieldCheck,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { loadOptions, listRequests, type ListView } from "./api";
 import { ConfigPanel } from "./ConfigPanel";
+import { PermissionRegister } from "./PermissionRegister";
 import { RequestForm } from "./RequestForm";
 import { RequestList } from "./RequestList";
 import { SectionPermissionsFeed } from "./SectionPermissionsFeed";
@@ -37,6 +39,7 @@ export type PermissionTab =
   | "section"
   | "inbox"
   | "oversight"
+  | "register"
   | "routing";
 
 type TabMeta = {
@@ -53,6 +56,7 @@ const TABS: Record<PermissionTab, TabMeta> = {
   section: { label: "Section Feed", short: "Section", icon: Megaphone },
   inbox: { label: "Pending", short: "Inbox", icon: Inbox },
   oversight: { label: "All Requests", short: "All", icon: ShieldCheck },
+  register: { label: "Permissions", short: "Permissions", icon: Users },
   routing: { label: "Routing", short: "Routing", icon: Route },
 };
 
@@ -260,7 +264,7 @@ export function PermissionsWorkspace({
                   <>
                     <span
                       aria-hidden="true"
-                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold leading-none tabular-nums ${
+                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold leading-none tabular-nums ${
                         selected
                           ? "bg-primary text-primary-foreground"
                           : "bg-muted text-muted-foreground"
@@ -310,6 +314,7 @@ export function PermissionsWorkspace({
             empty="No requests in your scope yet."
           />
         )}
+        {tab === "register" && <PermissionRegister />}
         {tab === "routing" && <ConfigPanel />}
       </div>
     </div>

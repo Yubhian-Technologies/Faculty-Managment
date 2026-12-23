@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
-import { checkedMeaningFor, defaultFillFor, type AttendanceMode } from "@/lib/studentAttendance/markMode";
+import { useAuthStore } from "@/store/authStore";
+import { readDraft, withDraft, writeDraft } from "@/lib/openElectives/markDraft";
+import { checkedMeaningFor, defaultFillFor, markSwitchClass, type AttendanceMode } from "@/lib/studentAttendance/markMode";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 
 interface Row { id: string; rollNumber: string; name: string; sectionId: string; status: string | null; onDuty?: boolean; lock?: "ON_DUTY" | "PERMISSION" | "GATE_PASS" }
@@ -16,24 +20,39 @@ const PHASE_LABEL = { UPCOMING: "Not started", OPEN: "Open", ENDED: "Ended" } as
 // window. Reuses the same Check Absentees / Check Presentees Switch UI as normal attendance marking, while saving per
 // section via /api/college/open-elective-attendance so every report and student view counts it like any class.
 export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: ElectivePeriod[]; onSaved?: () => void }) {
-  const [openKey, setOpenKey] = useState("");
-  const [rows, setRows] = useState<Row[]>([]);
-  const [marks, setMarks] = useState<Record<string, "PRESENT" | "ABSENT">>({});
-  const [mode, setMode] = useState<AttendanceMode | null>("ABSENTEES");
-  const [submitted, setSubmitted] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [version, setVersion] = useState(0);
+  const uid = useAuthStore((s) => s.user?.uid ?? "");
   // The college's calendar day (IST); the server re-checks it against its own clock.
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
-
+  // Unsaved ticks from before a reload (lib/openElectives/markDraft.ts): the same batch opens again.
+  const [restored] = useState(() => (typeof window === "undefined" ? null : readDraft(uid, date)));
+  const [openKey, setOpenKey] = useState(restored?.openKey ?? "");
+  const [rows, setRows] = useState<Row[]>([]);
+  const [marks, setMarks] = useState<Record<string, "PRESENT" | "ABSENT">>({});
+  const [mode, setMode] = useState<AttendanceMode | null>(restored ? restored.mode : "ABSENTEES");
+  const [submitted, setSubmitted] = useState(false);
+  const [notes, setNotes] = useState("");
+  // A leave substitute only takes attendance: the class work record is optional for them.
+  const [covering, setCovering] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [version, setVersion] = useState(0);
   const keyOf = (p: ElectivePeriod) => `${p.groupId}|${p.batch}|${p.periodNumber}`;
   const active = periods.find((p) => keyOf(p) === openKey);
+  // The Mark Attendance page re-reads today's periods whenever the tab becomes visible again (and on a timer), which hands
+  // this component brand-new period objects. The batch list must NOT be reloaded for that - it would replace the ticks the
+  // faculty has made but not yet saved with the defaults. So the load below depends on WHICH batch is open (openKey) and on
+  // a save (version), never on the identity of the period object; it reads the current one through this ref.
+  const activeRef = useRef(active);
+  // Declared before the load effect, so it has already run when that one reads the ref.
+  useEffect(() => { activeRef.current = active; });
 
+  // Also runs once the day's periods arrive, for a batch reopened after a reload.
+  const ready = !!active;
   useEffect(() => {
+    const active = activeRef.current;
     if (!active) return;
     let live = true;
     void fetch(`/api/college/open-elective-attendance?${new URLSearchParams({ groupId: active.groupId, batch: active.batch, periodNumber: String(active.periodNumber), date })}`)
-      .then(async (r) => ({ ok: r.ok, j: await r.json() as { students?: Row[]; submitted?: boolean; error?: string } }))
+      .then(async (r) => ({ ok: r.ok, j: await r.json() as { students?: Row[]; submitted?: boolean; classNotes?: string; covering?: boolean; error?: string } }))
       .then(({ ok, j }) => {
         if (!live) return;
         if (!ok) { setRows([]); toast({ variant: "destructive", title: j.error ?? "Unable to load the batch" }); return; }
@@ -48,21 +67,29 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
           if (s.status === "PRESENT" || s.status === "ABSENT") nextMarks[s.id] = s.status;
           else if (!hasSaved) nextMarks[s.id] = fill;
         }
-        setMarks(nextMarks);
+        const draft = readDraft(uid, date);
+        setMarks(withDraft(nextMarks, list, draft, openKey));
+        setNotes((draft?.openKey === openKey ? draft.notes : undefined) ?? j.classNotes ?? "");
+        setCovering(!!j.covering);
       })
       .catch(() => { if (live) toast({ variant: "destructive", title: "Unable to load the batch" }); });
     return () => { live = false; };
-  }, [active, version, date]);
+  }, [openKey, version, date, ready, uid]);
 
   if (periods.length === 0) return null;
+
+  const keep = (nextMode: AttendanceMode | null, nextMarks: Record<string, "PRESENT" | "ABSENT">, nextNotes: string = notes) =>
+    writeDraft(uid, { date, openKey, mode: nextMode, marks: nextMarks, notes: nextNotes });
 
   function pickMode(next: AttendanceMode, checked: boolean) {
     if (!checked) { setMode((prev) => (prev === next ? null : prev)); return; }
     setMode(next);
     if (!submitted) {
       const fill = defaultFillFor(next) as "PRESENT" | "ABSENT";
-      setMarks(Object.fromEntries(rows.filter((r) => !r.onDuty).map((r) => [r.id, fill])));
-    }
+      const filled = Object.fromEntries(rows.filter((r) => !r.onDuty).map((r) => [r.id, fill]));
+      setMarks(filled);
+      keep(next, filled);
+    } else keep(next, marks);
   }
 
   async function submit() {
@@ -71,11 +98,12 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
     try {
       const res = await fetch("/api/college/open-elective-attendance", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ groupId: active.groupId, batch: active.batch, periodNumber: active.periodNumber, date, marks }),
+        body: JSON.stringify({ groupId: active.groupId, batch: active.batch, periodNumber: active.periodNumber, date, marks, classNotes: notes }),
       });
       const j = (await res.json().catch(() => ({}))) as { saved?: number; error?: string };
       if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to save attendance" }); return; }
       toast({ variant: "success", title: `Attendance saved for ${j.saved ?? 0} students.` });
+      writeDraft(uid, null); // saved: the server's copy is the one to show
       setVersion((v) => v + 1);
       onSaved?.();
     } finally { setBusy(false); }
@@ -85,7 +113,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
   const markedCount = needed.filter((r) => marks[r.id]).length;
   const meaning = checkedMeaningFor(mode) as "PRESENT" | "ABSENT";
   const opposite: "PRESENT" | "ABSENT" = meaning === "PRESENT" ? "ABSENT" : "PRESENT";
-  const canSubmit = !!active?.isOpen && !busy && !!mode && markedCount === needed.length;
+  const canSubmit = !!active?.isOpen && !busy && !!mode && markedCount === needed.length && (covering || !!notes.trim());
 
   return (
     <div className="space-y-3">
@@ -102,7 +130,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
               </div>
               <div className="flex items-center gap-2">
                 <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium">{p.submitted ? "Submitted" : PHASE_LABEL[p.phase]}</span>
-                <Button size="sm" variant={openKey === keyOf(p) ? "default" : "outline"} onClick={() => { setOpenKey(openKey === keyOf(p) ? "" : keyOf(p)); setRows([]); setMode("ABSENTEES"); }}>
+                <Button size="sm" variant={openKey === keyOf(p) ? "default" : "outline"} onClick={() => { writeDraft(uid, null); setOpenKey(openKey === keyOf(p) ? "" : keyOf(p)); setRows([]); setMode("ABSENTEES"); setNotes(""); }}>
                   {openKey === keyOf(p) ? "Close" : p.submitted ? "View" : "Mark"}
                 </Button>
               </div>
@@ -120,43 +148,63 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
                     Check Presentees
                   </label>
                 </div>
-                <p className="border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-                  {mode === "ABSENTEES" ? "Switch a student on to mark them Absent." : mode === "PRESENTEES" ? "Switch a student on to mark them Present." : "Pick one option above to unlock the switches."}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+                  <span>
+                    {mode === "ABSENTEES" ? "Switch a student on to mark them Absent." : mode === "PRESENTEES" ? "Switch a student on to mark them Present." : "Pick one option above to unlock the switches."}
+                  </span>
+                  <span className="inline-flex items-center gap-3 font-medium">
+                    <span className="inline-flex items-center gap-1.5 text-blue-700 dark:text-blue-400">
+                      <span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> Blue = Present
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-red-700 dark:text-red-400">
+                      <span className="h-2.5 w-2.5 rounded-full bg-red-600" /> Red = Absent
+                    </span>
+                  </span>
+                </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
                       <tr>
-                        <th className="w-9 px-1.5 py-2.5 text-center sm:w-14 sm:px-4 sm:py-3">S.No</th>
-                        <th className="px-2 py-2.5 sm:px-4 sm:py-3">Regd. No</th>
-                        <th className="px-2 py-2.5 sm:px-4 sm:py-3">Student Name</th>
-                        <th className="w-24 px-2 py-2.5 text-center border-l sm:w-auto sm:px-3 sm:py-3">Period {p.periodNumber}</th>
+                        <th className="w-10 px-2 py-2.5 text-center">S.No</th>
+                        <th className="w-[1%] whitespace-nowrap pl-1.5 pr-4 py-2.5">Regd. No</th>
+                        <th className="px-3 py-2.5">Student Name</th>
+                        <th className="w-[1%] px-3 py-2.5 text-center border-l whitespace-nowrap">Period {p.periodNumber}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {rows.map((r, i) => (
-                        <tr key={r.id}>
-                          <td className="w-9 px-1.5 py-2.5 text-center text-xs text-muted-foreground tabular-nums sm:w-14 sm:px-4 sm:text-sm">{i + 1}</td>
-                          <td className="px-2 py-2.5 font-mono text-sm font-semibold sm:px-4 sm:text-sm sm:font-medium whitespace-nowrap">{r.rollNumber || "-"}</td>
-                          <td className="px-2 py-2.5 font-medium sm:px-4">{r.name}</td>
-                          <td className="w-24 px-2 py-2.5 text-center border-l whitespace-nowrap sm:w-auto sm:px-3">
-                            {r.onDuty ? (
-                              <span className="inline-flex rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                                {r.lock === "PERMISSION" ? "Permission - Present" : r.lock === "GATE_PASS" ? "Approved Exit - Absent" : "On Duty"}
-                              </span>
-                            ) : (
-                              <Switch
-                                checked={marks[r.id] === meaning}
-                                disabled={!p.isOpen || !mode || busy}
-                                onCheckedChange={(c) => setMarks((x) => ({ ...x, [r.id]: c ? meaning : opposite }))}
-                                aria-label={`Mark ${r.name} ${meaning === "PRESENT" ? "present" : "absent"}`}
-                              />
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                      {rows.map((r, i) => {
+                        const rowStatus = marks[r.id];
+                        return (
+                          <tr key={r.id}>
+                            <td className="w-10 px-2 py-2.5 text-center text-xs text-muted-foreground tabular-nums">{i + 1}</td>
+                            <td className="w-[1%] pl-1.5 pr-4 py-2.5 font-mono text-[19px] sm:text-xl font-semibold tracking-tight whitespace-nowrap">{r.rollNumber || "-"}</td>
+                            <td className="px-3 py-2.5 font-medium">{r.name}</td>
+                            <td className="w-[1%] px-3 py-2.5 text-center border-l whitespace-nowrap">
+                              {r.onDuty ? (
+                                <span className="inline-flex rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                                  {r.lock === "PERMISSION" ? "Permission - Present" : r.lock === "GATE_PASS" ? "Approved Exit - Absent" : "On Duty"}
+                                </span>
+                              ) : (
+                                <Switch
+                                  checked={rowStatus === meaning}
+                                  disabled={!p.isOpen || !mode || busy}
+                                  onCheckedChange={(c) => { const next = { ...marks, [r.id]: c ? meaning : opposite }; setMarks(next); keep(mode, next); }}
+                                  className={mode ? markSwitchClass(rowStatus) : undefined}
+                                  aria-label={`Mark ${r.name} ${meaning === "PRESENT" ? "present" : "absent"}`}
+                                />
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
+                </div>
+                <div className="space-y-1.5 border-t px-4 py-3">
+                  <Label htmlFor="electiveClassNotes" className="text-sm font-medium">Record of the Class Work{covering ? "" : " *"}</Label>
+                  <Textarea id="electiveClassNotes" rows={2} maxLength={5000} value={notes} disabled={!p.isOpen || busy}
+                    onChange={(e) => { setNotes(e.target.value); keep(mode, marks, e.target.value); }}
+                    placeholder="Topics covered in this class" />
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3">
                   <span className="text-xs text-muted-foreground">

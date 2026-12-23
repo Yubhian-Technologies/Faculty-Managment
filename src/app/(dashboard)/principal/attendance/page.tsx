@@ -1,5 +1,7 @@
 "use client";
 
+import { checkRegistration } from "@/lib/attendance/registrationCheck";
+import { MyPermissionRequests } from "@/components/leave/MyPermissionRequests";
 import { useAppliedFilters } from "@/hooks/useAppliedFilters";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { useEffect, useState, useCallback } from "react";
@@ -60,14 +62,12 @@ export default function PrincipalAttendancePage() {
   const [dialogMode, setDialogMode] = useState<"check-in" | "check-out" | "register" | null>(null);
   const [earlyReason, setEarlyReason] = useState<string | undefined>(undefined);
 
+  // A failed request is shown as such (with Try Again), never as "not registered".
+  const [registrationError, setRegistrationError] = useState<string | null>(null);
   const loadFaceRegistration = useCallback(async () => {
-    try {
-      const res = await fetch("/api/college/attendance/face-registration");
-      const json = await res.json() as { registered?: boolean };
-      setFaceRegistered(!!json.registered);
-    } catch {
-      /* non-critical - Mark Attendance will show a clear error if the check fails */
-    }
+    const check = await checkRegistration();
+    if (check.ok) { setFaceRegistered(check.registered); setRegistrationError(null); }
+    else setRegistrationError(check.message);
   }, []);
 
   const loadTodayStatus = useCallback(async () => {
@@ -141,6 +141,11 @@ export default function PrincipalAttendancePage() {
               </p>
             ) : todayStatus?.isOnLeave ? (
               <p className="text-sm text-muted-foreground">You are on approved leave today; attendance cannot be marked.</p>
+            ) : registrationError && faceRegistered !== true ? (
+              <>
+                <p className="text-sm text-muted-foreground">{registrationError}</p>
+                <Button variant="outline" onClick={() => void loadFaceRegistration()}>Try Again</Button>
+              </>
             ) : faceRegistered === false ? (
               <>
                 <p className="text-sm text-muted-foreground">Register once to check in yourself - a face scan or your phone&apos;s fingerprint / face unlock, as your college has set.</p>
@@ -268,6 +273,11 @@ export default function PrincipalAttendancePage() {
                       >
                         {ATTENDANCE_STATUS_LABELS[rec.status]}
                       </span>
+                      {rec.leaveTypeLabel && (
+                        <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800">
+                          {rec.leaveTypeLabel}
+                        </span>
+                      )}
                       {rec.status === "PRESENT" && isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter) && (
                         <span className="inline-flex items-center rounded-full border border-red-200 bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">
                           Late
@@ -305,6 +315,7 @@ export default function PrincipalAttendancePage() {
       )}
 
       <MyAttendancePermission />
+      <MyPermissionRequests />
       <PhoneCheckInCard onChanged={() => void loadFaceRegistration()} />
 
       {dialogMode && (

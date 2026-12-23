@@ -1,4 +1,4 @@
-import type { MonthlyReport, MonthlyReportSection } from "@/types/monthlyReport";
+import type { AutoPoint, HiddenPoint, MonthlyReport, MonthlyReportSection } from "@/types/monthlyReport";
 
 // Pure rules of the Monthly Department Report (types/monthlyReport.ts). Client-safe.
 
@@ -87,6 +87,32 @@ export function cleanEntries(input: unknown, sections: MonthlyReportSection[]): 
   return out;
 }
 
+/** The automatic points a HOD left out; each needs a reason. */
+export function cleanHidden(input: unknown): HiddenPoint[] | string {
+  if (!Array.isArray(input)) return [];
+  const out = new Map<string, HiddenPoint>();
+  for (const raw of input) {
+    const r = (raw ?? {}) as { key?: unknown; text?: unknown; reason?: unknown };
+    const key = typeof r.key === "string" ? r.key.slice(0, 200) : "";
+    if (!key) continue;
+    const reason = typeof r.reason === "string" ? r.reason.trim().slice(0, 300) : "";
+    if (!reason) return "Enter a reason for every hidden point.";
+    out.set(key, { key, reason, text: typeof r.text === "string" ? r.text.slice(0, MAX_POINT_LENGTH) : "" });
+  }
+  return out.size > 500 ? "Too many points are hidden." : [...out.values()];
+}
+
+/** The automatic points to freeze at submit: hidden ones and removed sections left out. */
+export function freezeAutoPoints(points: AutoPoint[], hidden: HiddenPoint[], sections: MonthlyReportSection[]): Record<string, string[]> {
+  const skip = new Set(hidden.map((h) => h.key));
+  const active = new Set(sections.filter((s) => s.active).map((s) => s.id));
+  const out: Record<string, string[]> = {};
+  for (const p of points) {
+    if (active.has(p.sectionId) && !skip.has(p.key)) (out[p.sectionId] ??= []).push(p.text);
+  }
+  return out;
+}
+
 export function pointCount(entries: Record<string, string[]>): number {
   return Object.values(entries).reduce((n, list) => n + list.length, 0);
 }
@@ -98,21 +124,25 @@ export interface PrintSection {
   groups: { department?: string; points: string[] }[];
 }
 
-export function departmentSections(sections: MonthlyReportSection[], report: Pick<MonthlyReport, "entries">): PrintSection[] {
+/** A submitted report's points of one section: the automatic ones first, then the typed ones. */
+const pointsOf = (r: Pick<MonthlyReport, "entries" | "autoEntries">, sectionId: string) =>
+  [...(r.autoEntries?.[sectionId] ?? []), ...(r.entries[sectionId] ?? [])];
+
+export function departmentSections(sections: MonthlyReportSection[], report: Pick<MonthlyReport, "entries" | "autoEntries">): PrintSection[] {
   return sections
-    .map((s) => ({ title: s.title, groups: [{ points: report.entries[s.id] ?? [] }] }))
+    .map((s) => ({ title: s.title, groups: [{ points: pointsOf(report, s.id) }] }))
     .filter((s) => s.groups[0].points.length > 0);
 }
 
 export function consolidatedSections(
   sections: MonthlyReportSection[],
-  reports: Pick<MonthlyReport, "entries" | "departmentName">[],
+  reports: Pick<MonthlyReport, "entries" | "autoEntries" | "departmentName">[],
 ): PrintSection[] {
   return sections
     .map((s) => ({
       title: s.title,
       groups: reports
-        .map((r) => ({ department: r.departmentName, points: r.entries[s.id] ?? [] }))
+        .map((r) => ({ department: r.departmentName, points: pointsOf(r, s.id) }))
         .filter((g) => g.points.length > 0),
     }))
     .filter((s) => s.groups.length > 0);

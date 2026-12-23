@@ -61,7 +61,7 @@ const Required = () => (
 
 // A quiet divider heading that breaks the long form into steps a person can scan on a phone.
 const Section = ({ children }: { children: React.ReactNode }) => (
-  <h3 className="border-b pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+  <h3 className="border-b pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
     {children}
   </h3>
 );
@@ -561,7 +561,7 @@ export function RequestForm({
                     >
                       <span className="text-sm font-semibold">Period {p.number}</span>
                       {p.start && p.end && (
-                        <span className={`text-[11px] ${on ? "text-primary-foreground/90" : "text-muted-foreground"}`}>
+                        <span className={`text-xs ${on ? "text-primary-foreground/90" : "text-muted-foreground"}`}>
                           {formatTime12h(p.start)} - {formatTime12h(p.end)}
                         </span>
                       )}
@@ -655,7 +655,7 @@ export function RequestForm({
         )}
 
         {/* On a phone the Send button stays pinned to the bottom of the screen with the reason it is disabled. */}
-        <div className="sticky bottom-2 z-10 flex flex-col gap-2 rounded-lg border bg-background/95 p-3 shadow-md backdrop-blur sm:static sm:flex-row sm:items-center sm:justify-end sm:gap-3 sm:border-0 sm:bg-transparent sm:p-0 sm:pt-2 sm:shadow-none sm:backdrop-blur-none">
+        <div className="sticky bottom-2 z-10 flex flex-col gap-2 rounded-lg border bg-background/95 p-3 backdrop-blur sm:static sm:flex-row sm:items-center sm:justify-end sm:gap-3 sm:border-0 sm:bg-transparent sm:p-0 sm:pt-2 sm:shadow-none sm:backdrop-blur-none">
           {problems.length > 0 ? (
             <p
               className="text-xs text-amber-700 text-center sm:text-right"

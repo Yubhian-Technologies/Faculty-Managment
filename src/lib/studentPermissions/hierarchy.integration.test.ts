@@ -230,24 +230,28 @@ describe.skipIf(!RUN)("approval hierarchy (emulator)", () => {
 
     const started = await svc.createStudentRequest(db, stu("us4"), input(pastDay(2), { title: "Started" }));
     await svc.decide(db, hod, started.id, "APPROVE");
+    // Days have already passed, so the HOD must choose what happens to the attendance recorded under it ...
     await fail(svc.revokeRequest(db, hod, started.id, "too late"), "INVALID");
+    // ... and an over permission can only be revoked to REMOVE that attendance (keeping it leaves nothing to end).
+    await fail(svc.revokeRequest(db, hod, started.id, "too late", "KEEP"), "INVALID");
     expect((await get(started.id)).status).toBe("APPROVED");
   });
 
   it("revoke part-way through: no reason needed, past days keep their On Duty, later days are given back", async () => {
     await setRoute(route(["HOD"]));
-    const to = nextDay();
+    const to = shiftDate(istDateKey(), 1);
     const r = await svc.createStudentRequest(db, stu("us6"), input(pastDay(2), { title: "Running", toDate: to }));
     await svc.decide(db, hod, r.id, "APPROVE");
     const { coverageDates, students } = (await get(r.id)).payload;
     const today = istDateKey();
     expect(coverageDates.some((d: string) => d < today) && coverageDates.some((d: string) => d > today)).toBe(true);
     const has = async (d: string) => Object.keys(((await col("onDutyDays").doc(d).get()).data()?.byStudent ?? {})[students[0].id] ?? {}).some((k) => k.includes(r.id));
-    // the department's HOD revokes with no reason
-    const rev = await svc.revokeRequest(db, hod, r.id, "");
+    // the department's HOD revokes with no reason, keeping the attendance already recorded
+    const rev = await svc.revokeRequest(db, hod, r.id, "", "KEEP");
     expect(rev.status).toBe("REVOKED");
-    expect(rev.payload.revokedFrom?.date).toBe(today);
-    for (const d of coverageDates as string[]) expect(await has(d)).toBe(d < today);
+    expect(rev.payload.revokedFrom).toMatchObject({ date: today, pastAttendance: "KEEP", byUid: "hod1" });
+    // This class has no timing set, so today is kept as it is (attendance that can't be placed in time is never undone).
+    for (const d of coverageDates as string[]) expect(await has(d)).toBe(d <= today);
   });
 
   it("failed attendance updates are retried by the sweep", async () => {

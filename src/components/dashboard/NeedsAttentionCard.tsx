@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AlertCircle, ArrowRight, Sparkles } from "lucide-react";
+import { AlertCircle, ArrowRight, CircleCheck } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 
 // "Needs Your Attention": one full-width card at the top of the faculty, HOD and Principal dashboards. It lists only what
@@ -36,7 +36,7 @@ export function NeedsAttentionCard({ items, className = "" }: { items: Attention
         <h2 className="mb-3 flex items-center gap-2 font-semibold"><AlertCircle className="h-4 w-4 text-amber-600" />Needs Your Attention</h2>
         {items.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-3 text-sm text-muted-foreground">
-            <Sparkles className="h-5 w-5 text-emerald-500" />No pending actions. You are all up to date.
+            <CircleCheck className="h-5 w-5 text-emerald-500" />No pending actions. You are all up to date.
           </div>
         ) : (
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">

@@ -3,6 +3,9 @@
 import { istDateKey } from "@/lib/attendance/istTime";
 import { FacultyTimetableLookup } from "@/components/timetable/FacultyTimetableLookup";
 import { AttendanceAssigneeDialog } from "@/components/timetable/AttendanceAssigneeDialog";
+import { AssignLabDialog } from "@/components/timetable/AssignLabDialog";
+import { labsApi } from "@/components/labs/labsApi";
+import { labDisplayName } from "@/lib/labs/labRules";
 import { CounsellingPeriodsButton } from "@/components/timetable/CounsellingPeriodsButton";
 import { CrtPeriodsButton } from "@/components/timetable/CrtPeriodsButton";
 import { isCrtReplaced, isOverlaySlot } from "@/lib/timetable/overlay";
@@ -168,14 +171,29 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   const [mergeMode, setMergeMode] = useState(false);
   // "Attendance assignee": pick cells on the grid (assignMode), press Done, then the dialog (assignOpen) asks
   // subject -> faculty -> batch -> mid for those cells.
+  // The same pick-cells flow also drives "Set lab" (assignKind): which dialog Done opens.
   const [assignMode, setAssignMode] = useState(false);
+  const [assignKind, setAssignKind] = useState<"attendance" | "lab">("attendance");
   const [assignOpen, setAssignOpen] = useState(false);
+  // Lab names by id, so a draft period (which keeps only the lab's id) can show where it is held.
+  const [labNames, setLabNames] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    labsApi.list().then((r) => { if (!cancelled) setLabNames(new Map(r.labs.map((l) => [l.id, labDisplayName(l)]))); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
   const [assignPick, setAssignPick] = useState<{ day: DayOfWeek; period: number }[]>([]);
   const [mergePick, setMergePick] = useState<{ day: DayOfWeek; periods: number[] }>({ day: "MON", periods: [] });
   // "w.e.f" date printed on the timetable, asked for in the publish dialog.
   const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [overlapPrompt, setOverlapPrompt] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
   // Manual timetabling: the section's assignments feed the add-subject picker,
   // and `addingAt` holds the empty cell the HOD clicked.
   const [assignments, setAssignments] = useState<TeachingAssignment[]>([]);
@@ -384,6 +402,20 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
     const per = cells.map((c) => new Map(rawCellEntriesFor(c.day, c.period).filter((e) => !e.isPinned).map((e) => [e.slot.subjectId, e.slot.subjectName] as const)));
     if (per.length === 0) return [];
     return Array.from(per[0], ([id, name]) => ({ id, name })).filter((s) => per.every((m) => m.has(s.id)));
+  }
+
+  // "Set lab": a draft period of `subjectId` in the picked cells (the API checks access against its assignment) ...
+  function draftAssignmentIdFor(subjectId: string): string | undefined {
+    for (const c of assignPick) {
+      const hit = rawCellEntriesFor(c.day, c.period).find((e) => !e.isPinned && e.slot.subjectId === subjectId);
+      if (hit) return hit.slot.assignmentId;
+    }
+    return undefined;
+  }
+  // ... and the lab all of that subject's picked periods already hold ("" when they differ or have none).
+  function currentLabIdFor(subjectId: string): string {
+    const labs = new Set(assignPick.flatMap((c) => rawCellEntriesFor(c.day, c.period).filter((e) => !e.isPinned && e.slot.subjectId === subjectId).map((e) => e.slot.labId ?? "")));
+    return labs.size === 1 ? [...labs][0] : "";
   }
 
   async function patchMerge(action: "merge" | "unmerge", day: DayOfWeek, assignmentId: string, from: number, to: number): Promise<boolean> {
@@ -726,18 +758,50 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
    * already in the cell (another faculty of it); `allowSplit`: it joins a different lab.
    * Returns an error message, or null once placed.
    */
-  async function placeOne(assignment: TeachingAssignment, flags: { coTeach: boolean; allowSplit: boolean }, displayCode?: string): Promise<string | null> {
+  async function placeOne(
+    assignment: TeachingAssignment,
+    flags: { coTeach: boolean; allowSplit: boolean },
+    displayCode?: string,
+    confirmOverlap = false,
+  ): Promise<string | null> {
     if (!addingAt) return "No cell selected";
+    const cell = addingAt;
     // An elective batch is placed once for EVERY section its students sit in, as a pinned period carrying the elective
     // tags attendance and the student timetable read - never through the draft (which would reach this section only).
     if (assignment.electiveGroupId && assignment.electiveBatch) {
       const pinRes = await fetch("/api/college/timetable-slots", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ assignmentId: assignment.id, day: addingAt.day, periodNumber: addingAt.period }),
+        body: JSON.stringify({
+          assignmentId: assignment.id,
+          day: cell.day,
+          periodNumber: cell.period,
+          ...(confirmOverlap ? { confirmOverlap: true } : {}),
+        }),
       });
-      const pinJson = (await pinRes.json().catch(() => ({}))) as { error?: string };
-      if (!pinRes.ok) return pinJson.error ?? "Cannot add here";
+      const pinJson = (await pinRes.json().catch(() => ({}))) as { error?: string; code?: string; warning?: boolean };
+      if (!pinRes.ok) {
+        if (pinJson.code === "FACULTY_OVERLAP") {
+          setOverlapPrompt({
+            title: "Faculty timing overlap",
+            description: pinJson.error ?? "This faculty already has an overlapping class in another section.",
+            confirmLabel: "Save anyway",
+            onConfirm: async () => {
+              setBusy("move");
+              try {
+                const retryErr = await placeOne(assignment, flags, displayCode, true);
+                if (retryErr) toast({ variant: "destructive", title: "Cannot add here", description: retryErr });
+                else setAddingAt(null);
+              } finally {
+                setBusy(null);
+                setOverlapPrompt(null);
+              }
+            },
+          });
+          return "__OVERLAP_PROMPT__";
+        }
+        return pinJson.error ?? "Cannot add here";
+      }
       await loadAll();
       toast({ title: "Elective period placed", description: "It is placed in every section of this batch and is live now." });
       return null;
@@ -750,15 +814,37 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         ...semesterBody,
         action: "add",
         assignmentId: assignment.id,
-        toDay: addingAt.day,
-        toPeriod: addingAt.period,
+        toDay: cell.day,
+        toPeriod: cell.period,
         allowSplit: flags.allowSplit,
         ...(flags.coTeach ? { coTeach: true } : {}),
         ...(displayCode ? { displayCode } : {}),
+        ...(confirmOverlap ? { confirmOverlap: true } : {}),
       }),
     });
-    const json = (await res.json()) as { slots?: DraftSlot[]; error?: string; adjustedNote?: string | null };
-    if (!res.ok) return json.error ?? "Cannot add here";
+    const json = (await res.json()) as { slots?: DraftSlot[]; error?: string; code?: string; adjustedNote?: string | null };
+    if (!res.ok) {
+      if (json.code === "FACULTY_OVERLAP") {
+        setOverlapPrompt({
+          title: "Faculty timing overlap",
+          description: json.error ?? "This faculty already has an overlapping class in another section.",
+          confirmLabel: "Save anyway",
+          onConfirm: async () => {
+            setBusy("move");
+            try {
+              const retryErr = await placeOne(assignment, flags, displayCode, true);
+              if (retryErr) toast({ variant: "destructive", title: "Cannot add here", description: retryErr });
+              else setAddingAt(null);
+            } finally {
+              setBusy(null);
+              setOverlapPrompt(null);
+            }
+          },
+        });
+        return "__OVERLAP_PROMPT__";
+      }
+      return json.error ?? "Cannot add here";
+    }
     setDraft((d) => (d ? { ...d, slots: json.slots ?? d.slots, status: "DRAFT" } : d));
     if (json.adjustedNote) toast({ title: "Lab spans a break", description: json.adjustedNote });
     return null;
@@ -800,6 +886,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
       for (let i = 0; i < list.length; i++) {
         const flags = i === 0 ? flagsForCell(list[i]) : { coTeach: true, allowSplit: false };
         const problem = await placeOne(list[i], flags, displayCode);
+        if (problem === "__OVERLAP_PROMPT__") return;
         if (problem) {
           toast({
             variant: "destructive",
@@ -894,17 +981,29 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
     }
   }
 
-  async function handlePublish() {
+  async function handlePublish(confirmOverlap = false) {
     if (isCrossDepartment) return handleNotify();
     setBusy("publish");
     try {
       const res = await fetch("/api/college/timetable/publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sectionId, effectiveDate, ...semesterBody }),
+        body: JSON.stringify({ sectionId, effectiveDate, ...semesterBody, ...(confirmOverlap ? { confirmOverlap: true } : {}) }),
       });
-      const json = (await res.json()) as { issues?: string[]; error?: string; published?: number; droppedStaleAssignments?: number; droppedSubjects?: string[] };
+      const json = (await res.json()) as { issues?: string[]; error?: string; code?: string; published?: number; droppedStaleAssignments?: number; droppedSubjects?: string[] };
       if (!res.ok) {
+        if (json.code === "FACULTY_OVERLAP") {
+          setOverlapPrompt({
+            title: "Faculty timing overlap",
+            description: json.issues?.join(" ") || json.error || "Some faculty have overlapping timings in other sections. Publish anyway?",
+            confirmLabel: "Publish anyway",
+            onConfirm: async () => {
+              setOverlapPrompt(null);
+              await handlePublish(true);
+            },
+          });
+          return;
+        }
         toast({ variant: "destructive", title: json.error ?? "Publish failed", description: json.issues?.slice(0, 2).join(" ") });
         return;
       }
@@ -973,8 +1072,9 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
     }
   }
 
-  async function moveSelectedTo(day: DayOfWeek, period: number) {
+  async function moveSelectedTo(day: DayOfWeek, period: number, confirmOverlap = false) {
     if (!selected) return;
+    const movingSlot = selected;
     setBusy("move");
     try {
       const res = await fetch("/api/college/timetable/draft", {
@@ -983,15 +1083,28 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         body: JSON.stringify({
           sectionId,
           ...semesterBody,
-          assignmentId: selected.assignmentId,
-          fromDay: selected.day,
-          fromPeriod: selected.periodNumber,
+          assignmentId: movingSlot.assignmentId,
+          fromDay: movingSlot.day,
+          fromPeriod: movingSlot.periodNumber,
           toDay: day,
           toPeriod: period,
+          ...(confirmOverlap ? { confirmOverlap: true } : {}),
         }),
       });
-      const json = (await res.json()) as { slots?: DraftSlot[]; error?: string; adjustedNote?: string | null };
+      const json = (await res.json()) as { slots?: DraftSlot[]; error?: string; code?: string; adjustedNote?: string | null };
       if (!res.ok) {
+        if (json.code === "FACULTY_OVERLAP") {
+          setOverlapPrompt({
+            title: "Faculty timing overlap",
+            description: json.error ?? "This faculty already has an overlapping class in another section.",
+            confirmLabel: "Save anyway",
+            onConfirm: async () => {
+              setOverlapPrompt(null);
+              await moveSelectedTo(day, period, true);
+            },
+          });
+          return;
+        }
         // The server refuses moves that would break a hard constraint, and says why.
         toast({ variant: "destructive", title: "Cannot move here", description: json.error });
         return;
@@ -1258,13 +1371,20 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
           {mode === "draft" && (
             <div className="ml-auto flex flex-wrap items-center gap-2">
               {isEditing && !mergeMode && myAssignmentIds.length > 0 && (!assignMode ? (
-                <Button size="sm" variant="outline" onClick={() => { setAssignMode(true); setAssignPick([]); setSelected(null); }}>
-                  Attendance assignee
-                </Button>
+                <>
+                  <Button size="sm" variant="outline" onClick={() => { setAssignKind("attendance"); setAssignMode(true); setAssignPick([]); setSelected(null); }}>
+                    Attendance assignee
+                  </Button>
+                  {!isCrossDepartment && (
+                    <Button size="sm" variant="outline" onClick={() => { setAssignKind("lab"); setAssignMode(true); setAssignPick([]); setSelected(null); }}>
+                      Set lab
+                    </Button>
+                  )}
+                </>
               ) : (
                 <>
                   <span className="text-xs text-muted-foreground">
-                    Click the cells{assignPick.length > 0 ? ` (${assignPick.length} selected)` : ""}, then press Done
+                    {assignKind === "lab" ? "Click the periods of a practical subject" : "Click the cells"}{assignPick.length > 0 ? ` (${assignPick.length} selected)` : ""}, then press Done
                   </span>
                   <Button size="sm" disabled={assignPick.length < 1} onClick={() => setAssignOpen(true)}>Done</Button>
                   <Button size="sm" variant="ghost" onClick={() => { setAssignMode(false); setAssignPick([]); }}>Cancel</Button>
@@ -1625,9 +1745,12 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                                   ) : (
                                     <p className="text-[11px] text-muted-foreground mt-0.5">{slot.facultyName}</p>
                                   )}
-                                  {"classroom" in slot && slot.classroom && (
+                                  {"classroom" in slot && slot.classroom ? (
                                     <p className="text-[11px] text-muted-foreground">{slot.classroom}</p>
-                                  )}
+                                  ) : slot.labId && labNames.get(slot.labId) ? (
+                                    // A draft period carries only the lab's id; its name is shown here until it is published.
+                                    <p className="text-[11px] text-muted-foreground">{labNames.get(slot.labId)}</p>
+                                  ) : null}
                                   {/* Why this period is locked. */}
                                   {isLocked && (
                                     <p className="mt-1 text-[10px] font-medium text-amber-700">
@@ -1724,7 +1847,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4">
           <p className="text-sm font-semibold text-destructive">Danger zone</p>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">Removes this section&apos;s published timetable, its draft, its teaching assignments and open assignment requests for this semester. This cannot be undone.</p>
+            <p className="text-sm text-muted-foreground">Removes this section&apos;s published timetable, its draft, its teaching assignments and open faculty allocation requests for this semester. This cannot be undone.</p>
             <Button size="sm" variant="destructive" onClick={() => setConfirmReset(true)} disabled={busy !== null}>
               <Trash2 className="h-4 w-4 mr-1.5" />Delete entire timetable
             </Button>
@@ -1803,7 +1926,17 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
       </Dialog>
 
       {/* Attendance assignee: who takes the picked cells - subject, faculty, batch, mid. Mounted fresh on each opening. */}
-      {assignOpen && <AttendanceAssigneeDialog
+      {assignOpen && assignKind === "lab" && <AssignLabDialog
+        onOpenChange={setAssignOpen}
+        sectionId={sectionId}
+        semesterBody={semesterBody}
+        cells={assignPick}
+        subjects={assignSubjectsOf(assignPick)}
+        assignmentIdFor={draftAssignmentIdFor}
+        currentLabIdFor={currentLabIdFor}
+        onApplied={(s) => { setDraft((d) => (d ? { ...d, slots: s, status: "DRAFT" } : d)); setAssignMode(false); setAssignPick([]); }}
+      />}
+      {assignOpen && assignKind === "attendance" && <AttendanceAssigneeDialog
         onOpenChange={setAssignOpen}
         sectionId={sectionId}
         semesterBody={semesterBody}
@@ -1946,7 +2079,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         confirmLabel={isCrossDepartment ? "Notify" : "Publish"}
         loading={busy === "publish"}
         confirmDisabled={!isCrossDepartment && !effectiveDate}
-        onConfirm={handlePublish}
+        onConfirm={() => void handlePublish()}
       >
         {!isCrossDepartment && (
           <div className="space-y-1.5">
@@ -1956,6 +2089,15 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
           </div>
         )}
       </ConfirmDialog>
+      <ConfirmDialog
+        open={overlapPrompt !== null}
+        onOpenChange={(o) => { if (!o && busy === null) setOverlapPrompt(null); }}
+        title={overlapPrompt?.title ?? "Faculty timing overlap"}
+        description={overlapPrompt?.description ?? ""}
+        confirmLabel={overlapPrompt?.confirmLabel ?? "Save anyway"}
+        loading={busy !== null}
+        onConfirm={() => { if (overlapPrompt) void overlapPrompt.onConfirm(); }}
+      />
       <ConfirmDialog
         open={confirmDiscard}
         onOpenChange={setConfirmDiscard}
@@ -1970,7 +2112,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         open={confirmReset}
         onOpenChange={setConfirmReset}
         title="Delete the entire timetable?"
-        description="This removes the published timetable, the draft every teaching assignment for this section and semester, and its open assignment requests, so Teaching Assignments and each faculty's Teaching Load start fresh. This cannot be undone."
+        description="This removes the published timetable, the draft every teaching assignment for this section and semester, and its open faculty allocation requests, so Teaching Assignments and each faculty's Teaching Load start fresh. This cannot be undone."
         confirmLabel="Delete everything"
         variant="destructive"
         loading={busy === "reset"}

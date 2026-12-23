@@ -1,3 +1,5 @@
+import { admissionTypeOf } from "./admissionType";
+export { admissionTypeOf };
 // "Sync with Final List" - pure. The college's final students list for one year (Branch, Regd. No, Name, Type, M/F,
 // Section - e.g. "2026-27 I B.TECH I SEM STUDENTS LIST") compared with the students the app holds for that year.
 //
@@ -55,17 +57,6 @@ export function genderOf(v: string | undefined): string {
   if (s === "F" || s === "FEMALE" || s === "GIRL") return "Female";
   if (s === "O" || s === "OTHER") return "Other";
   return "";
-}
-
-/** The list's admission TYPE -> the roster's Admission Type wording (CONV = Convenor, CAT-B = Management, SPOT). */
-export function admissionTypeOf(v: string | undefined): string {
-  const s = norm(v);
-  if (!s) return "";
-  if (s.startsWith("CONV")) return "Convenor";
-  if (s === "CATB" || s.startsWith("MANAG") || s === "MQ" || s === "NRI") return "Management";
-  if (s.startsWith("SPOT")) return "Spot Admission";
-  if (s.startsWith("LATERAL") || s === "LE") return "Lateral Entry";
-  return String(v).trim();
 }
 
 /** The section prefix before its letter ("AIML-B" -> "AIML"). */

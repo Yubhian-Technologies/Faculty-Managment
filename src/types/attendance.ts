@@ -53,6 +53,8 @@ export interface AttendanceRecord {
     periods?: { periodNumber: number; startTime: string; endTime: string; subjectName: string; coveredBy: "ADJUSTMENT" | "PERMISSION" | "LEAVE" | null }[];
   };
   leaveApplicationId?: string;  // populated when status is ON_LEAVE
+  leaveTypeCode?: string | null; // derived on read when status is ON_LEAVE
+  leaveTypeLabel?: string | null;
   onDutyRequestId?: string;     // populated when status is ON_DUTY
   permissionRequestId?: string; // populated for partial-day permission
   // Snapshot of AttendanceCheckInPermission.permittedCheckInTime, copied onto

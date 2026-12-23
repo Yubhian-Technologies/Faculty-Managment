@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { resolveLabForSlot } from "@/lib/labs/labService";
 import { NextResponse } from "next/server";
 import { subjectBlockKey } from "@/lib/timetable/subjectBlockSize";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -17,11 +18,33 @@ import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
 import { resolveRequestedSemester, draftDocId } from "@/lib/college/semester";
+import { describeCell, findOverlap, type TimedCell } from "@/lib/timetable/facultyOverlap";
 import type { DayOfWeek, DraftSlot, TimetableDraft } from "@/types";
 
 type Outcome =
   | { ok: true; slots: DraftSlot[]; adjustedNote: string | null }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; code?: "FACULTY_OVERLAP"; warning?: true };
+
+function draftOverlapWarning(
+  ctx: Pick<NonNullable<Awaited<ReturnType<typeof loadTimetableContext>>>, "busyTimingCells" | "timingLookup" | "section">,
+  facultyId: string,
+  facultyName: string,
+  day: string,
+  startPeriod: number,
+  blockSize: number,
+): string | null {
+  if (!ctx.timingLookup || !ctx.busyTimingCells) return null;
+  const others = ctx.busyTimingCells.get(facultyId);
+  if (!others?.length) return null;
+  for (let i = 0; i < blockSize; i++) {
+    const candidate: TimedCell = { day, periodNumber: startPeriod + i, courseId: ctx.section.courseId, year: Number(ctx.section.year) };
+    const clash = findOverlap(candidate, others, ctx.timingLookup);
+    if (clash) {
+      return `${facultyName || "This faculty"} already has another class at ${describeCell(clash, ctx.timingLookup)} (overlaps ${describeCell(candidate, ctx.timingLookup)}). Save anyway?`;
+    }
+  }
+  return null;
+}
 
 // Heads-up (never a rejection) when a placement lands on a period the lending
 // department marked busy for this faculty.
@@ -203,7 +226,7 @@ export async function PATCH(request: Request) {
       sectionId?: string;
       // "merge" / "unmerge": draw back-to-back periods (fromPeriod..toPeriod on fromDay)
       // of ONE subject as a single cell, or undo that.
-      action?: "move" | "add" | "remove" | "merge" | "unmerge" | "assign";
+      action?: "move" | "add" | "remove" | "merge" | "unmerge" | "assign" | "lab";
       // "assign" only - the attendance-assignee dialog: for the picked cells, who takes `subjectId` (one entry per
       // faculty, each with an optional batch and mid). `assignmentId` above is the first entry's, for the access check.
       subjectId?: string;
@@ -230,6 +253,10 @@ export async function PATCH(request: Request) {
       batchPinned?: boolean;
       midScope?: number;
       blockSize?: number;
+      // "add": the lab this period is held in (colleges/{id}/labs/{labId}); see TimetableSlot.labId.
+      // "lab": the lab for `subjectId`'s periods in the picked `cells` (null / omitted removes the lab).
+      labId?: string | null;
+      confirmOverlap?: boolean;
     };
 
     const { sectionId, assignmentId } = body;
@@ -314,6 +341,23 @@ export async function PATCH(request: Request) {
       }
     }
 
+    // The lab of an "add" or "lab" edit. Checked here, not inside compute() (which is pure and re-runnable): the lab
+    // must exist, be active and be usable by the section's own department. Only the id is kept on the draft slot.
+    let flexLabId: string | undefined;
+    if (action === "lab") {
+      const { cells, subjectId } = body;
+      if (!subjectId || !Array.isArray(cells) || cells.length < 1 || cells.length > 80
+        || cells.some((c) => typeof c?.day !== "string" || !Number.isInteger(c.period))) {
+        return NextResponse.json({ error: "Pick a subject and at least one period." }, { status: 400 });
+      }
+    }
+    if ((action === "add" || action === "lab") && body.labId) {
+      if (typeof body.labId !== "string") return NextResponse.json({ error: "Select a lab from the list." }, { status: 400 });
+      const lab = await resolveLabForSlot(db, session.collegeId, body.labId, ctx.section.department);
+      if (!lab.ok) return NextResponse.json({ error: lab.error }, { status: lab.status });
+      flexLabId = lab.value.labId;
+    }
+
     // Pure over the draft it's handed, so it can be re-run against a fresher
     // copy if the transaction below retries.
     const compute = (draft: TimetableDraft): Outcome => {
@@ -379,6 +423,7 @@ export async function PATCH(request: Request) {
             work = [...work, {
               ...(orig.displayCode ? { displayCode: orig.displayCode } : {}),
               ...(orig.mergeWithNext ? { mergeWithNext: true } : {}),
+              ...(orig.labId ? { labId: orig.labId } : {}),
               ...(batch ? { labBatch: batch, batchPinned: true } : {}),
               ...(e.midScope != null ? { midScope: e.midScope } : {}),
               assignmentId: a!.id, facultyId: a!.facultyId, facultyName: a!.facultyName,
@@ -389,6 +434,22 @@ export async function PATCH(request: Request) {
           }
         }
         return { ok: true, slots: work, adjustedNote: null };
+      }
+
+      if (action === "lab") {
+        // The picked cells' periods of ONE subject (every faculty of it) are held in `flexLabId`, or lose their lab.
+        if (callerIsLender) return { ok: false, status: 403, error: "Only the section's own department can set the lab" };
+        const cells = body.cells ?? [];
+        const targets = draft.slots.filter((s) => s.subjectId === body.subjectId && cells.some((c) => c.day === s.day && c.period === s.periodNumber));
+        if (targets.length === 0) return { ok: false, status: 404, error: "The picked periods do not hold this subject. Reload the timetable and try again." };
+        slots = draft.slots.map((s) => {
+          if (!targets.includes(s)) return s;
+          if (flexLabId) return { ...s, labId: flexLabId };
+          const { labId: _removed, ...rest } = s; // drop the key: Firestore rejects undefined
+          void _removed;
+          return rest;
+        });
+        return { ok: true, slots, adjustedNote: null };
       }
 
       if (action === "remove") {
@@ -458,6 +519,12 @@ export async function PATCH(request: Request) {
           }
           adjustedNote = `This lab spans a break between periods ${placeAt} and ${placeAt + blockSize - 1} - placed as requested.`;
         }
+        if (!body.confirmOverlap) {
+          const overlapMsg = draftOverlapWarning(ctx, assignment.facultyId, assignment.facultyName, toDay, placeAt, blockSize);
+          if (overlapMsg) {
+            return { ok: false, status: 409, code: "FACULTY_OVERLAP", warning: true, error: overlapMsg };
+          }
+        }
 
         // Only one of the subject's own short codes may be chosen.
         const displayCode = body.displayCode?.trim().toUpperCase();
@@ -473,6 +540,7 @@ export async function PATCH(request: Request) {
           ...(displayCode ? { displayCode } : {}),
           ...(flexLabBatch ? { labBatch: flexLabBatch, ...(body.batchPinned ? { batchPinned: true } : {}) } : {}),
           ...(body.midScope != null ? { midScope: body.midScope } : {}),
+          ...(flexLabId ? { labId: flexLabId } : {}),
           assignmentId,
           facultyId: assignment.facultyId,
           facultyName: assignment.facultyName,
@@ -513,6 +581,12 @@ export async function PATCH(request: Request) {
             return { ok: false, status: 409, error: acrossBreak.problem };
           }
           adjustedNote = `This lab spans a break between periods ${placeAt} and ${placeAt + block.length - 1} - placed as requested.`;
+        }
+        if (!body.confirmOverlap) {
+          const overlapMsg = draftOverlapWarning(ctx, block[0].facultyId, block[0].facultyName, toDay, placeAt, block.length);
+          if (overlapMsg) {
+            return { ok: false, status: 409, code: "FACULTY_OVERLAP", warning: true, error: overlapMsg };
+          }
         }
 
         slots = draft.slots
@@ -557,7 +631,12 @@ export async function PATCH(request: Request) {
       tx.set(ref, { slots: sortSlots(result.slots), status: "DRAFT", facultyIds: draftFacultyIds(result.slots) }, { merge: true });
       return result;
     });
-    if (!outcome.ok) return NextResponse.json({ error: outcome.error }, { status: outcome.status });
+    if (!outcome.ok) {
+      return NextResponse.json(
+        { error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.warning ? { warning: true } : {}) },
+        { status: outcome.status },
+      );
+    }
     const { slots, adjustedNote } = outcome;
 
     return NextResponse.json({ slots: sortSlots(slots), adjustedNote });

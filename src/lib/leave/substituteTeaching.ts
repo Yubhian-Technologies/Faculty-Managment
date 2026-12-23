@@ -5,6 +5,7 @@ import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
 import { isGivenAway, pickOwnAssignment, virtualSlotFor, type AdjustableSlot, type LegInForce } from "@/lib/classAdjustments/rules";
 import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
+import { midEndedAssignmentIds } from "@/lib/timetable/slotScope";
 import { effectiveLabBatch, isLabSubjectType, loadLabBatchModes } from "@/lib/students/labBatchMode";
 
 // How a leave substitute takes each period they cover on a date:
@@ -66,9 +67,10 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
   const bySection = new Map<string, (TeachingAssignment & { id: string })[]>();
   // "Teaches that section" = this semester's assignments only (a finished semester's subject is not taught now).
   const status = assignmentSemesterClassifier(db, collegeId);
+  const midEnded = await midEndedAssignmentIds(db, collegeId, dateISO);
   for (const d of mineSnap.docs) {
     const a = { ...(d.data() as TeachingAssignment), id: d.id };
-    if (a.isPast || !a.sectionId) continue;
+    if (a.isPast || !a.sectionId || midEnded.has(a.id)) continue;
     if ((await status(a)) !== "CURRENT") continue;
     bySection.set(a.sectionId, [...(bySection.get(a.sectionId) ?? []), a]);
   }
@@ -117,7 +119,12 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
     const givenLegs = handedOver.filter((leg) => isGivenAway(slot, [leg]));
     const takenLeg = givenLegs.find((leg) => takerLogin.get(leg.toFacultyId) === original.originalFacultyId || leg.toFacultyId === original.originalFacultyId);
     // A lab or counselling period of the absent faculty's own stays theirs (their batch / students).
-    const absentGroup = !givenLegs.length && (labSubjects.has(slot.subjectId) || !!slot.counsellorUid);
+    // So does a class the absent faculty takes for several sections at once (an elective batch, or one subject in the
+    // same period of several sections): one list of theirs, never one of the substitute's subjects per section.
+    const combined = !!(slot.electiveGroupId && slot.electiveBatch) || slots.some((o) => o.id !== slot.id && o.sectionId !== slot.sectionId
+      && o.day === slot.day && o.periodNumber === slot.periodNumber && o.subjectId === slot.subjectId
+      && covering.get(o.id)!.originalFacultyId === original.originalFacultyId);
+    const absentGroup = !givenLegs.length && (labSubjects.has(slot.subjectId) || !!slot.counsellorUid || combined);
     const own = absentGroup ? null : pickOwnAssignment(bySection.get(slot.sectionId) ?? []);
     if (!own) { out.attendanceOnly.push(takenLeg ? takenCover(takenLeg, slot, original, collegeId) : slot); continue; }
     out.ownSubject.push({

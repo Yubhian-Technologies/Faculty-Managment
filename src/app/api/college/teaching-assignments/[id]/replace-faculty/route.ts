@@ -23,7 +23,7 @@ const OTHER_DEPARTMENT = "This faculty member is in another department. Send a r
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requireCollegeMember("HOD", "PANEL_MEMBER", "COLLEGE_STAFF");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "PANEL_MEMBER", "COLLEGE_STAFF");
     const { id } = await params;
     const body = (await readJsonBody(request)) as { newFacultyId?: string; reason?: string };
     const newFacultyId = typeof body.newFacultyId === "string" ? body.newFacultyId.trim() : "";
@@ -59,7 +59,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (!canHodEditDepartment(scope, facultyDept) && !inParent) {
         return NextResponse.json({ error: OTHER_DEPARTMENT }, { status: 403 });
       }
-    } else {
+    } else if (session.role === "PANEL_MEMBER" || session.role === "COLLEGE_STAFF") {
       const ok = assignment.courseId && assignment.year != null
         && await isTimetableIncharge(db, session.collegeId, session.uid, assignment.courseId, assignment.year);
       if (!ok) return NextResponse.json({ error: "You are not the Timetable Incharge for this course and year." }, { status: 403 });
@@ -80,6 +80,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (!allowed.includes((facultySnap.data() as { department?: string }).department ?? "")) {
         return NextResponse.json({ error: OTHER_DEPARTMENT }, { status: 403 });
       }
+    } else {
+      const facultySnap = await college.collection("facultyMembers").doc(newFacultyId).get();
+      if (!facultySnap.exists) return NextResponse.json({ error: "Faculty record not found. It may have been deleted." }, { status: 404 });
     }
 
     const result = await replaceAssignmentFaculty({

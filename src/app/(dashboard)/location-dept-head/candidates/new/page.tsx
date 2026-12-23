@@ -63,7 +63,7 @@ export default function NewLocationDeptHeadCandidatePage() {
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
               <Label>Full Name <span className="text-destructive">*</span></Label>
-              <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Dr. Full Name" />
+              <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value.toUpperCase() }))} placeholder="DR.FULL NAME" />
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

@@ -1,4 +1,5 @@
 // Candidate Excel import (HR > Candidates > Import, POST /api/college/candidates/import). Pure rules so they can be
+import { formatNameWithTitle } from "@/lib/names/personName";
 // tested: header matching, one row -> one candidate, duplicates (same mobile or email) inside the file and against the
 // college's existing candidates. Nothing here reads or writes the database.
 
@@ -55,7 +56,7 @@ export function checkRows(rows: ImportRow[], existing: ExistingCandidate[]): Row
   const seenPhone = new Map<string, number>(), seenEmail = new Map<string, number>();
   return rows.map((r, i) => {
     const row = i + 2; // the sheet's own row number (row 1 is the header)
-    const name = r.name.trim().replace(/\s+/g, " ");
+    const name = formatNameWithTitle(r.name); // Name-case standard
     const email = r.email.trim().toLowerCase();
     const phone = normalizeMobile(r.mobile.trim());
     if (!name) return { row, ok: false, reason: "Enter the candidate's name." };
