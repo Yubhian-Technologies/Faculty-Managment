@@ -188,6 +188,7 @@ const EXPECTED: Record<string, string[]> = {
     "/panel/leave",
     "/leave/adjustments",
     "/panel/attendance",
+    "/panel/budget",
     "/panel/holidays",
     "/panel/academic-calendar",
     "/panel/profile",

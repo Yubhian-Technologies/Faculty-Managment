@@ -13,13 +13,77 @@ import { resolveHodDepartments, resolveUserName } from "@/lib/budget/departmentS
 import { applySalaryStructurePricing } from "@/lib/budget/applySalaryStructurePricing";
 import { notify, notifyRole } from "@/lib/notify";
 import { emitWorkflowNotification, resolveWorkflowNotifications } from "@/lib/notifications/workflowNotifications";
+import { canAssignIncharge, canInchargeEdit, cleanDraftGroups, isBudgetBeingPrepared, isBudgetIncharge } from "@/lib/budget/incharge";
+import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
+import type { Firestore } from "firebase-admin/firestore";
+
+const STAFF_SALARIES = "Staff Salaries";
+const NO_ACCESS = "You do not have access to this action.";
+const WRONG_STAGE = "This action is not available at the current stage.";
+
+// The HOD's department submission window: a cycle budget can't be filled in after its deadline unless late
+// submission is allowed. A returned budget is never blocked (the HOD is fixing what the Principal / Finance asked).
+async function submissionClosed(db: Firestore, collegeId: string, req: BudgetRequest): Promise<boolean> {
+  if (req.status !== "PENDING_SUBMISSION" || !req.budgetCycleId) return false;
+  const cycleSnap = await db.collection("colleges").doc(collegeId).collection("budgetCycles").doc(req.budgetCycleId).get();
+  const cycle = cycleSnap.data() as BudgetCycle | undefined;
+  return !!cycle && !cycle.allowLateSubmission && daysRemaining(cycle.submissionDeadline) < 0;
+}
+
+// Saves the items WITHOUT sending the budget to the Principal: used by the HOD and by the budget in-charge. The status
+// and history are untouched; the write re-reads the request so a save that races the HOD's submit can never overwrite it.
+async function saveDraft(
+  db: Firestore,
+  session: { uid: string; collegeId: string; role: string },
+  ref: FirebaseFirestore.DocumentReference,
+  req: BudgetRequest,
+  id: string,
+  body: { title?: string; academicYear?: string; requestDate?: string; nonRecurring?: BudgetCategoryGroup[]; recurring?: BudgetCategoryGroup[] },
+  now: Date,
+) {
+  const byIncharge = session.role === "PANEL_MEMBER";
+  // Staff Salaries lines are priced from pay structures and headcounts - the HOD's alone. An in-charge's save never
+  // adds, edits or drops them: whatever is stored stays, whatever the client sends for that category is ignored.
+  const keepStaff = (groups: BudgetCategoryGroup[], stored: BudgetCategoryGroup[]) => byIncharge
+    ? [...groups.filter((g) => g.category !== STAFF_SALARIES), ...stored.filter((g) => g.category === STAFF_SALARIES)]
+    : groups;
+  const nonRecurring = await applySalaryStructurePricing(db, session.collegeId, keepStaff(cleanDraftGroups<BudgetCategoryGroup>(body.nonRecurring), req.nonRecurring), req.department);
+  const recurring = await applySalaryStructurePricing(db, session.collegeId, keepStaff(cleanDraftGroups<BudgetCategoryGroup>(body.recurring), req.recurring), req.department);
+  const actorName = await resolveUserName(db, session.collegeId, session.uid);
+
+  await db.runTransaction(async (tx) => {
+    const fresh = await tx.get(ref);
+    const freshReq = fresh.data() as BudgetRequest | undefined;
+    const allowed = session.role === "PANEL_MEMBER"
+      ? !!freshReq && canInchargeEdit(freshReq, session.uid)
+      : !!freshReq && isBudgetBeingPrepared(freshReq);
+    if (!fresh.exists || !allowed) throw new Error("STALE_STATUS");
+    tx.update(ref, {
+      title: (body.title ?? req.title).trim(),
+      academicYear: (body.academicYear ?? req.academicYear).trim(),
+      requestDate: body.requestDate ?? req.requestDate ?? now.toISOString(),
+      nonRecurring,
+      recurring,
+      lastDraftByUid: session.uid,
+      lastDraftByName: actorName,
+      lastDraftAt: now,
+      updatedAt: now,
+    });
+  });
+
+  await writeAuditLogSafe(db, session.collegeId, {
+    action: "BUDGET_DRAFT_SAVED", performedBy: session.uid, performedByName: actorName, targetId: id,
+    details: { title: req.title, department: req.department, byIncharge: session.role === "PANEL_MEMBER" },
+  });
+}
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "MANAGEMENT", "SUPER_ADMIN");
+    // PANEL_MEMBER (faculty) reaches this only as the budget in-charge named on the request - checked below.
+    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "MANAGEMENT", "SUPER_ADMIN", "PANEL_MEMBER");
     const { id } = await params;
 
     const db = getAdminDb();
@@ -35,6 +99,9 @@ export async function GET(
     }
 
     const req = normalizeBudgetRequest({ id: snap.id, ...snap.data() } as BudgetRequest);
+    if (session.role === "PANEL_MEMBER" && !isBudgetIncharge(req, session.uid)) {
+      return NextResponse.json({ error: NO_ACCESS }, { status: 403 });
+    }
     if (session.role === "HOD" && req.hodUid !== session.uid) {
       const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
       if (!hodDepts.includes(req.department)) {
@@ -59,10 +126,12 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "SUPER_ADMIN");
+    // PANEL_MEMBER (faculty) may only SAVE_DRAFT, and only as the budget in-charge named on this request.
+    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "SUPER_ADMIN", "PANEL_MEMBER");
     const { id } = await params;
     const body = (await readJsonBody(request)) as {
-      action?: "VERIFY" | "REJECT" | "RETURN" | "APPROVE";
+      action?: "VERIFY" | "REJECT" | "RETURN" | "APPROVE" | "SAVE_DRAFT" | "ASSIGN_INCHARGE";
+      inchargeUid?: string | null;
       remarks?: string;
       fiscalYear?: string;
       academicYear?: string;
@@ -86,6 +155,22 @@ export async function PATCH(
     const req = normalizeBudgetRequest({ id: snap.id, ...snap.data() } as BudgetRequest);
     const now = new Date();
 
+    // ── Budget in-charge (a faculty member the HOD named) saves the items - never submits ──
+
+    if (session.role === "PANEL_MEMBER") {
+      if (body.action !== "SAVE_DRAFT" || !isBudgetIncharge(req, session.uid)) {
+        return NextResponse.json({ error: NO_ACCESS }, { status: 403 });
+      }
+      if (!canInchargeEdit(req, session.uid)) {
+        return NextResponse.json({ error: WRONG_STAGE }, { status: 409 });
+      }
+      if (await submissionClosed(db, session.collegeId, req)) {
+        return NextResponse.json({ error: "The submission deadline for this budget cycle has closed." }, { status: 409 });
+      }
+      await saveDraft(db, session, ref, req, id, body, now);
+      return NextResponse.json({ ok: true });
+    }
+
     // ── HOD edits and resubmits a returned request ─────────────────────────
 
     if (session.role === "HOD") {
@@ -98,12 +183,74 @@ export async function PATCH(
       if (req.status !== "RETURNED_TO_HOD" && req.status !== "PENDING_SUBMISSION") {
         return NextResponse.json({ error: "This action is not available at the current stage." }, { status: 409 });
       }
-      if (req.status === "PENDING_SUBMISSION" && req.budgetCycleId) {
-        const cycleSnap = await db.collection("colleges").doc(session.collegeId).collection("budgetCycles").doc(req.budgetCycleId).get();
-        const cycle = cycleSnap.data() as BudgetCycle | undefined;
-        if (cycle && !cycle.allowLateSubmission && daysRemaining(cycle.submissionDeadline) < 0) {
-          return NextResponse.json({ error: "The submission deadline for this budget cycle has closed." }, { status: 409 });
+
+      // The HOD names, changes or clears the budget in-charge for this one request.
+      if (body.action === "ASSIGN_INCHARGE") {
+        if (!canAssignIncharge(req)) return NextResponse.json({ error: WRONG_STAGE }, { status: 409 });
+        const newUid = typeof body.inchargeUid === "string" ? body.inchargeUid.trim() : "";
+        const hodName = await resolveUserName(db, session.collegeId, session.uid);
+        let newName = "";
+        if (newUid) {
+          if (newUid === session.uid) {
+            return NextResponse.json({ error: "You are the HOD and can enter the budget yourself. Choose a faculty member." }, { status: 400 });
+          }
+          const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
+          const userSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(newUid).get();
+          const u = userSnap.data() as { name?: string; role?: string; department?: string; isActive?: boolean } | undefined;
+          const isFaculty = !!u && u.role === "PANEL_MEMBER" && u.isActive !== false;
+          const inDepartment = !!u && (u.department === req.department || hodDepts.includes((u.department ?? "").trim()));
+          if (!userSnap.exists || !isFaculty || !inDepartment) {
+            return NextResponse.json({ error: "Choose an active faculty member of this department." }, { status: 400 });
+          }
+          if ((await exitedFacultyUidsOrNone(db, session.collegeId)).has(newUid)) {
+            return NextResponse.json({ error: "Choose an active faculty member of this department." }, { status: 400 });
+          }
+          newName = u?.name ?? "Faculty";
         }
+        const previousUid = req.budgetInchargeUid ?? "";
+        if (newUid === previousUid) return NextResponse.json({ ok: true });
+
+        await db.runTransaction(async (tx) => {
+          const fresh = await tx.get(ref);
+          if (!fresh.exists || !canAssignIncharge(fresh.data() as BudgetRequest)) throw new Error("STALE_STATUS");
+          tx.update(ref, newUid
+            ? { budgetInchargeUid: newUid, budgetInchargeName: newName, budgetInchargeAssignedAt: now, updatedAt: now }
+            : { budgetInchargeUid: null, budgetInchargeName: null, updatedAt: now });
+        });
+        await writeAuditLogSafe(db, session.collegeId, {
+          action: newUid ? "BUDGET_INCHARGE_ASSIGNED" : "BUDGET_INCHARGE_CLEARED",
+          performedBy: session.uid, performedByName: hodName, targetId: id,
+          details: { title: req.title, department: req.department, inchargeUid: newUid || null, previousUid: previousUid || null },
+        });
+        if (newUid) {
+          await emitWorkflowNotification({
+            db, collegeId: session.collegeId, toUid: newUid,
+            type: "BUDGET_INCHARGE_ASSIGNED",
+            title: "Department Budget Assigned to You",
+            message: `${hodName} made you the budget in-charge for "${req.title}" (${req.department}). Enter the items and save; the HOD submits it.`,
+            link: "/panel/budget",
+            entityType: "budgetRequest",
+            entityId: id,
+            dedupeKey: `budget-incharge:${id}:${newUid}:${now.getTime()}`,
+          });
+        }
+        if (previousUid) {
+          await notify(
+            db, session.collegeId, previousUid, "BUDGET_INCHARGE_ASSIGNED", "Budget In-charge Changed",
+            `You are no longer the budget in-charge for "${req.title}" (${req.department}).`, "/panel/budget",
+          );
+        }
+        return NextResponse.json({ ok: true });
+      }
+
+      if (await submissionClosed(db, session.collegeId, req)) {
+        return NextResponse.json({ error: "The submission deadline for this budget cycle has closed." }, { status: 409 });
+      }
+
+      // The HOD saves the items without submitting (same as the in-charge, with full control).
+      if (body.action === "SAVE_DRAFT") {
+        await saveDraft(db, session, ref, req, id, body, now);
+        return NextResponse.json({ ok: true });
       }
       const submittedNonRecurring = Array.isArray(body.nonRecurring) ? body.nonRecurring : [];
       const submittedRecurring = Array.isArray(body.recurring) ? body.recurring : [];

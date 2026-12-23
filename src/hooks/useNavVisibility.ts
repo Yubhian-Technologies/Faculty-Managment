@@ -25,6 +25,8 @@ const QUESTION_BANK_HREFS = ["/panel/mid-bank"];
 // Faculty > Mid Marks: only where the Exam Cell turned on the Faculty Mid Marks Page (examSettings/mid.midMarksPage).
 const MID_MARKS_HREFS = ["/panel/mid-marks"];
 const INTERNAL_EXAM_HREFS = ["/panel/internal-exam"];
+// Faculty > Budget: only for a faculty member an HOD has named budget in-charge on a department budget.
+const BUDGET_INCHARGE_HREFS = ["/panel/budget"];
 // Mid Timetable shows for students and faculty only once a timetable they may see is published.
 const MID_TIMETABLE_HREFS = ["/student/mid-timetable", "/panel/mid-timetable"];
 const MID_TIMETABLE_ROLES: UserRole[] = ["STUDENT", "PANEL_MEMBER"];
@@ -153,6 +155,7 @@ export function useNavVisibility() {
       }
       if (assignments.questionBank === false) QUESTION_BANK_HREFS.forEach((h) => hrefs.add(h));
       if (assignments.internalExam === false) INTERNAL_EXAM_HREFS.forEach((h) => hrefs.add(h));
+      if (assignments.budgetIncharge === false) BUDGET_INCHARGE_HREFS.forEach((h) => hrefs.add(h));
     }
     return Array.from(hrefs);
   }, [raw, primary, seatRoles, collegeAdmin, assignments, officeAllowed.hrefs, wantsTimetable, hasTimetable, hasDuties, hasCertificates, midMarksPage]);

@@ -103,6 +103,15 @@ export interface BudgetRequest {
   status: BudgetRequestStatus;
   history: BudgetApprovalAction[];
   financeBudgetId?: string;
+  // Budget In-charge: a faculty member the HOD names to enter this department budget (see lib/budget/incharge.ts).
+  // They save drafts only; the HOD submits. Cleared or changed by the HOD while the budget is being prepared.
+  budgetInchargeUid?: string | null;
+  budgetInchargeName?: string | null;
+  budgetInchargeAssignedAt?: Timestamp;
+  // Who last saved the items (HOD or the in-charge), shown to the HOD before they submit.
+  lastDraftByUid?: string;
+  lastDraftByName?: string;
+  lastDraftAt?: Timestamp;
   // Set when this request was auto-created by a Budget Cycle approval
   // (see BudgetCycle below) rather than started ad hoc by the HOD.
   budgetCycleId?: string;
@@ -168,6 +177,14 @@ export interface BudgetCycle {
   remarks?: string; // set on REJECT/RETURN
   createdAt: Timestamp;
   updatedAt: Timestamp;
+}
+
+// What the budget form fills in by itself (GET budget-requests/[id]/suggestions): Staff Salaries as one generated
+// line per faculty member priced from Payroll (HOD only), and the department's last approved budget for the rest.
+export interface BudgetSuggestions {
+  payMonth: string; // "YYYY-MM" the pay was read for
+  staffSalaries: BudgetRequestItem[];
+  previous: { id: string; title: string; academicYear: string; nonRecurring: BudgetCategoryGroup[]; recurring: BudgetCategoryGroup[] } | null;
 }
 
 export function daysRemaining(deadline: string): number {
