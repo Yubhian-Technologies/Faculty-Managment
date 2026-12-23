@@ -3,6 +3,8 @@ import { mapLimit } from "@/lib/firestore/sharedReads";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
+import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
+import { coFacultyHandOver, coFacultyHandOverMessage } from "@/lib/classAdjustments/rules";
 import { getFacultyPeriodsForDate, type FacultyPeriodOnDate, type TimingCache } from "@/lib/timetable/currentPeriod";
 import { approvedLeavePartOn, approvedLeavesOf, leavePartFromApproved } from "@/lib/leave/leaveStatusToday";
 import { partCovers } from "@/lib/leave/leaveDayParts";
@@ -11,7 +13,7 @@ import { getDepartmentHeadUids, notify, notifyRole } from "@/lib/notify";
 import { cachedValue } from "@/lib/firestore/sharedReads";
 import { dmy } from "@/lib/utils";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
-import type { StudentAttendanceSession } from "@/types";
+import type { StudentAttendanceSession, TimetableSlot } from "@/types";
 import { attendancePostingRef } from "@/lib/attendance/attendancePosting";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { CRT_COLLECTION, crtOwnSessionId, isCrtId } from "@/lib/crt/mirror";
@@ -102,7 +104,14 @@ export async function checkLatePeriod(
   const days = await lateMarkDays(db, collegeId);
   const periods = await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, dateISO, new Map(), { semesterOnDate: dateISO !== today, now });
   const p = periods.find((x) => x.slot.assignmentId === assignmentId && x.slot.periodNumber === periodNumber && !x.unavailableReason);
-  if (!p) return { ok: false, message: "This class was not on your timetable that day." };
+  if (!p) {
+    const own = await db.collection("colleges").doc(collegeId).collection("timetableSlots")
+      .where("facultyId", "==", who.facultyMemberId).where("assignmentId", "==", assignmentId).get();
+    const legs = await classAdjustmentLegsOn(db, collegeId, dateISO, { fresh: true });
+    const gone = own.docs.map((d) => d.data() as TimetableSlot).filter((s) => s.periodNumber === periodNumber)
+      .map((s) => coFacultyHandOver(s, legs)).find(Boolean);
+    return { ok: false, message: gone ? coFacultyHandOverMessage(gone) : "This class was not on your timetable that day." };
+  }
   const ctx = await dayContext(db, collegeId, who.uid, dateISO);
   const covered = await coveredPeriods(db, collegeId, who.uid, dateISO, [p], true);
   const block = blockFor(p, dateISO, today, toMin(istTimeHHMM(now)), days, ctx, covered.get(p.slot.id)?.name);
