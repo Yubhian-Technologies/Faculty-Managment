@@ -12,8 +12,8 @@ import { BatchStart } from "@/components/certifications/BatchStart";
 import { useAuth } from "@/hooks/useAuth";
 
 // The shared certificate workspace for college staff: requests waiting on my approval, certificates I issue, the
-// register (Principal / VP / College Office / Exam Cell) and Setup (Principal / College Admin / VP edit; College
-// Office reads). Every list comes from the API, which shows each person only what is theirs.
+// register (Principal / VP / College Office / Exam Cell) and Setup (Principal / College Admin / VP and the College
+// Office edit). Every list comes from the API, which shows each person only what is theirs.
 
 const REGISTER = ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "EXAM_CELL"];
 const ADMIN = ["PRINCIPAL", "VICE_PRINCIPAL"];
@@ -46,7 +46,7 @@ function Workspace() {
       {tab === "approvals" && <Inbox key={version} />}
       {tab === "issue" && <IssuanceQueue key={version} />}
       {tab === "register" && <CertificateRegister canRevoke={isAdmin} />}
-      {tab === "setup" && <CertificateSetup canEdit={isAdmin} />}
+      {tab === "setup" && <CertificateSetup canEdit={canSetup} />}
     </div>
   );
 }
