@@ -21,7 +21,8 @@ import type { ClassAdjustment, ClassAdjustmentLeg } from "@/types";
 // the same day. The colleague accepts or declines here; an HOD can arrange it for their department's faculty.
 
 type Row = ClassAdjustment & { id: string; createdAt: string | null };
-interface ListResponse { myFacultyId: string; mine: Row[]; isHod: boolean; canArrange?: boolean; department: Row[]; departmentFaculty: { id: string; name: string; department: string }[] }
+type ListName = "mine" | "department";
+interface ListResponse { myFacultyId: string; mine: Row[]; mineNext: string | null; isHod: boolean; canArrange?: boolean; department: Row[]; departmentNext: string | null; departmentFaculty: { id: string; name: string; department: string }[] }
 
 interface SwapOption { slotId: string; periodNumber: number; startTime: string; endTime: string; sectionName: string; subjectName: string; myAssignments: { id: string; subjectName: string }[]; blocked: string | null }
 interface CandidateOption { facultyId: string; name: string; department: string; assignments: { id: string; subjectName: string }[]; busy: string | null; swaps: SwapOption[] }
@@ -113,7 +114,7 @@ function GroupCard({ rows, canCancel, onCancelAll }: { rows: Row[]; canCancel: (
   );
 }
 
-export function ClassAdjustmentsPanel() {
+export function ClassAdjustmentsPanel({ onAskedCount }: { onAskedCount?: (count: number) => void } = {}) {
   // "?adjust=<slotId>" (the early check-out popup's Adjust Class): open the form on today's period.
   const [presetSlotId] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("adjust") ?? ""));
   const [open, setOpen] = useState(() => !!presetSlotId);
@@ -122,6 +123,10 @@ export function ClassAdjustmentsPanel() {
   const [cancelFor, setCancelFor] = useState<Row | null>(null);
   const [note, setNote] = useState("");
   const [bulkOpen, setBulkOpen] = useState(false);
+  // Past records fetched with "Show More", a page at a time. Past dates can no longer change, so they are kept
+  // across a refetch of the first page.
+  const [older, setOlder] = useState<Partial<Record<ListName, { rows: Row[]; next: string | null }>>>({});
+  const [loadingMore, setLoadingMore] = useState<ListName | null>(null);
   const [cancelGroupFor, setCancelGroupFor] = useState<{ batchId: string; rows: Row[] } | null>(null);
 
   const query = useQuery({
@@ -139,9 +144,29 @@ export function ClassAdjustmentsPanel() {
   const today = istToday();
   const me = data?.myFacultyId ?? "";
   const asked = (data?.mine ?? []).filter((r) => r.status === "PENDING" && r.counterpartFacultyId === me);
-  const mine = (data?.mine ?? []).filter((r) => !(r.status === "PENDING" && r.counterpartFacultyId === me));
-  const deptOnly = (data?.department ?? []).filter((r) => !r.facultyIds.includes(me));
-
+  const withOlder = (first: Row[], list: ListName) => {
+    const seen = new Set(first.map((r) => r.id));
+    return [...first, ...(older[list]?.rows ?? []).filter((r) => !seen.has(r.id))];
+  };
+  const nextOf = (list: ListName) => (older[list] ? older[list]!.next : list === "mine" ? data?.mineNext : data?.departmentNext) ?? null;
+  async function showMore(list: ListName) {
+    const before = nextOf(list);
+    if (!before) return;
+    setLoadingMore(list);
+    try {
+      const res = await fetch(`/api/college/class-adjustments?list=${list}&before=${encodeURIComponent(before)}`);
+      if (!res.ok) throw new Error(await readError(res, "Unable to load older class adjustments."));
+      const page = (await res.json()) as { rows: Row[]; next: string | null };
+      setOlder((o) => ({ ...o, [list]: { rows: [...(o[list]?.rows ?? []), ...page.rows], next: page.next } }));
+    } catch (e) {
+      toast({ variant: "destructive", title: (e as Error).message });
+    } finally {
+      setLoadingMore(null);
+    }
+  }
+  const mine = withOlder(data?.mine ?? [], "mine").filter((r) => !(r.status === "PENDING" && r.counterpartFacultyId === me));
+  const deptOnly = withOlder(data?.department ?? [], "department").filter((r) => !r.facultyIds.includes(me));
+  useEffect(() => { onAskedCount?.(asked.length); }, [asked.length, onAskedCount]);
 
   async function act(row: Row, action: "ACCEPT" | "DECLINE" | "CANCEL", reason?: string) {
     setBusyId(row.id);
@@ -179,6 +204,7 @@ export function ClassAdjustmentsPanel() {
     }
   }
 
+  const deptGroups = groupByBatch(deptOnly);
   const canCancel = (r: Row) => (r.status === "PENDING" || r.status === "ACCEPTED") && r.date >= today;
 
   return (
@@ -219,11 +245,12 @@ export function ClassAdjustmentsPanel() {
                   <Button variant="outline" size="sm" disabled={busyId === r.id} onClick={() => { setNote(""); setCancelFor(r); }}>Cancel</Button>
                 ) : undefined} />
               ))}
+              {nextOf("mine") && <Button variant="outline" size="sm" loading={loadingMore === "mine"} onClick={() => void showMore("mine")}>Show More</Button>}
             </section>
             {data?.canArrange && (
               <section className="space-y-2">
                 <h3 className="text-sm font-semibold">Department and Class Adjustments</h3>
-                {deptOnly.length === 0 ? <p className="text-sm text-muted-foreground">No class adjustments in your department or class in the last 30 days.</p> : groupByBatch(deptOnly).map((g) => (
+                {deptOnly.length === 0 ? <p className="text-sm text-muted-foreground">No class adjustments in your department or class in the last 30 days.</p> : deptGroups.map((g) => (
                   g.batchId && g.rows.length > 1 ? (
                     <GroupCard key={g.batchId} rows={g.rows} canCancel={canCancel} onCancelAll={() => { setNote(""); setCancelGroupFor({ batchId: g.batchId!, rows: g.rows }); }} />
                   ) : g.rows.map((r) => (
@@ -232,6 +259,7 @@ export function ClassAdjustmentsPanel() {
                     ) : undefined} />
                   ))
                 ))}
+                {nextOf("department") && <Button variant="outline" size="sm" loading={loadingMore === "department"} onClick={() => void showMore("department")}>Show More</Button>}
               </section>
             )}
           </>

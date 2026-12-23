@@ -21,7 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { loadOptions, listRequests, type ListView } from "./api";
+import { loadOptions, countRequests, type ListView } from "./api";
 import { ConfigPanel } from "./ConfigPanel";
 import { PermissionRegister } from "./PermissionRegister";
 import { RequestForm } from "./RequestForm";
@@ -99,8 +99,10 @@ export function PermissionsWorkspace({
 
   // BUG FIX: never land on a tab that isn't currently visible (e.g. "section"
   // before the class-representative check resolves).
+  // The page opens on a list (history, or the pending inbox), never straight on the form: the form shows only once
+  // the person chooses New Request.
   const [tab, setTab] = useState<PermissionTab>(
-    () => tabs.find((t) => t !== "section") ?? tabs[0],
+    () => tabs.find((t) => t !== "section" && t !== "new") ?? tabs[0],
   );
 
   // If the selected tab disappears (role change, options re-fetch), fall back.
@@ -123,10 +125,10 @@ export function PermissionsWorkspace({
     queryFn: async () => {
       const entries = await Promise.all(
         countable.map(
-          async (t) => [t, (await listRequests(COUNTED[t]!)).length] as const,
+          async (t) => [t, await countRequests(COUNTED[t]!)] as const,
         ),
       );
-      return Object.fromEntries(entries) as Record<string, number>;
+      return Object.fromEntries(entries) as Record<string, { count: number; more: boolean }>;
     },
     enabled: countable.length > 0,
     staleTime: 15_000,
@@ -260,7 +262,7 @@ export function PermissionsWorkspace({
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">{meta.label}</span>
                 <span className="sm:hidden">{meta.short}</span>
-                {typeof count === "number" && count > 0 && (
+                {count && count.count > 0 && (
                   <>
                     <span
                       aria-hidden="true"
@@ -270,9 +272,9 @@ export function PermissionsWorkspace({
                           : "bg-muted text-muted-foreground"
                       }`}
                     >
-                      {count > 99 ? "99+" : count}
+                      {count.more ? `${count.count}+` : count.count}
                     </span>
-                    <span className="sr-only">{`, ${count} pending`}</span>
+                    <span className="sr-only">{`, ${count.more ? "more than " : ""}${count.count} pending`}</span>
                   </>
                 )}
               </button>

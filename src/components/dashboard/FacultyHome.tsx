@@ -206,7 +206,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   if (cieDraft.length) attention.push({ key: "cie", tone: "amber", href: "/panel/cea", action: "Submit",
     text: <>CIE marks not submitted: {cieDraft.slice(0, 3).join(", ")}{cieDraft.length > 3 ? ` +${cieDraft.length - 3} more` : ""}</> });
   const adj = adjustments.data?.items?.length ?? 0;
-  if (adj) attention.push({ key: "adj", tone: "blue", href: "/leave/adjustments", action: "Review", title: "Work Adjustments", count: adj, sub: `Class cover / swap request${adj === 1 ? "" : "s"} waiting on you` });
+  if (adj) attention.push({ key: "adj", tone: "blue", href: "/leave/adjustments", action: "Review", title: "Work Adjustments", count: adj, sub: `Class adjustment / swap request${adj === 1 ? "" : "s"} waiting on you` });
   const permsWaiting = studentPerms.data?.requests?.length ?? 0;
   if (permsWaiting) attention.push({ key: "perms", tone: "amber", href: "/panel/student-permissions", action: "Review", title: "Student Permissions", count: permsWaiting,
     sub: `On-duty request${permsWaiting === 1 ? "" : "s"} waiting for your approval` });

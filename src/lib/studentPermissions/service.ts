@@ -2,6 +2,7 @@ import { ApprovalError } from "@/lib/approvals";
 import type { Firestore } from "firebase-admin/firestore";
 import { canView } from "./queries";
 import { cancelApprovedAwaitingProof } from "./proofAfter";
+import { isProofOpen } from "./lifecycle";
 import { isStudentOnly } from "./roles";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { pastAttendanceNeedsChoice } from "./revokeCutoff";
@@ -21,7 +22,6 @@ import { ctxOf, engine, store } from "./wiring";
 export type { ActingUser, PermissionRequest } from "./types";
 export type { ProofReviewDecision } from "./proofAfter";
 export { FACULTY_RAISER_ROLES } from "./roles";
-export { loadStudentByUid } from "./directory";
 export { createStudentRequest, createFacultyRequests } from "./create";
 export { inboxKeys, listInbox, listMine, listForOversight, listSectionApproved, listInboxPage, listMinePage, listForOversightPage, canView, getRequest } from "./queries";
 export { describeEditor, readConfig, writeConfig } from "./configService";
@@ -39,8 +39,7 @@ export const decide = (
 
 export async function cancelRequest(db: Firestore, user: ActingUser, id: string, remark?: string) {
   const cur = await store(db).get<PermissionPayload>(user.collegeId, id);
-  const afterStatus = cur?.payload.afterProof?.status;
-  if (cur?.kind === PERMISSION_KIND && cur.status === "APPROVED" && cur.payload.proofLater && afterStatus !== "VERIFIED" && afterStatus !== "REJECTED") {
+  if (cur?.kind === PERMISSION_KIND && isProofOpen(cur)) {
     return cancelApprovedAwaitingProof(db, user, id, remark);
   }
   return engine(db).cancel(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });

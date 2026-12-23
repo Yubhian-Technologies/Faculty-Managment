@@ -13,7 +13,7 @@ import { headsRequest } from "./directory";
 import { editInputSchema, MAX_PROOF_FILES, mergeEdit, touchesCoverage, touchesText, withDocuments, type EditInput } from "./editRules";
 import { createPermissionEventSink } from "./notifications";
 import { getRequest } from "./queries";
-import { checkLimits, isOwnProofUrl, resolveProofRequired } from "./rules";
+import { checkLimits, isOwnProofUrl, ownProofBucket, resolveProofRequired } from "./rules";
 import { oversees } from "./roles";
 import { DEFAULT_LIMITS, type ActingUser, type PermissionPayload, type PermissionRequest } from "./types";
 import { store } from "./wiring";
@@ -169,7 +169,7 @@ export async function addDocuments(db: Firestore, user: ActingUser, id: string, 
     ? [{ url: (f as { url: string }).url.trim(), name: (f as { name: string }).name.trim().slice(0, 200) }] : []));
   if (clean.length === 0) throw invalid("Choose at least one file.");
   // Only files this module's own upload produced for this college - never an arbitrary link.
-  if (clean.some((f) => !f.name || !isOwnProofUrl(f.url, user.collegeId))) throw invalid("Documents must be uploaded through this form.");
+  if (clean.some((f) => !f.name || !isOwnProofUrl(f.url, user.collegeId, user.uid, ownProofBucket()))) throw invalid("Documents must be uploaded through this form.");
   const proof = withDocuments(cur.payload.proof, clean, { uid: user.uid, name: user.name, onBehalf: cur.requesterUid !== user.uid }, new Date().toISOString());
   if (proof.length === cur.payload.proof.length) throw invalid("Those documents are already attached.");
   if (proof.length > MAX_PROOF_FILES) throw invalid(`A request can carry at most ${MAX_PROOF_FILES} documents.`);

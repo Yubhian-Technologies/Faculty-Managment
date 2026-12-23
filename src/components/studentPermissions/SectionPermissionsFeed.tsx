@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Calendar, Clock, MapPin, Users, ShieldCheck, FileCheck } from "lucide-react";
-import { formatPeriods, formatRange, EmptyState, ListSkeleton, LoadError } from "./statusBadge";
+import { feedState } from "@/lib/studentPermissions/lifecycle";
+import { formatPeriods, formatRange, EmptyState, ListSkeleton, LoadError, TONE_CLASS } from "./statusBadge";
 import type { PermissionRequestView } from "./api";
 
 interface SectionApprovedResponse {
@@ -65,19 +66,9 @@ export function SectionPermissionsFeed() {
                     {req.payload.title}
                   </CardTitle>
                 </div>
-                {req.payload.proofLater && req.payload.afterProof?.status === "REJECTED" ? (
-                  <Badge variant="outline" className="border-red-200 bg-red-50 text-red-800 shrink-0 text-xs rounded-md">
-                    Proof Rejected · Absent
-                  </Badge>
-                ) : req.payload.proofLater && req.payload.afterProof?.status !== "VERIFIED" ? (
-                  <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800 shrink-0 text-xs rounded-md">
-                    On Duty · Proof Pending
-                  </Badge>
-                ) : (
-                  <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800 shrink-0 text-xs rounded-md">
-                    {req.payload.proofLater ? "Verified · Present" : "Attendance Locked"}
-                  </Badge>
-                )}
+                <Badge variant="outline" className={`${TONE_CLASS[feedState(req).tone]} shrink-0 text-xs rounded-md`}>
+                  {feedState(req).label}
+                </Badge>
               </CardHeader>
               <CardContent className="p-3 sm:p-4 pt-1 text-xs text-muted-foreground space-y-2">
                 <p className="line-clamp-2 text-foreground leading-relaxed">{req.payload.description}</p>

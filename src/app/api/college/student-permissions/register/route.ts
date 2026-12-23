@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ApprovalError, type RequestStatus } from "@/lib/approvals";
-import { actingUser, authenticate, failure, pageOptions } from "@/lib/studentPermissions/http";
+import { actingUser, authenticate, failure, pageOptions } from "@/lib/http/collegeRoute";
 import { COLLEGE_VIEW_ROLES, FACULTY_RAISER_ROLES } from "@/lib/studentPermissions/roles";
 import { REGISTER_SEATS, registerPage, registerSummary, searchStudents, studentCard, type RegisterSeat } from "@/lib/studentPermissions/register";
 

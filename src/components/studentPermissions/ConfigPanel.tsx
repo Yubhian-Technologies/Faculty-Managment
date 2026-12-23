@@ -13,9 +13,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/hooks/useToast";
 import { loadConfig, saveConfig, type ConfigPayload } from "./api";
 import { EmptyState, ListSkeleton, LoadError } from "./statusBadge";
-import { addStage, getRoute, isDisabled, moveStage, removeStage, setLimit, setProofForType, setProofLaterForType, setRequestersForType, setRoute, setStageHours, setTypeDisabled, type PermissionRuleSet } from "@/lib/studentPermissions/ruleSetOps";
-import type { PermissionConfig, PermissionStage } from "@/lib/studentPermissions/types";
-import { resolveProofLater, resolveProofRequired } from "@/lib/studentPermissions/rules";
+import { addStage, getRoute, isDisabled, moveStage, removeStage, setLimit, setProofForType, setProofLaterForType, setRequestersForType, setRoute, setProofDueForType, setStageHours, setTypeDisabled, type PermissionRuleSet } from "@/lib/studentPermissions/ruleSetOps";
+import { DEFAULT_PROOF_DUE, type PermissionConfig, type PermissionStage, type ProofDueRule } from "@/lib/studentPermissions/types";
+import { resolveProofDue, resolveProofLater, resolveProofRequired } from "@/lib/studentPermissions/rules";
 import { REQUESTER_ROLE_LABELS } from "@/lib/studentPermissions/roles";
 
 // Routing configuration: who approves which request type, per department.
@@ -95,6 +95,29 @@ function RuleSetEditor({ rs, onChange, data, inherited }: {
   const allowed = entity ? entity.keys.map((k) => rs.limits?.requestersByType?.[k]).find((r) => r?.length) ?? [] : [];
   const proof = entity ? resolveProofRequired([rs.limits], entity.keys) : true;
   const proofLater = entity ? resolveProofLater([rs.limits], entity.keys) : false;
+  // Proof deadline + reminders: only meaningful while proof is collected after the event. "*" is the general rule.
+  const dueRule = (key: string): ProofDueRule | undefined => (key === "*" ? rs.limits?.proofDue : rs.limits?.proofDueByType?.[key]);
+  const dueEditor = (key: string, keys: string[]) => {
+    const own = dueRule(key);
+    const shown = own ?? (key === "*" ? DEFAULT_PROOF_DUE : resolveProofDue([rs.limits], keys));
+    return (
+      <div className="space-y-1">
+        <p className="text-xs font-medium">Proof Due <span className="font-normal text-muted-foreground">(days after the last day of the permission; 0 = no deadline)</span></p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Input type="number" min={0} max={90} inputMode="numeric" className="h-11 w-24 sm:h-8" aria-label="Proof due days"
+            value={own?.days ?? ""} placeholder={String(shown.days)}
+            onChange={(e) => onChange(setProofDueForType(rs, key, e.target.value === "" ? undefined : { days: Math.min(90, Math.max(0, Number(e.target.value))), remind: shown.remind }))} />
+          <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
+            <Switch checked={shown.remind} aria-label="Send reminders"
+              onCheckedChange={(v) => onChange(setProofDueForType(rs, key, { days: shown.days, remind: v }))} />
+            Send reminders
+          </label>
+          {own && <Button type="button" variant="ghost" size="sm" onClick={() => onChange(setProofDueForType(rs, key, undefined))}>Use Inherited</Button>}
+        </div>
+        <p className="text-xs text-muted-foreground">The student is reminded 2 days before, on the day and after it; the HOD is told once it passes. Nothing is rejected automatically.</p>
+      </div>
+    );
+  };
   const showType = (type: "STUDENT" | "FACULTY") => allowed.length === 0 || allowed.some((r) => (r === "STUDENT") === (type === "STUDENT"));
   const chains = (key: string, types: typeof REQUESTERS) => types.map(({ type, label }) => (
     <div key={type} className="space-y-1">
@@ -139,7 +162,7 @@ function RuleSetEditor({ rs, onChange, data, inherited }: {
         <p className="text-xs text-muted-foreground">A level with nobody to answer it (no incharge, mentor or selected faculty) is left out; a level that does not answer in its set hours moves the request up.</p>
       </div>
 
-      {!entity && <div className="rounded-md border p-3 space-y-3"><p className="text-sm font-semibold">Default approval route</p>{chains("*", REQUESTERS)}</div>}
+      {!entity && <div className="rounded-md border p-3 space-y-3"><p className="text-sm font-semibold">Default approval route</p>{chains("*", REQUESTERS)}{dueEditor("*", [])}</div>}
 
       {entity && (
         <div className="rounded-md border p-3 space-y-4">
@@ -158,6 +181,7 @@ function RuleSetEditor({ rs, onChange, data, inherited }: {
               <Switch checked={proofLater} onCheckedChange={(v) => onChange(setProofLaterForType(rs, entity.id, v))} aria-label="Proof after event" />
             </label>
           </div>
+          {proofLater && dueEditor(entity.id, entity.keys)}
           <div className="space-y-1">
             <p className="text-xs font-medium">Who can request <span className="font-normal text-muted-foreground">(none ticked = anyone)</span></p>
             <div className="flex flex-wrap gap-2">
@@ -230,7 +254,7 @@ export function ConfigPanel() {
       await qc.invalidateQueries({ queryKey: ["student-permission-config"] });
       toast({ title: "Routing saved" });
     } catch (e) {
-      toast({ title: "Unable to save", description: (e as Error).message, variant: "destructive" });
+      toast({ title: "Unable to save the routing.", description: (e as Error).message, variant: "destructive" });
     } finally {
       setSaving(false);
     }
