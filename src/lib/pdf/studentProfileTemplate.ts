@@ -61,7 +61,9 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
   const latest = [...(p.results?.semesters ?? [])].reverse().find((x) => x.cgpa != null && !x.cgpaWithheld);
   const active = p.results?.backlogs ?? [];
   const cur = p.attendance.current;
-  const feeBalance = p.fees.accounts.reduce((n, a) => n + Math.max(0, a.balance), 0);
+  // Still owed to the college: the student's own part plus what the government has not yet released.
+  const owed = (a: (typeof p.fees.accounts)[number]) => Math.max(0, a.balance) + (a.fr?.pending ?? 0);
+  const feeBalance = p.fees.accounts.reduce((n, a) => n + owed(a), 0);
   const govtPending = p.fees.accounts.reduce((n, a) => n + (a.fr?.pending ?? 0), 0);
 
   // ---- identity card + at a glance
@@ -76,7 +78,7 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     ["CGPA", latest ? num(latest.cgpa, decimals) : "-"],
     ["Attendance", cur?.total.held ? pct(cur.total.percent) : "-", cur?.scope.label ? cur.scope.label.replace(/^Semester (\d+)/, (_, n) => yearSem(Number(n))) : ""],
     ["Active Backlogs", String(active.length)],
-    ["Student Fee Balance", p.fees.accounts.length ? rupee(feeBalance) : "-", govtPending > 0 ? `Government pending ${rupee(govtPending)}` : ""],
+    ["Fee Balance", p.fees.accounts.length ? rupee(feeBalance) : "-", govtPending > 0 ? `Includes government pending ${rupee(govtPending)}` : ""],
   ].map(([k, v, note]) => `<div class="g"><div class="gk">${esc(k)}</div><div class="gv">${esc(v)}</div>${note ? `<div class="gn">${esc(note)}</div>` : ""}</div>`).join("");
 
   // ---- 1 personal (dates as DD/MM/YYYY, the form's "(YYYY-MM-DD)" hint dropped)
@@ -138,10 +140,10 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
   const hasFr = feeAccts.some((a) => a.government > 0 || !!a.fr);
   // Fee reimbursement: what the government released stands in for Paid, unless the student has a part of their own.
   const hasPaid = !hasFr || feeAccts.some((a) => !a.fr || a.studentShare > 0 || a.paid > 0);
-  const feeHead = ["Academic Year", "Fee", ...(hasConcession ? ["Concession"] : []), ...(hasFr ? ["Government (FR)"] : []), ...(hasConcession || hasFr ? ["Student Pays"] : []), ...(hasFr ? ["Released"] : []), ...(hasPaid ? ["Paid"] : []), "Student Balance", "FR Status"];
+  const feeHead = ["Academic Year", "Fee", ...(hasConcession ? ["Concession"] : []), ...(hasFr ? ["Government (FR)"] : []), ...(hasFr ? ["Released"] : []), ...(hasPaid ? ["Paid"] : []), "Balance", "FR Status"];
   const fees = sub("Fee Particulars", feeAccts.length ? table(feeHead, feeAccts.map((a) => [
-    esc(a.academicYear), rupee(a.gross), ...(hasConcession ? [rupee(a.concession)] : []), ...(hasFr ? [rupee(a.government)] : []), ...(hasConcession || hasFr ? [rupee(a.studentShare)] : []), ...(hasFr ? [a.fr ? rupee(a.fr.released) : "-"] : []), ...(hasPaid ? [rupee(a.paid)] : []),
-    a.balance > 0 ? `<b class="bad">${rupee(a.balance)}</b>` : rupee(a.balance),
+    esc(a.academicYear), rupee(a.gross), ...(hasConcession ? [rupee(a.concession)] : []), ...(hasFr ? [rupee(a.government)] : []), ...(hasFr ? [a.fr ? rupee(a.fr.released) : "-"] : []), ...(hasPaid ? [rupee(a.paid)] : []),
+    owed(a) > 0 ? `<b class="bad">${rupee(owed(a))}</b>` : rupee(owed(a)),
     a.fr ? `${a.fr.status === "NOT_RELEASED" ? `<b class="bad">${FR_LABEL[a.fr.status]}</b>` : FR_LABEL[a.fr.status] ?? a.fr.status}${a.fr.pending > 0 && a.fr.released > 0 ? `<br/><span class="none">${rupee(a.fr.pending)} pending</span>` : ""}` : a.funding === "NFR" ? "NFR" : "-",
   ])) : none("No fee raised."));
 
