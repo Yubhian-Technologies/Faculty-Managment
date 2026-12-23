@@ -71,6 +71,8 @@ const PAYSLIPS_PATH = "/payslips";
 // /visitor-passes: apply for a visitor's pass, approve one, and scan the visitors coming to meet you - every college
 // staff role (any of them can be a walk-in visitor's host); the API decides what each one sees (lib/visitorPasses).
 const VISITOR_PASSES_PATH = "/visitor-passes";
+// /documents: the circulars, notices and letters sent to the signed-in person - every college login (the API decides what each one sees).
+const DOCUMENTS_PATH = "/documents";
 
 // Per-role *own* (and explicitly-shared) path prefixes. Inherited lower-level
 // dashboard paths are added on top of these by allowedPathsForRole().
@@ -147,7 +149,7 @@ function allowedPathsForRole(role: string): string[] {
   const inherited = rolesInheritedBy(role as UserRole)
     .map((r) => ROLE_DASHBOARD_PATHS[r])
     .filter((p): p is string => Boolean(p));
-  return [...own, ...inherited];
+  return [...own, ...inherited, DOCUMENTS_PATH];
 }
 
 export async function proxy(request: NextRequest) {
