@@ -337,7 +337,7 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
           headers: ["Sl.No", "Roll.No", "Student Name", ...(allSections ? ["Section"] : []), ...sub.columns.map((c) => `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`)],
           rows: sub.students.map((st, idx) => [idx + 1, st.rollNumber, st.name, ...(allSections ? [st.section ?? ""] : []), ...st.cells]),
           leftCols: [2],
-          notes: ["A = absent, a number = classes attended so far, OD = on duty (not counted), - = not on that class's list"],
+          notes: ["A = absent, a number = classes attended so far, OD = on duty (counted as attended), - = not on that class's list"],
           isRedCell: (v, col) => col >= (allSections ? 4 : 3) && v === "A",
         })),
         signatures: ["Faculty", "HOD", "Principal"],

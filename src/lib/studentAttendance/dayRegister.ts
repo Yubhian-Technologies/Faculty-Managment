@@ -1,9 +1,9 @@
-import { isOnDutyMark, type CountableSession, type IndexedSession } from "./counting";
+import { isAttendedMark, isOnDutyMark, type CountableSession, type IndexedSession } from "./counting";
 import { countsFromJoining } from "./joiningDate";
 
 // Date-wise register for the student attendance report: per student, per date, how many periods were held for them
 // and how many they attended - the same rule as every other report (counting.ts): a session counts only when the
-// student is on its own roster, from their Date of Joining; an ON_DUTY period is in neither number (counted apart).
+// student is on its own roster, from their Date of Joining; an ON_DUTY period is in both (as Present), and also counted apart for display.
 
 /** A whole section's register covers at most this many days per request (one student's history is not capped). */
 export const MAX_REGISTER_DAYS = 62;
@@ -39,11 +39,10 @@ export function buildDayRegister(sessions: IndexedSession<RegisterSession>[], st
     if (!countsFromJoining(session.date, joinedOn)) continue;
     const cell = out[session.date] ?? (out[session.date] = { held: 0, present: 0, onDuty: 0 });
     const mark = marks.get(studentId);
+    // On Duty is held AND attended (counting.ts); `onDuty` only says how many of the periods were On Duty, for display.
+    cell.held += 1;
+    if (isAttendedMark(mark)) cell.present += 1;
     if (isOnDutyMark(mark)) cell.onDuty += 1;
-    else {
-      cell.held += 1;
-      if (mark === "PRESENT") cell.present += 1;
-    }
   }
   return out;
 }
@@ -70,7 +69,8 @@ export function studentPeriodMarks(sessions: IndexedSession<RegisterSession>[], 
 /** What a register cell prints: "" (no class), "OD" (only on duty), "A" (absent all day), else "present/held". */
 export function dayCellText(c: DayCell | undefined): string {
   if (!c) return "";
-  if (c.held === 0) return c.onDuty > 0 ? "OD" : "";
+  if (c.held === 0) return "";
+  if (c.onDuty === c.held) return "OD";
   if (c.present === 0) return "A";
   return `${c.present}/${c.held}`;
 }

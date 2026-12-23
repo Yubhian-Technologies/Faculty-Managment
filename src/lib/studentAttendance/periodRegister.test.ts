@@ -20,8 +20,8 @@ describe("period-wise register cells", () => {
     ]);
   });
 
-  it("shows A for absent and a running count of classes attended otherwise", () => {
-    expect(registerCells(classes, "a")).toEqual({ cells: ["A", "1", "2", "3", "OD"], attended: 3 });
+  it("shows A for absent, OD for on duty (attended, so it is in the total) and a running count of classes attended otherwise", () => {
+    expect(registerCells(classes, "a")).toEqual({ cells: ["A", "1", "2", "3", "OD"], attended: 4 });
     expect(registerCells(classes, "b")).toEqual({ cells: ["A", "A", "A", "1", "2"], attended: 2 });
   });
 

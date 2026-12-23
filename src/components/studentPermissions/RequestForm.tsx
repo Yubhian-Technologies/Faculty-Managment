@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, FileUp, Inbox, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,36 +21,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { toast } from "@/hooks/useToast";
 import { formatTime12h } from "@/lib/timetable/facultyTimetablePdf";
 import { StudentPicker } from "./StudentPicker";
-import {
-  createRequest,
-  loadOptions,
-  uploadProof,
-  type FormOptions,
-  type PickerStudent,
-} from "./api";
+import { useRequestForm } from "./useRequestForm";
 import { EmptyState, ListSkeleton } from "./statusBadge";
-import { maxDaysFor } from "@/lib/studentPermissions/categories";
 
 // Raise a permission request: a student for themselves ("student" mode), or
 // faculty for a group of students ("faculty" mode). What is offered - the types,
 // whether proof is needed, the longest span - comes from the server, resolved for
 // the department; the server re-checks everything on submit.
-
-// Used only when the class's own periods are not known (faculty raising for students of several classes).
-const FALLBACK_PERIODS = [1, 2, 3, 4, 5, 6, 7, 8].map((number) => ({ number, start: undefined as string | undefined, end: undefined as string | undefined }));
-const todayISO = () =>
-  new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-
-/** Hours from now to the start of `fromDate` (IST). Negative = already under way / past. */
-function hoursUntil(fromDate: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) return null;
-  return (
-    (new Date(`${fromDate}T00:00:00+05:30`).getTime() - Date.now()) / 3_600_000
-  );
-}
 
 const Required = () => (
   <span className="text-destructive ml-0.5" aria-hidden>
@@ -73,184 +51,13 @@ export function RequestForm({
   mode: "student" | "faculty";
   onCreated: () => void;
 }) {
-  const [options, setOptions] = useState<FormOptions | null>(null);
-  const [optionsError, setOptionsError] = useState<string | null>(null);
-  const [categoryId, setCategoryId] = useState("");
-  const [otherCategory, setOtherCategory] = useState("");
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [venue, setVenue] = useState("");
-  const [fromDate, setFromDate] = useState(todayISO());
-  const [toDate, setToDate] = useState(todayISO());
-  const [allPeriods, setAllPeriods] = useState(true);
-  const [periods, setPeriods] = useState<number[]>([]);
-  const [perDay, setPerDay] = useState(false);
-  const [byDate, setByDate] = useState<Record<string, number[]>>({});
-  const [proof, setProof] = useState<{ url: string; name: string }[]>([]);
-  const [students, setStudents] = useState<PickerStudent[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    loadOptions()
-      .then(setOptions)
-      .catch((e) =>
-        setOptionsError(
-          e instanceof Error ? e.message : "Unable to load the form",
-        ),
-      );
-  }, []);
-
-  const limits = options?.limits;
-  const periodChoices = options?.periods?.length ? options.periods : FALLBACK_PERIODS;
-  const hours = hoursUntil(fromDate);
-  const short =
-    hours !== null && limits ? hours < limits.advanceNoticeHours : false;
-  const isOtherCategory = categoryId.startsWith("other");
-  const proofLater = !!(categoryId && options?.proofLaterByCategory?.[categoryId]);
-  const needsProof = proofLater
-    ? false
-    : (options?.proofRequiredByCategory?.[categoryId] ?? limits?.proofRequired ?? true);
-
-  const days = useMemo(() => {
-    if (!fromDate || !toDate || toDate < fromDate) return 0;
-    return (
-      Math.round((Date.parse(toDate) - Date.parse(fromDate)) / 86_400_000) + 1
-    );
-  }, [fromDate, toDate]);
-
-  // Every calendar day of the request (server drops holidays / Sundays); only offered for a short, valid range.
-  const dayList = useMemo(() => {
-    if (!days || days > 60) return [] as string[];
-    return Array.from({ length: days }, (_, i) => new Date(Date.parse(fromDate) + i * 86_400_000).toISOString().slice(0, 10));
-  }, [fromDate, days]);
-  const perDayActive = !allPeriods && perDay && dayList.length > 1;
-  const emptyDay = perDayActive && dayList.some((d) => !(byDate[d]?.length));
-
-  async function onFile(files: FileList | null) {
-    if (!files?.length) return;
-    if (proof.length + files.length > 5) {
-      toast({ variant: "destructive", title: "Unable to add more files. A request takes at most 5 proof files." });
-      return;
-    }
-    setUploading(true);
-    try {
-      const uploaded: { url: string; name: string }[] = [];
-      for (const f of Array.from(files)) uploaded.push(await uploadProof(f));
-      setProof((p) => [...p, ...uploaded]);
-    } catch (e) {
-      toast({
-        variant: "destructive",
-        title: e instanceof Error ? e.message : "Unable to upload the file. Try again.",
-      });
-    } finally {
-      setUploading(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  }
-
-  const problems = useMemo(() => {
-    const out: string[] = [];
-    if (categoryId && isOtherCategory && !otherCategory.trim())
-      out.push("Specify the custom permission type");
-    if (title && !title.trim()) out.push("Add a short title");
-    if (fromDate && toDate && toDate < fromDate)
-      out.push("The end date cannot be before the start date");
-    if (
-      limits &&
-      fromDate &&
-      toDate &&
-      toDate >= fromDate &&
-      days > maxDaysFor(categoryId, limits.maxDays)
-    )
-      out.push(`At most ${maxDaysFor(categoryId, limits.maxDays)} days per request`);
-    if (!allPeriods && !perDayActive && periods.length === 0)
-      out.push("Choose the periods, or pick Whole day");
-    return out;
-  }, [
-    categoryId,
-    isOtherCategory,
-    otherCategory,
-    title,
-    fromDate,
-    toDate,
-    limits,
-    days,
-    allPeriods,
-    periods,
-    perDayActive,
-  ]);
-
-  const requiredMissing = (() => {
-    if (!categoryId) return "Choose a permission type";
-    if (isOtherCategory && !otherCategory.trim())
-      return "Specify the custom permission type";
-    if (!title.trim()) return "Add a short title";
-    if (!description.trim()) return "Describe the purpose";
-    if (!fromDate || !toDate || toDate < fromDate) return "Check the dates";
-    if (!allPeriods && !perDayActive && periods.length === 0)
-      return "Choose the periods, or pick Whole day";
-    if (emptyDay) return "Choose at least one period for every day";
-    if (needsProof && proof.length === 0)
-      return "Attach proof (an invitation, registration or letter)";
-    if (mode === "faculty" && students.length === 0)
-      return "Select at least one student";
-    return null;
-  })();
-
-  async function submit() {
-    if (requiredMissing) {
-      toast({ variant: "destructive", title: requiredMissing });
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const created = await createRequest({
-        categoryId,
-        ...(isOtherCategory && otherCategory.trim()
-          ? { otherCategory: otherCategory.trim() }
-          : {}),
-        title,
-        description,
-        venue,
-        fromDate,
-        toDate,
-        periods: allPeriods ? "ALL" : perDayActive ? Array.from(new Set(dayList.flatMap((d) => byDate[d] ?? []))).sort((a, b) => a - b) : periods,
-        ...(perDayActive ? { periodsByDate: Object.fromEntries(dayList.map((d) => [d, byDate[d]])) } : {}),
-        proof,
-        ...(mode === "faculty"
-          ? { studentIds: students.map((s) => s.id) }
-          : {}),
-      });
-      toast({
-        variant: "success",
-        title:
-          created.length > 1
-            ? `${created.length} requests sent (one per department)`
-            : "Request sent",
-        description: "You will be notified when a decision is made.",
-      });
-      setTitle("");
-      setOtherCategory("");
-      setDescription("");
-      setVenue("");
-      setProof([]);
-      setStudents([]);
-      setPeriods([]);
-      setByDate({});
-      setPerDay(false);
-      setAllPeriods(true);
-      onCreated();
-    } catch (e) {
-      toast({
-        variant: "destructive",
-        title: e instanceof Error ? e.message : "Unable to send the request",
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  const {
+    options, optionsError, limits, periodChoices, hours, short, isOtherCategory, proofLater, needsProof,
+    categoryId, setCategoryId, otherCategory, setOtherCategory, title, setTitle, description, setDescription, venue, setVenue,
+    fromDate, setFromDate, toDate, setToDate, allPeriods, setAllPeriods, periods, setPeriods, perDay, setPerDay, byDate, setByDate,
+    proof, setProof, students, setStudents, uploading, submitting, fileRef,
+    dayList, perDayActive, problems, requiredMissing, onFile, submit,
+  } = useRequestForm(mode, onCreated);
 
   if (optionsError)
     return (

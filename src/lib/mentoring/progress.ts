@@ -1,3 +1,4 @@
+import { inTimetableOrder } from "@/lib/subjects/curriculumOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
@@ -127,7 +128,7 @@ export async function loadMenteeAttendance(
     { joinedOn: effectiveJoiningDate(student) }
   );
 
-  const subjects = history.subjects
+  const rows = history.subjects
     .map((s) => ({
       subjectId: s.subjectId,
       code: s.shortCode || s.subjectCode,
@@ -135,8 +136,8 @@ export async function loadMenteeAttendance(
       held: s.held,
       attended: s.attend,
       percent: calcPercent(s.attend, s.held),
-    }))
-    .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+    }));
+  const subjects = await inTimetableOrder(db.collection("colleges").doc(collegeId), rows, student.department);
   const held = subjects.reduce((n, r) => n + r.held, 0);
   const attended = subjects.reduce((n, r) => n + r.attended, 0);
 

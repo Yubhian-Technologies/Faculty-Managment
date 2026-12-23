@@ -45,7 +45,7 @@ describe("sessionTallyDelta", () => {
     const d = sessionTallyDelta({ ...after, status: "DRAFT" }, after);
     expect(d.get("s1")).toEqual([1, 1]);
     expect(d.get("s2")).toEqual([1, 0]);
-    expect(d.has("s3")).toBe(false);
+    expect(d.get("s3")).toEqual([1, 1]); // on duty is held and attended
   });
 
   it("a correction only moves the changed student", () => {
@@ -56,15 +56,15 @@ describe("sessionTallyDelta", () => {
     expect(d.get("s1")).toEqual([0, 1]);
   });
 
-  it("releasing an on-duty student on a submitted session adds held (and attended if present)", () => {
+  it("releasing an on-duty student on a submitted session takes back the attended mark if now absent", () => {
     const before = session({}, { s1: "ON_DUTY" });
-    expect(sessionTallyDelta(before, session({}, { s1: "ABSENT" })).get("s1")).toEqual([1, 0]);
-    expect(sessionTallyDelta(before, session({}, { s1: "PRESENT" })).get("s1")).toEqual([1, 1]);
+    expect(sessionTallyDelta(before, session({}, { s1: "ABSENT" })).get("s1")).toEqual([0, -1]);
+    expect(sessionTallyDelta(before, session({}, { s1: "PRESENT" })).has("s1")).toBe(false); // Present = On Duty for counting
   });
 
-  it("applying on-duty to a submitted session removes that period", () => {
-    const before = session({}, { s1: "PRESENT" });
-    expect(sessionTallyDelta(before, session({}, { s1: "ON_DUTY" })).get("s1")).toEqual([-1, -1]);
+  it("applying on-duty to a submitted session changes nothing for a Present, and adds the attended mark for an Absent", () => {
+    expect(sessionTallyDelta(session({}, { s1: "PRESENT" }), session({}, { s1: "ON_DUTY" })).has("s1")).toBe(false);
+    expect(sessionTallyDelta(session({}, { s1: "ABSENT" }), session({}, { s1: "ON_DUTY" })).get("s1")).toEqual([0, 1]);
   });
 
   it("no change, no delta", () => {

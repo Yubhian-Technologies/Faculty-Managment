@@ -29,14 +29,14 @@ describe("class status today", () => {
 describe("student attendance today", () => {
   const s = (sectionId: string, marks: [string, string | null][]) => ({ sectionId, date: "2026-11-19", entries: marks.map(([studentId, status]) => ({ studentId, status })) });
 
-  it("per section: present / counted, on duty left out, absent all day", () => {
+  it("per section: present / counted, on duty counted as present, absent all day", () => {
     const rows = sectionAttendanceToday([
       s("A", [["a", "PRESENT"], ["b", "ABSENT"], ["c", "ON_DUTY"]]),
       s("A", [["a", "PRESENT"], ["b", "ABSENT"], ["c", "PRESENT"]]),
       s("B", [["x", "PRESENT"]]),
     ]);
     const a = rows.find((r) => r.sectionId === "A")!;
-    expect(a).toMatchObject({ counted: 5, present: 3, pct: 60, absentAllDay: 1, students: 3 });
+    expect(a).toMatchObject({ counted: 6, present: 4, pct: 66.7, absentAllDay: 1, students: 3 });
     expect(rows.find((r) => r.sectionId === "B")!.pct).toBe(100);
   });
 
@@ -47,7 +47,7 @@ describe("student attendance today", () => {
       { ...s("A", [["a", "ABSENT"]]), date: "2026-11-20" },
       { ...s("A", [["a", "ON_DUTY"]]), date: "2026-11-16" },
     ], 14, "2026-11-19");
-    expect(t).toEqual([{ date: "2026-11-17", pct: 50 }, { date: "2026-11-18", pct: 100 }]);
+    expect(t).toEqual([{ date: "2026-11-16", pct: 100 }, { date: "2026-11-17", pct: 50 }, { date: "2026-11-18", pct: 100 }]);
     expect(dailyTrend([{ ...s("A", [["a", "PRESENT"]]), date: "2026-11-01" }, { ...s("A", [["a", "PRESENT"]]), date: "2026-11-02" }], 1, "2026-11-30")).toEqual([{ date: "2026-11-02", pct: 100 }]);
   });
 });

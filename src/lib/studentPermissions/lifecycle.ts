@@ -19,6 +19,12 @@ export type RequestAction =
   | "SUBMIT_PROOF" | "VERIFY_PROOF" | "RETURN_PROOF" | "REJECT_PROOF" | "MARK_DOCS_RECEIVED"
   | "EDIT" | "RETURN_FOR_CORRECTION" | "RESUBMIT" | "ADD_DOCUMENTS";
 
+export const REQUEST_ACTIONS = [
+  "APPROVE", "REJECT", "CANCEL", "REVOKE", "RETRY", "SUBMIT_PROOF", "VERIFY_PROOF", "RETURN_PROOF", "REJECT_PROOF",
+  "MARK_DOCS_RECEIVED", "EDIT", "RETURN_FOR_CORRECTION", "RESUBMIT", "ADD_DOCUMENTS",
+] as const satisfies readonly RequestAction[];
+export const isRequestAction = (v: unknown): v is RequestAction => typeof v === "string" && (REQUEST_ACTIONS as readonly string[]).includes(v);
+
 /** The proof state of a proof-after-event request; null when the request is not proof-after-event (or not approved yet). */
 export function proofPhase(r: LifecycleInput): AfterProofStatus | null {
   if (r.status !== "APPROVED" || !r.payload.proofLater) return null;
