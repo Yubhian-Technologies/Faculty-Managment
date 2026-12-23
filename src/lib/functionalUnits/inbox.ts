@@ -19,7 +19,7 @@ import { listUnits, type Actor } from "./server";
 type Db = Firestore;
 
 /** The units whose routed requests this head sees: the ones they head and (a main head) their sub-units. */
-async function decidingUnitIds(db: Db, actor: Actor, unitId: string | null): Promise<string[]> {
+export async function decidingUnitIds(db: Db, actor: Actor, unitId: string | null): Promise<string[]> {
   if (actor.kind !== "STAFF") throw new UnitError("You do not have access to this.", 403, "FORBIDDEN");
   const units = (await listUnits(db, actor)).filter((u) => u.active);
   const picked = unitId ? units.filter((u) => u.id === unitId || u.parentId === unitId) : units;
@@ -29,7 +29,7 @@ async function decidingUnitIds(db: Db, actor: Actor, unitId: string | null): Pro
 
 const chunks = <T,>(list: T[], n: number) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
 
-async function routed<T>(db: Db, actor: Actor, collection: string, unitIds: string[]): Promise<(T & { id: string; collegeId: string; collegeName: string })[]> {
+export async function routed<T>(db: Db, actor: Actor, collection: string, unitIds: string[]): Promise<(T & { id: string; collegeId: string; collegeName: string })[]> {
   if (unitIds.length === 0) return [];
   const colleges = await locationColleges(db, actor.locationId);
   const perCollege = await Promise.all(colleges.map(async (c) => {

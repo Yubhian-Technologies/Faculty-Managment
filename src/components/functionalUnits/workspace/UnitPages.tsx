@@ -17,6 +17,7 @@ import type { UnitLeaveRow, UnitPermissionRow } from "@/lib/functionalUnits/inbo
 import type { FunctionalUnit, UnitMember, UnitMemberRequest } from "@/types/functionalUnit";
 import type { RosterRow, TodayStatus, UnitRoster } from "@/lib/functionalUnits/roster";
 import type { UnitMonthRow } from "@/lib/functionalUnits/unitAttendance";
+import type { UnitForgotRow } from "@/lib/functionalUnits/forgotCheckOut";
 import { PersonPicker } from "../FunctionalUnitsHome";
 import { fuApi, personLine, statusText } from "../client";
 import { StatCard, TODAY_LABEL, TodayBadge, UNIT_API, UnitWorkspace, classOf, idOf, roleOf, type WorkspaceCtx } from "./UnitWorkspace";
@@ -376,17 +377,69 @@ export function UnitAttendancePage() {
 const todayKey = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 function Attendance(ctx: WorkspaceCtx) {
-  const [tab, setTab] = useState<"day" | "month">("day");
+  // A Forgot Check-Out notification links here with ?tab=forgot (this renders in the browser only, after the unit loads).
+  const [tab, setTab] = useState<"day" | "forgot" | "month">(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "forgot" ? "forgot" : "day");
   return (
     <div className="space-y-4">
       <div className="flex gap-2">
         <Button size="sm" variant={tab === "day" ? "default" : "outline"} onClick={() => setTab("day")}>Daily Attendance</Button>
+        <Button size="sm" variant={tab === "forgot" ? "default" : "outline"} onClick={() => setTab("forgot")}>Forgot Check-Out</Button>
         <Button size="sm" variant={tab === "month" ? "default" : "outline"} onClick={() => setTab("month")}>Monthly Report</Button>
       </div>
-      {tab === "day" ? <AttendanceDay {...ctx} /> : <AttendanceMonth {...ctx} />}
+      {tab === "day" ? <AttendanceDay {...ctx} /> : tab === "forgot" ? <ForgotInbox {...ctx} /> : <AttendanceMonth {...ctx} />}
       {!ctx.unit.parentId && !ctx.unit.campusLocation && (
         <p className="text-sm text-amber-700">The unit&apos;s check-in area is not set yet, so members can&apos;t check in. The campus Administration sets it in the unit&apos;s settings.</p>
       )}
+    </div>
+  );
+}
+
+// Forgot Check-Out (lib/attendance/forgotCheckOut.ts): a member checked in, never checked out, and gave a reason at the
+// next check-in. Accept -> the day is Present; reject (remark needed) -> it stays Absent. In the member's own college.
+function ForgotInbox({ unit }: WorkspaceCtx) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["functional-units", "forgot", unit.id], queryFn: () => fuApi<{ requests: UnitForgotRow[] }>(`${UNIT_API}/forgot-check-out?unit=${unit.id}`) });
+  const [tab, setTab] = useState<"waiting" | "decided">("waiting");
+  const [remark, setRemark] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  if (q.isLoading) return <Loading />;
+  if (q.isError) return <p className="text-sm text-destructive">{(q.error as Error).message}</p>;
+  const all = q.data?.requests ?? [];
+  const rows = tab === "waiting" ? all.filter((r) => r.status === "PENDING") : all.filter((r) => r.status !== "PENDING");
+  const decide = async (r: UnitForgotRow, action: "ACCEPT" | "REJECT") => {
+    if (action === "REJECT" && (remark[r.id] ?? "").trim().length < 3) { toast({ title: "Enter a remark to reject.", variant: "destructive" }); return; }
+    setBusy(r.id);
+    try {
+      await fuApi(`${UNIT_API}/forgot-check-out/${r.collegeId}/${r.id}`, "POST", { action, remark: remark[r.id] ?? "" });
+      toast({ title: action === "ACCEPT" ? "Reason accepted." : "Reason not accepted." });
+      await qc.invalidateQueries({ queryKey: ["functional-units", "forgot"] });
+    } catch (e) { toast({ title: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(null); }
+  };
+  const label = (s: string) => (s === "PENDING" ? "Waiting for You" : s === "ACCEPTED" ? "Accepted" : "Not Accepted");
+  return (
+    <div className="space-y-4">
+      <Tabs value={tab} onChange={setTab} tabs={[["waiting", `Waiting for You (${all.filter((r) => r.status === "PENDING").length})`], ["decided", "Decided (60 days)"]]} />
+      {rows.length === 0 ? <p className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">{tab === "waiting" ? "No forgot check-out reason is waiting." : "Nothing here."}</p> : rows.map((r) => (
+        <Card key={`${r.collegeId}-${r.id}`}>
+          <CardContent className="flex flex-wrap items-center gap-3 pt-6 text-sm">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="font-semibold">{r.name} <span className="font-normal text-muted-foreground">· {r.collegeName} · {r.department}</span></p>
+              <p>{dmy(r.date)} · checked in at {r.checkIn}, no check-out</p>
+              <p className="text-xs text-muted-foreground">Reason: {r.reason}</p>
+              {r.decidedByName && <p className="text-xs">{label(r.status)} by {r.decidedByName}{r.remark ? ` - ${r.remark}` : ""}</p>}
+            </div>
+            {r.canDecide ? (
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                <Input className="sm:w-56" value={remark[r.id] ?? ""} onChange={(e) => setRemark((m) => ({ ...m, [r.id]: e.target.value }))} placeholder="Remark (needed to reject)" />
+                <Button variant="outline" size="sm" disabled={busy === r.id} onClick={() => decide(r, "REJECT")}><X className="mr-1 h-4 w-4" />Reject</Button>
+                <Button size="sm" disabled={busy === r.id} onClick={() => decide(r, "ACCEPT")}><Check className="mr-1 h-4 w-4" />Accept</Button>
+              </div>
+            ) : <Badge variant="outline">{label(r.status)}</Badge>}
+          </CardContent>
+        </Card>
+      ))}
     </div>
   );
 }
