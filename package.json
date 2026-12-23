@@ -8,7 +8,9 @@
     "start": "node node_modules/next/dist/bin/next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "templates:check": "node scripts/sync-import-templates.mjs --dry-run",
+    "templates:sync": "node scripts/sync-import-templates.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",

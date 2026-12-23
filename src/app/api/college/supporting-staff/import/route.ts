@@ -12,6 +12,8 @@ import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { splitDegreeAndBranch } from "@/lib/faculty/legacyProfileFallbacks";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { getHodDepartmentScope, facultyManageableDepartmentNames } from "@/lib/departments/scope";
+import { allOfficeUnits } from "@/lib/attendance/officeUnits";
+import { loadOfficeUnits } from "@/lib/attendance/officeUnitsServer";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { fetchActiveDesignationNames, matchDesignation } from "@/lib/designations/validate";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS } from "@/types";
@@ -305,10 +307,15 @@ export async function POST(request: Request) {
       const key = d.code.toLowerCase();
       departmentsByCode.set(key, [...(departmentsByCode.get(key) ?? []), d]);
     }
+    // College Office may also file a row under an OFFICE UNIT (Exam Cell, College Office, Library, IQAC ... - Settings > Office
+    // Units) by writing the unit's name in the same column. An HOD's import stays inside their own departments.
+    const officeUnitNames = hodScope ? [] : allOfficeUnits(await loadOfficeUnits(db, collegeId));
     function resolveRowDepartment(raw: string | undefined): { name: string } | { error: string } {
       const code = raw?.trim();
       const codes = manageableDepartments.map((d) => d.code).join(", ");
-      if (!code) return { error: `Dept Code is required - one of: ${codes}` };
+      if (!code) return { error: `Dept Code is required - one of: ${[codes, ...officeUnitNames].filter(Boolean).join(", ")}` };
+      const unit = officeUnitNames.find((u) => u.toLowerCase() === code.replace(/\s+/g, " ").toLowerCase());
+      if (unit) return { name: unit };
       const candidates = departmentsByCode.get(code.toLowerCase()) ?? [];
       if (candidates.length > 1) {
         return { error: `"${code}" is the short code of more than one department (${candidates.map((d) => d.name).join(", ")}) - give them distinct codes in Departments, then import again` };
