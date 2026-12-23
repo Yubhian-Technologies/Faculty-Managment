@@ -138,7 +138,12 @@ export function yearSemesterLabel(semester: number, semestersPerYear = 2): strin
   const perYear = Number.isFinite(semestersPerYear) && semestersPerYear >= 1 ? Math.floor(semestersPerYear) : 2;
   const year = Math.ceil(semester / perYear);
   const withinYear = semester - (year - 1) * perYear;
-  return `${year}-${withinYear}`;
+  return romanYearSem(year, withinYear);
+}
+
+/** "II-I": the year and the semester's position within it, both in Roman numerals (the way the college writes it). */
+export function romanYearSem(year: number, positionInYear: number): string {
+  return `${toRoman(year)}-${toRoman(positionInYear)}`;
 }
 
 /**
@@ -151,7 +156,7 @@ export function semLabel(semester: number | null | undefined, year?: number | nu
   const n = Number(semester);
   if (!Number.isFinite(n) || n < 1) return "";
   const y = Number(year);
-  if (Number.isFinite(y) && y >= 1) return `${y}-${((n - 1) % 2) + 1}`;
+  if (Number.isFinite(y) && y >= 1) return romanYearSem(y, ((n - 1) % 2) + 1);
   return yearSemesterLabel(n);
 }
 
@@ -179,7 +184,7 @@ export function yearSemesterLabelIn(year: number, semestersInYear: number[], sem
   const sorted = [...new Set(semestersInYear.filter((n) => Number.isFinite(n)))].sort((a, b) => a - b);
   const index = sorted.indexOf(semester);
   if (index < 0) return yearSemesterLabel(semester);
-  return `${year}-${index + 1}`;
+  return romanYearSem(year, index + 1);
 }
 
 /**
@@ -195,10 +200,10 @@ export function semesterInYearLabel(
   if (!Number.isFinite(semester) || semester < 1) return "";
   const sorted = [...new Set(semestersInYear.filter((n) => Number.isFinite(n)))].sort((a, b) => a - b);
   const index = sorted.indexOf(semester);
-  const semNum = index >= 0 ? index + 1 : semester;
+  const semNum = toRoman(index >= 0 ? index + 1 : semester);
 
   const fmt = options?.format ?? "short";
-  if (fmt === "number") return `${semNum}`;
+  if (fmt === "number") return semNum;
   if (fmt === "full") return `Semester ${semNum}`;
   return `Sem ${semNum}`;
 }

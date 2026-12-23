@@ -2,6 +2,8 @@
 // (Course.durationYears, and its courseYearTimings' semesters), never from a fixed "4 years" or
 // "2 semesters a year". Pure and isomorphic - used by API routes and client pages alike.
 
+import { romanYearSem } from "@/lib/academic/format";
+
 /**
  * The longest course a college can configure. This is the Course Catalog's own validation bound
  * (course-catalog route: "durationYears must be between 1 and 10"), used ONLY as a safety ceiling
@@ -109,13 +111,13 @@ export function yearOfSemester(plan: SemesterPlan, semester: number): number {
   return plan.yearOf(semester) ?? Math.ceil(semester / FALLBACK_SEMESTERS_PER_YEAR);
 }
 
-/** "<year>-<semester within that year>", e.g. "2-1" - positions come from the plan, not from "two per year". */
+/** "<year>-<semester within that year>" in Roman numerals, e.g. "II-I" - positions come from the plan, not from "two per year". */
 export function semesterLabel(plan: SemesterPlan, semester: number): string {
   if (!Number.isFinite(semester) || semester < 1) return "";
   const year = yearOfSemester(plan, semester);
   const siblings = semestersInYear(plan, year);
   const index = siblings.indexOf(semester);
-  return `${year}-${index >= 0 ? index + 1 : semester - (year - 1) * FALLBACK_SEMESTERS_PER_YEAR}`;
+  return romanYearSem(year, index >= 0 ? index + 1 : semester - (year - 1) * FALLBACK_SEMESTERS_PER_YEAR);
 }
 
 /** "1st Year", "2nd Year", "3rd Year", "4th Year", ... - for messages. */

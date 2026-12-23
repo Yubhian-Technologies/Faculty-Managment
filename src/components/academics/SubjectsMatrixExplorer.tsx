@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
+import { semLabel, toRoman } from "@/lib/academic/format";
 import type { Course, CourseCatalogItem, Department } from "@/types";
 import {
   DEFAULT_MATRIX_COLUMNS,
@@ -136,10 +137,15 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
     [rows],
   );
 
-  const availableSems = useMemo(
-    () => Array.from(new Set(rows.map((r) => r.semester).filter((s) => s > 0))).sort((a, b) => a - b),
-    [rows],
-  );
+  // Shown as year-semester in Roman numerals ("II-I"); a number shared by several years (numbered within the year) reads "Semester I".
+  const availableSems = useMemo(() => {
+    const yearsOf = new Map<number, Set<number>>();
+    for (const r of rows) if (r.semester > 0) yearsOf.set(r.semester, (yearsOf.get(r.semester) ?? new Set()).add(r.year));
+    return [...yearsOf.entries()].sort((a, b) => a[0] - b[0]).map(([sem, years]) => ({
+      sem,
+      label: years.size === 1 ? semLabel(sem, [...years][0]) : `Semester ${toRoman(((sem - 1) % 2) + 1)}`,
+    }));
+  }, [rows]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -328,7 +334,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
                 <SelectContent>
                   <SelectItem value={ALL}>All Semesters</SelectItem>
                   {availableSems.map((s) => (
-                    <SelectItem key={s} value={String(s)}>Semester {s}</SelectItem>
+                    <SelectItem key={s.sem} value={String(s.sem)}>{s.label.startsWith("Semester") ? s.label : `Semester ${s.label}`}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
