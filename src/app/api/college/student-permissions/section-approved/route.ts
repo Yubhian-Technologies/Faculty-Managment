@@ -3,10 +3,11 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ApprovalError } from "@/lib/approvals";
-import { actingUser, ANY_PERMISSION_ROLE, authenticate, failure, pageOptions } from "@/lib/studentPermissions/http";
+import { actingUser, authenticate, failure, pageOptions } from "@/lib/http/collegeRoute";
+import { ANY_PERMISSION_ROLE } from "@/lib/studentPermissions/http";
 import { representedSectionOf } from "@/lib/studentPermissions/directory";
 import { listSectionApprovedPage, maySeeSection } from "@/lib/studentPermissions/queries";
-import { loadStudentByUid } from "@/lib/studentPermissions/service";
+import { loadStudentByUid } from "@/lib/students/loadStudents";
 
 // GET /api/college/student-permissions/section-approved?department=...&section=...&year=...
 // Retrieves approved student permission records for a section (for Class Representatives and Section views).

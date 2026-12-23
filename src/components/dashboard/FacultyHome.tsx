@@ -206,7 +206,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   if (cieDraft.length) attention.push({ key: "cie", tone: "amber", href: "/panel/cea", action: "Submit",
     text: <>CIE marks not submitted: {cieDraft.slice(0, 3).join(", ")}{cieDraft.length > 3 ? ` +${cieDraft.length - 3} more` : ""}</> });
   const adj = adjustments.data?.items?.length ?? 0;
-  if (adj) attention.push({ key: "adj", tone: "blue", href: "/leave/adjustments", action: "Review", title: "Work Adjustments", count: adj, sub: `Class cover / swap request${adj === 1 ? "" : "s"} waiting on you` });
+  if (adj) attention.push({ key: "adj", tone: "blue", href: "/leave/adjustments", action: "Review", title: "Work Adjustments", count: adj, sub: `Class adjustment / swap request${adj === 1 ? "" : "s"} waiting on you` });
   const permsWaiting = studentPerms.data?.requests?.length ?? 0;
   if (permsWaiting) attention.push({ key: "perms", tone: "amber", href: "/panel/student-permissions", action: "Review", title: "Student Permissions", count: permsWaiting,
     sub: `On-duty request${permsWaiting === 1 ? "" : "s"} waiting for your approval` });
@@ -233,7 +233,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   // Their own leave still to be decided (a substitute accepting is not an approval).
   for (const r of recentLeaves.filter((l) => approverOf(l.status)).slice(0, 2)) {
     attention.push({ key: `leave-${r.id}`, tone: "amber", href: "/panel/leave", action: "View",
-      text: <>Leave from {decideByText(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate)}</> });
+      text: <>Leave from {decideByText(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute)}</> });
   }
   for (const r of recentLeaves.filter((l) => l.status === "REVOKED" && (isLeavePeriodUnfinished(l.toDate, today) || tsMillis(l.revokedAt ?? l.updatedAt) >= sevenDaysAgoMs)).slice(0, 2)) {
     const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";
@@ -526,7 +526,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
                     ? `Cancelled${r.cancelReason ? `: ${r.cancelReason}` : ""}`
                     : r.status === "REJECTED"
                       ? (r.principalAction?.remarks || r.hodAction?.remarks || r.managementAction?.remarks || "")
-                      : awaitingApprovalText(r.status, r.fromDate) ?? "";
+                      : awaitingApprovalText(r.status, r.fromDate, r.unitRoute) ?? "";
               return (
                 <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
                   <div className="min-w-0">

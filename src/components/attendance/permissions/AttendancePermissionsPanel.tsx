@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Clock3, History, Pencil, XCircle } from "lucide-react";
+import { Check, Clock3, History, Pencil, Plus, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -56,6 +56,7 @@ export function AttendancePermissionsPanel() {
   const [settings, setSettings] = useState<PermissionSettings | null>(null);
   const [filter, setFilter] = useState<FilterTab>("PENDING");
   const [search, setSearch] = useState("");
+  const [giving, setGiving] = useState(false);
   const [modifying, setModifying] = useState<Row | null>(null);
   const [editing, setEditing] = useState<Row | null>(null);
   const [rejecting, setRejecting] = useState<Row | null>(null);
@@ -198,6 +199,7 @@ export function AttendancePermissionsPanel() {
           />
           <Input className="h-9 w-56" placeholder="Search name or department" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
+        <Button size="sm" onClick={() => setGiving(true)}><Plus className="h-4 w-4 mr-1" />Give Permission</Button>
       </div>
 
       {rows === null ? (
@@ -274,6 +276,7 @@ export function AttendancePermissionsPanel() {
         </Card>
       )}
 
+      <PermissionDialog open={giving} onOpenChange={setGiving} mode="GIVE" settings={settings} onSaved={() => { setFilter("CURRENT"); load(); }} />
       <PermissionDialog open={!!modifying} onOpenChange={(o) => { if (!o) setModifying(null); }} mode="MODIFY_APPROVE" settings={settings} editing={modifying} onSaved={load} />
       <PermissionDialog open={!!editing} onOpenChange={(o) => { if (!o) setEditing(null); }} mode="EDIT" settings={settings} editing={editing} onSaved={load} />
 

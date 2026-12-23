@@ -3,7 +3,7 @@ import { readStudentTallyDetailed, tallyMode, tallyStartFor, type TallyDailyRow 
 import { collectStudentDailyCounts } from "@/lib/dashboard/studentDashboard";
 import type { Firestore } from "firebase-admin/firestore";
 import type { StudentAttendanceSession } from "@/types";
-import { indexSessions, isOnDutyMark, tallyStudentBySubject, type HeldAttend } from "./counting";
+import { indexSessions, isAttendedMark, tallyStudentBySubject, type HeldAttend } from "./counting";
 import { calcPercent } from "./percentage";
 
 interface SubjectTally {
@@ -313,7 +313,7 @@ export function clearDepartmentTallyCache(): void {
   subjectMetaCache.clear();
 }
 
-// Same held/attended rule as tallyStudentBySubject (on the roster, ON_DUTY left out), computed
+// Same held/attended rule as tallyStudentBySubject (on the roster, ON_DUTY counted as attended), computed
 // for every student in one pass over the department's sessions.
 function getDepartmentTallies(
   db: Firestore,
@@ -335,19 +335,18 @@ function getDepartmentTallies(
       if (!names.has(r.subjectId)) names.set(r.subjectId, { subjectName: r.subjectName, subjectCode: r.subjectCode });
       const marks = new Map(r.entries.map((e) => [e.studentId, e.status] as const));
       for (const [id, mark] of marks) {
-        if (isOnDutyMark(mark)) continue;
         let subjects = byStudent.get(id);
         if (!subjects) { subjects = new Map(); byStudent.set(id, subjects); }
         const cur = subjects.get(r.subjectId) ?? { held: 0, attended: 0 };
         cur.held += 1;
-        if (mark === "PRESENT") cur.attended += 1;
+        if (isAttendedMark(mark)) cur.attended += 1;
         subjects.set(r.subjectId, cur);
 
         let dates = byStudentDate.get(id);
         if (!dates) { dates = new Map(); byStudentDate.set(id, dates); }
         const dCur = dates.get(r.date) ?? { held: 0, attended: 0 };
         dCur.held += 1;
-        if (mark === "PRESENT") dCur.attended += 1;
+        if (isAttendedMark(mark)) dCur.attended += 1;
         dates.set(r.date, dCur);
       }
     }

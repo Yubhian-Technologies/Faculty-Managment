@@ -16,6 +16,8 @@ vi.mock("@/lib/leave/periodCoverage", () => ({
       : subId === "fG" ? new Map(["slotH6", "slotH7", "slotH8"].map((id) => [id, { originalFacultyId: "uA", originalFacultyName: "Asha" }]))
       // fH covers a lab slot of Yamini's that Asha had taken over through Adjust a Class.
       : subId === "fH" ? new Map([["slotY", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
+      // fL teaches only a lab in sec1 and covers Asha's theory period there.
+      : subId === "fL" ? new Map([["slotA1", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
       // fK co-teaches the sec4 lab whose period was pinned to another batch.
       : subId === "fK" ? new Map([["slotP", { originalFacultyId: "uA", originalFacultyName: "Asha" }]]) : new Map()),
 }));
@@ -48,6 +50,9 @@ function seed() {
     [`${C}/teachingAssignments/aEL2`]: { facultyId: "fE", facultyName: "Esha", sectionId: "sec2", subjectId: "subE", subjectName: "English Lab", sectionName: "B", subjectType: "PRACTICAL" },
     [`${C}/sectionLabBatchSettings/sec2_subE`]: { batchWise: true, batchByFaculty: { fA: "Batch 2", fE: "Batch 1" } },
     [`${C}/subjects/subA`]: { type: "THEORY" },
+    [`${C}/subjects/subP`]: { type: "PRACTICAL" },
+    // No subjectType on the assignment, as the stored docs have none.
+    [`${C}/teachingAssignments/aLlab`]: { facultyId: "fL", facultyName: "Lata", sectionId: "sec1", subjectId: "subP", subjectName: "PPS Lab", sectionName: "A" },
     [`${C}/subjects/subE`]: { type: "PRACTICAL" },
     [`${C}/subjects/subH`]: { type: "PRACTICAL" },
     // Asha's three-period lab in sec3 (periods 6-8), and theory teachers of that section.
@@ -82,6 +87,14 @@ describe("leave substitute: own subject or attendance only", () => {
     const ok = await checkFacultyPeriodWindow(db, "c1", "fB", "aB", DATE, nowAtIST("09:15"));
     expect(ok.ok).toBe(true);
     expect(await checkFacultyPeriodWindow(db, "c1", "fB", "aA", DATE, nowAtIST("09:15"))).toEqual({ ok: false, reason: "NOT_SCHEDULED" });
+  });
+
+  it("teaches only a lab there -> a theory period stays the absent faculty's theory class, attendance only", async () => {
+    const db = seed();
+    const periods = await getFacultyPeriodsForDate(db, "c1", "fL", DATE);
+    expect(periods.map((p) => [p.slot.periodNumber, p.slot.assignmentId, p.slot.subjectName, p.attendanceOnly])).toEqual([[1, "aA", "Maths", true]]);
+    expect((await checkFacultyPeriodWindow(db, "c1", "fL", "aA", DATE, nowAtIST("09:15"))).ok).toBe(true);
+    expect(await checkFacultyPeriodWindow(db, "c1", "fL", "aLlab", DATE, nowAtIST("09:15"))).toEqual({ ok: false, reason: "NOT_SCHEDULED" });
   });
 
   it("doesn't teach the section -> the absent faculty's period, attendance only", async () => {

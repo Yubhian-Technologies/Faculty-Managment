@@ -39,9 +39,11 @@ interface BudgetFormProps {
   editingRequest?: BudgetRequest | null;
   onCancel: () => void;
   onSaved: () => void;
+  // The budget in-charge (a faculty member) enters and saves the items; only the HOD submits to the Principal.
+  draftOnly?: boolean;
 }
 
-export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProps) {
+export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = false }: BudgetFormProps) {
   const { user } = useAuth();
   const effectiveDepartment = editingRequest?.department || user?.department || "";
   const isResubmit = !!editingRequest && editingRequest.status !== "PENDING_SUBMISSION";
@@ -54,9 +56,13 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
   const [nonRecurring, setNonRecurring] = useState<BudgetCategoryGroup[]>(
     editingRequest?.nonRecurring?.length ? editingRequest.nonRecurring : [emptyBudgetCategoryGroup()]
   );
-  const [recurring, setRecurring] = useState<BudgetCategoryGroup[]>(
-    editingRequest?.recurring?.length ? editingRequest.recurring : [emptyBudgetCategoryGroup()]
-  );
+  // Staff Salaries (pay structures and headcounts) are the HOD's to enter; an in-charge neither sees nor edits them
+  // (the server keeps whatever is stored for that category).
+  const recurringCategories = draftOnly ? RECURRING_CATEGORIES.filter((c) => c !== "Staff Salaries") : RECURRING_CATEGORIES;
+  const [recurring, setRecurring] = useState<BudgetCategoryGroup[]>(() => {
+    const own = (editingRequest?.recurring ?? []).filter((g) => !draftOnly || g.category !== "Staff Salaries");
+    return own.length ? own : [emptyBudgetCategoryGroup()];
+  });
   const [isSaving, setIsSaving] = useState(false);
 
   function resetForm() {
@@ -72,8 +78,40 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
     onCancel();
   }
 
+  // Saves the items without sending the budget to the Principal (HOD and in-charge). No required-field checks:
+  // a draft can be partly filled; the HOD's Submit still checks everything.
+  async function handleSaveDraft() {
+    if (!editingRequest) return;
+    setIsSaving(true);
+    try {
+      const res = await fetch(`/api/college/budget-requests/${editingRequest.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "SAVE_DRAFT",
+          academicYear: academicYear.trim(),
+          title: title.trim() || editingRequest.title,
+          requestDate,
+          nonRecurring: nonRecurring.map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) })).filter((g) => g.items.length > 0 && g.category.trim()),
+          recurring: recurring.map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) })).filter((g) => g.items.length > 0 && g.category.trim()),
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json()) as { error?: string };
+        throw new Error(err.error ?? "Unable to save the draft.");
+      }
+      toast({ variant: "success", title: "Draft saved." });
+      onSaved();
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to save the draft", description: err instanceof Error ? err.message : undefined });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (draftOnly) return; // the in-charge never submits
 
     const cleanedNonRecurring = nonRecurring
       .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
@@ -138,6 +176,12 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
         </div>
       )}
 
+      {draftOnly && (
+        <div className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
+          You are the budget in-charge. Enter the items and save the draft; the HOD reviews and submits it. Staff Salaries are entered by the HOD.
+        </div>
+      )}
+
       {/* Section 1 - Budget Information */}
       <Card>
         <CardHeader className="pb-3">
@@ -193,7 +237,7 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
         <CardContent className="pt-6">
           <BudgetCategorySection
             label="Recurring"
-            categories={RECURRING_CATEGORIES}
+            categories={recurringCategories}
             groups={recurring}
             onChange={setRecurring}
             department={effectiveDepartment}
@@ -206,9 +250,16 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
         <Button type="button" variant="outline" onClick={handleCancel} disabled={isSaving}>
           Cancel
         </Button>
-        <Button type="submit" loading={isSaving}>
-          {isResubmit ? "Resubmit Budget Request" : "Submit Budget Request"}
-        </Button>
+        {editingRequest && (
+          <Button type="button" variant={draftOnly ? "default" : "outline"} onClick={() => void handleSaveDraft()} loading={isSaving}>
+            Save Draft
+          </Button>
+        )}
+        {!draftOnly && (
+          <Button type="submit" loading={isSaving}>
+            {isResubmit ? "Resubmit Budget Request" : "Submit Budget Request"}
+          </Button>
+        )}
       </div>
     </form>
   );

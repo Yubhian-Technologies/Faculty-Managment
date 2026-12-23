@@ -281,4 +281,25 @@ describe("Attendance Permissions (Request -> Accept / Reject / Modify)", () => {
     );
     expect(res.status).toBe(409);
   });
+
+  it("HOD gives a permission directly: ACTIVE at once, only to their own faculty, never twice over the same days", async () => {
+    rec("2026-12-05", { checkIn: "08:25" });
+    const give = (o: Record<string, unknown> = {}) => requestPerm({ uid: "k1", ...o });
+
+    asHod("hod1");
+    const { people } = (await (await GET(new Request("http://localhost/x?people=1"))).json()) as { people: { uid: string }[] };
+    expect(people.map((p) => p.uid)).toEqual(["k1"]);
+    expect((await give({ uid: "o1" })).status).toBe(403); // another department
+    expect((await give({ uid: "off1" })).status).toBe(403); // office-only
+
+    expect((await give()).status).toBe(201);
+    const [, doc] = perms()[0];
+    expect(doc).toMatchObject({ uid: "k1", status: "ACTIVE", grantedBy: "hod1" });
+    expect(h.removed).toHaveLength(1);
+    expect(h.notified.some((n) => n.toUid === "k1" && n.title === "Attendance Permission Given")).toBe(true);
+    expect((await give()).status).toBe(409);
+
+    asFaculty("o1");
+    expect((await give()).status).toBe(403); // faculty can't give one
+  });
 });

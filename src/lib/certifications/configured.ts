@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import type { Firestore } from "firebase-admin/firestore";
 import type { CertificateRequest, CertificateTypeConfig, College, IssuedCertificate, StudentRecord } from "@/types";
-import { loadStudentByUid } from "@/lib/studentPermissions/service";
+import { loadStudentByUid } from "@/lib/students/loadStudents";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { loadResultRules } from "@/lib/examResults/store";
@@ -396,6 +396,8 @@ export async function issueConfigured(db: Firestore, user: ActingUser, id: strin
 
 export const REGISTER_ROLES = ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "EXAM_CELL"] as const;
 export const ADMIN_ROLES = ["PRINCIPAL", "VICE_PRINCIPAL"] as const;
+/** Who edits Setup (types, templates, signatures, the starter catalogue): the Principal / VP (a College Admin is the Principal) and the College Office. Revoking stays ADMIN_ROLES. */
+export const SETUP_EDIT_ROLES = ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"] as const;
 
 export async function listRegister(db: Firestore, collegeId: string): Promise<IssuedCertificate[]> {
   const snap = await issuedCol(db, collegeId).orderBy("issuedAt", "desc").limit(3000).get();

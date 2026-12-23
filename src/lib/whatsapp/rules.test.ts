@@ -29,7 +29,7 @@ describe("whatsapp rules", () => {
     expect(dueNow("LOW_ATTENDANCE", { enabled: true, time: "10:00", day: 2 }, now)).toBe(false);
   });
 
-  it("counts today's absences per student (on duty is neither absent nor held)", () => {
+  it("counts today's absences per student (on duty counts as held, never as absent)", () => {
     const m = absentToday([
       { periodNumber: 1, subjectName: "Physics", entries: [{ studentId: "a", status: "ABSENT" }, { studentId: "b", status: "PRESENT" }, { studentId: "c", status: "ON_DUTY" }] },
       { periodNumber: 2, subjectName: "Maths", entries: [{ studentId: "a", status: "ABSENT" }, { studentId: "b", status: "ABSENT" }, { studentId: "c", status: "ABSENT" }] },
@@ -38,7 +38,7 @@ describe("whatsapp rules", () => {
     expect(m.get("a")).toMatchObject({ held: 3, absent: 3, subjects: ["Physics", "Maths"] });
     expect(absentPeriodLine(m.get("a")!.periods)).toBe("P1 - Physics, P2 - Maths, P3 - Physics");
     expect(m.get("b")).toMatchObject({ held: 3, absent: 1, subjects: ["Maths"] });
-    expect(m.get("c")).toMatchObject({ held: 1, absent: 1, subjects: ["Maths"] });
+    expect(m.get("c")).toMatchObject({ held: 2, absent: 1, subjects: ["Maths"] });
     expect([...absentToday([{ entries: [{ studentId: "b", status: "ABSENT" }, { studentId: "a", status: "ABSENT" }] }, { entries: [{ studentId: "a", status: "ABSENT" }] }], 2).keys()]).toEqual(["a"]);
   });
 

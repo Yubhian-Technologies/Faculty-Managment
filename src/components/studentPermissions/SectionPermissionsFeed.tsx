@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Calendar, Clock, MapPin, Users, ShieldCheck, FileCheck } from "lucide-react";
-import { formatPeriods, formatRange, EmptyState, ListSkeleton, LoadError } from "./statusBadge";
+import { feedState } from "@/lib/studentPermissions/lifecycle";
+import { formatPeriods, formatRange, EmptyState, ListSkeleton, LoadError, TONE_CLASS } from "./statusBadge";
 import type { PermissionRequestView } from "./api";
 
 interface SectionApprovedResponse {
@@ -58,26 +59,16 @@ export function SectionPermissionsFeed() {
             <Card key={req.id} className="border shadow-xs hover:border-emerald-300 transition-colors">
               <CardHeader className="p-3 sm:p-4 pb-2 flex flex-row items-start justify-between gap-2 space-y-0">
                 <div className="min-w-0">
-                  <Badge variant="secondary" className="mb-1 h-auto max-w-full whitespace-normal break-words text-[11px] font-medium rounded-md">
+                  <Badge variant="secondary" className="mb-1 h-auto max-w-full whitespace-normal break-words text-xs font-medium rounded-md">
                     {req.payload.otherCategory || req.payload.categoryLabel}
                   </Badge>
                   <CardTitle className="text-sm font-semibold text-foreground line-clamp-2 break-words">
                     {req.payload.title}
                   </CardTitle>
                 </div>
-                {req.payload.proofLater && req.payload.afterProof?.status === "REJECTED" ? (
-                  <Badge variant="outline" className="border-red-200 bg-red-50 text-red-800 shrink-0 text-[11px] rounded-md">
-                    Proof Rejected · Absent
-                  </Badge>
-                ) : req.payload.proofLater && req.payload.afterProof?.status !== "VERIFIED" ? (
-                  <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800 shrink-0 text-[11px] rounded-md">
-                    On Duty · Proof Pending
-                  </Badge>
-                ) : (
-                  <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0 text-[11px] rounded-md">
-                    {req.payload.proofLater ? "Verified · Present" : "Attendance Locked"}
-                  </Badge>
-                )}
+                <Badge variant="outline" className={`${TONE_CLASS[feedState(req).tone]} shrink-0 text-xs rounded-md`}>
+                  {feedState(req).label}
+                </Badge>
               </CardHeader>
               <CardContent className="p-3 sm:p-4 pt-1 text-xs text-muted-foreground space-y-2">
                 <p className="line-clamp-2 text-foreground leading-relaxed">{req.payload.description}</p>
@@ -100,7 +91,7 @@ export function SectionPermissionsFeed() {
                 </div>
 
                 <div className="pt-2 border-t border-border">
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-1">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
                     <span className="flex items-center gap-1 font-medium text-foreground">
                       <Users className="w-3.5 h-3.5 text-emerald-600" />
                       Covered Students ({req.payload.students.length})
@@ -108,7 +99,7 @@ export function SectionPermissionsFeed() {
                   </div>
                   <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto overscroll-contain pr-1">
                     {req.payload.students.map((st) => (
-                      <span key={st.id} className="inline-flex max-w-full items-center gap-1 break-words bg-muted px-2 py-0.5 rounded-md text-[11px] font-mono text-foreground">
+                      <span key={st.id} className="inline-flex max-w-full items-center gap-1 break-words bg-muted px-2 py-0.5 rounded-md text-xs font-mono text-foreground">
                         <span className="font-semibold">{st.rollNumber}</span> ({st.name} - Sec {st.section})
                       </span>
                     ))}

@@ -84,6 +84,16 @@ export function NumberAndDateField({
     onChange(combine(numberPart, nextIso));
   }
 
+  function openCalendar() {
+    const node = dateInputRef.current;
+    if (!node || disabled) return;
+    try {
+      node.showPicker();
+    } catch {
+      node.focus();
+    }
+  }
+
   return (
     <div className="space-y-1">
       <Label className="text-xs">
@@ -98,24 +108,26 @@ export function NumberAndDateField({
           className="flex-1"
         />
         <div className="relative shrink-0">
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => dateInputRef.current?.showPicker?.()}
-            title="Pick date"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
-          >
-            <Calendar className="h-4 w-4" />
-          </button>
           <input
             ref={dateInputRef}
             type="date"
             value={isoDate}
             onChange={(e) => handleDateChange(e.target.value)}
             disabled={disabled}
-            aria-label={`${label} date`}
-            className="absolute inset-0 opacity-0 cursor-pointer disabled:pointer-events-none"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
           />
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={openCalendar}
+            aria-label={`${label} date`}
+            title="Pick date"
+            className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Calendar className="h-4 w-4" />
+          </button>
         </div>
       </div>
       {displayDate && (

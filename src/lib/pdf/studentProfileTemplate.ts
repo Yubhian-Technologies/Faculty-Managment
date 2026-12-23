@@ -61,7 +61,10 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
   const latest = [...(p.results?.semesters ?? [])].reverse().find((x) => x.cgpa != null && !x.cgpaWithheld);
   const active = p.results?.backlogs ?? [];
   const cur = p.attendance.current;
-  const feeBalance = p.fees.accounts.reduce((n, a) => n + Math.max(0, a.balance), 0);
+  // Still owed to the college: the student's own part plus what the government has not yet released.
+  const owed = (a: (typeof p.fees.accounts)[number]) => Math.max(0, a.balance) + (a.fr?.pending ?? 0);
+  const feeBalance = p.fees.accounts.reduce((n, a) => n + owed(a), 0);
+  const govtPending = p.fees.accounts.reduce((n, a) => n + (a.fr?.pending ?? 0), 0);
 
   // ---- identity card + at a glance
   const photo = s.photoUrl ? `<img class="photo" src="${esc(s.photoUrl)}" alt="" />` : `<div class="photo nophoto">No photo</div>`;
@@ -75,7 +78,7 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     ["CGPA", latest ? num(latest.cgpa, decimals) : "-"],
     ["Attendance", cur?.total.held ? pct(cur.total.percent) : "-", cur?.scope.label ? cur.scope.label.replace(/^Semester (\d+)/, (_, n) => yearSem(Number(n))) : ""],
     ["Active Backlogs", String(active.length)],
-    ["Fee Balance", p.fees.accounts.length ? rupee(feeBalance) : "-"],
+    ["Fee Balance", p.fees.accounts.length ? rupee(feeBalance) : "-", govtPending > 0 ? `Includes government pending ${rupee(govtPending)}` : ""],
   ].map(([k, v, note]) => `<div class="g"><div class="gk">${esc(k)}</div><div class="gv">${esc(v)}</div>${note ? `<div class="gn">${esc(note)}</div>` : ""}</div>`).join("");
 
   // ---- 1 personal (dates as DD/MM/YYYY, the form's "(YYYY-MM-DD)" hint dropped)
@@ -135,47 +138,49 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
   const feeAccts = p.fees.accounts;
   const hasConcession = feeAccts.some((a) => a.concession > 0);
   const hasFr = feeAccts.some((a) => a.government > 0 || !!a.fr);
-  const feeHead = ["Academic Year", "Fee", ...(hasConcession ? ["Concession"] : []), ...(hasFr ? ["Government (FR)"] : []), "Paid", "Balance", "FR Status"];
+  // Fee reimbursement: what the government released stands in for Paid, unless the student has a part of their own.
+  const hasPaid = !hasFr || feeAccts.some((a) => !a.fr || a.studentShare > 0 || a.paid > 0);
+  const feeHead = ["Academic Year", "Fee", ...(hasConcession ? ["Concession"] : []), ...(hasFr ? ["Government (FR)"] : []), ...(hasFr ? ["Released"] : []), ...(hasPaid ? ["Paid"] : []), "Balance", "FR Status"];
   const fees = sub("Fee Particulars", feeAccts.length ? table(feeHead, feeAccts.map((a) => [
-    esc(a.academicYear), rupee(a.gross), ...(hasConcession ? [rupee(a.concession)] : []), ...(hasFr ? [rupee(a.government)] : []), rupee(a.paid),
-    a.balance > 0 ? `<b class="bad">${rupee(a.balance)}</b>` : rupee(a.balance),
+    esc(a.academicYear), rupee(a.gross), ...(hasConcession ? [rupee(a.concession)] : []), ...(hasFr ? [rupee(a.government)] : []), ...(hasFr ? [a.fr ? rupee(a.fr.released) : "-"] : []), ...(hasPaid ? [rupee(a.paid)] : []),
+    owed(a) > 0 ? `<b class="bad">${rupee(owed(a))}</b>` : rupee(owed(a)),
     a.fr ? `${a.fr.status === "NOT_RELEASED" ? `<b class="bad">${FR_LABEL[a.fr.status]}</b>` : FR_LABEL[a.fr.status] ?? a.fr.status}${a.fr.pending > 0 && a.fr.released > 0 ? `<br/><span class="none">${rupee(a.fr.pending)} pending</span>` : ""}` : a.funding === "NFR" ? "NFR" : "-",
   ])) : none("No fee raised."));
 
   const header = examHeaderHTML({ college: { name: d.college.name, logoUrl: d.college.logoUrl ?? undefined }, title: "Student Profile" });
   return `<!doctype html><html><head><meta charset="utf-8"><title>Student Profile - ${esc(s.rollNumber)}</title><style>
     ${EXAM_HEADER_STYLE}
-    body { margin: 0; padding: 22px 30px; font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 11px; width: 210mm; box-sizing: border-box; }
+    body { margin: 0; padding: 22px 30px; font-family: Arial, Helvetica, sans-serif; color: #1a1f36; font-size: 11px; width: 210mm; box-sizing: border-box; }
     p { margin: 3px 0; }
-    .card { display: flex; gap: 14px; align-items: stretch; border: 1px solid #000; border-radius: 6px; padding: 10px; margin-bottom: 10px; }
+    .card { display: flex; gap: 14px; align-items: stretch; border: 1px solid #cbd2e1; border-radius: 6px; padding: 10px; margin-bottom: 10px; }
     .card .mid { flex: 1; min-width: 0; }
     .card .name { font-size: 16px; font-weight: bold; margin: 0 0 6px; letter-spacing: .2px; }
-    .photo { width: 96px; height: 118px; object-fit: cover; border: 1px solid #000; border-radius: 4px; flex: none; }
-    .nophoto { display: flex; align-items: center; justify-content: center; color: #000; font-size: 10px; }
-    .qr { text-align: center; font-size: 9px; color: #000; width: 96px; flex: none; }
+    .photo { width: 96px; height: 118px; object-fit: cover; border: 1px solid #cbd2e1; border-radius: 4px; flex: none; }
+    .nophoto { display: flex; align-items: center; justify-content: center; color: #8a93ad; font-size: 10px; background: #f6f7fb; }
+    .qr { text-align: center; font-size: 9px; color: #4b5470; width: 96px; flex: none; }
     .qr svg { width: 88px; height: 88px; }
     .glance { display: flex; gap: 8px; margin-bottom: 4px; }
-    .g { flex: 1; border: 1px solid #000; border-radius: 6px; padding: 6px 8px; }
-    .gk { font-size: 9.5px; color: #000; text-transform: uppercase; letter-spacing: .4px; }
-    .gv { font-size: 15px; font-weight: bold; color: #000; margin-top: 2px; }
-    .gn { font-size: 9px; color: #000; }
-    h2 { font-size: 12.5px; margin: 16px 0 6px; padding: 5px 8px; color: #000; border-radius: 3px; }
-    h2 .no { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 50%; background: #fff; color: #000; font-size: 11px; margin-right: 8px; }
+    .g { flex: 1; border: 1px solid #cbd2e1; border-radius: 6px; padding: 6px 8px; background: #f6f8fd; }
+    .gk { font-size: 9.5px; color: #4b5470; text-transform: uppercase; letter-spacing: .4px; }
+    .gv { font-size: 15px; font-weight: bold; color: #1e3a8a; margin-top: 2px; }
+    .gn { font-size: 9px; color: #6b7391; }
+    h2 { font-size: 12.5px; margin: 16px 0 6px; padding: 5px 8px; background: #1e3a8a; color: #fff; border-radius: 3px; }
+    h2 .no { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 50%; background: #fff; color: #1e3a8a; font-size: 11px; margin-right: 8px; }
     .sub { margin-bottom: 8px; }
-    h3 { font-size: 11.5px; margin: 8px 0 4px; color: #000; border-bottom: 1px solid #000; padding-bottom: 2px; }
+    h3 { font-size: 11.5px; margin: 8px 0 4px; color: #1e3a8a; border-bottom: 1px solid #dfe3ee; padding-bottom: 2px; }
     table.kv, table.t { width: 100%; border-collapse: collapse; }
-    table.kv td { border: 1px solid #000; padding: 3px 6px; vertical-align: top; }
-    table.kv td.k { color: #000; width: 18%; }
+    table.kv td { border: 1px solid #dfe3ee; padding: 3px 6px; vertical-align: top; }
+    table.kv td.k { background: #f2f4fa; color: #4b5470; width: 18%; }
     table.kv td.v { width: 32%; font-weight: 600; word-break: break-word; }
-    table.t th { color: #000; text-align: left; padding: 4px 5px; border: 1px solid #000; font-size: 10.5px; }
-    table.t td { padding: 3px 5px; border: 1px solid #000; vertical-align: top; word-break: break-word; }
-
+    table.t th { background: #eef1f8; color: #2b3352; text-align: left; padding: 4px 5px; border: 1px solid #dfe3ee; font-size: 10.5px; }
+    table.t td { padding: 3px 5px; border: 1px solid #dfe3ee; vertical-align: top; word-break: break-word; }
+    table.t tbody tr:nth-child(even) td { background: #fafbfe; }
     .total { font-weight: bold; margin-top: 4px; }
-    .bad { color: #000; }
-    .none { color: #000; font-style: italic; }
+    .bad { color: #b42318; }
+    .none { color: #6b7391; font-style: italic; }
     /* Printed (with the page's top margin) at the top of every page after the first - htmlToPdf takes it out of page 1. */
-    .pdf-running-header { display: flex; justify-content: space-between; gap: 12px; font-size: 9.5px; color: #000; padding: 0 0 6px; margin-bottom: 10px; border-bottom: 1px solid #000; }
-    .foot { margin-top: 16px; padding-top: 6px; border-top: 1px solid #000; font-size: 9.5px; color: #000; }
+    .pdf-running-header { display: flex; justify-content: space-between; gap: 12px; font-size: 9.5px; color: #4b5470; padding: 0 0 6px; margin-bottom: 10px; border-bottom: 1px solid #cbd2e1; }
+    .foot { margin-top: 16px; padding-top: 6px; border-top: 1px solid #dfe3ee; font-size: 9.5px; color: #4b5470; }
   </style></head><body>
     <div class="pdf-running-header"><span>${esc(s.name)} · ${esc(s.rollNumber)}</span><span>${esc(d.college.name)} · Student Profile</span></div>
     ${header}
@@ -191,7 +196,7 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     ${section(4, "Counselling", mentoring)}
     ${section(5, "Other Records", certs + perms + fees)}
     ${p.missing.length ? `<p class="none">Not available when this profile was made: ${esc(p.missing.join(", "))}.</p>` : ""}
-    <div class="foot">Issued on ${istDateTime(p.generatedAt)} by ${esc(d.issuedBy.name)} (${esc(d.issuedBy.role)}). Verify at ${esc(d.verification.url)}. This profile is confidential to the college and the student.</div>
+    <div class="foot">Generated on ${istDateTime(p.generatedAt)} by ${esc(d.issuedBy.name)} (${esc(d.issuedBy.role)}). Verify at ${esc(d.verification.url)}. This profile is confidential to the college and the student.</div>
   </body></html>`;
 }
 

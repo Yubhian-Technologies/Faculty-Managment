@@ -4,7 +4,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { shiftDate } from "./rules";
-import * as svc from "./service";
+import { svcWithUploader as svc } from "./proofUploader.testutil";
 import type { ActingUser } from "./service";
 
 // A branch's 1st year is run by a Basic Science sub-department; its later years by the branch's own HOD. A permission

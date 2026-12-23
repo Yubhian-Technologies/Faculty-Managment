@@ -1,4 +1,4 @@
-import { isOnDutyMark } from "@/lib/studentAttendance/counting";
+import { isAttendedMark, isOnDutyMark } from "@/lib/studentAttendance/counting";
 import type { DayOfWeek, MidTimetable } from "@/types";
 import type { StudentResultsView } from "@/lib/examResults/studentResults";
 
@@ -188,7 +188,7 @@ export function resolveStudentWeekCellStatus(input: {
 
 /**
  * Computes per-day { date, held, attended } for one student from submitted sessions.
- * Matches counting.ts rules (ON_DUTY excluded from held and attended).
+ * Matches counting.ts rules (ON_DUTY counts as held and attended).
  */
 export function collectStudentDailyCounts(
   sessions: { date: string; entries: { studentId: string; status: string | null }[] }[],
@@ -198,13 +198,13 @@ export function collectStudentDailyCounts(
   for (const s of sessions) {
     let cur = byDate.get(s.date);
     for (const e of s.entries) {
-      if (e.studentId !== studentId || isOnDutyMark(e.status)) continue;
+      if (e.studentId !== studentId) continue;
       if (!cur) {
         cur = { held: 0, attended: 0 };
         byDate.set(s.date, cur);
       }
       cur.held += 1;
-      if (e.status === "PRESENT") cur.attended += 1;
+      if (isAttendedMark(e.status)) cur.attended += 1;
     }
   }
   return [...byDate.entries()]

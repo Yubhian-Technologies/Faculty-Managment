@@ -52,6 +52,8 @@ export const isPendingPermission = (status: PermissionRequestStatus): boolean =>
 
 export interface PermissionRequest {
   id: string;
+  /** A Functional Unit member's request: at PENDING_HOD it is the unit head's to decide (the HOD only views it). */
+  unitRoute?: import("./functionalUnit").UnitRoute;
   collegeId: string;
 
   // Requester

@@ -98,10 +98,10 @@ async function load(
 async function lockedMarks(db: Firestore, collegeId: string, date: string, periodNumber: number, students: BatchStudent[], day?: Awaited<ReturnType<typeof loadOnDutyDay>>) {
   const onDutyDay = day === undefined ? await loadOnDutyDay(db, collegeId, date) : day;
   const probe = students.map((s) => ({ studentId: s.id, rollNumber: s.rollNumber, name: s.name, status: null as null }));
-  const out = new Map<string, { status: string | null; lock: "ON_DUTY" | "PERMISSION" | "GATE_PASS" }>();
+  const out = new Map<string, { status: string | null; lock: "ON_DUTY" | "PERMISSION" | "GATE_PASS" | "UNIT"; label?: string }>();
   for (const e of applyOnDutyToEntries(probe, onDutyDay, periodNumber)) {
     if (e.status === "ON_DUTY") out.set(e.studentId, { status: "ON_DUTY", lock: "ON_DUTY" });
-    else if (e.locked) out.set(e.studentId, { status: e.status, lock: e.locked });
+    else if (e.locked) out.set(e.studentId, { status: e.status, lock: e.locked, ...(e.lockLabel ? { label: e.lockLabel } : {}) });
   }
   return out;
 }
@@ -130,7 +130,7 @@ export async function GET(request: Request) {
       submitted: saved.size > 0,
       classNotes,
       covering: ctx.covering,
-      students: ctx.students.map((s) => ({ ...s, status: locked.get(s.id) ? locked.get(s.id)!.status : (saved.get(s.id) ?? null), onDuty: locked.has(s.id), ...(locked.get(s.id) ? { lock: locked.get(s.id)!.lock } : {}) })),
+      students: ctx.students.map((s) => ({ ...s, status: locked.get(s.id) ? locked.get(s.id)!.status : (saved.get(s.id) ?? null), onDuty: locked.has(s.id), ...(locked.get(s.id) ? { lock: locked.get(s.id)!.lock, ...(locked.get(s.id)!.label ? { label: locked.get(s.id)!.label } : {}) } : {}) })),
     });
   } catch (err) {
     return errorResponse(err, "[open-elective-attendance GET]");

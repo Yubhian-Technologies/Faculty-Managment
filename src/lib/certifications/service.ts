@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { CertificateRequest, CertificateSectionOverviewRow } from "@/types";
-import { loadStudentByUid } from "@/lib/studentPermissions/service";
+import { loadStudentByUid } from "@/lib/students/loadStudents";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import { hodOwnsYear } from "@/lib/departments/hodYear";

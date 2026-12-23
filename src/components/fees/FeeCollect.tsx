@@ -13,7 +13,7 @@ import { toast } from "@/hooks/useToast";
 import { cn, dmy, formatDateTime } from "@/lib/utils";
 import { printStudentFeeReceipt } from "@/lib/pdf/studentFeeReceiptTemplate";
 import { rupeesInWords } from "@/lib/pdf/feeReceiptTemplate";
-import { releaseState, type InstalmentState } from "@/lib/fees/rules";
+import { RELEASE_LABEL, releaseState, type InstalmentState } from "@/lib/fees/rules";
 import { GovtInstalmentsTable, ReleaseBadge, releaseLine } from "./ReleaseStatus";
 import type { FeeReceipt, StudentFeeAccount } from "@/types/fees";
 import { feeGet, feeSend, rupee, selectClass, yearChoices, type FeeOptions } from "./feeApi";
@@ -24,7 +24,7 @@ import { feeGet, feeSend, rupee, selectClass, yearChoices, type FeeOptions } fro
 // made when CCAvenue confirms, lib/fees/counterPay.ts) or money taken directly (cash, cheque, DD, bank transfer).
 // Cancelling a receipt is Accounts only. Concessions come only from requests Management approved.
 
-interface Hit { id: string; rollNumber: string; name: string; department: string; section: string; balance: number; status: string }
+interface Hit { id: string; rollNumber: string; name: string; department: string; section: string; balance: number; status: string; funding: "FR" | "NFR"; govtShare: number; govtReceived: number }
 interface College { name: string; place?: string; logoUrl?: string }
 interface Detail { account: StudentFeeAccount; instalments: InstalmentState[]; govtInstalments?: { instalment: number | null; released: number; receivedOn: string[] }[]; receipts: FeeReceipt[]; college: College; today: string; canCancel?: boolean; onlinePay?: boolean }
 const MODE_LABEL: Record<string, string> = { CASH: "Cash", UPI: "UPI", BANK: "Bank Transfer", DD: "Demand Draft", CHEQUE: "Cheque", ONLINE: "Online (CCAvenue)" };
@@ -58,7 +58,7 @@ export function FeeCollect({ collegeId, options, academicYear, setAcademicYear }
             <ul className="divide-y">{hits.map((h) => (
               <li key={h.id}><button type="button" onClick={() => setOpenId(h.id)} className={cn("flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm hover:bg-muted/40", openId === h.id && "bg-muted/50")}>
                 <span><span className="font-medium tabular-nums">{h.rollNumber}</span> {h.name} <span className="text-xs text-muted-foreground">{h.department} · {h.section}</span></span>
-                <span className={h.balance > 0 ? "font-medium" : "text-emerald-700 dark:text-emerald-300"}>{h.balance > 0 ? `Due ${rupee(h.balance)}` : "Cleared"}</span>
+                <span className={h.balance > 0 ? "font-medium" : "text-emerald-700 dark:text-emerald-300"}>{h.balance > 0 ? `Due ${rupee(h.balance)}` : releaseState(h) ? "Student's Part Cleared" : "Cleared"}{releaseState(h) && <span className="block text-right text-xs font-normal text-muted-foreground">Government: {RELEASE_LABEL[releaseState(h)!.status]}</span>}</span>
               </button></li>
             ))}</ul>
           )}

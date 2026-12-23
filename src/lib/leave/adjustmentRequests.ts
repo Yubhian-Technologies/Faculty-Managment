@@ -147,12 +147,21 @@ export async function notifyPendingApprover(
   db: Firestore,
   collegeId: string,
   status: LeaveRequestStatus,
-  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department"> & { fromDate?: unknown }
+  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department"> & { fromDate?: unknown; unitRoute?: LeaveRequest["unitRoute"] }
 ): Promise<void> {
   const title = "Leave Request Awaiting Approval";
   const by = decideByText(req.fromDate);
   const message = `${req.employeeName}'s leave request for ${req.totalDays} day(s) needs your decision.${by ? ` It expires if not decided by ${by}.` : ""}`;
-  if (status === "PENDING_HOD") {
+  if (status === "PENDING_HOD" && req.unitRoute) {
+    // A Functional Unit member: their unit head decides (in the head's own college); the HOD is told for their view only.
+    const r = req.unitRoute;
+    await notify(db, r.headCollegeId, r.headUid, "LEAVE_PENDING_APPROVAL", title, message, "/functional-units/leave");
+    const heads = new Set([...(await getDepartmentHeadUids(db, collegeId, req.department)), ...(await parentHeadUids(db, collegeId, req.department ?? ""))]);
+    for (const uid of heads) {
+      await notify(db, collegeId, uid, "LEAVE_APPLIED_FUNCTIONAL_UNIT", "Leave Applied (Functional Unit)",
+        `${req.employeeName} applied for ${req.totalDays} day(s) of leave. Their unit head (${r.headName}, ${r.approverUnitName}) decides it; you can view it.`, "/hod/leave-approvals");
+    }
+  } else if (status === "PENDING_HOD") {
     const heads = new Set([...(await getDepartmentHeadUids(db, collegeId, req.department)), ...(await parentHeadUids(db, collegeId, req.department ?? ""))]);
     for (const uid of heads) {
       await notify(db, collegeId, uid, "LEAVE_PENDING_APPROVAL", title, message, "/hod/leave-approvals");

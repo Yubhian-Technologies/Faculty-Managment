@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetInchargeCard } from "@/components/shared/budget/BudgetInchargeCard";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import { budgetRequestTotal, BUDGET_REQUEST_STATUS_LABELS, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
@@ -93,6 +94,8 @@ export default function HODBudgetDetailPage() {
           </div>
         </CardContent>
       </Card>
+
+      <BudgetInchargeCard request={request} onChanged={load} />
 
       <Card>
         <CardHeader className="pb-3">

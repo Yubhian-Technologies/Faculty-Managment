@@ -12,7 +12,7 @@ import { readDraft, withDraft, writeDraft } from "@/lib/openElectives/markDraft"
 import { checkedMeaningFor, defaultFillFor, markSwitchClass, type AttendanceMode } from "@/lib/studentAttendance/markMode";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 
-interface Row { id: string; rollNumber: string; name: string; sectionId: string; status: string | null; onDuty?: boolean; lock?: "ON_DUTY" | "PERMISSION" | "GATE_PASS" }
+interface Row { id: string; rollNumber: string; name: string; sectionId: string; status: string | null; onDuty?: boolean; lock?: "ON_DUTY" | "PERMISSION" | "GATE_PASS" | "UNIT"; label?: string }
 
 const PHASE_LABEL = { UPCOMING: "Not started", OPEN: "Open", ENDED: "Ended" } as const;
 
@@ -182,7 +182,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
                             <td className="w-[1%] px-3 py-2.5 text-center border-l whitespace-nowrap">
                               {r.onDuty ? (
                                 <span className="inline-flex rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                                  {r.lock === "PERMISSION" ? "Permission - Present" : r.lock === "GATE_PASS" ? "Approved Exit - Absent" : "On Duty"}
+                                  {r.lock === "PERMISSION" ? "Permission - Present" : r.lock === "GATE_PASS" ? "Approved Exit - Absent" : r.lock === "UNIT" ? `Unit Permission${r.label ? ` (${r.label})` : ""} - ${r.status === "PRESENT" ? "Present" : "Absent"}` : "On Duty"}
                                 </span>
                               ) : (
                                 <Switch

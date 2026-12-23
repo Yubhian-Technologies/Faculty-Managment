@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,6 +22,8 @@ interface PeriodItem {
   periodNumber: number;
   subjectName: string;
   sectionName: string | null;
+  startTime?: string;
+  endTime?: string;
 }
 interface AdjustmentItem {
   requestId: string;
@@ -56,6 +59,10 @@ export default function LeaveAdjustmentsPage() {
   const [declinedKeys, setDeclinedKeys] = useState<Record<string, Set<string>>>({});
   const [reasonByRequest, setReasonByRequest] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Two lists, one tab each, so a long class adjustment history never pushes the cover requests out of sight.
+  // "?adjust=<slotId>" (early check-out) opens on the class tab.
+  const [tab, setTab] = useState<"cover" | "class">(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("adjust") ? "class" : "cover"));
+  const [classAsked, setClassAsked] = useState(0);
 
   function load() {
     setIsLoading(true);
@@ -124,94 +131,104 @@ export default function LeaveAdjustmentsPage() {
   }
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="space-y-4">
       <PageHeader
+        className="mb-0"
         title="Work Adjustments"
         description={teaches
-          ? "Manage class adjustments and period swaps with colleagues, and respond to requests for class substitutions or leave-period responsibilities."
-          : "Requests from colleagues to cover a class or act as their point of contact while they are on leave."}
+          ? "Accept classes for colleagues on leave, or adjust and swap your own periods."
+          : "Accept or decline requests from colleagues who are on leave."}
       />
-      {teaches && <ClassAdjustmentsPanel />}
-      {teaches && <h2 className="text-sm font-semibold pt-2">Leave Cover Requests</h2>}
-      {isLoading ? (
-        <div className="h-32 rounded-lg border bg-muted/30 animate-pulse" />
+      {teaches && (
+        <SegmentedTabs
+          value={tab}
+          onChange={(k) => setTab(k as "cover" | "class")}
+          options={[
+            { key: "cover", label: items.length > 0 ? `Leave Adjustment Requests (${items.length})` : "Leave Adjustment Requests" },
+            { key: "class", label: classAsked > 0 ? `Class Adjustments (${classAsked})` : "Class Adjustments" },
+          ]}
+        />
+      )}
+      {/* Kept mounted while hidden: its tab shows how many requests are waiting. */}
+      {teaches && <div className={tab === "class" ? undefined : "hidden"}><ClassAdjustmentsPanel onAskedCount={setClassAsked} /></div>}
+      {teaches && tab !== "cover" ? null : isLoading ? (
+        <div className="h-32 rounded-xl border bg-muted animate-shimmer" />
       ) : items.length === 0 ? (
-        <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">Nothing pending your response.</CardContent></Card>
+        <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">No leave requests are waiting for your answer.</CardContent></Card>
       ) : (
-        <div className="space-y-3">
-          {items.map((item) => (
-            <Card key={`${ik(item)}-${item.kind}`}>
-              <CardContent className="p-4 space-y-3">
-                <div>
-                  <p className="text-sm font-medium flex items-center gap-1.5">
-                    {item.employeeName}
-                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">
-                      {item.kind === "SUBSTITUTE" ? "Substitute" : "Handover"}
-                    </Badge>
+        <div className="space-y-4">
+          {items.map((item) => {
+            const periods = item.periods ?? [];
+            const declined = declinedKeys[ik(item)]?.size ?? 0;
+            const accepted = periods.length - declined;
+            const count = (n: number) => `${n} ${n === 1 ? "Period" : "Periods"}`;
+            return (
+              <Card key={`${ik(item)}-${item.kind}`} className="overflow-hidden">
+                <div className="space-y-1 p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="min-w-0 break-words text-base font-medium">{item.employeeName}</h2>
+                    <Badge variant="outline" className="font-normal">{item.kind === "SUBSTITUTE" ? "Substitute" : "Handover"}</Badge>
                     {item.onBehalfOf && (
-                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal border-violet-300 text-violet-800">
-                        Waiting on {item.onBehalfOf.name || "a colleague"} - answer on their behalf
+                      <Badge variant="outline" className="border-amber-200 bg-amber-50 font-normal text-amber-800">
+                        Waiting on {item.onBehalfOf.name || "a colleague"}. You answer for them.
                       </Badge>
                     )}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {formatDate(item.fromDate)} - {formatDate(item.toDate)} · {item.totalDays} day(s)
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    On leave {formatDate(item.fromDate)} to {formatDate(item.toDate)} ({item.totalDays} {item.totalDays === 1 ? "day" : "days"})
                     {item.department ? ` · ${item.department}` : ""}
                   </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{item.reason}</p>
-                  {item.kind === "HANDOVER" && item.handoverNote && (
-                    <p className="text-xs text-muted-foreground mt-0.5">Handing over: {item.handoverNote}</p>
-                  )}
+                  {item.reason && <p className="text-sm text-muted-foreground">Reason: {item.reason}</p>}
+                  {item.kind === "HANDOVER" && item.handoverNote && <p className="text-sm">Handing over: {item.handoverNote}</p>}
                 </div>
 
-                {item.kind === "SUBSTITUTE" ? (
-                  <>
-                    <p className="text-xs text-muted-foreground">Unselect any period you cannot cover; the others are accepted.</p>
-                    <div className="space-y-1.5 rounded-lg border p-3">
-                      {(item.periods ?? []).map((p) => {
-                        const key = `${p.date}|${p.timetableSlotId}`;
-                        const isDeclined = declinedKeys[ik(item)]?.has(key) ?? false;
-                        return (
-                          <label key={key} className="flex items-center gap-2 text-sm">
-                            <Checkbox checked={!isDeclined} onCheckedChange={() => toggleDeclined(ik(item), key)} />
-                            <span>
-                              {p.subjectName}{p.sectionName ? ` · ${p.sectionName}` : ""} · {formatDate(new Date(p.date))} P{p.periodNumber}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                    {(declinedKeys[ik(item)]?.size ?? 0) > 0 && (
-                      <Textarea
-                        value={reasonByRequest[ik(item)] ?? ""}
-                        onChange={(e) => setReasonByRequest((prev) => ({ ...prev, [ik(item)]: e.target.value }))}
-                        placeholder="Reason for the declined period(s) (optional)"
-                        rows={2}
-                      />
-                    )}
-                    <div className="flex justify-end">
-                      <Button size="sm" loading={busyId === ik(item)} onClick={() => void submitSubstitute(item)}>
-                        {(declinedKeys[ik(item)]?.size ?? 0) === 0 ? "Accept All" : "Submit Response"}
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <>
+                {item.kind === "SUBSTITUTE" && (
+                  <div className="divide-y border-t">
+                    {periods.map((p) => {
+                      const key = `${p.date}|${p.timetableSlotId}`;
+                      const isDeclined = declinedKeys[ik(item)]?.has(key) ?? false;
+                      return (
+                        <label key={key} className="flex min-h-10 cursor-pointer items-start gap-3 px-4 py-3 text-sm hover:bg-muted">
+                          <Checkbox className="mt-0.5" checked={!isDeclined} onCheckedChange={() => toggleDeclined(ik(item), key)} />
+                          <span className="grid min-w-0 flex-1 gap-1 sm:grid-cols-[8rem_14rem_minmax(0,1fr)] sm:gap-4">
+                            <span className="font-medium tabular-nums">{formatDate(new Date(p.date))}</span>
+                            <span className="tabular-nums">Period {p.periodNumber}{p.startTime && p.endTime ? ` · ${p.startTime} - ${p.endTime}` : ""}</span>
+                            <span className="break-words">{p.sectionName ? `${p.sectionName} · ` : ""}{p.subjectName}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="space-y-3 border-t p-4">
+                  {(item.kind === "HANDOVER" || declined > 0) && (
                     <Textarea
                       value={reasonByRequest[ik(item)] ?? ""}
                       onChange={(e) => setReasonByRequest((prev) => ({ ...prev, [ik(item)]: e.target.value }))}
-                      placeholder="Reason if declining (optional)"
+                      placeholder="Reason for declining (optional)"
                       rows={2}
                     />
-                    <div className="flex justify-end gap-2">
-                      <Button variant="outline" size="sm" loading={busyId === ik(item)} onClick={() => void respondHandover(item, "DECLINE")}>Decline</Button>
-                      <Button size="sm" loading={busyId === ik(item)} onClick={() => void respondHandover(item, "ACCEPT")}>Accept</Button>
-                    </div>
-                  </>
-                )}
-              </CardContent>
-            </Card>
-          ))}
+                  )}
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-xs text-muted-foreground">
+                      {item.kind === "SUBSTITUTE" ? "Untick a period to decline it." : "You will be their point of contact during this leave."}
+                    </p>
+                    {item.kind === "SUBSTITUTE" ? (
+                      <Button className="w-full sm:w-auto" loading={busyId === ik(item)} onClick={() => void submitSubstitute(item)}>
+                        {declined === 0 ? `Accept ${count(accepted)}` : accepted === 0 ? `Decline ${count(declined)}` : `Accept ${accepted}, Decline ${declined}`}
+                      </Button>
+                    ) : (
+                      <div className="flex justify-end gap-2">
+                        <Button variant="outline" loading={busyId === ik(item)} onClick={() => void respondHandover(item, "DECLINE")}>Decline</Button>
+                        <Button loading={busyId === ik(item)} onClick={() => void respondHandover(item, "ACCEPT")}>Accept</Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>

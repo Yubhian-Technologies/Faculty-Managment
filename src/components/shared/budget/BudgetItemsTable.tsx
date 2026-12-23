@@ -213,6 +213,8 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
 
   const customFields = item.customFields ?? [];
   const isStaffSalaries = category === "Staff Salaries";
+  // A generated line: one faculty member, priced from Payroll by the server (see lib/budget/staffSalaryLines.ts).
+  const isPerson = isStaffSalaries && !!item.extras.facultyId;
   const titleOptions = itemTitleOptionsForCategory(category);
   const isCustomTitle = !titleOptions.includes(item.title);
 
@@ -235,7 +237,8 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
   }
 
   const selectedSalaryStructure = salaryStructures.find((s) => s.id === item.extras.salaryStructureId);
-  const priceLocked = category === "Staff Salaries" && !!item.extras.salaryStructureId;
+  // Locked: a designation scale, or a person's Payroll pay. Only "no pay recorded" (MANUAL) is typed by the HOD.
+  const priceLocked = category === "Staff Salaries" && (!!item.extras.salaryStructureId || (isPerson && item.extras.payBasis !== "MANUAL"));
   const staffCount = item.extras.headcount;
 
   function resetDraft() {
@@ -278,7 +281,7 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
           {cfg.extraFields.map((f) => (
             <td key={f.key} className="px-3 py-2">
               {f.key === "salaryStructureId"
-                ? (selectedSalaryStructure ? salaryStructureLabel(selectedSalaryStructure) : item.extras[f.key] || "-")
+                ? (isPerson ? designationLabel(item.extras.designation ?? "") : selectedSalaryStructure ? salaryStructureLabel(selectedSalaryStructure) : item.extras[f.key] || "-")
                 : item.extras[f.key]}
             </td>
           ))}
@@ -298,7 +301,9 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
       ) : (
         <tr className="bg-background">
           <td className="px-3 py-2">
-            {titleOptions.length > 0 ? (
+            {isPerson ? (
+              <span className="font-medium">{item.title}</span>
+            ) : titleOptions.length > 0 ? (
               <div className="space-y-1.5">
                 <Select
                   value={isCustomTitle ? CUSTOM_TITLE_OPTION : item.title}
@@ -323,11 +328,17 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
             )}
           </td>
           <td className="px-3 py-2">
-            <Input value={item.description} onChange={(e) => onUpdate({ description: e.target.value })} placeholder="Brief description" />
+            {isPerson ? (
+              <span className="text-muted-foreground">{item.description}</span>
+            ) : (
+              <Input value={item.description} onChange={(e) => onUpdate({ description: e.target.value })} placeholder="Brief description" />
+            )}
           </td>
           {cfg.extraFields.map((f) => (
             <td key={f.key} className="px-3 py-2">
-              {f.type === "SELECT" ? (
+              {isPerson && f.key === "salaryStructureId" ? (
+                <span>{designationLabel(item.extras.designation ?? "")}</span>
+              ) : f.type === "SELECT" ? (
                 <Select
                   value={item.extras[f.key] || CUSTOM_SALARY_OPTION}
                   onValueChange={(v) => {
@@ -362,7 +373,7 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
           ))}
           {isStaffSalaries && (
             <td className="px-3 py-2 text-muted-foreground">
-              {staffCount ? `${staffCount} active` : selectedSalaryStructure ? "0 active" : "-"}
+              {isPerson ? "1" : staffCount ? `${staffCount} active` : selectedSalaryStructure ? "0 active" : "-"}
             </td>
           )}
           <td className="px-3 py-2">
@@ -416,7 +427,7 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
         </tr>
       )}
 
-      {(customFields.length > 0 || !readOnly) && (
+      {(customFields.length > 0 || (!readOnly && !isPerson)) && (
         <tr className="bg-muted/20">
           <td colSpan={colCount} className="px-3 py-2">
             <div className="flex flex-wrap items-center gap-2">

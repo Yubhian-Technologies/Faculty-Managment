@@ -3,7 +3,7 @@
 import { FileText } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utils";
-import type { IndentRequest } from "@/types";
+import { formatQuotationTaxesText, type IndentRequest } from "@/types";
 
 export function PurchaseOrderDetailsCard({ request }: { request: IndentRequest }) {
   const po = request.purchaseOrder;
@@ -118,7 +118,7 @@ export function PurchaseOrderDetailsCard({ request }: { request: IndentRequest }
               <p><span className="text-muted-foreground">2) Payment terms: </span>{po.termsAndConditions.paymentTerms || "—"}</p>
               <p><span className="text-muted-foreground">3) Delivery period: </span>{po.termsAndConditions.deliveryPeriod || "—"}</p>
               <p><span className="text-muted-foreground">4) Warranty: </span>{po.termsAndConditions.warranty || "—"}</p>
-              <p><span className="text-muted-foreground">5) Taxes: </span>{po.termsAndConditions.taxes || "—"}</p>
+              <p><span className="text-muted-foreground">5) Taxes: </span>{formatQuotationTaxesText(po)}</p>
               <p><span className="text-muted-foreground">6) Transport: </span>{po.termsAndConditions.transport || "—"}</p>
               <p><span className="text-muted-foreground">7) Other terms: </span>{po.termsAndConditions.otherTerms || "—"}</p>
             </div>

@@ -1165,7 +1165,7 @@ describe("Indent Raising & Goods / Non-Goods Workflow", () => {
     expect(po.netWorth).toBe(111220);
     expect(po.termsAndConditions.warranty).toBe("3 Years Comprehensive");
     expect(po.termsAndConditions.paymentTerms).toBe("100% after demo");
-    expect(po.termsAndConditions.taxes).toBe("9% SGST + 9% CGST");
+    expect(po.termsAndConditions.taxes).toBe("₹16,920 (SGST 9% + CGST 9%)");
     expect(po.termsAndConditions.transport).toBe("Vendor scope");
     expect(po.termsAndConditions.deliveryPeriod).toBe("2027-01-08");
     expect(po.termsAndConditions.usageAt).toBe("");

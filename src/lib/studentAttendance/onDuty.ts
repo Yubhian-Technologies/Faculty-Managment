@@ -31,10 +31,15 @@ function dateExpirer(collegeId: string): (date: string) => void {
 // (that would leave the period out of their percentage). It LOCKS the entry ABSENT -
 // counted as a missed class like any absence, but nobody can mark it present. It rides in
 // this same document so every roster build, which already reads it, applies it for free.
+//
+// A Functional Unit's "Unit Permission" (lib/functionalUnits/unitWork.ts) rides the same way: "unit:{workId}" locks
+// the entry ABSENT (`locked: "UNIT"`) until the unit takes attendance; the unit's Present turns the source into
+// "unitp:{workId}", a locked PRESENT - so the class period counts as attended only once the unit says so. The unit's
+// name is kept beside the coverage in `labels` (shown as "Unit Permission (<unit>)").
 
 export type OnDutyPeriods = "ALL" | number[];
 export type OnDutyBySource = Record<string, OnDutyPeriods>;
-export interface OnDutyDay { byStudent: Record<string, OnDutyBySource> }
+export interface OnDutyDay { byStudent: Record<string, OnDutyBySource>; labels?: Record<string, string> }
 
 export const onDutyDayRef = (db: Firestore, collegeId: string, date: string) =>
   db.collection("colleges").doc(collegeId).collection("onDutyDays").doc(date);
@@ -42,6 +47,14 @@ export const onDutyDayRef = (db: Firestore, collegeId: string, date: string) =>
 const GATE_PASS_PREFIX = "gatepass:";
 export const gatePassSourceId = (passId: string) => `${GATE_PASS_PREFIX}${passId}`;
 export const isGatePassSource = (sourceId: string) => sourceId.startsWith(GATE_PASS_PREFIX);
+
+const UNIT_PREFIX = "unit:";
+const UNIT_PRESENT_PREFIX = "unitp:";
+/** A Unit Permission's coverage: absent until the unit marks the student Present (then `present` = true). */
+export const unitSourceId = (workId: string, present: boolean) => `${present ? UNIT_PRESENT_PREFIX : UNIT_PREFIX}${workId}`;
+export const isUnitSource = (sourceId: string) => sourceId.startsWith(UNIT_PREFIX) || sourceId.startsWith(UNIT_PRESENT_PREFIX);
+/** A source that only LOCKS a mark (gate pass, unit permission) - not an official On Duty reason. */
+export const isLockSource = (sourceId: string) => isGatePassSource(sourceId) || isUnitSource(sourceId);
 
 const PRESENT_PREFIX = "present:";
 export const presentSourceId = (sourceId: string) => `${PRESENT_PREFIX}${sourceId}`;
@@ -57,18 +70,48 @@ export function coversPeriod(sources: OnDutyBySource | undefined, periodNumber: 
   return Object.values(sources).some((p) => covers(p, periodNumber));
 }
 
-/** What covers this period: an official duty (outranks everything), an approved Present cover, only a gate pass, or nothing. */
-export function coverOf(sources: OnDutyBySource | undefined, periodNumber: number | undefined): "ON_DUTY" | "PRESENT" | "GATE_PASS" | null {
+export type Cover = "ON_DUTY" | "PRESENT" | "UNIT_PRESENT" | "UNIT" | "GATE_PASS";
+
+/**
+ * What covers this period, strongest first: an official duty, an approved Present cover, the unit's Present, a Unit
+ * Permission not marked present yet, a gate pass - or nothing.
+ */
+export function coverOf(sources: OnDutyBySource | undefined, periodNumber: number | undefined): Cover | null {
   if (!sources) return null;
   let present = false;
+  let unitPresent = false;
+  let unit = false;
   let gate = false;
   for (const [id, p] of Object.entries(sources)) {
     if (!covers(p, periodNumber)) continue;
     if (isGatePassSource(id)) { gate = true; continue; }
+    if (id.startsWith(UNIT_PRESENT_PREFIX)) { unitPresent = true; continue; }
+    if (id.startsWith(UNIT_PREFIX)) { unit = true; continue; }
     if (isPresentSource(id)) { present = true; continue; }
     return "ON_DUTY";
   }
-  return present ? "PRESENT" : gate ? "GATE_PASS" : null;
+  return present ? "PRESENT" : unitPresent ? "UNIT_PRESENT" : unit ? "UNIT" : gate ? "GATE_PASS" : null;
+}
+
+/** The unit's name for the Unit Permission covering this period (shown beside the lock), if one does. */
+export function unitLabelOf(day: OnDutyDay | null | undefined, studentId: string, periodNumber: number | undefined): string | undefined {
+  const sources = day?.byStudent[studentId];
+  if (!sources) return undefined;
+  for (const [id, p] of Object.entries(sources)) if (isUnitSource(id) && covers(p, periodNumber)) return day?.labels?.[id.slice(id.indexOf(":") + 1)];
+  return undefined;
+}
+
+// What the entry held before any lock / cover (kept so a release can put it back).
+const before = (e: StudentAttendanceEntry): "PRESENT" | "ABSENT" | null =>
+  e.previousStatus !== undefined ? e.previousStatus : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null;
+
+/** The entry as a Unit Permission holds it: ABSENT until the unit marks Present, then PRESENT - locked either way. */
+function unitLocked(e: StudentAttendanceEntry, present: boolean, label: string | undefined): StudentAttendanceEntry {
+  const status = present ? "PRESENT" : "ABSENT";
+  if (e.locked === "UNIT" && e.status === status && e.lockLabel === label) return e;
+  const { lockLabel, ...rest } = e;
+  void lockLabel;
+  return { ...rest, status, locked: "UNIT", previousStatus: e.locked ? (e.previousStatus ?? null) : before(e), ...(label ? { lockLabel: label } : {}) };
 }
 
 /**
@@ -87,13 +130,22 @@ export function applyOnDutyToEntries(
     if (cover === "ON_DUTY") {
       if (e.status === "ON_DUTY") return e;
       // An official duty outranks a gate pass lock: the locked ABSENT becomes ON_DUTY, keeping what it held before the lock.
-      const { locked, ...rest } = e;
+      const { locked, lockLabel, ...rest } = e;
+      void lockLabel;
       return { ...rest, status: "ON_DUTY", previousStatus: locked ? (e.previousStatus ?? null) : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null };
     }
     if (cover === "PRESENT") {
-      if (e.status === "PRESENT" && !e.locked) return e;
-      const { locked, ...rest } = e;
-      return { ...rest, status: "PRESENT", previousStatus: locked ? (e.previousStatus ?? null) : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null };
+      if (isPresentFromCover(e)) return e; // already stamped: the mark held before is already remembered
+      const { locked, lockLabel, ...rest } = e;
+      void lockLabel;
+      // From On Duty (the permission's mid-state) or a gate pass lock, the mark held BEFORE it is carried over, never lost;
+      // a plain Present / Absent is remembered as it is (a Present is stamped too, so the cover can be told apart and locked).
+      const keepsEarlierMark = locked || e.status === "ON_DUTY";
+      return { ...rest, status: "PRESENT", previousStatus: keepsEarlierMark ? (e.previousStatus ?? null) : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null };
+    }
+    if (cover === "UNIT_PRESENT" || cover === "UNIT") {
+      if (e.status === "ON_DUTY") return e;
+      return unitLocked(e, cover === "UNIT_PRESENT", unitLabelOf(day, e.studentId, periodNumber));
     }
     if (cover === "GATE_PASS") {
       if (e.locked || e.status === "ON_DUTY") return e;
@@ -120,16 +172,22 @@ export function releaseEntry(e: StudentAttendanceEntry, sessionSubmitted: boolea
 }
 
 /**
- * Applies a client's mark changes to a session's entries. An ON_DUTY entry, and an
- * ABSENT entry locked by a gate pass, are LOCKED: neither a faculty member's save
- * nor an Office correction can change or clear them (a gate pass lock is only
- * lifted when the pass is withdrawn before its first period starts).
+ * A Present that a verified permission made (an approved "Present" cover): it remembers the mark held before it in
+ * `previousStatus`, which an ordinary Present never has. Such an entry is the permission's, not a faculty member's.
+ */
+export const isPresentFromCover = (e: StudentAttendanceEntry): boolean => e.status === "PRESENT" && e.previousStatus !== undefined && !e.locked;
+
+/**
+ * Applies a client's mark changes to a session's entries. An ON_DUTY entry, a Present made by a verified permission, and
+ * an ABSENT entry locked by a gate pass are LOCKED: neither a faculty member's save nor an Office correction can change
+ * or clear them (a gate pass lock is only lifted when the pass is withdrawn before its first period starts; the other
+ * two when the permission is revoked).
  * Untouched students keep their entry as is.
  */
 export function mergeMarkUpdates(
   entries: StudentAttendanceEntry[], updates: ReadonlyMap<string, "PRESENT" | "ABSENT" | null>
 ): StudentAttendanceEntry[] {
-  return entries.map((e) => (updates.has(e.studentId) && e.status !== "ON_DUTY" && !e.locked ? { ...e, status: updates.get(e.studentId) ?? null } : e));
+  return entries.map((e) => (updates.has(e.studentId) && e.status !== "ON_DUTY" && !e.locked && !isPresentFromCover(e) ? { ...e, status: updates.get(e.studentId) ?? null } : e));
 }
 
 export const presentCountOf = (entries: readonly StudentAttendanceEntry[]) => entries.filter((e) => e.status === "PRESENT").length;
@@ -138,7 +196,9 @@ export const presentCountOf = (entries: readonly StudentAttendanceEntry[]) => en
 
 export async function loadOnDutyDay(db: Firestore, collegeId: string, date: string): Promise<OnDutyDay | null> {
   const snap = await onDutyDayRef(db, collegeId, date).get();
-  return snap.exists ? { byStudent: (snap.data()?.byStudent ?? {}) as OnDutyDay["byStudent"] } : null;
+  if (!snap.exists) return null;
+  const labels = snap.data()?.labels as OnDutyDay["labels"] | undefined;
+  return { byStudent: (snap.data()?.byStudent ?? {}) as OnDutyDay["byStudent"], ...(labels ? { labels } : {}) };
 }
 
 /**
@@ -153,7 +213,8 @@ export async function findOnDutyClash(
     const by = (snap.data()?.byStudent ?? {}) as OnDutyDay["byStudent"];
     for (const studentId of studentIds) {
       // A gate pass is not an official duty: it never blocks a permission being raised for the same period.
-      const sources = Object.entries(by[studentId] ?? {}).filter(([id]) => !isGatePassSource(id)).map(([, p]) => p);
+      // A unit permission only locks the mark too.
+      const sources = Object.entries(by[studentId] ?? {}).filter(([id]) => !isLockSource(id)).map(([, p]) => p);
       if (sources.some((p) => p === "ALL" || periods === "ALL" || periods.some((n) => p.includes(n)))) return { studentId, date: snap.id };
     }
   }
@@ -170,6 +231,22 @@ export function addOnDutyInTx(
   for (const date of cover.dates) {
     const byStudent: Record<string, OnDutyBySource> = {};
     for (const id of cover.studentIds) byStudent[id] = { [cover.sourceId]: cover.periods };
+    tx.set(onDutyDayRef(db, collegeId, date), { date, byStudent }, { merge: true });
+  }
+}
+
+/**
+ * Replaces one source's coverage with another's in a single write per day: `fromSourceId` is removed and `toSourceId` added for
+ * `studentIds` on `dates` (other sources' coverage is untouched). Used when a verified permission turns On Duty into a Present
+ * cover. Doing it as a remove AND an add wrote every day twice - twice the writes and twice the transaction size.
+ */
+export function swapOnDutyInTx(
+  tx: Transaction, db: Firestore, collegeId: string,
+  swap: { fromSourceId: string; toSourceId: string; dates: readonly string[]; periods: OnDutyPeriods; studentIds: readonly string[] }
+): void {
+  for (const date of swap.dates) {
+    const byStudent: Record<string, Record<string, unknown>> = {};
+    for (const id of swap.studentIds) byStudent[id] = { [swap.fromSourceId]: FieldValue.delete(), [swap.toSourceId]: swap.periods };
     tx.set(onDutyDayRef(db, collegeId, date), { date, byStudent }, { merge: true });
   }
 }
@@ -246,11 +323,11 @@ export function liftStaleGatePassLocks(
 ): StudentAttendanceEntry[] | null {
   let changed = false;
   const out = entries.map((e) => {
-    if (e.locked !== "GATE_PASS" || (studentId !== undefined && e.studentId !== studentId)) return e;
-    if (coverOf(day?.byStudent[e.studentId], periodNumber) !== null) return e; // still held by a pass or an official duty
+    if (!e.locked || (studentId !== undefined && e.studentId !== studentId)) return e;
+    if (coverOf(day?.byStudent[e.studentId], periodNumber) !== null) return e; // still held by a pass, a unit or an official duty
     changed = true;
-    const { locked, previousStatus, ...rest } = e;
-    void locked;
+    const { locked, previousStatus, lockLabel, ...rest } = e;
+    void locked; void lockLabel;
     return { ...rest, status: previousStatus ?? (submitted ? ("ABSENT" as const) : null) };
   });
   return changed ? out : null;
@@ -264,7 +341,7 @@ export function liftStaleGatePassLocks(
 export async function healStaleGatePassLocks<T extends StudentAttendanceSession & { id: string }>(
   db: Firestore, collegeId: string, date: string, sessions: readonly T[]
 ): Promise<T[]> {
-  const suspects = sessions.filter((s) => s.entries?.some((e) => e.locked === "GATE_PASS"));
+  const suspects = sessions.filter((s) => s.entries?.some((e) => !!e.locked));
   if (suspects.length === 0) return [...sessions];
   const day = await loadOnDutyDay(db, collegeId, date);
   const healed = new Map<string, T>();
@@ -341,13 +418,14 @@ export async function releaseOnDutyFromSessions(
           let diff = 0;
           const entries = s.entries.map((e) => {
             // An entry made Present by a verified permission (an approved "Present" cover) is released the same way.
-            const fromCover = e.status === "PRESENT" && e.previousStatus !== undefined && !e.locked;
+            const fromCover = isPresentFromCover(e);
             if (!ids.has(e.studentId) || (e.status !== "ON_DUTY" && !fromCover)) return e;
             const cover = coverOf(day?.byStudent[e.studentId], s.periodNumber);
             if (cover === "ON_DUTY" || (fromCover && cover === "PRESENT")) return e; // still covered by another official duty / Present cover
             diff += 1;
             // Only a gate pass still covers it: back to a locked ABSENT (it keeps what it held before any of this).
             if (cover === "GATE_PASS") return { ...e, status: "ABSENT" as const, locked: "GATE_PASS" as const };
+            if (cover === "UNIT" || cover === "UNIT_PRESENT") return unitLocked({ ...e, status: e.previousStatus ?? null }, cover === "UNIT_PRESENT", unitLabelOf(day, e.studentId, s.periodNumber));
             return releaseEntry(e, s.status === "SUBMITTED");
           });
           if (diff === 0) return 0;
@@ -361,4 +439,59 @@ export async function releaseOnDutyFromSessions(
     }
   }
   return changed;
+}
+
+/**
+ * A Unit Permission given, marked or cancelled after some of its class periods were opened: re-applies the day's
+ * coverage to those sessions (only entries of `studentIds`), and gives back the ones no longer covered. Each session in
+ * its own transaction with the attendance tally; returns the sessions changed.
+ */
+export async function syncUnitLocksInSessions(
+  db: Firestore, collegeId: string, date: string, targets: readonly SessionTarget[]
+): Promise<number> {
+  const day = await loadOnDutyDay(db, collegeId, date);
+  let changed = 0;
+  const expireOnce = dateExpirer(collegeId);
+  const bySection = new Map<string, Set<string>>();
+  const sectionOf = new Map<string, SessionTarget>();
+  for (const t of targets) {
+    const k = `${t.section}|${t.year}`;
+    sectionOf.set(k, t);
+    const ids = bySection.get(k) ?? new Set<string>();
+    for (const id of t.studentIds) ids.add(id);
+    bySection.set(k, ids);
+  }
+  for (const [k, ids] of bySection) {
+    for (const doc of await sessionsFor(db, collegeId, date, sectionOf.get(k)!)) {
+      const n = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(doc.ref);
+        if (!snap.exists) return 0;
+        const s = snap.data() as StudentAttendanceSession;
+        const submitted = s.status === "SUBMITTED";
+        let diff = 0;
+        const entries = s.entries.map((e) => {
+          if (!ids.has(e.studentId)) return e;
+          const cover = coverOf(day?.byStudent[e.studentId], s.periodNumber);
+          let next = e;
+          if (cover === "UNIT" || cover === "UNIT_PRESENT") next = applyOnDutyToEntries([e], day, s.periodNumber)[0];
+          else if (e.locked === "UNIT" && cover === null) next = liftStaleGatePassLocks([e], day, s.periodNumber, submitted)?.[0] ?? e;
+          else if (e.locked === "UNIT" && cover === "GATE_PASS") next = { ...e, status: "ABSENT", locked: "GATE_PASS" };
+          if (next !== e) diff += 1;
+          return next;
+        });
+        if (diff === 0) return 0;
+        tx.update(doc.ref, { entries, presentCount: presentCountOf(entries), updatedAt: new Date() });
+        applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
+        return 1;
+      });
+      changed += n;
+      if (n > 0) expireOnce(date);
+    }
+  }
+  return changed;
+}
+
+/** Writes a unit's name beside its coverage on that day (shown with the lock). */
+export function setOnDutyLabelInTx(tx: Transaction, db: Firestore, collegeId: string, date: string, key: string, label: string): void {
+  tx.set(onDutyDayRef(db, collegeId, date), { date, labels: { [key]: label } }, { merge: true });
 }
