@@ -71,6 +71,8 @@ const PAYSLIPS_PATH = "/payslips";
 // /visitor-passes: apply for a visitor's pass, approve one, and scan the visitors coming to meet you - every college
 // staff role (any of them can be a walk-in visitor's host); the API decides what each one sees (lib/visitorPasses).
 const VISITOR_PASSES_PATH = "/visitor-passes";
+// /documents: the circulars, notices and letters sent to the signed-in person - every college login (the API decides what each one sees).
+const DOCUMENTS_PATH = "/documents";
 // /functional-units: "My Unit" for a faculty member who heads a Functional Unit (lib/functionalUnits) - any college staff
 // role can be named a head; the API shows a unit only to its own head (or its parent unit's head).
 const FUNCTIONAL_UNITS_PATH = "/functional-units";
@@ -150,7 +152,7 @@ function allowedPathsForRole(role: string): string[] {
   const inherited = rolesInheritedBy(role as UserRole)
     .map((r) => ROLE_DASHBOARD_PATHS[r])
     .filter((p): p is string => Boolean(p));
-  return [...own, ...inherited];
+  return [...own, ...inherited, DOCUMENTS_PATH];
 }
 
 export async function proxy(request: NextRequest) {

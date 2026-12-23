@@ -40,6 +40,6 @@ describe("counselling substitution", () => {
     }) as unknown as FirebaseFirestore.Firestore;
     const [period] = await buildPeriodCoverage(db, "c1", "fA", "ME", new Date(2026, 9, 6), new Date(2026, 9, 6), new Set());
     expect(period.isCounselling).toBe(true);
-    expect(period.candidates).toEqual([{ facultyId: "fB", facultyName: "BALA", facultyDepartment: "ME" }]);
+    expect(period.candidates).toEqual([{ facultyId: "fB", facultyName: "BALA", facultyDepartment: "ME", tier: 1, sameDepartment: true }]);
   });
 });

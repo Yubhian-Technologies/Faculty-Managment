@@ -207,8 +207,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         action: "LEAVE_ADJUSTMENT_ANSWERED_ON_BEHALF", performedBy: session.uid, performedByName: adminName, targetId: id,
         details: { assignee: entry.assigneeName, kind: entry.kind, response: body.response, applicant: req.employeeName },
       });
-      await notify(db, session.collegeId, answeringFor, "LEAVE_ADJUSTMENT_ON_BEHALF", "Leave cover answered for you",
-        `${adminName} (College Admin) ${what} the ${entry.kind === "SUBSTITUTE" ? "class cover" : "handover"} asked of you for ${req.employeeName}'s leave.`, "/leave/adjustments");
+      await notify(db, session.collegeId, answeringFor, "LEAVE_ADJUSTMENT_ON_BEHALF", "Leave adjustment answered for you",
+        `${adminName} (College Admin) ${what} the ${entry.kind === "SUBSTITUTE" ? "class adjustment" : "handover"} asked of you for ${req.employeeName}'s leave.`, "/leave/adjustments");
     }
     // An accepted period is in force at once (even before the leave is approved): today's classes show it now.
     if (entry.kind === "SUBSTITUTE") invalidateSubstitutionCache(session.collegeId);

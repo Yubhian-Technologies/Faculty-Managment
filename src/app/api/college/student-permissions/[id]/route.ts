@@ -3,10 +3,12 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ApprovalError } from "@/lib/approvals";
-import { actingUser, ANY_PERMISSION_ROLE, authenticate, failure, readJson } from "@/lib/studentPermissions/http";
+import { actingUser, authenticate, failure, readJson } from "@/lib/http/collegeRoute";
+import { ANY_PERMISSION_ROLE } from "@/lib/studentPermissions/http";
 import { mayManage } from "@/lib/studentPermissions/edit";
+import { isRequestAction } from "@/lib/studentPermissions/lifecycle";
 import { COLLEGE_VIEW_ROLES, viewsCollege } from "@/lib/studentPermissions/roles";
-import { addDocuments, cancelRequest, decide, editRequest, getRequest, listPermissionAudit, resubmitRequest, retryEffects, returnForCorrection, reviewProof, revokeRequest, submitProof } from "@/lib/studentPermissions/service";
+import { addDocuments, assertActionAllowed, cancelRequest, decide, editRequest, getRequest, listPermissionAudit, resubmitRequest, retryEffects, returnForCorrection, reviewProof, revokeRequest, submitProof } from "@/lib/studentPermissions/service";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -46,6 +48,8 @@ export async function PATCH(request: Request, { params }: Ctx) {
     const user = await actingUser(db, session);
     const remark = typeof body.remark === "string" ? body.remark.slice(0, 500) : undefined;
     const proofLater = typeof body.proofLater === "boolean" ? body.proofLater : undefined;
+
+    if (isRequestAction(body.action)) await assertActionAllowed(db, user, id, body.action);
 
     switch (body.action) {
       case "APPROVE": return NextResponse.json({ request: await decide(db, user, id, "APPROVE", remark, ...(typeof proofLater === "boolean" ? [{ proofLater }] : [])) });

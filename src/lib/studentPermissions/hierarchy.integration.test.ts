@@ -8,7 +8,7 @@ import { loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import { savePermissionConfig } from "./configStore";
 import { runPermissionEscalation } from "./escalation";
 import { shiftDate } from "./rules";
-import * as svc from "./service";
+import { svcWithUploader as svc } from "./proofUploader.testutil";
 import type { ActingUser } from "./service";
 import { APPROVAL_COLLECTION } from "@/lib/approvals";
 import type { PermissionConfig } from "./types";

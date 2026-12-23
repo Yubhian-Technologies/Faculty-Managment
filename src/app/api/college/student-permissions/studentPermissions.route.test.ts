@@ -27,6 +27,7 @@ vi.mock("@/lib/studentPermissions/service", async (orig) => ({
   cancelRequest: vi.fn(async () => ({ id: "r1", status: "CANCELLED" })),
   revokeRequest: vi.fn(async () => ({ id: "r1", status: "REVOKED" })),
   retryEffects: vi.fn(async () => ({ id: "r1" })),
+  assertActionAllowed: vi.fn(async () => {}),
 }));
 
 import * as service from "@/lib/studentPermissions/service";

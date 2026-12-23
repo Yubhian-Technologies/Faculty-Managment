@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { actingUser, authenticate, failure, readJson } from "@/lib/studentPermissions/http";
+import { actingUser, authenticate, failure, readJson } from "@/lib/http/collegeRoute";
 import { describeEditor, readConfig, writeConfig } from "@/lib/studentPermissions/service";
 import { PERMISSION_GROUPS } from "@/lib/studentPermissions/categories";
 import { allowedStages, DEFAULT_LIMITS, defaultRoute, PERMISSION_STAGE_LABELS, type PermissionConfig } from "@/lib/studentPermissions/types";

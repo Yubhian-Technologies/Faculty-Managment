@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 // The faculty's period-wise Attendance Register (the printed "Student Record :: Period Wise" sheet): one table per
 // subject taught; a row per student, a column per class (date + period); each cell is "A" (absent, red) or the number
-// of classes the student has attended so far in the subject. "OD" = on duty (not counted), "-" = not on that list.
+// of classes the student has attended so far in the subject. "OD" = on duty (counted as attended), "-" = not on that list.
 
 export interface RegisterColumn { date: string; periodNumber: number | null; hours: number; labBatch?: string }
 export interface RegisterStudent { id: string; rollNumber: string; name: string; cells: string[]; attended: number; held?: number; section?: string }
@@ -99,7 +99,7 @@ export function FacultyPeriodRegisterTables({ data }: { data: RegisterData }) {
               </div>
             )}
             <p className="text-[11px] text-muted-foreground">
-              <b className="text-red-600">A</b> absent · a number = classes attended so far · <b className="text-blue-600">OD</b> on duty (not counted) · <b>-</b> not on that class&apos;s list · (1) = periods in that class
+              <b className="text-red-600">A</b> absent · a number = classes attended so far · <b className="text-blue-600">OD</b> on duty (counted as attended) · <b>-</b> not on that class&apos;s list · (1) = periods in that class
             </p>
           </CardContent>
         </Card>

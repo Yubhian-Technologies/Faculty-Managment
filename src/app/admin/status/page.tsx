@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { DataStatus } from "./DataStatus";
 import { Input } from "@/components/ui/input";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { dmy } from "@/lib/utils";
@@ -221,6 +222,7 @@ export default function StatusPage() {
   const [snap, setSnap] = useState<StatusSnapshot | null>(null);
   const [cached, setCached] = useState(true);
   const [loadErr, setLoadErr] = useState("");
+  const [tab, setTab] = useState<"overview" | "data">("overview");
 
   const load = useCallback(async (force = false) => {
     try {
@@ -298,6 +300,16 @@ export default function StatusPage() {
           <button onClick={() => void load(true)} className="rounded-lg border bg-white px-3 py-1.5 text-sm shadow-sm hover:bg-slate-50">Refresh Now</button>
         </header>
 
+        <div role="tablist" aria-label="Status sections" className="flex gap-1 border-b">
+          {([["overview", "Overview"], ["data", "Data Status"]] as const).map(([key, label]) => (
+            <button
+              key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${tab === key ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-900"}`}
+            >{label}</button>
+          ))}
+        </div>
+
+        {tab === "data" ? <DataStatus onAuthLost={authLost} /> : (<>
         <div className={`flex items-center gap-3 rounded-xl border p-4 ${!allOk ? "border-red-200 bg-red-50" : depsDown.length ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`}>
           <Dot ok={allOk && depsDown.length === 0} />
           <span className="font-medium text-slate-900">
@@ -411,6 +423,7 @@ export default function StatusPage() {
             </ul>
           )}
         </Section>
+        </>)}
       </div>
     </main>
   );

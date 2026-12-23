@@ -3,7 +3,7 @@ import { ApprovalError, applyConfigEdit } from "@/lib/approvals";
 import type { ConfigEditor } from "@/lib/approvals";
 import { appendPermissionAudit } from "./audit";
 import { loadPermissionConfig, savePermissionConfig } from "./configStore";
-import { ownDepartmentsOf } from "./directory";
+import { ownDepartmentsOf } from "@/lib/departments/yearOwnership";
 import { clampLimits } from "./rules";
 import { allowedStages, type ActingUser, type PermissionConfig } from "./types";
 

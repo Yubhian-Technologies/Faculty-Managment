@@ -8,7 +8,7 @@ import { resolveApproverStageForHeldRoles } from "@/lib/leave/approvalRouting";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { notify } from "@/lib/notify";
-import { allDepartmentNames, ownDepartmentsOf } from "@/lib/studentPermissions/directory";
+import { allDepartmentNames, ownDepartmentsOf } from "@/lib/departments/yearOwnership";
 import { approversOf, eventSummary, FACULTY_LINK, STAGE_LINK } from "./notifications";
 import {
   closureBlockedReason, closureInputSchema, eventChainFor, eventInputSchema, isDeletable, isEditable, isOwnUploadUrl, isReRequestable, type EventInput, reportBlockedReason, reportInputSchema, startDateBlockedReason,

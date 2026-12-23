@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import type { Firestore } from "firebase-admin/firestore";
 import type { CertificateRequest, CertificateTypeConfig, College, IssuedCertificate, StudentRecord } from "@/types";
-import { loadStudentByUid } from "@/lib/studentPermissions/service";
+import { loadStudentByUid } from "@/lib/students/loadStudents";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { loadResultRules } from "@/lib/examResults/store";

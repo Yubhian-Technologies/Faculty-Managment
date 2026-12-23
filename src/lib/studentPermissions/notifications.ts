@@ -5,7 +5,7 @@ import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { notify } from "@/lib/notify";
 import { dmy } from "@/lib/utils";
-import { loadYearRules, yearOwnerOf } from "./directory";
+import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
 import { PERMISSION_STAGE_LABELS, type PermissionPayload, type PermissionStage } from "./types";
 
 // Turns engine events into in-app notifications. Best-effort by contract (the
@@ -21,10 +21,10 @@ const STAGE_LINK: Record<PermissionStage, string> = {
   PRINCIPAL: "/principal/student-permissions",
 };
 
-const requesterLink = (type: string) => (type === "STUDENT" ? "/student/permissions" : "/panel/student-permissions");
+export const requesterLink = (type: string) => (type === "STUDENT" ? "/student/permissions" : "/panel/student-permissions");
 
 /** Login uids of whoever can act at `stage` for this request. */
-async function approversOf(db: Firestore, collegeId: string, stage: StageId, req: ApprovalRequest<PermissionPayload>): Promise<string[]> {
+export async function approversOf(db: Firestore, collegeId: string, stage: StageId, req: ApprovalRequest<PermissionPayload>): Promise<string[]> {
   if (stage === "CLASS_INCHARGE") {
     const id = req.payload.inchargeUid;
     return id ? [await resolveLoginUidForFacultyMember(db, collegeId, id)] : [];
@@ -49,7 +49,7 @@ async function approversOf(db: Firestore, collegeId: string, stage: StageId, req
   return [];
 }
 
-const summary = (p: PermissionPayload) =>
+export const summary = (p: PermissionPayload) =>
   `${p.title} (${p.fromDate === p.toDate ? p.fromDate : `${p.fromDate} to ${p.toDate}`}, ${p.students.length} student${p.students.length === 1 ? "" : "s"})`;
 
 export function createPermissionEventSink(db: Firestore): EventSink<PermissionPayload> {

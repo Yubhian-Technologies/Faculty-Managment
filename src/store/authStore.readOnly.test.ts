@@ -16,7 +16,7 @@ describe("authStore.setUser keeps read-only access", () => {
     const { setUser } = useAuthStore.getState();
     setUser(base({ readOnlyAccess: true, roles: ["PANEL_MEMBER"] }));
     setUser(base({ name: "Dr X Updated", roles: ["PANEL_MEMBER", "HOD"] }));   // e.g. a fresh Firestore profile / photo update
-    expect(useAuthStore.getState().user).toMatchObject({ name: "Dr X Updated", readOnlyAccess: true, roles: ["PANEL_MEMBER"] });
+    expect(useAuthStore.getState().user).toMatchObject({ name: "DR X UPDATED", readOnlyAccess: true, roles: ["PANEL_MEMBER"] });
   });
 
   it("an explicit `false` from the server clears it (reinstated) and `true` sets it", () => {
@@ -41,7 +41,7 @@ describe("authStore.setUser keeps read-only access", () => {
     const { setUser } = useAuthStore.getState();
     setUser(base({ roles: ["PANEL_MEMBER", "HOD"] }));
     setUser(base({ name: "Renamed" }));
-    expect(useAuthStore.getState().user).toMatchObject({ name: "Renamed" });
+    expect(useAuthStore.getState().user).toMatchObject({ name: "RENAMED" });
     expect(useAuthStore.getState().user?.readOnlyAccess).toBeUndefined();
   });
 

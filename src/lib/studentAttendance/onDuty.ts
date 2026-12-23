@@ -135,10 +135,13 @@ export function applyOnDutyToEntries(
       return { ...rest, status: "ON_DUTY", previousStatus: locked ? (e.previousStatus ?? null) : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null };
     }
     if (cover === "PRESENT") {
-      if (e.status === "PRESENT" && !e.locked) return e;
+      if (isPresentFromCover(e)) return e; // already stamped: the mark held before is already remembered
       const { locked, lockLabel, ...rest } = e;
       void lockLabel;
-      return { ...rest, status: "PRESENT", previousStatus: locked ? (e.previousStatus ?? null) : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null };
+      // From On Duty (the permission's mid-state) or a gate pass lock, the mark held BEFORE it is carried over, never lost;
+      // a plain Present / Absent is remembered as it is (a Present is stamped too, so the cover can be told apart and locked).
+      const keepsEarlierMark = locked || e.status === "ON_DUTY";
+      return { ...rest, status: "PRESENT", previousStatus: keepsEarlierMark ? (e.previousStatus ?? null) : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null };
     }
     if (cover === "UNIT_PRESENT" || cover === "UNIT") {
       if (e.status === "ON_DUTY") return e;
@@ -169,16 +172,22 @@ export function releaseEntry(e: StudentAttendanceEntry, sessionSubmitted: boolea
 }
 
 /**
- * Applies a client's mark changes to a session's entries. An ON_DUTY entry, and an
- * ABSENT entry locked by a gate pass, are LOCKED: neither a faculty member's save
- * nor an Office correction can change or clear them (a gate pass lock is only
- * lifted when the pass is withdrawn before its first period starts).
+ * A Present that a verified permission made (an approved "Present" cover): it remembers the mark held before it in
+ * `previousStatus`, which an ordinary Present never has. Such an entry is the permission's, not a faculty member's.
+ */
+export const isPresentFromCover = (e: StudentAttendanceEntry): boolean => e.status === "PRESENT" && e.previousStatus !== undefined && !e.locked;
+
+/**
+ * Applies a client's mark changes to a session's entries. An ON_DUTY entry, a Present made by a verified permission, and
+ * an ABSENT entry locked by a gate pass are LOCKED: neither a faculty member's save nor an Office correction can change
+ * or clear them (a gate pass lock is only lifted when the pass is withdrawn before its first period starts; the other
+ * two when the permission is revoked).
  * Untouched students keep their entry as is.
  */
 export function mergeMarkUpdates(
   entries: StudentAttendanceEntry[], updates: ReadonlyMap<string, "PRESENT" | "ABSENT" | null>
 ): StudentAttendanceEntry[] {
-  return entries.map((e) => (updates.has(e.studentId) && e.status !== "ON_DUTY" && !e.locked ? { ...e, status: updates.get(e.studentId) ?? null } : e));
+  return entries.map((e) => (updates.has(e.studentId) && e.status !== "ON_DUTY" && !e.locked && !isPresentFromCover(e) ? { ...e, status: updates.get(e.studentId) ?? null } : e));
 }
 
 export const presentCountOf = (entries: readonly StudentAttendanceEntry[]) => entries.filter((e) => e.status === "PRESENT").length;
@@ -222,6 +231,22 @@ export function addOnDutyInTx(
   for (const date of cover.dates) {
     const byStudent: Record<string, OnDutyBySource> = {};
     for (const id of cover.studentIds) byStudent[id] = { [cover.sourceId]: cover.periods };
+    tx.set(onDutyDayRef(db, collegeId, date), { date, byStudent }, { merge: true });
+  }
+}
+
+/**
+ * Replaces one source's coverage with another's in a single write per day: `fromSourceId` is removed and `toSourceId` added for
+ * `studentIds` on `dates` (other sources' coverage is untouched). Used when a verified permission turns On Duty into a Present
+ * cover. Doing it as a remove AND an add wrote every day twice - twice the writes and twice the transaction size.
+ */
+export function swapOnDutyInTx(
+  tx: Transaction, db: Firestore, collegeId: string,
+  swap: { fromSourceId: string; toSourceId: string; dates: readonly string[]; periods: OnDutyPeriods; studentIds: readonly string[] }
+): void {
+  for (const date of swap.dates) {
+    const byStudent: Record<string, Record<string, unknown>> = {};
+    for (const id of swap.studentIds) byStudent[id] = { [swap.fromSourceId]: FieldValue.delete(), [swap.toSourceId]: swap.periods };
     tx.set(onDutyDayRef(db, collegeId, date), { date, byStudent }, { merge: true });
   }
 }
@@ -393,7 +418,7 @@ export async function releaseOnDutyFromSessions(
           let diff = 0;
           const entries = s.entries.map((e) => {
             // An entry made Present by a verified permission (an approved "Present" cover) is released the same way.
-            const fromCover = e.status === "PRESENT" && e.previousStatus !== undefined && !e.locked;
+            const fromCover = isPresentFromCover(e);
             if (!ids.has(e.studentId) || (e.status !== "ON_DUTY" && !fromCover)) return e;
             const cover = coverOf(day?.byStudent[e.studentId], s.periodNumber);
             if (cover === "ON_DUTY" || (fromCover && cover === "PRESENT")) return e; // still covered by another official duty / Present cover

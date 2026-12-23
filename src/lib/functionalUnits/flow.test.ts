@@ -9,9 +9,11 @@ vi.mock("@/lib/departments/scope", () => ({
 }));
 vi.mock("@/lib/studentPermissions/directory", () => ({
   ownershipOf: async (_db: unknown, _c: string, s: { department: string }) => ({ department: s.department }),
+}));
+vi.mock("@/lib/departments/yearOwnership", () => ({
   loadYearRules: async () => ({ departments: [], catalogOf: () => undefined }),
   yearOwnerOf: (_r: unknown, department: string) => department,
-  hodOwnsRequest: (scope: { ownDepartmentNames: string[] }, _r: unknown, req: { scope: string }) => scope.ownDepartmentNames.includes(req.scope),
+  hodOwnsItem: (scope: { ownDepartmentNames: string[] }, _r: unknown, req: { scope: string }) => scope.ownDepartmentNames.includes(req.scope),
 }));
 const sent: { collegeId: string; to: string; title: string }[] = [];
 vi.mock("@/lib/notify", () => ({

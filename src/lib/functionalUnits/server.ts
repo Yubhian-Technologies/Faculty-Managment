@@ -8,7 +8,8 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { isReadOnlyFacultyStatus } from "@/lib/auth/readOnlyAccess";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { facultyManageableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
-import { hodOwnsRequest, loadYearRules, ownershipOf, yearOwnerOf } from "@/lib/studentPermissions/directory";
+import { ownershipOf } from "@/lib/studentPermissions/directory";
+import { hodOwnsItem, loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
 import { locationColleges, type DeskCollege } from "@/lib/visitorPasses/server";
 import { batchNotify, getDepartmentHeadUids, notify, notifyRole } from "@/lib/notify";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -444,7 +445,7 @@ async function hodDecides(db: Db, actor: Extract<Actor, { kind: "STAFF" }>, req:
   const s = req.studentScope;
   if (!s) return false;
   const rules = await loadYearRules(db, actor.collegeId);
-  return hodOwnsRequest(scope, rules, { scope: s.sectionDepartment, payload: { students: [{ year: s.year, courseId: s.courseId }] } });
+  return hodOwnsItem(scope, rules, { scope: s.sectionDepartment, payload: { students: [{ year: s.year, courseId: s.courseId }] } });
 }
 
 export async function decideRequest(
@@ -688,7 +689,7 @@ export async function collegeView(db: Db, actor: Actor): Promise<CollegeUnitsVie
   const own = new Set(facultyManageableDepartmentNames(scope));
   const isMine = (r: UnitMemberRequest) => r.person.kind === "FACULTY"
     ? own.has(r.hodDepartment)
-    : !!r.studentScope && hodOwnsRequest(scope, rules, { scope: r.studentScope.sectionDepartment, payload: { students: [{ year: r.studentScope.year, courseId: r.studentScope.courseId }] } });
+    : !!r.studentScope && hodOwnsItem(scope, rules, { scope: r.studentScope.sectionDepartment, payload: { students: [{ year: r.studentScope.year, courseId: r.studentScope.courseId }] } });
   requests = requests.filter(isMine);
   memberRows = memberRows.filter((m) => own.has(m.person.department));
   return {

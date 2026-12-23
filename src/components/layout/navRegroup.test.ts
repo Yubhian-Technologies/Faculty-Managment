@@ -191,6 +191,7 @@ const EXPECTED: Record<string, string[]> = {
     "/panel/leave",
     "/leave/adjustments",
     "/panel/attendance",
+    "/panel/budget",
     "/panel/holidays",
     "/panel/academic-calendar",
     "/panel/profile",
@@ -231,6 +232,11 @@ const EXPECTED: Record<string, string[]> = {
     "/student/profile"
   ]
 };
+
+// The shared Circulars and Notices inbox (/documents) is in these menus.
+for (const r of ["HOD", "PANEL_MEMBER", "STUDENT"]) EXPECTED[r].push("/documents");
+// The Events directory (profile events + approved event requests).
+for (const [r, href] of [["HOD", "/hod/events"], ["PANEL_MEMBER", "/panel/events"], ["PRINCIPAL", "/principal/events"], ["VICE_PRINCIPAL", "/principal/events"]]) EXPECTED[r].push(href);
 
 describe("sidebar regrouping", () => {
   for (const [role, hrefs] of Object.entries(EXPECTED)) {

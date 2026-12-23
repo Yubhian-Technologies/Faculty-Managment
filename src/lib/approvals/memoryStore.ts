@@ -73,12 +73,6 @@ export function createMemoryStore(): ApprovalStore<{ marker: "memory-tx" }> & { 
     async listByRequester<P>(collegeId: string, kind: string, uid: string, opts?: ListOptions) {
       return page<P>(Array.from(rows.values()).filter((r) => r.collegeId === collegeId && r.kind === kind && r.requesterUid === uid), opts);
     },
-    async listByPayloadArray<P>(collegeId: string, kind: string, field: string, value: string, opts?: ListOptions) {
-      return page<P>(Array.from(rows.values()).filter((r) => {
-        const arr = (r.payload as Record<string, unknown> | null)?.[field];
-        return r.collegeId === collegeId && r.kind === kind && Array.isArray(arr) && arr.includes(value);
-      }), opts);
-    },
     async listByScope<P>(collegeId: string, kind: string, scopes: readonly string[], opts?: ListOptions) {
       return page<P>(Array.from(rows.values()).filter((r) => r.collegeId === collegeId && r.kind === kind && scopes.includes(r.scope)), opts);
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { indexSessions, tallyStudent, tallyStudentBySubject } from "./counting";
+import { indexSessions, tallyStudent, tallyStudentBySubject, withPercent } from "./counting";
 
 const session = (subjectId: string, marks: Record<string, "PRESENT" | "ABSENT" | "ON_DUTY">) => ({
   subjectId,
@@ -41,24 +41,24 @@ describe("student attendance counting", () => {
     expect(tallyStudent(indexSessions([session("M1", { a: "PRESENT" })]), "z")).toEqual({ held: 0, attended: 0 });
   });
 
-  it("leaves an ON_DUTY period out of both held and attended", () => {
+  it("counts an ON_DUTY period as held AND attended, like Present", () => {
     const s = indexSessions([
       session("M1", { a: "PRESENT" }),
       session("M1", { a: "ON_DUTY" }),
       session("M1", { a: "ABSENT" }),
       session("M2", { a: "ON_DUTY" }),
     ]);
-    // 3 real periods + 1 on duty: the on-duty one is simply not there.
-    expect(tallyStudent(s, "a")).toEqual({ held: 2, attended: 1 });
-    // A subject with only on-duty periods doesn't appear at all (no 0/0 row).
-    expect(Array.from(tallyStudentBySubject(s, "a").keys())).toEqual(["M1"]);
-    expect(tallyStudentBySubject(s, "a").get("M1")).toEqual({ held: 2, attended: 1 });
+    expect(tallyStudent(s, "a")).toEqual({ held: 4, attended: 3 });
+    expect(Array.from(tallyStudentBySubject(s, "a").keys()).sort()).toEqual(["M1", "M2"]);
+    expect(tallyStudentBySubject(s, "a").get("M1")).toEqual({ held: 3, attended: 2 });
+    expect(tallyStudentBySubject(s, "a").get("M2")).toEqual({ held: 1, attended: 1 });
   });
 
-  it("never lets on-duty periods move a percentage either way", () => {
-    const withOd = indexSessions([session("M1", { a: "PRESENT" }), session("M1", { a: "ON_DUTY" }), session("M1", { a: "ON_DUTY" })]);
-    const without = indexSessions([session("M1", { a: "PRESENT" })]);
-    expect(tallyStudent(withOd, "a")).toEqual(tallyStudent(without, "a"));
+  it("never lets on-duty periods lower a percentage (a student on duty for 3 days keeps, and gains from, them)", () => {
+    const withOd = indexSessions([session("M1", { a: "PRESENT" }), session("M1", { a: "ABSENT" }), session("M1", { a: "ON_DUTY" }), session("M1", { a: "ON_DUTY" })]);
+    const without = indexSessions([session("M1", { a: "PRESENT" }), session("M1", { a: "ABSENT" })]);
+    expect(withPercent(tallyStudent(withOd, "a")).percentage!).toBeGreaterThan(withPercent(tallyStudent(without, "a")).percentage!);
+    expect(tallyStudent(withOd, "a")).toEqual({ held: 4, attended: 3 });
   });
 
   // Edge case: a subject is reassigned mid-semester from one faculty to

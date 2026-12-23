@@ -1,7 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { canHodEditDepartment, canHodManageFacultyDepartment, type HodDepartmentScope } from "@/lib/departments/scope";
 import { canHodEditDepartmentYear } from "@/lib/departments/managedBranches";
-import { loadYearRules, yearOwnerOf } from "@/lib/studentPermissions/directory";
+import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
 
 type YearTarget = { department?: string | null; year?: number | string | null; courseId?: string | null };
 

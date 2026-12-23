@@ -8,10 +8,10 @@ import {
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { appendPermissionAuditInTx } from "./audit";
 import { canDecideStage } from "./decisionRules";
-import { periodsOn } from "./rules";
+import { periodsOn, proofDueDateOf } from "./rules";
 import { nowMinutesIST, periodStartsOf, startedPeriods } from "./revokeCutoff";
 import { oversees } from "./roles";
-import { PERMISSION_KIND, type PermissionContext, type PermissionPayload } from "./types";
+import { DEFAULT_PROOF_DUE, PERMISSION_KIND, type PermissionContext, type PermissionPayload } from "./types";
 
 // The student-permission kind for the approvals engine: its stages, who may
 // decide them, and what approval DOES. The only thing approval does is tell the
@@ -111,7 +111,9 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
         req.payload = { ...req.payload, proofLater: ctx.proofLaterOverride };
       }
       if (req.payload.proofLater) {
-        req.payload = { ...req.payload, afterProof: { status: "PENDING", files: [] } };
+        // The deadline starts here: the rule that applied when it was raised (7 days if it predates the setting), counted from the last covered day.
+        const dueDate = proofDueDateOf(req.payload.coverageDates, (req.payload.proofDue ?? DEFAULT_PROOF_DUE).days);
+        req.payload = { ...req.payload, proofOpen: true, afterProof: { status: "PENDING", files: [], ...(dueDate ? { dueDate } : {}) } };
       }
       // Both normal approvals and proof-later approvals start in ON_DUTY (Permission) mid-state.
       for (const [periods, dates] of datesByPeriods(req.payload)) addOnDutyInTx(tx, ctx.db, ctx.collegeId, { ...cover, dates, periods });
@@ -140,7 +142,7 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
     if (choice === "REMOVE") {
       // Option A: the permission never counted - every covered day is given back, past days and started periods included.
       removeOnDutyInTx(tx, ctx.db, ctx.collegeId, { ...cover, sourceId: sid, dates: cover.dates });
-      req.payload = { ...req.payload, revokedFrom };
+      req.payload = { ...req.payload, revokedFrom, proofOpen: false };
       return;
     }
     // Option B (the default): the days already lived keep their On Duty.
@@ -161,11 +163,18 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
         else addOnDutyInTx(tx, ctx.db, ctx.collegeId, { sourceId: sid, dates: [today], studentIds: g.ids, periods: keep });
       }
     }
-    req.payload = { ...req.payload, revokedFrom };
+    req.payload = { ...req.payload, revokedFrom, proofOpen: false };
   },
 
   // Sessions that already exist (created, or even submitted, before approval).
   async afterApproved(ctx, req) {
+    // A rejected proof stays APPROVED, and what its after-step has to do is RELEASE the sessions (the on-duty cover was already
+    // removed with the decision). Applying would find no cover, change nothing and let the failed release be marked done, so
+    // a retry finishes the release instead. Same call as reviewProof's REJECT.
+    if (req.payload.proofLater && req.payload.afterProof?.status === "REJECTED") {
+      await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates, students: sessionTargets(req.payload) });
+      return;
+    }
     for (const [periods, dates] of datesByPeriods(req.payload)) await applyOnDutyToExistingSessions(ctx.db, ctx.collegeId, { dates, periods, students: sessionTargets(req.payload) });
   },
   async afterRevoked(ctx, req) {

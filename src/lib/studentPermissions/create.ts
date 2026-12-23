@@ -7,16 +7,19 @@ import { findOnDutyClash } from "@/lib/studentAttendance/onDuty";
 import type { StudentRecord } from "@/types";
 import { categoryTypeKeys, findCategory } from "./categories";
 import { buildIndexFields } from "./indexFields";
-import { headsRequest, loadStudentByUid, loadStudentsByIds, loadYearRules, ownershipOf, yearOwnerOf, type SectionOwner } from "./directory";
+import { loadStudentByUid, loadStudentsByIds } from "@/lib/students/loadStudents";
+import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
+import { headsRequest, ownershipOf, type SectionOwner } from "./directory";
 import { loadPermissionConfig } from "./configStore";
 import {
-  buildChain, checkLimits, normalizePeriodsByDate, periodsOn, periodsOverlap, resolveProofLater, resolveStageHours, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired,
+  buildChain, checkLimits, normalizePeriodsByDate, periodsOn, periodsOverlap, resolveProofDue, resolveProofLater, resolveStageHours, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, ownProofBucket, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired,
   type PermissionInput,
 } from "./rules";
 import {
   DEFAULT_LIMITS, defaultRoute,
   type ActingUser, type PermissionPayload, type PermissionRequest, type PermissionRequesterType, type PermissionStudentRef,
 } from "./types";
+import { isProofOpen } from "./lifecycle";
 import { openRequestsOfStudents } from "./queries";
 import { ctxOf, engine } from "./wiring";
 import { dmy } from "@/lib/utils";
@@ -68,7 +71,7 @@ async function createRequests(
   if (!category) throw invalid("Choose a valid permission type");
   const typeKeys = categoryTypeKeys(category);
   // Proof must be a file this module uploaded for this college - never an arbitrary link.
-  if (input.proof.some((f) => !isOwnProofUrl(f.url, user.collegeId))) throw invalid("Proof must be uploaded through this form");
+  if (input.proof.some((f) => !isOwnProofUrl(f.url, user.collegeId, user.uid, ownProofBucket()))) throw invalid("Proof must be uploaded through this form");
 
   // Group by the department that owns each student's section AND the HOD that owns their year: that is who approves.
   const cache = new Map<string, SectionOwner>();
@@ -131,6 +134,7 @@ async function createRequests(
       late: isLate(hours, limits.advanceNoticeHours), noticeHours: hours,
       ...(type === "STUDENT" && g.inchargeUid ? { inchargeUid: g.inchargeUid } : {}),
       ...(proofLater ? { proofLater: true } : {}),
+      proofDue: resolveProofDue(layers, typeKeys),
       ...(chain.includes("MENTOR") && mentorUid ? { mentorUid } : {}),
       ...(chain.includes("DELEGATED_FACULTY") && delegated ? { delegatedFacultyUid: delegated.uid, delegatedFacultyName: delegated.name } : {}),
     };
@@ -164,19 +168,28 @@ export async function findClash(
   /** An edit compares against every OTHER request: the one being changed must not clash with itself. */
   excludeId?: string
 ) {
-  // On-duty is read per day, so each day is judged against that day's own periods.
+  // Each day is judged against that day's own periods, but days with the SAME periods are read together: one batched read per
+  // distinct set of periods (most requests have one), not one read per day - a year-long internship was ~300 sequential reads.
+  // The earliest clashing day is still the one reported.
+  const studentIds = students.map((s) => s.id);
+  const groups = new Map<string, { periods: "ALL" | number[]; dates: string[] }>();
   for (const d of dates) {
-    const onDuty = await findOnDutyClash(db, collegeId, [d], students.map((s) => s.id), periodsOn(mine, d));
-    if (onDuty) return { name: students.find((s) => s.id === onDuty.studentId)?.name ?? onDuty.studentId, date: onDuty.date };
+    const periods = periodsOn(mine, d);
+    const key = periods === "ALL" ? "ALL" : periods.join(",");
+    const group = groups.get(key) ?? { periods, dates: [] };
+    group.dates.push(d);
+    groups.set(key, group);
   }
+  const hits = await Promise.all([...groups.values()].map((g) => findOnDutyClash(db, collegeId, g.dates, studentIds, g.periods)));
+  const onDuty = hits.filter((h): h is NonNullable<typeof h> => !!h).sort((a, b) => dates.indexOf(a.date) - dates.indexOf(b.date))[0];
+  if (onDuty) return { name: students.find((s) => s.id === onDuty.studentId)?.name ?? onDuty.studentId, date: onDuty.date };
 
   const ids = new Set(students.map((s) => s.id));
   const wanted = new Set(dates);
   const pending = await openRequestsOfStudents(db, collegeId, Array.from(ids));
   for (const r of pending) {
     if (r.id === excludeId) continue;
-    const awaitingProof = r.status === "APPROVED" && !!r.payload.proofLater && r.payload.afterProof?.status !== "VERIFIED" && r.payload.afterProof?.status !== "REJECTED";
-    if (r.status !== "PENDING" && !awaitingProof) continue;
+    if (r.status !== "PENDING" && !isProofOpen(r)) continue;
     const date = r.payload.coverageDates.find((d) => wanted.has(d) && periodsOverlap(periodsOn(mine, d), periodsOn(r.payload, d)));
     const hit = date && r.payload.students.find((s) => ids.has(s.id));
     if (hit) return { name: hit.name, date: date! };

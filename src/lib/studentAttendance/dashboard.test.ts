@@ -26,9 +26,9 @@ describe("studentFigures", () => {
     s("2026-11-21", 1, { a: "ABSENT", b: "ABSENT" }),
   ]);
 
-  it("counts held / attended with on duty left out, and the absent streak of whole days", () => {
+  it("counts held / attended with on duty as attended, and the absent streak of whole days", () => {
     const a = studentFigures(sessions, "a", "2026-11-01", "2026-11-21");
-    expect([a.held, a.attended]).toEqual([5, 3]);
+    expect([a.held, a.attended]).toEqual([6, 4]);
     expect(a.absentStreak).toBe(1);
     expect(a.absentToday).toBe(true);
     const b = studentFigures(sessions, "b", "2026-11-01", "2026-11-21");
@@ -52,10 +52,10 @@ describe("markFigures / sectionFigures", () => {
       s("2026-11-21", 1, { a: "PRESENT", b: "PRESENT" }, "Y"),
       s("2026-11-21", 2, { a: "ON_DUTY", b: "ABSENT" }, "Y"),
     ], "2026-11-01", "2026-11-21", "2026-11-21");
-    expect(m.trend).toEqual([{ date: "2026-11-20", pct: 50 }, { date: "2026-11-21", pct: 66.7 }]);
-    expect(m.weekdays.find((w) => w.day === 6)?.pct).toBe(66.7);
+    expect(m.trend).toEqual([{ date: "2026-11-20", pct: 50 }, { date: "2026-11-21", pct: 75 }]);
+    expect(m.weekdays.find((w) => w.day === 6)?.pct).toBe(75);
     expect(m.subjects.map((x) => x.id)).toEqual(["X", "Y"]);
-    expect(m.periods).toEqual([{ period: 1, pct: 100, marked: 2 }, { period: 2, pct: 0, marked: 1 }]);
+    expect(m.periods).toEqual([{ period: 1, pct: 100, marked: 2 }, { period: 2, pct: 50, marked: 2 }]);
   });
 
   it("section row: range %, below 75 and the week-on-week change", () => {
