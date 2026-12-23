@@ -1,5 +1,6 @@
 import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { closeMissedCheckouts, toAttendanceDate } from "./closeMissedCheckouts";
+import { getMonthRecords } from "@/lib/attendance/monthRecordsRead";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { fillMissingDays } from "./fillMissingDays";
 import { resolveFaceRegisteredAt } from "./registration";
@@ -196,7 +197,7 @@ export async function buildRosterMonthlySummary(
 
   const uids = roster.map((m) => m.uid);
   for (const group of chunk(uids, CHUNK_SIZE)) {
-    const snap = await collegeRef.collection("attendanceRecords").where("facultyId", "in", group).get();
+    const snap = await getMonthRecords(collegeRef.collection("attendanceRecords").where("facultyId", "in", group), monthStart, monthEnd);
     for (const doc of snap.docs) {
       const data = doc.data() as AttendanceRecord;
       if (!memberByUid.has(data.facultyId)) continue;

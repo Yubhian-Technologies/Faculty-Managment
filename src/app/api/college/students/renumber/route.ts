@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { whereIn } from "@/lib/firestore/inQuery";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { actorOf } from "@/lib/audit/actorOf";
@@ -132,6 +133,7 @@ export async function POST(request: Request) {
         changes: effective.slice(0, 200).map((c) => `${students.get(c.studentId)?.rollNumber ?? ""} -> ${c.to}`),
       },
     });
+    invalidateSectionCountCache(session.collegeId); // roll numbers feed the student lists and the Student Strength copy
     return NextResponse.json({ ok: failed.length === 0, changed: effective.length - failed.length, released: release.length, failed });
   } catch (err) {
     const bad = badBodyResponse(err);
