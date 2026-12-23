@@ -242,7 +242,7 @@ export function MasterSubjectImportDialog({ open, onOpenChange, courseId, course
           </ul>
 
           {parseError && (
-            <div className="flex items-start gap-2 p-3 rounded-lg bg-red-50 dark:bg-destructive/10 border border-red-200 dark:border-destructive/20 text-red-700 dark:text-red-400 text-sm">
+            <div className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-200 text-destructive text-sm">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />{parseError}
             </div>
           )}
@@ -255,8 +255,8 @@ export function MasterSubjectImportDialog({ open, onOpenChange, courseId, course
               <div className="flex items-center gap-3 text-sm">
                 {isValidating && <span className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Checking…</span>}
                 {preview && !isValidating && (preview.failed.length > 0
-                  ? <span className="text-red-600">{rowErrorCount} row{rowErrorCount !== 1 ? "s have" : " has"} problems</span>
-                  : <span className="text-green-700 dark:text-green-400">All rows are valid</span>)}
+                  ? <span className="text-destructive">{rowErrorCount} row{rowErrorCount !== 1 ? "s have" : " has"} problems</span>
+                  : <span className="text-green-800">All rows are valid</span>)}
                 {preview && preview.failed.length > 0 && (
                   <Button size="sm" variant="outline" onClick={() => setShowProblemsOnly((v) => !v)}>
                     {showProblemsOnly ? "Show all rows" : "Show problem rows only"}
@@ -266,13 +266,13 @@ export function MasterSubjectImportDialog({ open, onOpenChange, courseId, course
             </div>
 
             {previewError && (
-              <div className="m-3 p-3 rounded-lg bg-red-50 dark:bg-destructive/10 border border-red-200 dark:border-destructive/20 text-red-700 dark:text-red-400 text-sm">
+              <div className="m-3 p-3 rounded-lg bg-red-50 border border-red-200 text-destructive text-sm">
                 {previewError}
               </div>
             )}
 
             {unknownCategories.length > 0 && (
-              <div className="m-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-300 text-sm space-y-2">
+              <div className="m-3 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm space-y-2">
                 <p className="font-medium">These categories aren&apos;t defined yet</p>
                 <ul className="list-disc pl-5 text-xs space-y-0.5">
                   {unknownCategories.map((c) => (
@@ -307,7 +307,7 @@ export function MasterSubjectImportDialog({ open, onOpenChange, courseId, course
                   {visibleRecords.map(({ rowNumber, data }) => {
                     const rowErrors = errorsByRow.get(rowNumber);
                     return (
-                      <tr key={rowNumber} className={`border-b align-top ${rowErrors ? "bg-red-50 dark:bg-destructive/15" : ""}`}>
+                      <tr key={rowNumber} className={`border-b align-top ${rowErrors ? "bg-red-50" : ""}`}>
                         <td className="p-2 text-muted-foreground tabular-nums">{rowNumber}</td>
                         <td className="p-2 font-mono">{data.code || "-"}</td>
                         <td className="p-2 min-w-40">{data.name || "-"}</td>
@@ -316,7 +316,7 @@ export function MasterSubjectImportDialog({ open, onOpenChange, courseId, course
                         <td className="p-2 min-w-56">
                           {rowErrors ? (
                             <div className="space-y-1">
-                              <ul className="space-y-0.5 text-red-600">
+                              <ul className="space-y-0.5 text-destructive">
                                 {rowErrors.map((f, i) => <li key={i} className="flex gap-1"><AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />{f.error}</li>)}
                               </ul>
                               <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => setEditingRow(rowNumber)}>
@@ -324,7 +324,7 @@ export function MasterSubjectImportDialog({ open, onOpenChange, courseId, course
                               </Button>
                             </div>
                           ) : preview && !isValidating ? (
-                            <span className="text-green-700 dark:text-green-400">OK</span>
+                            <span className="text-green-800">OK</span>
                           ) : (
                             <span className="text-muted-foreground">Checking…</span>
                           )}
@@ -344,7 +344,7 @@ export function MasterSubjectImportDialog({ open, onOpenChange, courseId, course
         {uploaded && !result && (
           <div className="flex items-center gap-3">
             {preview && preview.failed.length > 0 ? (
-              <p className="text-sm text-red-600 flex items-center gap-1.5"><XCircle className="h-4 w-4 shrink-0" />Nothing can be imported until every row is fixed.</p>
+              <p className="text-sm text-destructive flex items-center gap-1.5"><XCircle className="h-4 w-4 shrink-0" />Nothing can be imported until every row is fixed.</p>
             ) : null}
             <Button onClick={() => void handleImport()} loading={isImporting} disabled={!readyToImport || isImporting}>
               <Upload className="h-4 w-4 mr-2" />Import all {uploaded.records.length} row{uploaded.records.length !== 1 ? "s" : ""}
@@ -355,7 +355,7 @@ export function MasterSubjectImportDialog({ open, onOpenChange, courseId, course
         {result && (
           <div className="rounded-md border p-3 space-y-2 text-sm">
             {result.created > 0 ? (
-              <p className="flex items-center gap-1.5 text-emerald-600 font-medium">
+              <p className="flex items-center gap-1.5 text-emerald-800 font-medium">
                 <CheckCircle2 className="h-4 w-4" />{result.created} subject{result.created !== 1 ? "s" : ""} imported
               </p>
             ) : (
@@ -374,7 +374,7 @@ export function MasterSubjectImportDialog({ open, onOpenChange, courseId, course
               </div>
             )}
             {result.warnings.length > 0 && (
-              <ul className="text-xs text-amber-600 space-y-0.5">
+              <ul className="text-xs text-amber-800 space-y-0.5">
                 {result.warnings.map((w, i) => <li key={i}>Row {w.row} ({w.code}): {w.warning}</li>)}
               </ul>
             )}

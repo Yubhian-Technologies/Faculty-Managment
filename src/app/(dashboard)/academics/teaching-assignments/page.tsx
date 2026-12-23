@@ -132,7 +132,7 @@ export default function AcademicsTeachingAssignmentsPage() {
         </CardContent>
         {picker.isLoaded && picker.selectedDepartmentId && !picker.isLoadingCourses && !picker.selectedCourse && (
           <CardContent className="pt-0">
-            <p className="text-sm text-amber-600 flex items-center gap-1.5"><AlertTriangle className="h-3.5 w-3.5" />{picker.selectedDepartment?.name} doesn&apos;t teach this course yet.</p>
+            <p className="text-sm text-amber-800 flex items-center gap-1.5"><AlertTriangle className="h-3.5 w-3.5" />{picker.selectedDepartment?.name} doesn&apos;t teach this course yet.</p>
           </CardContent>
         )}
       </Card>

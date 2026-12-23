@@ -633,7 +633,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
           <CardHeader className="pb-3"><CardTitle className="text-base">Unstaffed Subjects</CardTitle></CardHeader>
           <CardContent>
             {isLoading || isLoadingSemesterAssignments ? (
-              <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-14 bg-muted animate-pulse rounded-lg" />)}</div>
+              <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-14 bg-muted animate-shimmer rounded-lg" />)}</div>
             ) : assignedSubjects.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-6">No subjects have been assigned by Academics for this semester yet.</p>
             ) : sections.length === 0 ? (
@@ -791,7 +791,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
                             onCheckedChange={(v) => setRequestTargetIds((ids) => (v === true ? [...ids, d.id] : ids.filter((x) => x !== d.id)))}
                           />
                           <span>{d.name}{parentName ? ` (${parentName})` : ""}</span>
-                          {alreadyAsked && <span className="text-[10px] text-muted-foreground">already requested</span>}
+                          {alreadyAsked && <span className="text-xs text-muted-foreground">already requested</span>}
                         </label>
                       );
                     })}
@@ -851,7 +851,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
         <CardHeader className="pb-3"><CardTitle className="text-base">Current Assignments</CardTitle></CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-14 bg-muted animate-pulse rounded-lg" />)}</div>
+            <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-14 bg-muted animate-shimmer rounded-lg" />)}</div>
           ) : assignments.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-8">No teaching assignments yet.</p>
           ) : (
@@ -859,7 +859,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
               {groups.map((g) => (
                 <div key={g.sectionId}>
                   <div className="flex items-center justify-between mb-2">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Section {g.sectionName}</p>
+                    <p className="text-xs font-medium text-muted-foreground">Section {g.sectionName}</p>
                     <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive hover:text-destructive" onClick={() => setResetTarget({ sectionId: g.sectionId, sectionName: g.sectionName })}>
                       <Trash2 className="h-3.5 w-3.5 mr-1" />Delete all
                     </Button>
@@ -890,7 +890,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
                               {a.facultyName}
                               {(() => {
                                 const p = pendingReplaceFor(a.id);
-                                return p ? <Badge variant="modified" className="ml-2 text-[10px]">Replacement requested from {p.targetDepartmentName}</Badge> : null;
+                                return p ? <Badge variant="modified" className="ml-2 text-xs">Replacement requested from {p.targetDepartmentName}</Badge> : null;
                               })()}
                             </td>
                             <td className="px-3 py-2.5">{a.hoursPerWeek} hrs/wk</td>

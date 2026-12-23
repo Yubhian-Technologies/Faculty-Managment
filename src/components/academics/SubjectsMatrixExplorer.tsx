@@ -361,7 +361,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
       )}
 
       {isLoading ? (
-        <div className="h-40 animate-pulse rounded-xl border bg-muted/30" />
+        <div className="h-40 animate-shimmer rounded-xl border bg-muted/30" />
       ) : previewReport.groups.length === 0 ? (
         <Card>
           <CardContent className="p-8 text-center text-sm text-muted-foreground">

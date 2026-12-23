@@ -160,7 +160,7 @@ export function CategoriesManager({ initialText = "", onChanged }: { initialText
             <p className="text-xs text-muted-foreground">Codes may use letters, digits and &amp; - / . (up to 12 characters). You can paste two spreadsheet columns as they are. The standard categories below are always available; edit one in its own row to rename it.</p>
           </div>
           {(draft.errors.length > 0 || addError) && (
-            <ul className="space-y-1 text-sm text-red-600">
+            <ul className="space-y-1 text-sm text-destructive">
               {[...draft.errors, ...(addError ? [addError] : [])].map((e, i) => <li key={i}>{e}</li>)}
             </ul>
           )}
@@ -173,7 +173,7 @@ export function CategoriesManager({ initialText = "", onChanged }: { initialText
       <Card>
         <CardHeader><CardTitle className="text-base">Categories</CardTitle></CardHeader>
         <CardContent className="p-0">
-          {loadError && <p className="px-6 pb-4 text-sm text-red-600">{loadError}</p>}
+          {loadError && <p className="px-6 pb-4 text-sm text-destructive">{loadError}</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -207,7 +207,7 @@ export function CategoriesManager({ initialText = "", onChanged }: { initialText
                             onKeyDown={(e) => { if (e.key === "Enter") void handleSaveEdit(); if (e.key === "Escape") setEditing(null); }}
                             autoFocus
                           />
-                          {editError && <p className="text-xs text-red-600">{editError}</p>}
+                          {editError && <p className="text-xs text-destructive">{editError}</p>}
                         </div>
                       ) : c.fullForm}
                     </td>
@@ -220,7 +220,7 @@ export function CategoriesManager({ initialText = "", onChanged }: { initialText
                       ) : (
                         <>
                           <Button size="sm" variant="ghost" onClick={() => { setEditing({ originalCode: c.code, code: c.code, fullForm: c.fullForm, isStandard: false }); setEditError(""); }}>Edit</Button>
-                          <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setDeleting(c)}>Remove</Button>
+                          <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleting(c)}>Remove</Button>
                         </>
                       )}
                     </td>
@@ -242,7 +242,7 @@ export function CategoriesManager({ initialText = "", onChanged }: { initialText
                             onKeyDown={(e) => { if (e.key === "Enter") void handleSaveEdit(); if (e.key === "Escape") setEditing(null); }}
                             autoFocus
                           />
-                          {editError && <p className="text-xs text-red-600">{editError}</p>}
+                          {editError && <p className="text-xs text-destructive">{editError}</p>}
                         </div>
                       ) : c.fullForm}
                     </td>

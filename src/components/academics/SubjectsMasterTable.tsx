@@ -302,7 +302,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
         </div>
 
         {isLoading ? (
-          <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-10 rounded-md border bg-muted/30 animate-pulse" />)}</div>
+          <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-10 rounded-md border bg-muted/30 animate-shimmer" />)}</div>
         ) : subjects.length === 0 ? (
           <p className="text-sm text-muted-foreground py-6 text-center">No subjects yet for this course and regulation. Import a file or add a subject.</p>
         ) : filtered.length === 0 ? (
@@ -311,7 +311,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <thead className="text-left text-xs font-medium text-muted-foreground">
                   <tr>
                     <th className="py-1.5 pr-2">
                       <Checkbox aria-label="Select every subject on this page" checked={pageRows.length > 0 && pageRows.every((s) => selected.has(s.id))}
@@ -408,7 +408,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
                 allowNew={false}
               />
               <div className="space-y-1"><Label>Name</Label><Input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} /></div>
-              <div className="space-y-1"><Label>Code</Label><Input className="font-mono uppercase" value={editForm.code} onChange={(e) => setEditForm({ ...editForm, code: e.target.value })} /></div>
+              <div className="space-y-1"><Label>Code</Label><Input className="font-mono" value={editForm.code} onChange={(e) => setEditForm({ ...editForm, code: e.target.value })} /></div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1"><Label>Short Code</Label><Input className="uppercase" value={editForm.shortCode} onChange={(e) => setEditForm({ ...editForm, shortCode: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Second Short Code</Label><Input className="uppercase" placeholder="Asked when placing in the timetable" value={editForm.altShortCode} onChange={(e) => setEditForm({ ...editForm, altShortCode: e.target.value })} /></div>
@@ -431,7 +431,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
                 <label className="flex items-end gap-2 pb-2 text-sm"><Checkbox checked={editForm.excludeFromTeachingLoad} onCheckedChange={(v) => setEditForm({ ...editForm, excludeFromTeachingLoad: v === true })} />Not in teaching load</label>
               </div>
               <p className="text-xs text-muted-foreground">Hours and credits here are the course-wide values; a department&apos;s own values are set on the Assign tab.</p>
-              {editError && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700 dark:border-destructive/20 dark:bg-destructive/10 dark:text-red-400">{editError}</p>}
+              {editError && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-destructive">{editError}</p>}
             </div>
           )}
           <DialogFooter>
