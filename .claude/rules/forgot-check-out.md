@@ -7,6 +7,7 @@ paths:
   - "src/app/api/college/functional-units/forgot-check-out/**"
   - "src/lib/functionalUnits/forgotCheckOut*"
   - "src/components/attendance/ForgotCheckOut*"
+  - "src/components/hod/HodDashboardHome*"
 ---
 
 # Forgot Check-Out (a reason at the next check-in; the approver accepts)
@@ -16,4 +17,4 @@ paths:
 - **Who decides** (`canDecideForgot`, pure `lib/attendance/forgotCheckOut.ts`): faculty -> their HOD (`facultyManageableDepartmentNames`); HOD / VP / unit-head roles -> Principal / VP; Office-Only Faculty and `COLLEGE_STAFF` -> also the College Office; a Functional Unit member (`resolveUnitRoute`) -> the unit head (`functional-units/forgot-check-out`, `lib/functionalUnits/forgotCheckOut.ts`, the leave-inbox `routed` query), the HOD only views; the Principal / VP may decide any; never one's own; the VP never the Principal's.
 - **Decision** (`decideForgot`, one transaction for request + record; `recordUpdateFor`): ACCEPT -> the day becomes PRESENT, remark "Check-out not recorded - reason accepted by <name>" (`closeMissedCheckouts` skips `forgotCheckOut.status === "ACCEPTED"`); REJECT (remark required) -> stays ABSENT with the remark. A day corrected meanwhile (check-out added) keeps its status. Late count unchanged (the day's late arrival was counted at check-in either way). Payroll reads the status, so a not-yet-released month follows; a released month never changes.
 - **Screens:** the check-in dialog wrapper (`MarkAttendanceDialog` -> `ForgotCheckOutStep`, both face and phone); HOD `/hod/faculty-attendance?tab=forgot`, Principal / VP `/principal/attendance-report?tab=forgot` (`ForgotCheckOutPanel`, accept many at once); College Office > Staff Attendance > "Forgot Check-Out"; unit head > Unit Attendance > "Forgot Check-Out". Notifications `FORGOT_CHECKOUT`; audit `FORGOT_CHECKOUT_REASON_SENT` / `_ACCEPTED` / `_REJECTED`.
-- Not done: the HOD dashboard "Waiting for You" count. Tests `forgotCheckOut.test.ts`, `forgotCheckOut.route.test.ts`.
+- HOD dashboard: a "Forgot Check-Out" tile in Waiting for You (`HodDashboardHome`, waiting rows with `canDecide`, hidden when Faculty Attendance is hidden by Nav Visibility). Tests `forgotCheckOut.test.ts`, `forgotCheckOut.route.test.ts`.
