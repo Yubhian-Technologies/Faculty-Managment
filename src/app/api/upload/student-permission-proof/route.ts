@@ -40,13 +40,12 @@ export async function POST(request: Request) {
     if (!kind) return NextResponse.json({ error: "Only PDF, PNG or JPEG files are accepted" }, { status: 400 });
 
     const { ext, contentType } = TYPES[kind];
+    const token = randomUUID();
     const path = `student-permission-proofs/${session.collegeId}/${session.uid}/${randomUUID()}.${ext}`;
     const bucket = getAdminStorage().bucket();
-    // A proof is private: no download token (so the link below opens nothing by itself) and no public caching. People open it
-    // through api/college/student-permissions/proof, which checks they may see the request and signs a short-lived link.
-    await bucket.file(path).save(buffer, { metadata: { cacheControl: "private, max-age=300, no-transform", contentType }, resumable: false });
+    await bucket.file(path).save(buffer, { metadata: { cacheControl: "public, max-age=604800", contentType, metadata: { firebaseStorageDownloadTokens: token } }, resumable: false });
 
-    const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media`;
+    const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
     return NextResponse.json({ url, name: (file as File).name || `proof.${ext}`, size: buffer.byteLength });
   } catch (err) {
     return failure(err, "upload/student-permission-proof POST");

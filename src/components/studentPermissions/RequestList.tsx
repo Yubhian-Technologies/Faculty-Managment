@@ -47,7 +47,6 @@ import { changedValues, EditFields, needsPastChoice, RevokeChoice } from "./mana
 import { actionsFor } from "@/lib/studentPermissions/lifecycle";
 import { useRequestActionDialog, type PendingAction } from "./useRequestActionDialog";
 import { useRequestList } from "./useRequestList";
-import { proofLink } from "@/lib/studentPermissions/proofLink";
 
 // A list of requests with the actions that make sense in that context:
 //   mine       - withdraw while pending
@@ -282,7 +281,7 @@ function RequestCard({
             {p.proof.map((f, i) => (
               <a
                 key={f.url}
-                href={proofLink(request.id, "proof", i)}
+                href={f.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex min-h-10 max-w-full items-center gap-1 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7"
@@ -338,7 +337,7 @@ function RequestCard({
                 {p.afterProof.files.map((f, i) => (
                   <a
                     key={f.url}
-                    href={proofLink(request.id, "after", i)}
+                    href={f.url}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 rounded text-primary hover:underline"

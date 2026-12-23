@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// A proof is private from the moment it is saved: no download token, no public caching, and a link that opens nothing on its own.
+// What the proof upload saves and returns.
 
 const h = vi.hoisted(() => ({
   saved: [] as { path: string; options: { metadata: Record<string, unknown> } }[],
@@ -33,20 +33,11 @@ const PDF = [0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34];
 beforeEach(() => { h.saved = []; vi.spyOn(console, "error").mockImplementation(() => {}); });
 
 describe("POST /api/upload/student-permission-proof", () => {
-  it("saves the file private: no download token and no public caching", async () => {
+  it("saves under the uploader's own folder and returns a link that opens the file", async () => {
     const res = await POST(upload(PDF));
     expect(res.status).toBe(200);
-    const [{ path, options }] = h.saved;
-    expect(path).toMatch(/^student-permission-proofs\/c1\/u1\/.+\.pdf$/);
-    expect(JSON.stringify(options.metadata)).not.toContain("firebaseStorageDownloadTokens");
-    expect(String(options.metadata.cacheControl)).toMatch(/^private/);
-    expect(String(options.metadata.cacheControl)).not.toMatch(/public/);
-  });
-
-  it("returns a link with no token in it, so the link alone opens nothing", async () => {
-    const json = await (await POST(upload(PDF))).json();
-    expect(json.url).toMatch(/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/bkt\/o\/student-permission-proofs%2Fc1%2Fu1%2F/);
-    expect(json.url).not.toContain("token=");
+    expect(h.saved[0].path).toMatch(/^student-permission-proofs\/c1\/u1\/.+\.pdf$/);
+    expect((await res.json()).url).toContain("token=");
   });
 
   it("still refuses a file whose bytes are not a PDF, PNG or JPEG", async () => {

@@ -34,7 +34,6 @@ import {
 } from "./api";
 import { EmptyState, ListSkeleton } from "./statusBadge";
 import { maxDaysFor } from "@/lib/studentPermissions/categories";
-import { draftProofLink } from "@/lib/studentPermissions/proofLink";
 
 // Raise a permission request: a student for themselves ("student" mode), or
 // faculty for a group of students ("faculty" mode). What is offered - the types,
@@ -628,7 +627,7 @@ export function RequestForm({
               className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 pl-3 text-sm"
             >
               <a
-                href={draftProofLink(p.url)}
+                href={p.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="min-w-0 truncate py-2 text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
