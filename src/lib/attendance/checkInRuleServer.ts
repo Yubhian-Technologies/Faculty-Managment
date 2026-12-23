@@ -1,3 +1,4 @@
+import { isProgramme, programmeAttendanceId, PROGRAMME_ATTENDANCE } from "@/lib/programmes/rules";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { requireCheckInOn } from "@/lib/attendance/attendancePosting";
@@ -141,7 +142,11 @@ export async function checkOutClasses(
   const sessionIds = periods.map((p) => `${p.slot.assignmentId}_${today}_${p.slot.periodNumber}`);
   const sectionIds = [...new Set(periods.map((p) => p.slot.sectionId).filter(Boolean))];
   const [sessions, sectionSnaps, presence, leavePart, permSnap, days, labModes] = await Promise.all([
-    db.getAll(...periods.map((p, i) => college.collection(isOverlaySlot(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(sessionIds[i]))),
+    db.getAll(...periods.map((p, i) => {
+      const s = p.slot as { programme?: string; electiveGroupId?: string; academicYear?: string; semester?: number };
+      if (isProgramme(s)) return college.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(s.electiveGroupId!, s.academicYear!, s.semester!, today, p.slot.periodNumber));
+      return college.collection(isOverlaySlot(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(sessionIds[i]);
+    })),
     sectionIds.length ? db.getAll(...sectionIds.map((id) => college.collection("sections").doc(id))) : Promise.resolve([]),
     dayPresence(db, collegeId, who.uid, today),
     approvedLeavePartOn(db, collegeId, who.uid, at),

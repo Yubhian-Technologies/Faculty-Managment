@@ -6,6 +6,7 @@
 // so a student is never left with nothing to pay because a timetable is missing.
 //
 // The same list is shown with the student's attendance for that semester (feeAttendance below).
+import { isProgramme } from "@/lib/programmes/rules";
 import type { Firestore } from "firebase-admin/firestore";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
@@ -23,7 +24,7 @@ export function slotSubjectIds(slots: SlotLike[], semester: number, opts: { unta
   const out = new Set<string>();
   for (const s of slots) {
     if (typeof s.subjectId !== "string" || !s.subjectId) continue;
-    if (isOverlaySlot(s as { kind?: string | null }) || s.counsellorUid) continue;
+    if (isOverlaySlot(s as { kind?: string | null }) || s.counsellorUid || isProgramme(s as { programme?: unknown })) continue;
     const tagged = s.semester != null && s.semester !== "";
     if (tagged ? Number(s.semester) !== semester : !opts.untagged) continue;
     out.add(s.subjectId);

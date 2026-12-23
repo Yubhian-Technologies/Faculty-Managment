@@ -1,0 +1,68 @@
+export const dynamic = "force-dynamic";
+
+import { NextResponse } from "next/server";
+import { getAdminDb } from "@/lib/firebase/admin";
+import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
+import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
+import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/students/passwordGate";
+import { compareStudentsForList } from "@/lib/students/listOrder";
+import { programmeErrorResponse } from "@/lib/programmes/access";
+import { classAttendance } from "@/lib/programmes/summary";
+import { college } from "@/lib/programmes/server";
+import { PROGRAMME_LABELS, type ProgrammeKind } from "@/lib/programmes/rules";
+import type { StudentRecord } from "@/types";
+
+interface Mine { classId: string; subjectId: string; semester: number }
+
+// Honors / Minor attendance, apart from regular attendance. A student gets their own subjects; a faculty member gets
+// the register of each class they teach.
+export async function GET() {
+  try {
+    const session = await requireCollegeMember("STUDENT", "HOD", "PANEL_MEMBER");
+    const db = getAdminDb();
+    const c = college(db, session.collegeId);
+    const academicYear = await resolveCollegeAcademicYear(db, session.collegeId);
+
+    let studentId = "";
+    const mine: Mine[] = [];
+    if (session.role === "STUDENT") {
+      const snap = await c.collection("students").where("uid", "==", session.uid).limit(1).get();
+      if (snap.empty) return NextResponse.json({ classes: [] });
+      if (passwordChangeRequired(snap.docs[0].data() as StudentRecord)) return passwordChangeRequiredResponse();
+      studentId = snap.docs[0].id;
+      const enrolled = await c.collection("openElectiveEnrollments").where("studentId", "==", studentId).where("academicYear", "==", academicYear).get();
+      for (const d of enrolled.docs) if (d.get("programme")) mine.push({ classId: d.get("groupId"), subjectId: d.get("subjectId"), semester: d.get("semester") });
+    } else {
+      const facultyId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
+      if (!facultyId) return NextResponse.json({ classes: [] });
+      const taught = await c.collection("teachingAssignments").where("facultyId", "==", facultyId).get();
+      // The one load row of a class (no section) stands for it.
+      for (const d of taught.docs) {
+        if (d.get("programme") && !d.get("sectionId") && d.get("academicYear") === academicYear) {
+          mine.push({ classId: d.get("electiveGroupId"), subjectId: d.get("subjectId"), semester: d.get("semester") });
+        }
+      }
+    }
+
+    const classes = await Promise.all(mine.map(async (m) => {
+      const [subject, attendance, enrolled] = await Promise.all([
+        c.collection("subjects").doc(m.subjectId).get(),
+        classAttendance(db, session.collegeId, m.classId, { academicYear, semester: m.semester }),
+        c.collection("openElectiveEnrollments").where("groupId", "==", m.classId).where("academicYear", "==", academicYear).where("semester", "==", m.semester).get(),
+      ]);
+      const rows = enrolled.docs
+        .filter((d) => !studentId || d.get("studentId") === studentId)
+        .map((d) => ({ name: String(d.get("studentName") ?? ""), rollNumber: String(d.get("rollNumber") ?? ""), ...(attendance.byStudent.get(d.get("studentId")) ?? { held: 0, attended: 0, percentage: 0 }) }))
+        .sort(compareStudentsForList);
+      const kind = enrolled.docs[0]?.get("programme") as ProgrammeKind | undefined;
+      return {
+        classId: m.classId, semester: m.semester, kind: kind ? PROGRAMME_LABELS[kind] : "",
+        subjectName: String(subject.get("name") ?? ""), subjectCode: String(subject.get("code") ?? ""), held: attendance.held, rows,
+      };
+    }));
+    return NextResponse.json({ classes });
+  } catch (err) {
+    return programmeErrorResponse(err, "[programme-attendance GET]");
+  }
+}

@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import type { Firestore } from "firebase-admin/firestore";
 import type { Section, TeachingAssignment } from "@/types";
 import type { MidMarksSheet } from "@/types/midMarks";
@@ -125,7 +126,7 @@ export async function myMidClasses(db: Db, c: string, uid: string) {
   const me = await resolveFacultyMemberId(db, c, uid);
   const tas = (await college(db, c).collection("teachingAssignments").where("facultyId", "==", me).get()).docs
     .map((d) => ({ ...(d.data() as TeachingAssignment), id: d.id }))
-    .filter((a) => !a.isPast && a.sectionId && a.subjectId);
+    .filter((a) => !a.isPast && a.sectionId && a.subjectId && !isProgramme(a as { programme?: unknown }));
   const out: {
     assignmentId: string; subjectCode?: string; subjectName: string; sectionName: string; department: string; year?: number; midNumber: number;
     sheetId: string; status: "NOT_STARTED" | MidMarksSheet["status"]; changeRequested: boolean; complete: number; total: number; paperMax: number; state: EntryState;

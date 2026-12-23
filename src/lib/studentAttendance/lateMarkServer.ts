@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import { mapLimit } from "@/lib/firestore/sharedReads";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
@@ -151,7 +152,8 @@ export async function missedPeriods(
   // timetable / leave / check-in / session reads took ~10 s. The list keeps the days' order.
   const perDay = await mapLimit(dates, 6, async (date): Promise<MissedPeriod[]> => {
     const periods = (await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, date, cache, { semesterOnDate: date !== today, now, sharedSlots: true }))
-      .filter((p) => !p.unavailableReason && (date !== today || nowMinutes >= toMin(p.closeTime)));
+      // Honors / Minor periods have their own missed list (lib/programmes/missed.ts).
+      .filter((p) => !isProgramme(p.slot as { programme?: unknown }) && !p.unavailableReason && (date !== today || nowMinutes >= toMin(p.closeTime)));
     if (periods.length === 0) return [];
     const isCrt = (slot: { kind?: string | null; assignmentId: string }) => isOverlaySlot(slot) || isCrtId(slot.assignmentId);
     const [ctx, sessions] = await Promise.all([

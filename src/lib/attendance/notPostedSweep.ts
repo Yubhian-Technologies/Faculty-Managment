@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import { CRT_COLLECTION } from "@/lib/crt/mirror";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
@@ -83,7 +84,8 @@ export async function sweepCollege(db: Firestore, collegeId: string, now: Date):
 
   for (const facultyId of facultyIds) {
     try {
-      const day = await getFacultyPeriodsForDate(db, collegeId, facultyId, today, timingCache);
+      // Honors / Minor periods are marked apart (programmeAttendance), so they are not chased here.
+      const day = (await getFacultyPeriodsForDate(db, collegeId, facultyId, today, timingCache)).filter((p) => !isProgramme(p.slot as { programme?: unknown }));
       // A class a leave substitute holds is not the covered person's to post.
       const held = await periodsHeldBySubstitute(db, collegeId, facultyId, today, day.map((p) => p.slot));
       const periods = day.filter((p) => !held.has(p.slot.id));

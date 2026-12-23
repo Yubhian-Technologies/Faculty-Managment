@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isProgramme } from "@/lib/programmes/rules";
 import { hodYearViewer } from "@/lib/departments/hodYear";
 import { hodClassSectionIds, hodOwnsClass } from "@/lib/studentAttendance/hodClasses";
 import { scopedSections } from "@/lib/dashboard/hodDashboardServer";
@@ -14,7 +15,7 @@ import { matchingClasses } from "@/lib/studentAttendance/classFilter";
 import { classRows, type OwnerCourse, type OwnerDepartment, type OwnerSection } from "@/lib/studentAttendance/classOwners";
 import { getSubstitutionEntries } from "@/lib/leave/periodCoverage";
 import { matchHeld } from "@/lib/leave/heldBySubstitute";
-import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
+import { getFacultyPeriodsForDate as allFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { isFacultyAvailable } from "@/types";
 import { whereIn } from "@/lib/firestore/inQuery";
 import { blockEffectiveEndTimes, resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
@@ -71,7 +72,10 @@ function formatISTTime(ts: Timestamp | null | undefined): string | null {
   }).format(ts.toDate());
 }
 
-type Periods = Awaited<ReturnType<typeof getFacultyPeriodsForDate>>;
+type Periods = Awaited<ReturnType<typeof allFacultyPeriodsForDate>>;
+// Honors / Minor periods have their own attendance and reports, so they are not part of this one.
+const getFacultyPeriodsForDate = async (...args: Parameters<typeof allFacultyPeriodsForDate>): Promise<Periods> =>
+  (await allFacultyPeriodsForDate(...args)).filter((p) => !isProgramme(p.slot as { programme?: unknown }));
 // A report: each person's slots come from the fleet-shared list (lib/timetable/facultySlots.ts), not a query per day.
 const SHARED = { sharedSlots: true } as const;
 

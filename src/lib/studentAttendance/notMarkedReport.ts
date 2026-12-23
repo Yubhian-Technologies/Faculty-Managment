@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import type { Firestore } from "firebase-admin/firestore";
 import { blockEffectiveEndTimes } from "@/lib/attendance/periodAttendanceStatus";
 import { sharedCached, sharedSet } from "@/lib/cache/sharedCache";
@@ -585,7 +586,7 @@ export async function loadNotMarkedReport(
       loadTimingsForSections(db, collegeId, filteredSections),
     ]);
 
-    const slots = slotSnaps.map((d) => d.data() as NotMarkedSlotInput);
+    const slots = slotSnaps.map((d) => d.data() as NotMarkedSlotInput & { programme?: string }).filter((s) => !isProgramme(s));
     const matrix = await buildNotMarkedMatrix({
       today: live.dateISO,
       nowHHMM: live.timeHHMM,
@@ -669,7 +670,7 @@ export async function loadSubjectNotMarkedReport(
     const [sectionSlots, submitted, calendar, academicYear, timings] = await Promise.all([
       viewer.mode === "incharge"
         ? whereIn(collegeRef.collection("timetableSlots"), "sectionId", sectionIds).get().then((res) =>
-            res.docs.map((d) => d.data() as NotMarkedSlotInput),
+            res.docs.map((d) => d.data() as NotMarkedSlotInput & { programme?: string }).filter((s) => !isProgramme(s)),
           )
         : Promise.resolve(rawSlots),
       fetchSubmittedSessions(db, collegeId, sectionIds, from, to),

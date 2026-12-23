@@ -60,7 +60,8 @@ export async function eligibleSubjectIds(db: Firestore, collegeId: string, n: Ex
   // Open electives: the ones the student enrolled in, when an enrolment exists.
   if (mine.some((x) => x.elective === "OPEN")) {
     const snap = await college.collection("openElectiveEnrollments").where("studentId", "==", s.id).where("semester", "==", n.semester).get();
-    const chosen = new Set(snap.docs.map((d) => String(d.get("subjectId"))));
+    // Honors / Minor enrolments share the collection and are not elective choices.
+    const chosen = new Set(snap.docs.filter((d) => !d.get("programme")).map((d) => String(d.get("subjectId"))));
     if (chosen.size) mine = mine.filter((x) => x.elective !== "OPEN" || chosen.has(x.subjectId));
   }
   // Professional electives: the ones their section is taught, when that is recorded.

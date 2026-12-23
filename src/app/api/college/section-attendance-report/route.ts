@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isProgramme } from "@/lib/programmes/rules";
 import { hodSeesYear } from "@/lib/departments/hodYear";
 import { compareCurriculum, curriculumSerials, subjectGroupRank } from "@/lib/subjects/curriculumOrder";
 import { NextResponse } from "next/server";
@@ -59,7 +60,7 @@ async function currentSectionSubjects(
   const bySubject = new Map<string, TeachingAssignment>();
   for (const doc of assignmentsSnap.docs) {
     const a = doc.data() as TeachingAssignment;
-    if (a.isPast) continue;
+    if (a.isPast || isProgramme(a as { programme?: unknown })) continue;
     // Same leniency as matchesCurrentSemester everywhere else - an assignment
     // never tagged with a semester (course-year has none configured) still
     // counts regardless of which semester was requested.

@@ -26,6 +26,7 @@ const WRITERS = [
   "src/lib/departments/migrateManagedBranchSubjects.ts",
   "src/lib/faculty/cascadeDisplayName.ts", // facultyName cascade
   "src/lib/timetable/deleteSlot.ts",
+  "src/lib/programmes/server.ts", // Honors / Minor sync
   "src/lib/sections/sectionDeletion.ts",
   "src/lib/subjects/rename.ts",
   "src/lib/teaching/createAssignment.ts",

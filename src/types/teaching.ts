@@ -19,7 +19,7 @@ export function subjectTypeDisplayLabel(type: SubjectType | undefined): string {
 
 // Standard AICTE model-curriculum categories, used across most Indian
 // engineering colleges' L-T-P-C curriculum tables.
-export type StandardSubjectCategory = "HSMC" | "BSC" | "ESC" | "PCC" | "PEC" | "OEC" | "MC" | "PROJ" | "OTHER";
+export type StandardSubjectCategory = "HSMC" | "BSC" | "ESC" | "PCC" | "PEC" | "OEC" | "MC" | "PROJ" | "HONORS" | "MINOR" | "OTHER";
 export type SubjectCategory = StandardSubjectCategory | (string & {});
 
 export const SUBJECT_CATEGORY_LABELS: Record<string, string> = {
@@ -31,6 +31,8 @@ export const SUBJECT_CATEGORY_LABELS: Record<string, string> = {
   OEC: "Open Elective (OEC)",
   MC: "Mandatory Courses (MC)",
   PROJ: "Project / Seminar / Internship (PROJ)",
+  HONORS: "Honors (HONORS)",
+  MINOR: "Minor (MINOR)",
   OTHER: "Other",
 };
 

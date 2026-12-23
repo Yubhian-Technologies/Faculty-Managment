@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { reviewingDepartment } from "./reviewer";
 import { ownerDepartmentNames, reviewDepartmentsOf, subjectReviewNamesLive } from "@/lib/subjects/ownerDepartment";
@@ -90,7 +91,7 @@ export async function teachingFor(
   const [masters, teachDocs] = await Promise.all([
     db.getAll(...[...subjects.keys()].map((id) => refs.college.collection("subjects").doc(id))),
     inChunks([...sections.keys()], async (ids) => (await refs.college.collection("teachingAssignments").where("sectionId", "in", ids)
-      .select("isPast", "sectionId", "subjectId", "subjectName", "subjectCode", "facultyId", "facultyName", "part").get()).docs),
+      .select("isPast", "sectionId", "subjectId", "subjectName", "subjectCode", "facultyId", "facultyName", "part", "programme").get()).docs.filter((d) => !isProgramme({ programme: d.get("programme") }))),
   ]);
   // Mid exam subjects only (the master subject's type and teaching-load tick; the semester copy's snapshot may be stale).
   const parted = new Map<string, Subject>();

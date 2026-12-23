@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { FacultySearchSelect } from "@/components/timetable/FacultySearchSelect";
 import { electiveKindOf } from "@/lib/openElectives/groupRules";
 import { OpenElectiveEnrollment, RETURN_TO_ELECTIVES_KEY } from "@/components/openElectives/OpenElectiveEnrollment";
+import { ProgrammeClasses } from "@/components/programmes/ProgrammeClasses";
 import { toast } from "@/hooks/useToast";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
@@ -1150,7 +1151,7 @@ const effectiveSemester = semesterOptions.length === 0
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingXlsx, setIsExportingXlsx] = useState(false);
   // Sub pill tabs under Subject Allocation: the allocation page itself, or the Open / Professional Electives enrolment.
-  const [allocationTab, setAllocationTab] = useState<"allocation" | "electives">("allocation");
+  const [allocationTab, setAllocationTab] = useState<"allocation" | "electives" | "programmes">("allocation");
   // Coming back from a subject's student page on the Electives tab reopens that tab (the filters are restored by the tab itself).
   useEffect(() => {
     try {
@@ -1286,7 +1287,7 @@ const effectiveSemester = semesterOptions.length === 0
 
   const subTabs = (
     <div role="tablist" className="flex flex-wrap gap-2">
-      {(["allocation", "electives"] as const).map((t) => (
+      {(["allocation", "electives", "programmes"] as const).map((t) => (
         <button
           key={t}
           type="button"
@@ -1297,11 +1298,21 @@ const effectiveSemester = semesterOptions.length === 0
             allocationTab === t ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
           }`}
         >
-          {t === "allocation" ? "Subject Allocation" : "Electives"}
+          {t === "allocation" ? "Subject Allocation" : t === "electives" ? "Electives" : "Honors / Minors"}
         </button>
       ))}
     </div>
   );
+
+  if (allocationTab === "programmes") {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Faculty Subject Allocation" description="Add students to Honors and Minor subjects and set their faculty and periods." />
+        {subTabs}
+        <ProgrammeClasses />
+      </div>
+    );
+  }
 
   if (allocationTab === "electives") {
     return (

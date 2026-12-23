@@ -1,3 +1,4 @@
+import { isProgramme, programmeAttendanceId, PROGRAMME_ATTENDANCE } from "@/lib/programmes/rules";
 import type { Firestore } from "firebase-admin/firestore";
 import { UNAVAILABLE_MESSAGES, type UnavailableReason } from "@/lib/timetable/currentPeriod";
 
@@ -51,8 +52,12 @@ export async function electivePeriodsFrom(
   const out: ElectivePeriod[] = [];
   for (const list of groups.values()) {
     const first = list[0];
-    // Submitted once every section's normal session for this period is submitted.
-    const sessions = await db.getAll(...list.map((p) => college.collection("studentAttendance").doc(electiveSessionId(p.slot.assignmentId, date, p.slot.periodNumber))));
+    // Submitted once every section's normal session for this period is submitted. A Honors / Minor class has one
+    // document for the whole class instead.
+    const slot = first.slot as DayPeriodLike["slot"] & { programme?: string; academicYear?: string; semester?: number };
+    const sessions = await db.getAll(...(isProgramme(slot)
+      ? [college.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(slot.electiveGroupId!, slot.academicYear!, slot.semester!, date, slot.periodNumber))]
+      : list.map((p) => college.collection("studentAttendance").doc(electiveSessionId(p.slot.assignmentId, date, p.slot.periodNumber)))));
     const submitted = sessions.every((s) => s.exists && s.get("status") === "SUBMITTED");
     const isOpen = !!first.allocated || (!first.unavailableReason && nowMinutes >= toMin(first.startTime) && nowMinutes < toMin(first.closeTime));
     const phase = isOpen ? "OPEN" : first.unavailableReason || nowMinutes < toMin(first.startTime) ? "UPCOMING" : "ENDED";
