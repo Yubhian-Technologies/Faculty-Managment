@@ -7,7 +7,7 @@ import { normalizeAcademicProfile } from "@/lib/faculty/academicProfileCompat";
 import { migrateFacultyDoc, migrateTrainingEntries } from "@/lib/faculty/fieldRenames";
 import { listAll, listMine } from "@/lib/eventRequests/service";
 import type { ActingUser, EventRequest } from "@/lib/eventRequests/types";
-import { allDepartmentNames, ownDepartmentsOf } from "@/lib/studentPermissions/directory";
+import { allDepartmentNames, ownDepartmentsOf } from "@/lib/departments/yearOwnership";
 import { countEvents, roleLabelOf, typeLabelOf } from "./counts";
 import { mergeEvents, eventTypeLabel, type FacultySource } from "./merge";
 import type { DirectoryResponse, DirectoryRow, EventRow } from "./types";

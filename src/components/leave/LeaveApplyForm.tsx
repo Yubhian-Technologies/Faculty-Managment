@@ -5,21 +5,21 @@ import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { LeaveSlotPlanner } from "@/components/leave/LeaveSlotPlanner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DocumentUploadField } from "@/components/shared/DocumentUploadField";
 import { toast } from "@/hooks/useToast";
 import { OD_PROOF_GRACE_DAYS } from "@/lib/leave/odProof";
-import { AlertTriangle, CalendarPlus, Users } from "lucide-react";
+import { AlertTriangle, CalendarPlus } from "lucide-react";
+import type { PeriodCoverageEntry } from "@/components/leave/PeriodCoverageGrid";
 import { countWorkingDays, dateKey, isoDateKey, todayISODate } from "@/lib/leave/dayCounter";
-import { toDate as toJsDate, dmy, formatDate, formatTime12h } from "@/lib/utils";
-import { toRoman } from "@/lib/academic/format";
+import { toDate as toJsDate, dmy, formatDate } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
-import { PeriodCoverageGrid, type PeriodCoverageEntry } from "@/components/leave/PeriodCoverageGrid";
 import { HANDOVER_ENABLED } from "@/lib/leave/featureFlags";
 import { LEAVE_TYPE_LABELS } from "@/types/leave";
 import type { LeaveRequest, LeaveTypeCode } from "@/types/leave";
@@ -100,11 +100,6 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
   const [periods, setPeriods] = useState<PeriodCoverageEntry[]>([]);
   const [isLoadingPeriods, setIsLoadingPeriods] = useState(false);
   const [substituteByPeriod, setSubstituteByPeriod] = useState<Record<string, string>>({});
-  // "" = every department (today's default, own department already sorts
-  // first within that). Narrows every period's own candidate list at once -
-  // the API already returns candidates from every department (busy/on-leave
-  // people already excluded server-side), this just scopes what's shown.
-  const [substituteDeptFilter, setSubstituteDeptFilter] = useState("");
   // Optional handover/point-of-contact - any requester, teaching or not, can
   // name a same-department colleague to handle other responsibilities while
   // they're out. Separate from and in addition to period substitutes above -
@@ -313,7 +308,6 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
     if (!leaveTypeCode || leaveTypeCode === "SH" || !fromDate || !toDate || toDate < fromDate) {
       setPeriods([]);
       setSubstituteByPeriod({});
-      setSubstituteDeptFilter("");
       return;
     }
     let cancelled = false;
@@ -327,7 +321,6 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
         if (cancelled) return;
         setPeriods(data.periods ?? []);
         setSubstituteByPeriod({});
-        setSubstituteDeptFilter("");
       })
       .catch(() => {
         if (!cancelled) setPeriods([]);
@@ -337,33 +330,6 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
       });
     return () => { cancelled = true; };
   }, [leaveTypeCode, fromDate, toDate, isHalfDay, effectiveHalfDaySession, halfEnds.firstDayHalf, halfEnds.lastDayHalf]);
-
-  // Every department any period's candidates actually belong to - not a
-  // fetched department list, so "All Departments" never offers a choice that
-  // would just show "None available" everywhere.
-  const substituteDepartments = Array.from(
-    new Set(periods.flatMap((p) => p.candidates.map((c) => c.facultyDepartment).filter((d): d is string => !!d)))
-  ).sort((a, b) => a.localeCompare(b));
-
-  // Narrowing the department filter can hide someone already picked for a
-  // period - clear just that pick rather than leave a Select showing a value
-  // that's no longer one of its rendered options.
-  useEffect(() => {
-    if (!substituteDeptFilter) return;
-    setSubstituteByPeriod((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const p of periods) {
-        const key = `${p.date}|${p.timetableSlotId}`;
-        const pickedId = next[key];
-        if (!pickedId) continue;
-        const stillVisible = p.candidates.some((c) => c.facultyId === pickedId && c.facultyDepartment === substituteDeptFilter);
-        if (!stillVisible) { delete next[key]; changed = true; }
-      }
-      return changed ? next : prev;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [substituteDeptFilter]);
 
   // Re-fetched whenever the dates change: the list is role-specific (see
   // lib/leave/handoverPool.ts) and, once a range is picked, leaves out anyone
@@ -590,7 +556,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
   }
 
   return (
-    <div className="max-w-lg space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title={editId ? "Edit Leave Request" : extendId ? "Extend Leave" : "Apply for Leave"}
         description={
@@ -615,7 +581,9 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
         </div>
       )}
       <Card>
-        <CardContent className="p-4 space-y-4">
+        <CardContent className="p-4">
+          <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+            <div className="space-y-4">
           <div className="space-y-2">
             <Label>Leave Category</Label>
             <Select value={leaveTypeCode} onValueChange={handleLeaveTypeChange} disabled={isLoadingTypes || !!extendId || !!editId}>
@@ -726,7 +694,8 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               </p>
             )}
           </div>
-
+            </div>
+            <div className="space-y-4">
           <div className="space-y-2">
             <Label>Leave Duration</Label>
             <div className="flex items-center gap-2">
@@ -747,16 +716,32 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                 Summer Vacation and Extend force RANGE above since both pick
                 their own multi-day default (see handleLeaveTypeChange /
                 the extend-fetch effect). */}
-            {!isHalfDay && (
-              <SegmentedTabs
-                value={fullDayMode}
-                onChange={(v) => handleFullDayModeChange(v as "ONE" | "RANGE")}
-                options={[
-                  { key: "ONE", label: "Single Day" },
-                  { key: "RANGE", label: "Multiple Days" },
-                ]}
-              />
-            )}
+            {/* The second choice keeps its place: Single / Multiple Days for a full day, Forenoon / Afternoon
+                for a half day, so the form below never changes height. */}
+            <div className="flex flex-wrap items-center gap-2">
+              {isHalfDay ? (
+                <SegmentedTabs
+                  value={effectiveHalfDaySession}
+                  onChange={(v) => { if (v === "FN" && isForenoonBlocked) return; setHalfDaySession(v as "FN" | "AN"); }}
+                  options={[
+                    { key: "FN", label: "Forenoon" },
+                    { key: "AN", label: "Afternoon" },
+                  ]}
+                />
+              ) : (
+                <SegmentedTabs
+                  value={fullDayMode}
+                  onChange={(v) => handleFullDayModeChange(v as "ONE" | "RANGE")}
+                  options={[
+                    { key: "ONE", label: "Single Day" },
+                    { key: "RANGE", label: "Multiple Days" },
+                  ]}
+                />
+              )}
+              {isHalfDay && isForenoonBlocked && (
+                <span className="text-xs text-muted-foreground">Forenoon is closed for today after 11 AM.</span>
+              )}
+            </div>
           </div>
 
           <div className={isHalfDay || fullDayMode === "ONE" ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
@@ -808,111 +793,8 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               <p className="text-xs text-muted-foreground">The day splits at 1 PM. Check in on the half you work, as on any day.</p>
             </div>
           )}
-
-          {isHalfDay && isHalfDayEligible && (
-            <div className="space-y-2">
-              <Label>Which half?</Label>
-              <Select value={effectiveHalfDaySession} onValueChange={(v) => setHalfDaySession(v as "FN" | "AN")}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {!isForenoonBlocked && <SelectItem value="FN">Forenoon</SelectItem>}
-                  <SelectItem value="AN">Afternoon</SelectItem>
-                </SelectContent>
-              </Select>
-              {isForenoonBlocked && (
-                <p className="text-xs text-muted-foreground">Forenoon is not available for today after 11 am; only Afternoon can be selected.</p>
-              )}
-            </div>
-          )}
-
-          {isLoadingPeriods && (
-            <div className="h-20 bg-muted animate-pulse rounded-lg" />
-          )}
-
-          {!isLoadingPeriods && periods.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Users className="h-4 w-4 text-muted-foreground" />
-                  <Label>Work Adjustment</Label>
-                </div>
-                {(() => {
-                  const done = periods.filter((p) => substituteByPeriod[`${p.date}|${p.timetableSlotId}`]).length;
-                  return (
-                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${done === periods.length ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>
-                      {done} of {periods.length} periods covered
-                    </span>
-                  );
-                })()}
-              </div>
-              <p className="text-xs text-muted-foreground">Choose a faculty member for each of your classes. Only faculty free at that time are listed - those who teach the section first, then your department. In a theory period, someone who teaches the section teaches their own subject; others mark attendance only. In a lab or counselling period, the substitute takes your batch or your students and marks attendance only.</p>
-              {substituteDepartments.length > 1 && (
-                <div className="flex items-center gap-2">
-                  <Label className="text-xs text-muted-foreground shrink-0">Show Faculty From</Label>
-                  <Select value={substituteDeptFilter || "ALL"} onValueChange={(v) => setSubstituteDeptFilter(v === "ALL" ? "" : v)}>
-                    <SelectTrigger className="w-full sm:w-64"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ALL">All Departments</SelectItem>
-                      {substituteDepartments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-              <PeriodCoverageGrid
-                  periods={periods}
-                  layout="list"
-                  renderPeriod={(p, key) => {
-                    // The department filter narrows the list, but a person already picked for this period always stays
-                    // in it: dropped from the options, the dropdown reported an empty value and wiped the choice.
-                    const candidates = substituteDeptFilter
-                      ? p.candidates.filter((c) => c.facultyDepartment === substituteDeptFilter || c.facultyId === substituteByPeriod[key])
-                      : p.candidates;
-                    const picked = p.candidates.find((c) => c.facultyId === substituteByPeriod[key]) as
-                      | { facultyName: string; facultyDepartment?: string; ownSubject?: string; coTeaching?: boolean } | undefined;
-                    return (
-                      <div key={key} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center">
-                        {/* Period + time, then course - year - semester and subject - section. Each part is
-                            dropped rather than shown blank when its source is unset. */}
-                        <div className="flex min-w-0 flex-1 items-start gap-3">
-                          <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-md bg-primary/10 text-primary">
-                            <span className="text-[10px] font-medium leading-none">P</span>
-                            <span className="text-sm font-semibold leading-tight">{p.periodNumber}</span>
-                          </div>
-                          <div className="min-w-0">
-                            <p className="line-clamp-2 break-words text-sm font-medium">
-                              {p.subjectCode || p.subjectName}
-                              {p.sectionName && <span className="font-normal text-muted-foreground"> · {p.sectionName}</span>}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {[p.startTime && p.endTime ? `${formatTime12h(p.startTime)} – ${formatTime12h(p.endTime)}` : null,
-                                [p.courseCode, toRoman(p.year), toRoman(p.semester)].filter(Boolean).join(" · ")].filter(Boolean).join("  ·  ")}
-                            </p>
-                            {p.takenFrom && (
-                              <p className="text-xs text-amber-700 dark:text-amber-400">Handed over to you by {p.takenFrom.facultyName} (Work Adjustment)</p>
-                            )}
-                          </div>
-                        </div>
-                        <div className="w-full sm:w-64 shrink-0 space-y-1">
-                          <PersonSearchSelect value={substituteByPeriod[key] ?? ""} disabled={candidates.length === 0} selectedLabel={picked?.facultyName}
-                            placeholder={candidates.length === 0 ? "No faculty free" : "Select faculty"}
-                            options={candidates.map((c) => ({ value: c.facultyId, label: c.facultyName, hint: [c.facultyDepartment, (c as { ownSubject?: string }).ownSubject ? `Teaches ${(c as { ownSubject?: string }).ownSubject} here` : null].filter(Boolean).join(" · ") || undefined }))}
-                            onValueChange={(v) => { if (v) setSubstituteByPeriod((prev) => ({ ...prev, [key]: v })); }} />
-                          {picked && (
-                            <p className="px-1 text-xs text-muted-foreground">
-                              {picked.coTeaching ? "Already in this lab with you - takes the whole class" : p.isCounselling ? "Takes your counselling students - attendance only" : p.isLab ? "Takes this lab and its batch - attendance only" : picked.ownSubject ? `Teaches ${picked.ownSubject} in this period` : "Marks attendance only"}
-                              {picked.facultyDepartment ? ` · ${picked.facultyDepartment}` : ""}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  }}
-                />
-            </div>
-          )}
-
+{((HANDOVER_ENABLED && handoverCandidates.length > 0) || (handoverRoles.length > 0 && handoverDepts.length > 0)) && (
+              <div className="space-y-4 lg:border-t lg:pt-4">
           {HANDOVER_ENABLED && handoverCandidates.length > 0 && (
             <div className="space-y-2">
               <Label>Handover / point of contact (optional)</Label>
@@ -924,38 +806,70 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
 
           {handoverRoles.length > 0 && handoverDepts.length > 0 && (
             <div className="space-y-2">
-              <Label>Assign In-charge</Label>
+              <Label>Hand Over Your Role (optional)</Label>
+              <p className="text-xs text-muted-foreground">You hold {handoverRoles.map((r) => (r.length <= 3 ? r : r.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()))).join(", ")}. Choose a department and a person to act in your place while this leave is approved and running. Their access ends when the leave ends.</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Select value={roleDept || "NONE"} onValueChange={(v) => setRoleDept(v === "NONE" ? "" : v)}>
                   <SelectTrigger><SelectValue placeholder="Department" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="NONE">No Adjustment</SelectItem>
+                    <SelectItem value="NONE">No one</SelectItem>
                     {handoverDepts.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <PersonSearchSelect value={roleToUid || "NONE"} disabled={!roleDept} placeholder="Person" leading={[{ value: "NONE", label: "Select Faculty / Staff Member" }]}
+                <PersonSearchSelect value={roleToUid || "NONE"} disabled={!roleDept} placeholder="Select a person" leading={[{ value: "NONE", label: "No one" }]}
                   options={rolePeople.map((p) => ({ value: p.uid, label: p.name }))} onValueChange={(v) => setRoleToUid(v === "NONE" ? "" : v)} />
               </div>
             </div>
           )}
 
+              </div>
+            )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {(isLoadingPeriods || periods.length > 0) && (
+        <Card>
+          <CardContent className="p-4 space-y-4">
+          {isLoadingPeriods && (
+            <div className="h-32 rounded-md bg-muted animate-shimmer" />
+          )}
+
+          {!isLoadingPeriods && periods.length > 0 && (
+            <LeaveSlotPlanner periods={periods} picks={substituteByPeriod}
+              onPick={(key, id) => setSubstituteByPeriod((prev) => ({ ...prev, [key]: id }))} />
+          )}
+
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader className="p-4 pb-0"><CardTitle className="text-lg">Request Summary</CardTitle></CardHeader>
+        <CardContent className="p-4 space-y-4">
+          <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3 lg:grid-cols-5">
+            <div className="min-w-0"><dt className="text-xs text-muted-foreground">Leave Category</dt><dd className="break-words font-medium">{selectedType?.label ?? (leaveTypeCode === "OTHER" ? "Other" : "Not selected")}</dd></div>
+            <div className="min-w-0"><dt className="text-xs text-muted-foreground">Dates</dt><dd className="font-medium tabular-nums">{!fromDate ? "Not selected" : !toDate || toDate === fromDate ? dmy(fromDate) : `${dmy(fromDate)} - ${dmy(toDate)}`}</dd></div>
+            <div className="min-w-0"><dt className="text-xs text-muted-foreground">Days</dt><dd className="font-medium tabular-nums">{previewTotalDays || "-"}</dd></div>
+            {selectedType && !selectedType.unlimited && (
+              <div className="min-w-0"><dt className="text-xs text-muted-foreground">Balance</dt><dd className="font-medium tabular-nums">{selectedType.remaining} remaining</dd></div>
+            )}
+            {periods.length > 0 && (
+              <div className="min-w-0"><dt className="text-xs text-muted-foreground">Classes Covered</dt><dd className="font-medium tabular-nums">{periods.filter((p) => substituteByPeriod[`${p.date}|${p.timetableSlotId}`]).length} of {periods.length}</dd></div>
+            )}
+          </dl>
           {lopPreviewDays > 0 && selectedType && (
-            <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
               <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
               <span>
-                You have {selectedType.remaining} {selectedType.label} remaining. This request is for {previewTotalDays} day(s) —{" "}
-                {lopPreviewDays} day(s) will exceed your balance and be treated as Loss of Pay (-{lopPreviewDays}x).
+                This request is for {previewTotalDays} {previewTotalDays === 1 ? "day" : "days"}, and you have {selectedType.remaining} {selectedType.label} left. {lopPreviewDays} {lopPreviewDays === 1 ? "day goes" : "days go"} past your balance and will be Loss of Pay.
               </span>
             </div>
           )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => router.push(backHref)}>
-              Cancel
-            </Button>
-            <Button onClick={handleSubmit} loading={isSubmitting}>
-              Submit Request
-            </Button>
+          <div className="flex justify-end gap-2 border-t pt-4">
+            <Button variant="outline" onClick={() => router.push(backHref)}>Cancel</Button>
+            <Button onClick={handleSubmit} loading={isSubmitting}>Submit Request</Button>
           </div>
         </CardContent>
       </Card>

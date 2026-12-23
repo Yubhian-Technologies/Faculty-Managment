@@ -601,6 +601,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Mid Timetable", href: "/panel/mid-timetable", iconName: "CalendarRange", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   { label: "Invigilation Duties", href: "/panel/invigilation", iconName: "UserCheck", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   { label: "Feedback", href: "/panel/feedback", iconName: "MessageSquare", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
+  { label: "Department Budget", href: "/panel/budget", iconName: "PiggyBank", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   // Certificate requests a faculty member approves as a mentor, class in-charge or named approver.
   { label: "Certificates", href: "/panel/certificates", iconName: "FileCheck", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   { label: "Mark Attendance", href: "/panel/mark-attendance", iconName: "CalendarCheck", roles: ["PANEL_MEMBER"], section: "Students", module: "attendance", legacyModule: ["My Work", "Students & Attendance"] },

@@ -39,7 +39,7 @@ export function BudgetSummaryCards({
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">{stat.label}</p>
-                <p className="text-xl font-bold">{stat.value}</p>
+                <p className="text-xl font-semibold">{stat.value}</p>
               </div>
             </CardContent>
           </Card>

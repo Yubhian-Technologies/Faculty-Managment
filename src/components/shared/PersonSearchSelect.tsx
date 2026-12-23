@@ -43,11 +43,11 @@ export function PersonSearchSelect({
     <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o) setSearch(""); }}>
       <PopoverTrigger asChild>
         <Button type="button" variant="outline" role="combobox" aria-expanded={open} disabled={disabled} className={cn("w-full justify-between font-normal", className)}>
-          <span className={cn("truncate", !text && "text-muted-foreground")}>{text || placeholder}</span>
+          <span title={text || undefined} className={cn("min-w-0 truncate", !text && "text-muted-foreground")}>{text || placeholder}</span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[--radix-popover-trigger-width] min-w-56 p-0" align="start">
+      <PopoverContent className="w-[--radix-popover-trigger-width] min-w-72 max-w-[calc(100vw-2rem)] p-0" align="start">
         <Command shouldFilter={false}>
           <CommandInput placeholder="Search by name…" value={search} onValueChange={setSearch} autoFocus />
           <CommandList className="max-h-64">
@@ -61,8 +61,11 @@ export function PersonSearchSelect({
             {visible.map((o) => (
               <CommandItem key={o.value} value={o.value} disabled={o.disabled} onSelect={() => pick(o.value)}>
                 <Check className={cn("mr-2 h-4 w-4 shrink-0", o.value === value ? "opacity-100" : "opacity-0")} />
-                <span className="flex-1 truncate">{o.label}</span>
-                {o.hint && <span className="ml-3 shrink-0 text-xs text-muted-foreground">{o.hint}</span>}
+                {/* Name on the first line, hint under it: a long name or hint wraps inside the list, never past its edge. */}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">{o.label}</span>
+                  {o.hint && <span className="truncate text-xs text-muted-foreground">{o.hint}</span>}
+                </span>
               </CommandItem>
             ))}
           </CommandList>

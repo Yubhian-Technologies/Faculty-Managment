@@ -28,12 +28,14 @@ export async function GET() {
       : null;
     const nonTechnicalStaff = !!staffRecord && !staffRecord.empty && (staffRecord.docs[0].data() as { staffCategory?: string }).staffCategory === "NON_TECHNICAL";
 
-    const [incharge, section, teaches, inBank] = await Promise.all([
+    const [incharge, section, teaches, inBank, budget] = await Promise.all([
       college.collection("timetableIncharges").where("uid", "==", session.uid).limit(1).get(),
       // Section.facultyInchargeUid holds the login uid or, in older data, the faculty record id.
       college.collection("sections").where("facultyInchargeUid", "in", ids).limit(1).get(),
       college.collection("teachingAssignments").where("facultyId", "==", memberId).get(),
       college.collection("midQuestionBanks").where("viewerFacultyIds", "array-contains", memberId).limit(1).get(),
+      // Budget In-charge: named by the HOD on a department budget request (budgetRequests.budgetInchargeUid).
+      college.collection("budgetRequests").where("budgetInchargeUid", "==", session.uid).limit(1).get(),
     ]);
 
     // What the faculty member teaches now: course + year pairs and subjects.
@@ -67,7 +69,7 @@ export async function GET() {
     }) || Boolean(categories && !categories.empty);
 
     return NextResponse.json(
-      { timetableIncharge: !incharge.empty, sectionIncharge: !section.empty, questionBank: deadlineOpen || !inBank.empty, internalExam: configured, nonTechnicalStaff },
+      { timetableIncharge: !incharge.empty, sectionIncharge: !section.empty, questionBank: deadlineOpen || !inBank.empty, internalExam: configured, budgetIncharge: !budget.empty, nonTechnicalStaff },
       { headers: { "Cache-Control": "private, max-age=60" } }
     );
   } catch (err) {

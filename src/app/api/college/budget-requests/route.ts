@@ -20,14 +20,17 @@ function toMillis(value: unknown): number {
 
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "MANAGEMENT", "SUPER_ADMIN");
+    // PANEL_MEMBER (faculty) sees only the requests that name them as the budget in-charge.
+    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "MANAGEMENT", "SUPER_ADMIN", "PANEL_MEMBER");
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status");
     const budgetCycleId = searchParams.get("budgetCycleId");
 
     const db = getAdminDb();
     const baseQuery = db.collection("colleges").doc(session.collegeId).collection("budgetRequests");
-    const scopedQuery = await scopeBudgetQueryByDepartment(db, baseQuery, session);
+    const scopedQuery = session.role === "PANEL_MEMBER"
+      ? baseQuery.where("budgetInchargeUid", "==", session.uid)
+      : await scopeBudgetQueryByDepartment(db, baseQuery, session);
     const snap = await scopedQuery.get();
 
     let requests = snap.docs.map((d) => normalizeBudgetRequest({ id: d.id, ...d.data() } as BudgetRequest));

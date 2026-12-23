@@ -4,6 +4,8 @@ import type { ClassAdjustment, ClassAdjustmentKind, ClassAdjustmentLeg, FacultyM
 import { getFacultyPeriodsForDate, type FacultyPeriodOnDate } from "@/lib/timetable/currentPeriod";
 import { getNoClassReason } from "@/lib/studentAttendance/classDay";
 import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
+import { slotsNamedByUndecidedLeave, UNDECIDED_LEAVE_STATUSES } from "@/lib/leave/substitutionInForce";
+import type { LeaveRequest } from "@/types/leave";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -103,7 +105,12 @@ async function openLockedSlots(db: Firestore, c: string, date: string): Promise<
 /** Slots on the date someone else is covering through an approved leave substitution. */
 async function substitutedSlotIds(db: Firestore, c: string, date: string): Promise<Set<string>> {
   const subs = await getActiveSubstitutionsForDates(db, c, [date], { fresh: true });
-  return new Set(subs.filter((s) => s.date === date).map((s) => s.timetableSlotId));
+  const out = new Set(subs.filter((s) => s.date === date).map((s) => s.timetableSlotId));
+  // Also a period a leave still being decided has named a substitute for, accepted or not yet: otherwise a hand-over
+  // made in that gap leaves two people each thinking the class is theirs. (A handful of documents: leaves awaiting a decision.)
+  const undecided = await col(db, c).collection("leaveRequests").where("status", "in", [...UNDECIDED_LEAVE_STATUSES]).get();
+  for (const d of undecided.docs) for (const id of slotsNamedByUndecidedLeave(d.data() as LeaveRequest, date)) out.add(id);
+  return out;
 }
 
 async function sessionExists(db: Firestore, c: string, assignmentId: string, date: string, period: number): Promise<boolean> {
@@ -459,6 +466,10 @@ export async function actOn(
     if (a.date < todayIST()) throw new AdjustmentError("This date has passed.", 409);
     // Re-check: the person taking each period is still free then (their day may have changed since the request).
     const people = await loadFaculty(db, c, a.facultyIds);
+    // A leave may have named a substitute for one of these periods after the request was made (or while it waited).
+    const named = await substitutedSlotIds(db, c, a.date);
+    const already = a.legs.find((l) => named.has(l.slotId));
+    if (already) throw new AdjustmentError(`A substitute is already named for ${already.sectionName} ${periodLabel(already)} through a leave. Ask the requester to cancel this adjustment or remove that substitute.`, 409);
     for (const l of a.legs) {
       const taker = people.get(l.toFacultyId);
       if (!taker) continue;
