@@ -19,7 +19,8 @@ import { effectiveLabBatch, isLabSubjectType, loadLabBatchModes } from "@/lib/st
 //    the section marks attendance under the subject the absent faculty was taking it for.
 //  - OWN SUBJECT (any other period): the substitute holds a current teaching assignment on that section -> they teach their own subject
 //    (a virtual slot under their assignment, like "Adjust / Swap a Class"; class work + attendance go to their subject).
-//    Teaching two subjects there: the theory one first, then by name.
+//    Teaching two subjects there: the theory one first, then by name. Never their LAB there: a theory period would turn
+//    into a lab (with its batch). Teaching only a lab in that section, they mark attendance only (below).
 //  - CO-TEACHER: they teach the SAME subject in that section in that very period (a lab two faculty share). Run for
 //    the whole section (or the same lab batch) they already have the class - nothing is added; split into batches
 //    (each takes their own), they also get the absent faculty's period for that batch (attendance only, like below).
@@ -89,8 +90,10 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
     }
   }
   const modes = sameClass.size ? await loadLabBatchModes(db, collegeId, [...sameClass.keys()].map((id) => { const sl = slots.find((x) => x.id === id)!; return { sectionId: sl.sectionId, subjectId: sl.subjectId }; })) : null;
-  // Which of the periods that could become their own subject are labs (those stay the absent faculty's).
-  const subjectIds = usableDocIds(new Set(slots.filter((sl) => !sameClass.has(sl.id) && bySection.has(sl.sectionId)).map((sl) => sl.subjectId)));
+  // Which subjects are labs: the periods that stay the absent faculty's, and the substitute's own subjects that can't
+  // take a theory period. (An assignment doc stores no subject type, so it is read from the subject.)
+  const candidates = slots.filter((sl) => !sameClass.has(sl.id) && bySection.has(sl.sectionId));
+  const subjectIds = usableDocIds(new Set(candidates.flatMap((sl) => [sl.subjectId, ...bySection.get(sl.sectionId)!.map((a) => a.subjectId)])));
   const labSubjects = new Set(subjectIds.length
     ? (await db.getAll(...subjectIds.map((id) => collegeRef.collection("subjects").doc(id)))).filter((s) => isLabSubjectType(s.get("type"))).map((s) => s.id)
     : []);
@@ -125,7 +128,7 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
       && o.day === slot.day && o.periodNumber === slot.periodNumber && o.subjectId === slot.subjectId
       && covering.get(o.id)!.originalFacultyId === original.originalFacultyId);
     const absentGroup = !givenLegs.length && (labSubjects.has(slot.subjectId) || !!slot.counsellorUid || combined);
-    const own = absentGroup ? null : pickOwnAssignment(bySection.get(slot.sectionId) ?? []);
+    const own = absentGroup ? null : pickOwnAssignment((bySection.get(slot.sectionId) ?? []).filter((a) => !labSubjects.has(a.subjectId)));
     if (!own) { out.attendanceOnly.push(takenLeg ? takenCover(takenLeg, slot, original, collegeId) : slot); continue; }
     out.ownSubject.push({
       ...virtualSlotFor({
