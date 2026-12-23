@@ -440,7 +440,7 @@ function BalanceList({ d, pick, setPick, code, academicYear }: { d: DashData; pi
         <>
           <div className="max-h-[32rem] overflow-auto rounded-md border">
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted/80 text-xs text-muted-foreground"><tr>{["Regd. No", "Name", "Branch", "Section", "Category", "Fee", "Paid", "Balance", "Last Paid"].map((h, i) => <th key={h} className={cn("px-3 py-2 font-medium whitespace-nowrap", i >= 5 ? "text-right" : "text-left")}>{h}</th>)}</tr></thead>
+              <thead className="sticky top-0 bg-muted/80 text-xs text-muted-foreground"><tr>{["Regd. No", "Name", "Branch", "Section", "Category", "Student Pays", "Paid", "Balance", "Last Paid"].map((h, i) => <th key={h} className={cn("px-3 py-2 font-medium whitespace-nowrap", i >= 5 ? "text-right" : "text-left")}>{h}</th>)}</tr></thead>
               <tbody className="divide-y">
                 {shown.map((r) => (
                   <tr key={r.accountId}>
