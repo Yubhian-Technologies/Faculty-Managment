@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { loadGroupLeavePolicy } from "@/lib/leave/groupLeavePolicy";
+import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -755,7 +756,7 @@ export async function POST(request: Request) {
     // (Settings > Leave Approval Routing) - the defaults are exactly the rule
     // described above. See lib/leave/approvalRouting.ts.
     let approverStage = resolveApproverStageForHeldRoles(
-      settings.leaveApprovalRouting, session.roles ?? [session.role], session.role, !!identity.department
+      settings.leaveApprovalRouting, session.roles ?? [session.role], session.role, await departmentHasHod(db, session.collegeId, identity.department)
     );
     // A type can force escalation past HOD - either a request that's simply
     // too long, or (checked via a balance preview, since nothing's reserved

@@ -17,11 +17,24 @@ import { QuotationsForm, seedQuoteItemPrices } from "@/components/shared/indent/
 import { NumberAndDateField } from "@/components/shared/indent/NumberAndDateField";
 import { NonGoodsTrackingPanel } from "./NonGoodsTrackingPanel";
 import { PurchaseOrderApprovalsPanel } from "./PurchaseOrderApprovalsPanel";
+import {
+  EmergencyIndentBadge,
+  EmergencyIndentReasonCard,
+} from "@/components/shared/indent/EmergencyIndentBanner";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { useAuthStore } from "@/store/authStore";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { indentItemsTotal, INDENT_REQUEST_TYPE_LABELS, type College, type IndentQuotationItemPrice, type IndentRequest } from "@/types";
+import {
+  buildQuotationTermsSummary,
+  computeQuotationTotals,
+  formatQuotationTaxesText,
+  indentItemsTotal,
+  INDENT_REQUEST_TYPE_LABELS,
+  type College,
+  type IndentQuotationItemPrice,
+  type IndentRequest,
+} from "@/types";
 
 type OverviewIndent = IndentRequest & { collegeId: string; collegeName: string; locationId: string; locationName: string };
 
@@ -50,7 +63,16 @@ export default function FinanceIndentApprovalsPage() {
   const [newQuotationNumber, setNewQuotationNumber] = useState("");
   const [newQuoteItemPrices, setNewQuoteItemPrices] = useState<IndentQuotationItemPrice[]>([]);
   const [newPrice, setNewPrice] = useState("");
+  const [newDiscount, setNewDiscount] = useState("");
+  const [newSgstPercent, setNewSgstPercent] = useState("");
+  const [newCgstPercent, setNewCgstPercent] = useState("");
+  const [newIgstPercent, setNewIgstPercent] = useState("");
+  const [newFreight, setNewFreight] = useState("");
+  const [newOtherCharges, setNewOtherCharges] = useState("");
   const [newDeliveryDate, setNewDeliveryDate] = useState("");
+  const [newWarranty, setNewWarranty] = useState("");
+  const [newPaymentTerms, setNewPaymentTerms] = useState("");
+  const [newTransport, setNewTransport] = useState("");
   const [newTerms, setNewTerms] = useState("");
 
   // Actions mutate whichever college collegeFetch() currently targets
@@ -104,7 +126,16 @@ export default function FinanceIndentApprovalsPage() {
     setNewQuotationNumber("");
     setNewQuoteItemPrices([]);
     setNewPrice("");
+    setNewDiscount("");
+    setNewSgstPercent("");
+    setNewCgstPercent("");
+    setNewIgstPercent("");
+    setNewFreight("");
+    setNewOtherCharges("");
     setNewDeliveryDate("");
+    setNewWarranty("");
+    setNewPaymentTerms("");
+    setNewTransport("");
     setNewTerms("");
   }
 
@@ -117,13 +148,31 @@ export default function FinanceIndentApprovalsPage() {
     let extraPayload: Record<string, unknown> = {};
     if (action === "APPROVE" && request.requestType !== "NON_GOODS") {
       if (useNewQuote) {
-        const itemSum = newQuoteItemPrices.reduce((s, it) => s + (Number(it.total) || 0), 0);
-        const priceNum = newQuoteItemPrices.length > 0 && itemSum > 0 ? Math.round(itemSum * 100) / 100 : Number(newPrice);
-        if (!newVendorName.trim() || !newTerms.trim() || !(priceNum > 0) || !newDeliveryDate) {
+        const totals = computeQuotationTotals({
+          itemPrices: newQuoteItemPrices,
+          discount: Number(newDiscount) || 0,
+          sgstPercent: Number(newSgstPercent) || 0,
+          cgstPercent: Number(newCgstPercent) || 0,
+          igstPercent: Number(newIgstPercent) || 0,
+          freight: Number(newFreight) || 0,
+          otherCharges: Number(newOtherCharges) || 0,
+          price: Number(newPrice) || 0,
+        });
+        const typedPrice = Number(newPrice) || 0;
+        const priceNum = totals.total > 0 ? totals.total : typedPrice;
+        const resolvedTaxes = formatQuotationTaxesText(totals);
+        const termsSummary = buildQuotationTermsSummary({
+          paymentTerms: newPaymentTerms,
+          warranty: newWarranty,
+          taxes: resolvedTaxes,
+          transport: newTransport,
+          otherTerms: newTerms,
+        });
+        if (!newVendorName.trim() || !termsSummary || !(priceNum > 0) || !newDeliveryDate) {
           toast({
             variant: "destructive",
             title: "Complete new quotation details",
-            description: "Vendor name, itemized/total price > 0, expected delivery date, and terms are required.",
+            description: "Vendor name, itemized/total price > 0, expected delivery date, and terms/warranty details are required.",
           });
           return;
         }
@@ -133,9 +182,21 @@ export default function FinanceIndentApprovalsPage() {
             ...(newVendorAddress.trim() ? { vendorAddress: newVendorAddress.trim() } : {}),
             ...(newQuotationNumber.trim() ? { quotationNumber: newQuotationNumber.trim() } : {}),
             ...(newQuoteItemPrices.length > 0 ? { itemPrices: newQuoteItemPrices } : {}),
+            basicPrice: totals.basicPrice,
+            discount: totals.discount,
+            sgstPercent: totals.sgstPercent,
+            cgstPercent: totals.cgstPercent,
+            igstPercent: totals.igstPercent,
+            freight: totals.freight,
+            otherCharges: totals.otherCharges,
             price: priceNum,
             expectedDeliveryDate: newDeliveryDate,
-            termsAndConditions: newTerms.trim(),
+            ...(newWarranty.trim() ? { warranty: newWarranty.trim() } : {}),
+            ...(newPaymentTerms.trim() ? { paymentTerms: newPaymentTerms.trim() } : {}),
+            ...(resolvedTaxes ? { taxes: resolvedTaxes } : {}),
+            ...(newTransport.trim() ? { transport: newTransport.trim() } : {}),
+            ...(newTerms.trim() ? { otherTerms: newTerms.trim() } : {}),
+            termsAndConditions: termsSummary,
           },
         };
       } else {
@@ -225,7 +286,7 @@ export default function FinanceIndentApprovalsPage() {
             const isActingThis = actingId === item.id;
 
             return (
-              <Card key={item.id}>
+              <Card key={item.id} className={item.isEmergency ? "border-red-300 bg-red-50/20" : undefined}>
                 <CardHeader
                   className="pb-3 cursor-pointer"
                   onClick={() => {
@@ -233,6 +294,11 @@ export default function FinanceIndentApprovalsPage() {
                     setExpandedId(isExpanded ? null : item.id);
                   }}
                 >
+                  {item.isEmergency && (
+                    <div className="mb-1.5">
+                      <EmergencyIndentBadge isEmergency />
+                    </div>
+                  )}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex-1 space-y-1">
                       <div className="flex items-center gap-2">
@@ -262,6 +328,7 @@ export default function FinanceIndentApprovalsPage() {
 
                 {isExpanded && (
                   <CardContent className="pt-0 space-y-4">
+                    <EmergencyIndentReasonCard request={item} />
                     <p className="text-xs text-muted-foreground">
                       {item.requestType === "NON_GOODS"
                         ? `Raised by ${item.hodName} and verified by Principal / VP on ${formatDate(item.updatedAt)}`
@@ -344,12 +411,11 @@ export default function FinanceIndentApprovalsPage() {
                                       type="number"
                                       min="1"
                                       step="0.01"
-                                      value={newPrice}
-                                      readOnly={newQuoteItemPrices.length > 0}
+                                      value={newPrice === "0" ? "" : newPrice}
                                       onChange={(e) => setNewPrice(e.target.value)}
                                       placeholder="Total price"
                                       disabled={isActingThis}
-                                      className={newQuoteItemPrices.length > 0 ? "bg-muted font-semibold" : "bg-background"}
+                                      className="bg-background font-semibold"
                                     />
                                   </div>
                                   <div className="space-y-1 sm:col-span-2 lg:col-span-4">
@@ -389,8 +455,9 @@ export default function FinanceIndentApprovalsPage() {
                                                 type="number"
                                                 min="0"
                                                 step="0.01"
+                                                placeholder="0"
                                                 className="h-8 text-xs"
-                                                value={it.unitRate}
+                                                value={it.unitRate === 0 ? "" : it.unitRate}
                                                 disabled={isActingThis}
                                                 onChange={(e) => {
                                                   const rate = Math.max(0, Number(e.target.value) || 0);
@@ -400,8 +467,16 @@ export default function FinanceIndentApprovalsPage() {
                                                       : row
                                                   );
                                                   setNewQuoteItemPrices(next);
-                                                  const totalSum = Math.round(next.reduce((s, r) => s + r.total, 0) * 100) / 100;
-                                                  setNewPrice(String(totalSum));
+                                                  const totals = computeQuotationTotals({
+                                                    itemPrices: next,
+                                                    discount: Number(newDiscount) || 0,
+                                                    sgstPercent: Number(newSgstPercent) || 0,
+                                                    cgstPercent: Number(newCgstPercent) || 0,
+                                                    igstPercent: Number(newIgstPercent) || 0,
+                                                    freight: Number(newFreight) || 0,
+                                                    otherCharges: Number(newOtherCharges) || 0,
+                                                  });
+                                                  setNewPrice(String(totals.total));
                                                 }}
                                               />
                                             </td>
@@ -413,12 +488,227 @@ export default function FinanceIndentApprovalsPage() {
                                   </div>
                                 )}
 
+                                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6 rounded-md border bg-background p-2.5">
+                                  <div className="space-y-1">
+                                    <Label className="text-[11px] text-muted-foreground">Discount (₹)</Label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      placeholder="0"
+                                      value={newDiscount}
+                                      disabled={isActingThis}
+                                      onChange={(e) => {
+                                        const v = e.target.value;
+                                        setNewDiscount(v);
+                                        const totals = computeQuotationTotals({
+                                          itemPrices: newQuoteItemPrices,
+                                          discount: Number(v) || 0,
+                                          sgstPercent: Number(newSgstPercent) || 0,
+                                          cgstPercent: Number(newCgstPercent) || 0,
+                                          igstPercent: Number(newIgstPercent) || 0,
+                                          freight: Number(newFreight) || 0,
+                                          otherCharges: Number(newOtherCharges) || 0,
+                                          price: Number(newPrice) || 0,
+                                        });
+                                        if (totals.total > 0) setNewPrice(String(totals.total));
+                                      }}
+                                      className="h-8 text-xs"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-[11px] text-muted-foreground">SGST %</Label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      placeholder="0"
+                                      value={newSgstPercent}
+                                      disabled={isActingThis}
+                                      onChange={(e) => {
+                                        const v = e.target.value;
+                                        setNewSgstPercent(v);
+                                        const totals = computeQuotationTotals({
+                                          itemPrices: newQuoteItemPrices,
+                                          discount: Number(newDiscount) || 0,
+                                          sgstPercent: Number(v) || 0,
+                                          cgstPercent: Number(newCgstPercent) || 0,
+                                          igstPercent: Number(newIgstPercent) || 0,
+                                          freight: Number(newFreight) || 0,
+                                          otherCharges: Number(newOtherCharges) || 0,
+                                          price: Number(newPrice) || 0,
+                                        });
+                                        if (totals.total > 0) setNewPrice(String(totals.total));
+                                      }}
+                                      className="h-8 text-xs"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-[11px] text-muted-foreground">CGST %</Label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      placeholder="0"
+                                      value={newCgstPercent}
+                                      disabled={isActingThis}
+                                      onChange={(e) => {
+                                        const v = e.target.value;
+                                        setNewCgstPercent(v);
+                                        const totals = computeQuotationTotals({
+                                          itemPrices: newQuoteItemPrices,
+                                          discount: Number(newDiscount) || 0,
+                                          sgstPercent: Number(newSgstPercent) || 0,
+                                          cgstPercent: Number(v) || 0,
+                                          igstPercent: Number(newIgstPercent) || 0,
+                                          freight: Number(newFreight) || 0,
+                                          otherCharges: Number(newOtherCharges) || 0,
+                                          price: Number(newPrice) || 0,
+                                        });
+                                        if (totals.total > 0) setNewPrice(String(totals.total));
+                                      }}
+                                      className="h-8 text-xs"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-[11px] text-muted-foreground">IGST %</Label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      placeholder="0"
+                                      value={newIgstPercent}
+                                      disabled={isActingThis}
+                                      onChange={(e) => {
+                                        const v = e.target.value;
+                                        setNewIgstPercent(v);
+                                        const totals = computeQuotationTotals({
+                                          itemPrices: newQuoteItemPrices,
+                                          discount: Number(newDiscount) || 0,
+                                          sgstPercent: Number(newSgstPercent) || 0,
+                                          cgstPercent: Number(newCgstPercent) || 0,
+                                          igstPercent: Number(v) || 0,
+                                          freight: Number(newFreight) || 0,
+                                          otherCharges: Number(newOtherCharges) || 0,
+                                          price: Number(newPrice) || 0,
+                                        });
+                                        if (totals.total > 0) setNewPrice(String(totals.total));
+                                      }}
+                                      className="h-8 text-xs"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-[11px] text-muted-foreground">Freight (₹)</Label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      placeholder="0"
+                                      value={newFreight}
+                                      disabled={isActingThis}
+                                      onChange={(e) => {
+                                        const v = e.target.value;
+                                        setNewFreight(v);
+                                        const totals = computeQuotationTotals({
+                                          itemPrices: newQuoteItemPrices,
+                                          discount: Number(newDiscount) || 0,
+                                          sgstPercent: Number(newSgstPercent) || 0,
+                                          cgstPercent: Number(newCgstPercent) || 0,
+                                          igstPercent: Number(newIgstPercent) || 0,
+                                          freight: Number(v) || 0,
+                                          otherCharges: Number(newOtherCharges) || 0,
+                                          price: Number(newPrice) || 0,
+                                        });
+                                        if (totals.total > 0) setNewPrice(String(totals.total));
+                                      }}
+                                      className="h-8 text-xs"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-[11px] text-muted-foreground">Other Charges (₹)</Label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      placeholder="0"
+                                      value={newOtherCharges}
+                                      disabled={isActingThis}
+                                      onChange={(e) => {
+                                        const v = e.target.value;
+                                        setNewOtherCharges(v);
+                                        const totals = computeQuotationTotals({
+                                          itemPrices: newQuoteItemPrices,
+                                          discount: Number(newDiscount) || 0,
+                                          sgstPercent: Number(newSgstPercent) || 0,
+                                          cgstPercent: Number(newCgstPercent) || 0,
+                                          igstPercent: Number(newIgstPercent) || 0,
+                                          freight: Number(newFreight) || 0,
+                                          otherCharges: Number(v) || 0,
+                                          price: Number(newPrice) || 0,
+                                        });
+                                        if (totals.total > 0) setNewPrice(String(totals.total));
+                                      }}
+                                      className="h-8 text-xs"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">Warranty</Label>
+                                    <Input
+                                      value={newWarranty}
+                                      onChange={(e) => setNewWarranty(e.target.value)}
+                                      placeholder="e.g. 1 Year Onsite Warranty"
+                                      disabled={isActingThis}
+                                      className="bg-background h-8 text-xs"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">Payment Terms</Label>
+                                    <Input
+                                      value={newPaymentTerms}
+                                      onChange={(e) => setNewPaymentTerms(e.target.value)}
+                                      placeholder="e.g. Net 30 / On delivery"
+                                      disabled={isActingThis}
+                                      className="bg-background h-8 text-xs"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">Taxes (Total Tax)</Label>
+                                    <div className="h-8 flex items-center rounded-md border bg-muted/40 px-2 text-xs font-medium">
+                                      {formatQuotationTaxesText(
+                                        computeQuotationTotals({
+                                          itemPrices: newQuoteItemPrices,
+                                          discount: Number(newDiscount) || 0,
+                                          sgstPercent: Number(newSgstPercent) || 0,
+                                          cgstPercent: Number(newCgstPercent) || 0,
+                                          igstPercent: Number(newIgstPercent) || 0,
+                                          freight: Number(newFreight) || 0,
+                                          otherCharges: Number(newOtherCharges) || 0,
+                                          price: Number(newPrice) || 0,
+                                        })
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">Transport</Label>
+                                    <Input
+                                      value={newTransport}
+                                      onChange={(e) => setNewTransport(e.target.value)}
+                                      placeholder="e.g. Door delivery"
+                                      disabled={isActingThis}
+                                      className="bg-background h-8 text-xs"
+                                    />
+                                  </div>
+                                </div>
+
                                 <div className="space-y-1">
                                   <Label className="text-xs">Terms &amp; Conditions <span className="text-destructive">*</span></Label>
                                   <Textarea
                                     value={newTerms}
                                     onChange={(e) => setNewTerms(e.target.value)}
-                                    placeholder="Payment terms, warranty, delivery..."
+                                    placeholder="Additional payment terms, warranty, delivery notes..."
                                     rows={2}
                                     disabled={isActingThis}
                                     className="bg-background text-sm"

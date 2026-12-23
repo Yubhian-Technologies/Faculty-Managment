@@ -21,6 +21,13 @@ export async function GET() {
     const memberId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
     const ids = memberId === session.uid ? [session.uid] : [session.uid, memberId];
 
+    // Non-technical supporting staff (office staff: Exam Cell, IQAC ...) have no classes or CRT periods - their menu is just
+    // Leave, Payslips and Attendance. One document lookup, and only for a COLLEGE_STAFF login.
+    const staffRecord = session.role === "COLLEGE_STAFF"
+      ? await college.collection("supportingStaff").where("userUid", "==", session.uid).limit(1).get()
+      : null;
+    const nonTechnicalStaff = !!staffRecord && !staffRecord.empty && (staffRecord.docs[0].data() as { staffCategory?: string }).staffCategory === "NON_TECHNICAL";
+
     const [incharge, section, teaches, inBank, budget] = await Promise.all([
       college.collection("timetableIncharges").where("uid", "==", session.uid).limit(1).get(),
       // Section.facultyInchargeUid holds the login uid or, in older data, the faculty record id.
@@ -62,7 +69,7 @@ export async function GET() {
     }) || Boolean(categories && !categories.empty);
 
     return NextResponse.json(
-      { timetableIncharge: !incharge.empty, sectionIncharge: !section.empty, questionBank: deadlineOpen || !inBank.empty, internalExam: configured, budgetIncharge: !budget.empty },
+      { timetableIncharge: !incharge.empty, sectionIncharge: !section.empty, questionBank: deadlineOpen || !inBank.empty, internalExam: configured, budgetIncharge: !budget.empty, nonTechnicalStaff },
       { headers: { "Cache-Control": "private, max-age=60" } }
     );
   } catch (err) {

@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { EmergencyIndentBadge } from "@/components/shared/indent/EmergencyIndentBanner";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { cn, formatCurrency, formatDateTime } from "@/lib/utils";
@@ -48,8 +49,8 @@ const STATUS_STYLES: Record<string, string> = {
 const LIMIT = 30;
 
 type Row =
-  | { kind: "INDENT"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string }
-  | { kind: "CLEARANCE"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string };
+  | { kind: "INDENT"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string; isEmergency?: boolean }
+  | { kind: "CLEARANCE"; id: string; title: string; department: string; hodName: string; status: string; amount: number; updatedAt: unknown; href: string; isEmergency?: boolean };
 
 function toMillis(value: unknown): number {
   if (value && typeof (value as { toMillis?: () => number }).toMillis === "function") {
@@ -72,10 +73,12 @@ export default function PurchaseLatestPage() {
         const indentRows: Row[] = indents.map((r) => ({
           kind: "INDENT", id: r.id, title: r.title, department: r.department, hodName: r.hodName,
           status: r.status, amount: indentItemsTotal(r.items), updatedAt: r.updatedAt, href: `/purchase/indents/${r.id}`,
+          isEmergency: r.isEmergency,
         }));
         const clearanceRows: Row[] = clearances.map((r) => ({
           kind: "CLEARANCE", id: r.id, title: r.items, department: r.department, hodName: r.hodName,
           status: r.status, amount: r.estimatedAmount, updatedAt: r.updatedAt, href: `/purchase/clearance/${r.id}`,
+          isEmergency: r.isEmergency,
         }));
         setRows(
           [...indentRows, ...clearanceRows]
@@ -108,9 +111,14 @@ export default function PurchaseLatestPage() {
         <div className="space-y-3">
           {rows.map((row) => (
             <Link key={`${row.kind}-${row.id}`} href={row.href}>
-              <Card className="hover:shadow-md transition-shadow cursor-pointer">
+              <Card className={cn("hover:shadow-md transition-shadow cursor-pointer", row.isEmergency && "border-red-300 bg-red-50/20")}>
                 <CardContent className="p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0 space-y-1">
+                    {row.isEmergency && (
+                      <div>
+                        <EmergencyIndentBadge isEmergency />
+                      </div>
+                    )}
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-sm truncate">{row.title}</span>
                       <Badge variant="outline" className="text-xs shrink-0">

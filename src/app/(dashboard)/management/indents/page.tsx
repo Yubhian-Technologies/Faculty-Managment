@@ -1,20 +1,45 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, Eye } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { IndentStatusBadge } from "@/components/shared/indent/IndentStatusBadge";
-import { IndentHistoryTimeline } from "@/components/shared/indent/IndentHistoryTimeline";
+import { IndentDocumentsTabs } from "@/components/shared/indent/IndentDocumentsTabs";
+import {
+  EmergencyIndentBadge,
+  EmergencyIndentReasonCard,
+  isEmergencyIndentRequest,
+} from "@/components/shared/indent/EmergencyIndentBanner";
 import { toast } from "@/hooks/useToast";
-import { formatCurrency, formatDate, toDate } from "@/lib/utils";
-import { indentItemsTotal, INDENT_STATUS_LABELS, type College, type Department, type IndentRequest, type IndentStatus } from "@/types";
+import { cn, formatCurrency, formatDate, toDate } from "@/lib/utils";
+import {
+  indentItemsTotal,
+  INDENT_STATUS_LABELS,
+  type College,
+  type Department,
+  type IndentRequest,
+  type IndentStatus,
+} from "@/types";
 
-type OverviewIndent = IndentRequest & { collegeName: string; locationId: string; locationName: string };
+type OverviewIndent = IndentRequest & {
+  collegeName: string;
+  locationId: string;
+  locationName: string;
+};
 
 const EARLIEST_ACADEMIC_START_YEAR = 2008;
 
@@ -50,6 +75,8 @@ export default function ManagementIndentsPage() {
   const [collegeId, setCollegeId] = useState<string>("ALL");
   const [department, setDepartment] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+
+  const [selectedIndent, setSelectedIndent] = useState<OverviewIndent | null>(null);
 
   useEffect(() => {
     fetch("/api/management/colleges")
@@ -94,7 +121,7 @@ export default function ManagementIndentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Budget History"
-        description="Organisation-wide view of every indent request, from submission to completion, across all colleges."
+        description="Organisation-wide indent status across all colleges. Click any request to view Order Tracking, PO, GRN, and full details."
         actions={<LoadButton dirty={false} loading={isLoading} onClick={() => setRefreshKey((k) => k + 1)} />}
       />
 
@@ -157,39 +184,103 @@ export default function ManagementIndentsPage() {
       {!isLoading && filtered.length === 0 && (
         <EmptyState
           title="No indent requests"
-          description="Indent requests raised by HODs across every college will appear here, with their full step-by-step history."
+          description="Indent requests raised by HODs across every college will appear here."
           icon={<ClipboardList className="h-8 w-8" />}
         />
       )}
 
       {!isLoading && filtered.length > 0 && (
-        <div className="space-y-4">
-          {filtered.map((r) => (
-            <Card key={r.id}>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex flex-wrap items-center justify-between gap-2">
-                  <span>{r.title}</span>
-                  <IndentStatusBadge status={r.status} />
-                </CardTitle>
-                <p className="text-xs text-muted-foreground">
-                  {r.collegeName} · {r.department} · Raised by {r.hodName} on {formatDate(r.createdAt)}
-                </p>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex flex-wrap items-center gap-4 text-sm">
-                  <span className="font-medium">{formatCurrency(indentItemsTotal(r.items))}</span>
-                  <span className="text-muted-foreground">{r.category}</span>
-                  <span className="text-muted-foreground">{r.requestType === "NON_GOODS" ? "Non-Goods" : "Goods"}</span>
-                </div>
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Steps</p>
-                  <IndentHistoryTimeline history={r.history} />
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+        <div className="space-y-3">
+          {filtered.map((r) => {
+            const emergency = isEmergencyIndentRequest(r);
+            const finalAmount =
+              r.grnDetails?.grandTotal ??
+              r.purchaseOrder?.netWorth ??
+              indentItemsTotal(r.items);
+
+            return (
+              <Card
+                key={r.id}
+                onClick={() => setSelectedIndent(r)}
+                className={cn(
+                  "cursor-pointer transition-all hover:shadow-md hover:border-primary/40",
+                  emergency && "border-red-300 bg-red-50/15"
+                )}
+              >
+                <CardHeader className="py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CardTitle className="text-base">{r.title}</CardTitle>
+                        <EmergencyIndentBadge isEmergency={emergency} />
+                        <Badge variant="outline" className="text-xs font-normal">
+                          {r.requestType === "NON_GOODS" ? "Non-Goods" : "Goods"}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {r.collegeName} · {r.department} · {r.category} · Raised by {r.hodName} on{" "}
+                        {formatDate(r.createdAt)} ·{" "}
+                        <span className="font-semibold text-foreground">{formatCurrency(finalAmount)}</span>
+                        {r.grnNumber ? ` · GRN #${r.grnNumber}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <IndentStatusBadge status={r.status} />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedIndent(r);
+                        }}
+                      >
+                        <Eye className="h-3.5 w-3.5 mr-1" />
+                        Details
+                      </Button>
+                    </div>
+                  </div>
+                </CardHeader>
+              </Card>
+            );
+          })}
         </div>
       )}
+
+      <Dialog open={!!selectedIndent} onOpenChange={(open) => !open && setSelectedIndent(null)}>
+        <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
+          {selectedIndent && (
+            <>
+              <DialogHeader>
+                <div className="flex flex-wrap items-center gap-2 pr-6">
+                  <DialogTitle>{selectedIndent.title}</DialogTitle>
+                  <EmergencyIndentBadge isEmergency={isEmergencyIndentRequest(selectedIndent)} />
+                  <Badge variant="outline" className="text-xs font-normal">
+                    {selectedIndent.requestType === "NON_GOODS" ? "Non-Goods" : "Goods"}
+                  </Badge>
+                  <IndentStatusBadge status={selectedIndent.status} />
+                </div>
+                <DialogDescription>
+                  {selectedIndent.collegeName} · {selectedIndent.department} · {selectedIndent.category} · Raised by{" "}
+                  {selectedIndent.hodName} on {formatDate(selectedIndent.createdAt)}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-4">
+                <EmergencyIndentReasonCard request={selectedIndent} />
+                <IndentDocumentsTabs
+                  request={selectedIndent}
+                  viewerRole="MANAGEMENT"
+                  canPrintGrn={
+                    selectedIndent.status === "COMPLETED" || !!selectedIndent.grnAcceptedAt
+                  }
+                />
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

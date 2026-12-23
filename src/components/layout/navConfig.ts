@@ -106,6 +106,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Budget", href: "/management/budget", iconName: "PiggyBank", roles: ["MANAGEMENT"], section: "Reports" },
   { label: "Budget History", href: "/management/indents", iconName: "ClipboardList", roles: ["MANAGEMENT"] },
   { label: "Attendance", href: "/management/attendance", iconName: "ClipboardCheck", roles: ["MANAGEMENT"] },
+  { label: "Emergency Indents", href: "/management/emergency-indents", iconName: "AlertCircle", roles: ["MANAGEMENT"], section: "Approvals" },
   { label: "Leave Approvals", href: "/management/leave-approvals", iconName: "CalendarClock", roles: ["MANAGEMENT"], section: "HR" },
   { label: "Fee Concessions", href: "/management/fee-concessions", iconName: "HandCoins", roles: ["MANAGEMENT"], section: "Student Fees" },
   { label: "Meetings", href: "/management/meetings", iconName: "Users", roles: ["MANAGEMENT"] },
@@ -287,6 +288,7 @@ export const NAV_ITEMS: NavItem[] = [
   // see the matching guard in api/leave/applications/[id]/route.ts.
   { label: "Leave Approvals", href: "/principal/leave-approvals", iconName: "CalendarClock", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
   { label: "Event Requests", href: "/principal/event-requests", iconName: "CalendarCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
+  { label: "Events", href: "/principal/events", iconName: "CalendarCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Leave Register", href: "/principal/leave-history", iconName: "History", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Academics", legacyModule: "Academic Management" },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
@@ -373,6 +375,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Leave Approvals", href: "/hod/leave-approvals", iconName: "CalendarClock", roles: ["HOD"], module: "leave-approvals", movedFrom: ["Approvals"] },
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["HOD"], keepInSeat: true, movedFrom: ["My Work"] },
   { label: "Event Requests", href: "/hod/event-requests", iconName: "CalendarCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
+  { label: "Events", href: "/hod/events", iconName: "CalendarCheck", roles: ["HOD"] },
   { label: "Leave Register", href: "/hod/leave-history", iconName: "History", roles: ["HOD"], module: "leave-approvals", movedFrom: ["Approvals"] },
   { label: "Leave Balances", href: "/hod/leave/profiles", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Subjects", href: "/hod/subjects", iconName: "Library", roles: ["HOD"], section: "Academics", legacyModule: "Department" },
@@ -432,6 +435,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Student Attendance", href: "/college-office/attendance-reports", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], movedFrom: ["Leave & Attendance"] },
   { label: "Class Timings", href: "/college-office/timings", iconName: "Clock", roles: ["COLLEGE_OFFICE"] },
   { label: "Supporting Staff", href: "/college-office/non-technical-staff", iconName: "UsersRound", roles: ["COLLEGE_OFFICE"], section: "Staff" },
+  { label: "Office Units", href: "/college-office/office-units", iconName: "Building2", roles: ["COLLEGE_OFFICE"], section: "Staff" },
   // Only the first item of a group carries `section` - the sidebar renders a
   // header for every item that sets one, so repeating it printed "STAFF" three
   // times over.
@@ -632,6 +636,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Apply Leave", href: "/panel/leave", iconName: "CalendarClock", roles: ["PANEL_MEMBER"], section: "My Leave & Attendance", legacyModule: "Leave & Attendance" },
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "Event Requests", href: "/panel/event-requests", iconName: "CalendarCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
+  { label: "Events", href: "/panel/events", iconName: "CalendarCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "Sports Requests", href: "/panel/sports-approvals", iconName: "Trophy", roles: ["PANEL_MEMBER"] },
   { label: "My Attendance", href: "/panel/attendance", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], module: "attendance", legacyModule: "Leave & Attendance" },
   { label: "My Profile", href: "/panel/profile", iconName: "UserCircle", roles: ["PANEL_MEMBER"], section: "Personal" },
@@ -767,11 +772,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   // Purchase Department
   { label: "Dashboard", href: "/purchase", iconName: "LayoutDashboard", roles: ["PURCHASE_DEPT"] },
-  { label: "Pending Requests", href: "/purchase/pending", iconName: "Clock", roles: ["PURCHASE_DEPT"], section: "Requests" },
-  { label: "Latest Requests", href: "/purchase/latest", iconName: "History", roles: ["PURCHASE_DEPT"] },
-  { label: "All Requests", href: "/purchase/indents", iconName: "ClipboardList", roles: ["PURCHASE_DEPT"] },
-  { label: "By Category", href: "/purchase/by-category", iconName: "Tags", roles: ["PURCHASE_DEPT"] },
-  { label: "By Goods / Non-Goods", href: "/purchase/by-type", iconName: "PackageCheck", roles: ["PURCHASE_DEPT"] },
+  { label: "Indent Requests", href: "/purchase/indents", iconName: "ClipboardList", roles: ["PURCHASE_DEPT"], section: "Requests" },
   { label: "Browse by Location", href: "/purchase/browse", iconName: "MapPin", roles: ["PURCHASE_DEPT"], section: "Organization" },
   { label: "My Profile", href: "/purchase/profile", iconName: "UserCircle", roles: ["PURCHASE_DEPT"], section: "Personal" },
   { label: "My Leave", href: "/purchase/leave", iconName: "CalendarClock", roles: ["PURCHASE_DEPT"] },
@@ -785,6 +786,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["SPECIAL_FACULTY"], section: "Personal" },
   { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["SPECIAL_FACULTY"] },
   { label: "My Profile", href: "/special-faculty/profile", iconName: "UserCircle", roles: ["SPECIAL_FACULTY"] },
+  // Circulars, notices and letters addressed to the person (the inbox at /documents, open to every college login). The Principal, Vice Principal and College Office have their own Circulars page above.
+  { label: "Circulars and Notices", href: "/documents", iconName: "Megaphone", roles: ["HOD", "PANEL_MEMBER", "SPECIAL_FACULTY", "STUDENT", "CLASS_LEADER", "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS"] },
 ];
 
 export function getNavItemsForRole(role: UserRole): NavItem[] {
@@ -1432,9 +1435,9 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   ],
   PURCHASE_DEPT: [
     { label: "Home", href: "/purchase", iconName: "LayoutDashboard", roles: ["PURCHASE_DEPT"] },
-    { label: "Pending", href: "/purchase/pending", iconName: "Clock", roles: ["PURCHASE_DEPT"] },
-    { label: "Browse", href: "/purchase/browse", iconName: "MapPin", roles: ["PURCHASE_DEPT"] },
+    { label: "Action", href: "/purchase/indents?stage=action", iconName: "Clock", roles: ["PURCHASE_DEPT"] },
     { label: "Indents", href: "/purchase/indents", iconName: "ClipboardList", roles: ["PURCHASE_DEPT"] },
+    { label: "Browse", href: "/purchase/browse", iconName: "MapPin", roles: ["PURCHASE_DEPT"] },
     { label: "Profile", href: "/purchase/profile", iconName: "UserCircle", roles: ["PURCHASE_DEPT"] },
   ],
   HR: [

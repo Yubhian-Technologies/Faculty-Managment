@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -386,6 +387,7 @@ export async function POST(request: Request) {
       const rowKey = typedEmployeeId || rowMobile || String(row.mobileNo ?? "").trim() || "-";
       if (!row.mobileNo?.trim() || !PHONE_REGEX.test(rowMobile)) { failed.push({ row: rowNum, employeeId: rowKey, error: "Mobile No is required (it is the sign-in username) and must be exactly 10 digits, starting with 6, 7, 8 or 9" }); continue; }
       if (mobilesInFile.has(rowMobile)) { failed.push({ row: rowNum, employeeId: rowKey, error: `Mobile No ${rowMobile} is repeated in this file (row ${mobilesInFile.get(rowMobile)}) - each staff member needs their own` }); continue; }
+      row.legalName = formatNameWithTitle(row.legalName); // Name-case standard
       if (!row.legalName?.trim()) { failed.push({ row: rowNum, employeeId: rowKey, error: "Full Name (as per SSC) is required" }); continue; }
       if (row.collegeEmail?.trim() && !EMAIL_REGEX.test(row.collegeEmail.trim())) { failed.push({ row: rowNum, employeeId: rowKey, error: "College Email is not valid (e.g. name@example.com) - or leave it blank" }); continue; }
       if (!row.password?.trim() || row.password.trim().length < 8) { failed.push({ row: rowNum, employeeId: rowKey, error: "Login Password is required and must be at least 8 characters" }); continue; }

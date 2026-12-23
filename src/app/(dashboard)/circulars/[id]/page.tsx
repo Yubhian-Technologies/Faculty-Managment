@@ -1,10 +1,7 @@
-import { CircularViewer } from "@/components/circular/CircularViewer";
-import { PageHeader } from "@/components/shared/PageHeader";
-export default function CircularDashboardPage() {
-  return (
-    <div className="space-y-6">
-      <PageHeader title="Circular" description="View, download and print documents." />
-      <CircularViewer />
-    </div>
-  );
+import { redirect } from "next/navigation";
+
+// Old circular links (saved notifications) land on the new viewer.
+export default async function OldCircularPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  redirect(`/documents/${id}`);
 }

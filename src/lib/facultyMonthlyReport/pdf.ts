@@ -27,7 +27,7 @@ export async function downloadFacultyMonthlyPdf(opts: {
   const body = opts.rows.map((r, n) =>
     `<tr${n === last ? ' style="font-weight:700"' : ""}>${r.map((v, i) => reportCell(v, { left: i < 3 })).join("")}</tr>`
   ).join("");
-  const bodyHtml = `<style>table.report{font-size:7.5pt} table.report .fx{min-height:18px;padding:0 3px} table.report thead th{background:#eee}</style>
+  const bodyHtml = `<style>table.report{font-size:7.5pt} table.report .fx{min-height:18px;padding:0 3px} table.report thead th{}</style>
     <table class="report" cellspacing="0" cellpadding="0"><colgroup>${widths.map((w) => `<col style="width:${w}">`).join("")}</colgroup>
     <thead>${head}</thead><tbody>${body}</tbody></table>
     <p style="margin-top:6px;font-size:7pt">${escapeHtml("Leave is in days (Total Leave leaves out On Duty). Permissions: Approved short permissions, their Hours, and Standing attendance permissions active in the month. Classes: submitted student attendance posted by the person.")}</p>`;
@@ -65,7 +65,7 @@ export async function downloadIndividualMonthlyPdf(opts: { college?: ReportColle
     college: opts.college,
     title: "FACULTY MONTHLY REPORT",
     subtitle: `${opts.displayName} - ${report.person.role}, ${report.person.department || "-"} - ${monthLabel}`,
-    bodyHtml: `<style>table.report{font-size:7.5pt} table.report .fx{min-height:16px;padding:0 3px} table.report thead th{background:#eee}</style>${summary}${days}
+    bodyHtml: `<style>table.report{font-size:7.5pt} table.report .fx{min-height:16px;padding:0 3px} table.report thead th{}</style>${summary}${days}
       <p style="margin-top:6px;font-size:7pt">${escapeHtml("Classes are submitted student attendance posted by the person. Total Leave leaves out On Duty.")}</p>`,
     landscape: true,
   });

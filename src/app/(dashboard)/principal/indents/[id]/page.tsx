@@ -21,11 +21,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { IndentStatusBadge } from "@/components/shared/indent/IndentStatusBadge";
+import {
+  EmergencyIndentBadge,
+  EmergencyIndentReasonCard,
+  isEmergencyIndentRequest,
+} from "@/components/shared/indent/EmergencyIndentBanner";
 import { IndentItemsTable } from "@/components/shared/indent/IndentItemsTable";
-import { QuotationsForm } from "@/components/shared/indent/QuotationsForm";
-import { IndentOrderTimeline } from "@/components/shared/indent/IndentOrderTimeline";
-import { GrnDetailsCard } from "@/components/shared/indent/GrnDetailsCard";
-import { PurchaseOrderDetailsCard } from "@/components/shared/indent/PurchaseOrderDetailsCard";
+import { IndentDocumentsTabs } from "@/components/shared/indent/IndentDocumentsTabs";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import {
@@ -136,6 +138,13 @@ export default function PrincipalIndentDetailPage() {
   }
 
   const isGoods = request.requestType !== "NON_GOODS";
+  const isEmergency = isEmergencyIndentRequest(request);
+  const alreadyApprovedByMgmt =
+    !!request.managementApprovedAt ||
+    (request.history ?? []).some(
+      (h) => h.action === "PENDING_PURCHASE_REVIEW" || h.action === "PENDING_FINANCE_REVIEW"
+    );
+  const sendToManagement = isEmergency && !alreadyApprovedByMgmt;
   const lastReturnReason =
     request.status === "RETURNED_TO_PRINCIPAL"
       ? [...(request.history ?? [])]
@@ -149,7 +158,8 @@ export default function PrincipalIndentDetailPage() {
         title={request.title}
         description={`${request.department} · ${request.category} · Raised by ${request.hodName} · Total ${formatCurrency(indentItemsTotal(request.items))}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <EmergencyIndentBadge isEmergency={isEmergency} />
             <Badge variant="outline">{INDENT_REQUEST_TYPE_LABELS[request.requestType]}</Badge>
             <IndentStatusBadge status={request.status} />
             <Link href="/principal/indents">
@@ -161,6 +171,8 @@ export default function PrincipalIndentDetailPage() {
         }
       />
 
+      <EmergencyIndentReasonCard request={request} />
+
       {request.status === "PENDING_PRINCIPAL_VERIFICATION" && (
         <Card className="border-amber-300 bg-amber-50/40">
           <CardHeader className="pb-3">
@@ -168,9 +180,11 @@ export default function PrincipalIndentDetailPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-xs text-muted-foreground">
-              {isGoods
-                ? "Accepting forwards this Goods indent to the Purchase Department for verification and quotations."
-                : "Accepting forwards this Non-Goods indent directly to Finance for payment clearance."}
+              {sendToManagement
+                ? "Submitting forwards this Emergency Budget Indent to Management for emergency approval."
+                : isGoods
+                  ? "Accepting forwards this Goods indent to the Purchase Department for verification and quotations."
+                  : "Accepting forwards this Non-Goods indent directly to Finance for payment clearance."}
             </p>
 
             {mode === "idle" ? (
@@ -183,12 +197,20 @@ export default function PrincipalIndentDetailPage() {
                     void act(
                       "VERIFY",
                       undefined,
-                      isGoods ? "Accepted & sent to Purchase Department" : "Accepted & sent to Finance"
+                      sendToManagement
+                        ? "Submitted to Management for emergency approval"
+                        : isGoods
+                          ? "Accepted & sent to Purchase Department"
+                          : "Accepted & sent to Finance"
                     )
                   }
                 >
                   <CheckCircle2 className="h-4 w-4 mr-1" />
-                  {isGoods ? "Accept & Send to Purchase Dept" : "Accept & Send to Finance"}
+                  {sendToManagement
+                    ? "Submit to Management"
+                    : isGoods
+                      ? "Accept & Send to Purchase Dept"
+                      : "Accept & Send to Finance"}
                 </Button>
                 <Button
                   size="sm"
@@ -298,7 +320,11 @@ export default function PrincipalIndentDetailPage() {
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" loading={isActing} onClick={() => void handleResendReturned()}>
                     <Send className="h-4 w-4 mr-1" />
-                    {isGoods ? "Fix & Resend to Purchase Dept" : "Fix & Resend to Finance"}
+                    {sendToManagement
+                      ? "Fix & Resubmit to Management"
+                      : isGoods
+                        ? "Fix & Resubmit to Purchase Dept"
+                        : "Fix & Resubmit to Finance"}
                   </Button>
                   <Button
                     size="sm"
@@ -429,73 +455,11 @@ export default function PrincipalIndentDetailPage() {
         </Card>
       )}
 
-      <IndentOrderTimeline request={request} viewerRole="PRINCIPAL" />
-
-      {(!!request.poApprovedAt ||
-        ["PO_APPROVED", "GOODS_PURCHASED", "GATE_PASS_ISSUED", "GOODS_RECEIVED", "GOODS_INSTALLED", "DEMO_COMPLETED", "NOT_SATISFIED", "AWAITING_GRN", "GRN_PENDING_PRINCIPAL", "COMPLETED"].includes(request.status)) && (
-        <PurchaseOrderDetailsCard request={request} />
-      )}
-
-      <GrnDetailsCard request={request} />
-
-      {request.status !== "RETURNED_TO_PRINCIPAL" && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">
-              Requested Items · {formatCurrency(indentItemsTotal(request.items))}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <IndentItemsTable items={request.items} readOnly />
-          </CardContent>
-        </Card>
-      )}
-
-      {isGoods && request.quotations && request.quotations.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Vendor Quotations</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <QuotationsForm
-              quotations={request.quotations}
-              selectedQuotationId={request.selectedQuotationId}
-              readOnly
-            />
-          </CardContent>
-        </Card>
-      )}
-
-      {request.receiptUrl && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Purchase Receipt</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm space-y-1">
-            <div className="flex flex-wrap items-center gap-4">
-              <a
-                href={request.receiptUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-primary underline font-medium"
-              >
-                {request.receiptFileName ?? "View Receipt"}
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-              {typeof request.receiptAmount === "number" && (
-                <span>Amount Paid: {formatCurrency(request.receiptAmount)}</span>
-              )}
-            </div>
-            {request.receiptUploadedByName && (
-              <p className="text-xs text-muted-foreground">
-                Uploaded by {request.receiptUploadedByName}
-                {request.receiptUploadedAt ? ` on ${formatDate(request.receiptUploadedAt)}` : ""}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
+      <IndentDocumentsTabs
+        request={request}
+        viewerRole="PRINCIPAL"
+        hideItems={request.status === "RETURNED_TO_PRINCIPAL"}
+      />
     </div>
   );
 }

@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { RefreshCw, CalendarClock, Hourglass } from "lucide-react";
+import { RefreshCw, CalendarClock, Hourglass, CheckCircle2, Eye } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/shared/StatusBadge";
 import { BudgetSummaryCards } from "./BudgetSummaryCards";
 import { BudgetForm } from "./BudgetForm";
 import { BudgetRequestsTable } from "./BudgetRequestsTable";
@@ -68,10 +70,14 @@ export default function HODBudgetPage() {
   const cycleNeedsAction =
     !!myCycleStub &&
     ((myCycleStub.status === "PENDING_SUBMISSION" && !cycleClosed) || myCycleStub.status === "RETURNED_TO_HOD");
+  const cycleSubmitted =
+    !!myCycleStub &&
+    myCycleStub.status !== "PENDING_SUBMISSION" &&
+    myCycleStub.status !== "RETURNED_TO_HOD";
 
   const requestCounts = useMemo(() => {
     const terminal = new Set(["PRINCIPAL_REJECTED", "FINANCE_REJECTED", "MANAGEMENT_REJECTED"]);
-    const approved = new Set(["L1_FROZEN", "FINANCE_APPROVED"]);
+    const approved = new Set(["PRINCIPAL_ACCEPTED", "L1_FROZEN", "FINANCE_APPROVED"]);
     return {
       total: requests.length,
       pending: requests.filter((r) => !terminal.has(r.status) && !approved.has(r.status)).length,
@@ -126,7 +132,17 @@ export default function HODBudgetPage() {
       </div>
 
       {activeCycle && (
-        <Card className={cycleNeedsAction ? "border-primary/30" : undefined}>
+        <Card
+          className={
+            cycleSubmitted
+              ? "border-emerald-200 bg-emerald-50/30"
+              : myCycleStub?.status === "RETURNED_TO_HOD"
+                ? "border-orange-300 bg-orange-50/30"
+                : cycleNeedsAction
+                  ? "border-primary/30"
+                  : undefined
+          }
+        >
           <CardContent className="p-4 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4 flex-wrap">
               <div className="flex items-center gap-2">
@@ -142,18 +158,43 @@ export default function HODBudgetPage() {
                   <p className="text-xs text-muted-foreground">Submission Deadline</p>
                   <p className="text-sm font-semibold">
                     {formatDate(new Date(activeCycle.submissionDeadline))}
-                    {remaining !== null && (
-                      <span className="text-muted-foreground font-normal"> · {remaining < 0 ? "Closed" : `${remaining} day(s) left`}</span>
+                    {cycleSubmitted ? (
+                      <span className="text-emerald-700 font-medium"> · Submitted</span>
+                    ) : (
+                      remaining !== null && (
+                        <span className="text-muted-foreground font-normal">
+                          {" "}· {remaining < 0 ? "Closed" : `${remaining} day(s) left`}
+                        </span>
+                      )
                     )}
                   </p>
                 </div>
               </div>
             </div>
-            {canOpenBannerAction && (
-              <Button onClick={openNewRequest}>
-                {myCycleStub?.status === "RETURNED_TO_HOD" ? "Edit & Resubmit" : "Create Budget"}
-              </Button>
-            )}
+            <div className="flex items-center gap-2 flex-wrap">
+              {cycleSubmitted && myCycleStub && (
+                <>
+                  <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white gap-1">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    You have submitted
+                  </Badge>
+                  <StatusBadge status={myCycleStub.status} />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => router.push(`/hod/budget/${myCycleStub.id}`)}
+                  >
+                    <Eye className="h-3.5 w-3.5 mr-1" />
+                    View Submission
+                  </Button>
+                </>
+              )}
+              {canOpenBannerAction && (
+                <Button onClick={openNewRequest}>
+                  {myCycleStub?.status === "RETURNED_TO_HOD" ? "Edit & Resubmit" : "Create Budget"}
+                </Button>
+              )}
+            </div>
           </CardContent>
         </Card>
       )}

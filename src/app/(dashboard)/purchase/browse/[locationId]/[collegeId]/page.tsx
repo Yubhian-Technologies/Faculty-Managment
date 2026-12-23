@@ -154,7 +154,7 @@ export default function PurchaseBrowseDepartmentsPage() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {categoryRows.map((row) => (
-                    <Link key={row.key} href={`/purchase/by-category?collegeId=${params.collegeId}&category=${encodeURIComponent(row.key)}`}>
+                    <Link key={row.key} href={`/purchase/indents?collegeId=${params.collegeId}&category=${encodeURIComponent(row.key)}`}>
                       <Badge variant="outline" className="text-xs cursor-pointer hover:border-primary">{row.label} ({row.count})</Badge>
                     </Link>
                   ))}

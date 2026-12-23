@@ -52,7 +52,7 @@ export default function CollegeOfficeCandidateDetailPage() {
   const [batches, setBatches] = useState<Record<string, HiringBatch>>({});
   const [offerByCandidate, setOfferByCandidate] = useState<Record<string, OfferLetter>>({});
   const [appointmentCandidateIds, setAppointmentCandidateIds] = useState<Set<string>>(new Set());
-  const [collegeInfo, setCollegeInfo] = useState<{ name: string; address: string }>({ name: "", address: "" });
+  const [collegeInfo, setCollegeInfo] = useState<{ name: string; address: string; city?: string }>({ name: "", address: "" });
   const [isLoading, setIsLoading] = useState(true);
   const [checklist, setChecklist] = useState<Record<string, boolean>>({});
   const [newDocInput, setNewDocInput] = useState("");
@@ -72,7 +72,7 @@ export default function CollegeOfficeCandidateDetailPage() {
       fetch("/api/college/candidate-applications?stage=DECISION").then((r) => r.json() as Promise<{ applications: CandidateApplication[] }>),
       fetch("/api/college/candidates").then((r) => r.json() as Promise<{ candidates: Candidate[] }>),
       fetch("/api/college/hiring-batches").then((r) => r.json() as Promise<{ batches: HiringBatch[] }>),
-      collegeFetch("/api/college/info").then((r) => r.json() as Promise<{ name: string; address: string }>).catch(() => ({ name: "", address: "" })),
+      collegeFetch("/api/college/info").then((r) => r.json() as Promise<{ name: string; address: string; city?: string }>).catch(() => ({ name: "", address: "" })),
       fetch("/api/college/offer-letters").then((r) => r.json() as Promise<{ letters: OfferLetter[] }>).catch(() => ({ letters: [] })),
       fetch("/api/college/appointment-letters").then((r) => r.json() as Promise<{ letters: { candidateId: string }[] }>).catch(() => ({ letters: [] })),
       fetch("/api/college/faculty-account-requests").then((r) => r.json() as Promise<{ requests: FacultyAccountRequest[] }>).catch(() => ({ requests: [] })),
@@ -100,7 +100,7 @@ export default function CollegeOfficeCandidateDetailPage() {
         });
 
         setBatches(Object.fromEntries((batchesRes.batches ?? []).map((b) => [b.id, b])));
-        setCollegeInfo({ name: infoRes.name ?? "", address: infoRes.address ?? "" });
+        setCollegeInfo({ name: infoRes.name ?? "", address: infoRes.address ?? "", city: (infoRes as { city?: string }).city ?? "" });
         setAppointmentCandidateIds(new Set((appointmentsRes.letters ?? []).map((l) => l.candidateId)));
 
         const offerMap: Record<string, OfferLetter> = {};
@@ -221,6 +221,7 @@ export default function CollegeOfficeCandidateDetailPage() {
       await downloadDocumentAcknowledgementPdf(
         {
           collegeName: collegeInfo.name || "College",
+          place: collegeInfo.city,
           candidateName: candidate.name,
           position: candidate.position,
           department: candidate.department,
@@ -238,8 +239,8 @@ export default function CollegeOfficeCandidateDetailPage() {
     }
   }
 
-  async function fetchLetterExtras(offer: OfferLetter): Promise<{ candidateAddress?: string; candidateEmail?: string; interviewDate?: string }> {
-    type CandRes = { candidate?: { email?: string; permanentAddress?: string; residenceAddress?: string } };
+  async function fetchLetterExtras(offer: OfferLetter): Promise<{ candidateAddress?: string; candidatePhone?: string; candidateEmail?: string; interviewDate?: string }> {
+    type CandRes = { candidate?: { email?: string; phone?: string; permanentAddress?: string; residenceAddress?: string } };
     type BatchRes = { batch?: { interviewDate?: Parameters<typeof formatDate>[0] } };
     const [candData, batchData] = await Promise.all([
       fetch(`/api/college/candidates/${offer.candidateId}`).then((r) => r.json() as Promise<CandRes>).catch((): CandRes => ({})),
@@ -249,6 +250,7 @@ export default function CollegeOfficeCandidateDetailPage() {
     return {
       candidateAddress: c?.permanentAddress || c?.residenceAddress,
       candidateEmail: c?.email,
+      candidatePhone: c?.phone,
       interviewDate: batchData.batch?.interviewDate ? formatDate(batchData.batch.interviewDate) : undefined,
     };
   }
@@ -256,11 +258,12 @@ export default function CollegeOfficeCandidateDetailPage() {
   async function generateOfferPdf(offer: OfferLetter) {
     setDownloadingId(offer.id);
     try {
-      const { candidateAddress, interviewDate } = await fetchLetterExtras(offer);
+      const { candidateAddress, candidatePhone, interviewDate } = await fetchLetterExtras(offer);
       await downloadOfferLetterPdf(
         {
           candidateName: offer.candidateName ?? "",
           candidateAddress,
+          candidateMobile: candidatePhone,
           designation: offer.designation,
           department: offer.department,
           collegeName: collegeInfo.name,

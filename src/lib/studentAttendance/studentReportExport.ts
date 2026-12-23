@@ -68,16 +68,16 @@ export function buildStudentReportPrintHtml(report: StudentReportData, generated
     .join("");
   const [name, ...rest] = studentReportLetterhead(report);
   return `<!doctype html><html><head><meta charset="utf-8"><title>Attendance Report ${esc(report.student.rollNumber)}</title><style>
-  body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:24px;font-size:12px}
+  body{font-family:Arial,Helvetica,sans-serif;color: #000;margin:24px;font-size:12px}
   table.head{margin:0 auto;border-collapse:collapse}table.head td{padding:2px 6px;text-align:center}
   table.head img{width:100px;height:100px;object-fit:contain}
   .name{font-size:16px;font-weight:bold}.line{font-size:13px;font-weight:bold}
   h2{font-size:14px;text-align:center;margin:14px 0 6px}
   table.id{margin:0 auto 14px;border-collapse:collapse}table.id td{padding:2px 4px}table.id td:first-child{text-align:right;font-weight:bold;width:50%}
-  table.rep{border-collapse:collapse;width:100%}table.rep th,table.rep td{border:1px solid #888;padding:4px 6px;text-align:left}
-  table.rep th{background:#e5e5e5}
-  td.low{color:#b91c1c;font-weight:bold}tr.tot td{font-weight:bold;background:#e5e5e5}td.r{text-align:right!important}
-  .foot{color:#666;font-size:10px;margin-top:10px}
+  table.rep{border-collapse:collapse;width:100%}table.rep th,table.rep td{border:1px solid #000;padding:4px 6px;text-align:left}
+  table.rep th{}
+  td.low{color: #000;font-weight:bold}tr.tot td{font-weight:bold;}td.r{text-align:right!important}
+  .foot{color: #000;font-size:10px;margin-top:10px}
   @media print{body{margin:10mm}tr{page-break-inside:avoid}}
   </style></head><body>
   <table class="head"><tr>${logoSrc ? `<td><img src="${esc(logoSrc)}" alt=""></td>` : ""}<td><div class="name">${esc(name)}</div>${rest.map((l) => `<div class="line">${esc(l)}</div>`).join("")}</td></tr></table>
@@ -85,7 +85,7 @@ export function buildStudentReportPrintHtml(report: StudentReportData, generated
   <table class="id">${studentReportIdentity(report).map(([k, v]) => `<tr><td>${esc(k)} :</td><td>${esc(v)}</td></tr>`).join("")}</table>
   <table class="rep"><thead><tr><th>Sl.No.</th><th>Subject</th><th>Held</th><th>Attend</th><th>%</th></tr></thead><tbody>${rows}
   <tr class="tot"><td colspan="2" class="r">TOTAL</td><td>${report.total.held}</td><td>${report.total.attended}</td><td>${pct(report.total.percent)}</td></tr></tbody></table>
-  <p class="foot">Percentages below ${threshold} are in red. Generated ${esc(generatedAt.toLocaleString("en-IN"))}.</p>
+  <p class="foot">Percentages below ${threshold} are in red. Date: ${esc(generatedAt.toLocaleDateString("en-GB"))}.</p>
   </body></html>`;
 }
 
@@ -122,7 +122,6 @@ export function buildStudentReportWorkbook(Excel: ExcelModule, report: StudentRe
   const ws = wb.addWorksheet("Attendance Report");
   ws.columns = [{ width: 9 }, { width: 28 }, { width: 11 }, { width: 11 }, { width: 11 }];
   const border = { top: { style: "thin" as const }, left: { style: "thin" as const }, bottom: { style: "thin" as const }, right: { style: "thin" as const } };
-  const grey = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FFE5E5E5" } };
 
   const centered = (text: string, size: number) => {
     const row = ws.addRow([text]);
@@ -148,7 +147,7 @@ export function buildStudentReportWorkbook(Excel: ExcelModule, report: StudentRe
   ws.addRow([]);
 
   const head = ws.addRow(["Sl.No.", "Subject", "Held", "Attend", "%"]);
-  head.eachCell((c) => { c.font = { bold: true }; c.fill = grey; c.border = border; });
+  head.eachCell((c) => { c.font = { bold: true }; c.border = border; });
   report.subjects.forEach((s, i) => {
     const row = ws.addRow([i + 1, s.code, s.held, s.attended, s.percent]);
     row.eachCell((c) => { c.border = border; c.alignment = { horizontal: "left" }; });
@@ -156,7 +155,7 @@ export function buildStudentReportWorkbook(Excel: ExcelModule, report: StudentRe
   });
   const total = ws.addRow(["TOTAL", "", report.total.held, report.total.attended, report.total.percent]);
   ws.mergeCells(total.number, 1, total.number, 2);
-  total.eachCell((c) => { c.font = { bold: true }; c.fill = grey; c.border = border; c.alignment = { horizontal: "left" }; });
+  total.eachCell((c) => { c.font = { bold: true }; c.border = border; c.alignment = { horizontal: "left" }; });
   total.getCell(1).alignment = { horizontal: "right" };
   total.getCell(5).numFmt = "0.00";
   return wb;

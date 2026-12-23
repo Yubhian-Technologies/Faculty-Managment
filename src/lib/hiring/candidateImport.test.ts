@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkRows, matchHeaders, normalizeMobile, type ImportRow } from "./candidateImport";
 
-const row = (over: Partial<ImportRow> = {}): ImportRow => ({ name: "Ravi Kumar", email: "Ravi@Mail.com", mobile: "9848012345", source: "", referredBy: "", address: "", ...over });
+const row = (over: Partial<ImportRow> = {}): ImportRow => ({ name: "RAVI KUMAR", email: "Ravi@Mail.com", mobile: "9848012345", source: "", referredBy: "", address: "", ...over });
 
 describe("candidate import", () => {
   it("matches headers by name, any case / spacing, and names missing ones", () => {
@@ -16,7 +16,7 @@ describe("candidate import", () => {
 
   it("accepts a good row with Advertisement by default and lower-cases the email", () => {
     const [r] = checkRows([row()], []);
-    expect(r).toEqual({ row: 2, ok: true, candidate: { name: "Ravi Kumar", email: "ravi@mail.com", phone: "9848012345", source: "ADVERTISEMENT" } });
+    expect(r).toEqual({ row: 2, ok: true, candidate: { name: "RAVI KUMAR", email: "ravi@mail.com", phone: "9848012345", source: "ADVERTISEMENT" } });
   });
 
   it("refuses bad values, duplicates in the file and candidates already in the pool", () => {

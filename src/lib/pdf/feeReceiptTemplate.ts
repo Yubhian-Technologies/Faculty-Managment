@@ -55,9 +55,9 @@ export function getFeeReceiptHTML(d: FeeReceiptData): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Fee Receipt ${esc(p.receiptNo ?? p.id)}</title><style>
   @page { size: A4; margin: 12mm; }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 13px; }
+  body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 13px; }
   .page { width: 186mm; margin: 0 auto; }
-  .box { position: relative; border: 2px solid #111; padding: 6mm 7mm 7mm; }
+  .box { position: relative; border: 2px solid #000; padding: 6mm 7mm 7mm; }
   .copy { position: absolute; top: 3mm; right: 4mm; font-weight: bold; font-size: 12px; letter-spacing: .5px; }
   .head { display: grid; grid-template-columns: 26mm 1fr 26mm; align-items: center; }
   .head img { width: 22mm; height: 22mm; object-fit: contain; }
@@ -69,17 +69,17 @@ export function getFeeReceiptHTML(d: FeeReceiptData): string {
   .kv { display: grid; grid-template-columns: 34mm 4mm 1fr; padding: .8mm 0; }
   .kv b { font-weight: bold; }
   .line { display: flex; gap: 3mm; align-items: baseline; margin-top: 3mm; }
-  .fill { flex: 1; border-bottom: 1px dotted #333; padding: 0 1mm .5mm; font-weight: bold; }
-  .from { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4mm; align-items: baseline; margin-top: 4mm; border-bottom: 1px dotted #333; padding-bottom: .5mm; font-weight: bold; }
+  .fill { flex: 1; border-bottom: 1px dotted #000; padding: 0 1mm .5mm; font-weight: bold; }
+  .from { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4mm; align-items: baseline; margin-top: 4mm; border-bottom: 1px dotted #000; padding-bottom: .5mm; font-weight: bold; }
   .from span:first-child { font-weight: normal; }
   .bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 4mm; }
   table { border-collapse: collapse; width: 100%; }
   td { padding: 1.2mm 0; }
   td.amt { text-align: right; width: 32mm; }
-  tr.total td { border-top: 1.5px solid #111; border-bottom: 1.5px solid #111; font-weight: bold; padding: 1.8mm 0; }
+  tr.total td { border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; font-weight: bold; padding: 1.8mm 0; }
   .sign { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; text-align: center; min-height: 34mm; }
-  .stamp { margin-top: 3mm; display: inline-block; border: 2px solid #b91c1c; color: #b91c1c; font-weight: bold; padding: 1mm 3mm; transform: rotate(-4deg); }
-  .gen { font-size: 10.5px; color: #444; margin-top: 1.5mm; }
+  .stamp { margin-top: 3mm; display: inline-block; border: 2px solid #000; color: #000; font-weight: bold; padding: 1mm 3mm; transform: rotate(-4deg); }
+  .gen { font-size: 10.5px; color: #000; margin-top: 1.5mm; }
   @media print { .noprint { display: none; } }
 </style></head><body><div class="page"><div class="box">
   ${d.copy ? `<span class="copy">${esc(d.copy)}</span>` : ""}
@@ -118,7 +118,7 @@ export function getFeeReceiptHTML(d: FeeReceiptData): string {
     <div class="sign">
       <p>For &nbsp; <b>${esc(d.college.name)}</b></p>
       <p style="margin-top:12mm">Authorised Signatory</p>
-      <p class="gen">Computer-generated receipt for an online payment - no signature required.</p>
+      <p class="gen">Paid online. This receipt does not need a signature.</p>
     </div>
   </div>
 </div></div></body></html>`;

@@ -5,7 +5,7 @@ import { buildPersonalDetailsUpdate } from "@/lib/firestore/personalDetails";
 // R3 - which copy wins when the Super-Admin user list/detail merges a faculty record with its login.
 // The switch keeps every other college byte-identical.
 
-const lifted = { legalName: "Dr Real Name", profilePhotoUrl: "faculty.jpg", employeeId: "E1", department: "IT", designation: "Professor", mobileNo: "9000000001", qualification: "PhD", email: "faculty@x.test", role: "WRONG" };
+const lifted = { legalName: "DR REAL NAME", profilePhotoUrl: "faculty.jpg", employeeId: "E1", department: "IT", designation: "Professor", mobileNo: "9000000001", qualification: "PhD", email: "faculty@x.test", role: "WRONG" };
 const login = { uid: "u1", name: "Old Login Name", profilePhotoUrl: "login.jpg", employeeId: "E0", department: "CSE", designation: "Lecturer", mobileNo: "9000000002", email: "login@x.test", role: "PANEL_MEMBER", isActive: true, seatRoles: ["HOD"], departments: ["CSE", "IT"] };
 
 describe("switch", () => {
@@ -31,7 +31,7 @@ describe("mergeFacultyWithLogin", () => {
 
   it("ON: faculty wins ONLY for the mirrored person fields", () => {
     const m = mergeFacultyWithLogin(lifted, login, true);
-    expect(m).toMatchObject({ name: "Dr Real Name", profilePhotoUrl: "faculty.jpg", employeeId: "E1", department: "IT", designation: "Professor", mobileNo: "9000000001" });
+    expect(m).toMatchObject({ name: "DR REAL NAME", profilePhotoUrl: "faculty.jpg", employeeId: "E1", department: "IT", designation: "Professor", mobileNo: "9000000001" });
     expect([...FACULTY_OWNED_MIRRORED_KEYS].sort()).toEqual(["department", "designation", "employeeId", "mobileNo", "name", "profilePhotoUrl"]);
   });
 
@@ -52,7 +52,7 @@ describe("mergeFacultyWithLogin", () => {
   });
 
   it("ON, drift-free data: identical output to the old merge (the VIT 265/265 case)", () => {
-    const sameLogin = { ...login, name: "Dr Real Name", profilePhotoUrl: "faculty.jpg", employeeId: "E1", department: "IT", designation: "Professor", mobileNo: "9000000001" };
+    const sameLogin = { ...login, name: "DR REAL NAME", profilePhotoUrl: "faculty.jpg", employeeId: "E1", department: "IT", designation: "Professor", mobileNo: "9000000001" };
     expect(mergeFacultyWithLogin(lifted, sameLogin, true)).toEqual(mergeFacultyWithLogin(lifted, sameLogin, false));
   });
 
@@ -134,7 +134,7 @@ const seed = () => {
     { id: "u2", data: { name: "Staff Login", role: "COLLEGE_STAFF", isActive: true } },
     { id: "u3", data: { name: "No Record", role: "PANEL_MEMBER", isActive: true, profilePhotoUrl: "p.jpg" } },
   ];
-  store.faculty = [{ id: "f1", data: { userUid: "u1", legalName: "Dr Real Name", profilePhotoUrl: "faculty.jpg", department: "IT", designation: "Professor" } }];
+  store.faculty = [{ id: "f1", data: { userUid: "u1", legalName: "DR REAL NAME", profilePhotoUrl: "faculty.jpg", department: "IT", designation: "Professor" } }];
 };
 const list = async () => ((await (await listGET(new Request("http://x/api/admin/users?collegeId=c1"))).json()) as { users: Record<string, unknown>[] }).users;
 const one = async () => ((await (await oneGET(new Request("http://x/api/admin/users/u1?collegeId=c1"), { params: Promise.resolve({ uid: "u1" }) })).json()) as { user: Record<string, unknown> }).user;
@@ -152,8 +152,8 @@ describe("admin users routes", () => {
   it("switch ON: list and detail show the faculty record's values; identity/access stay the login's", async () => {
     seed(); process.env.FACULTY_SINGLE_SOURCE_COLLEGES = "c1";
     const row = (await list()).find((u) => u.uid === "u1")!;
-    expect(row).toMatchObject({ name: "Dr Real Name", profilePhotoUrl: "faculty.jpg", department: "IT", designation: "Professor", recordId: "f1", uid: "u1", role: "PANEL_MEMBER", isActive: true, email: "l@x.test", seatRoles: ["HOD"] });
-    expect(await one()).toMatchObject({ name: "Dr Real Name", profilePhotoUrl: "faculty.jpg", department: "IT", recordId: "f1", uid: "u1", role: "PANEL_MEMBER" });
+    expect(row).toMatchObject({ name: "DR REAL NAME", profilePhotoUrl: "faculty.jpg", department: "IT", designation: "Professor", recordId: "f1", uid: "u1", role: "PANEL_MEMBER", isActive: true, email: "l@x.test", seatRoles: ["HOD"] });
+    expect(await one()).toMatchObject({ name: "DR REAL NAME", profilePhotoUrl: "faculty.jpg", department: "IT", recordId: "f1", uid: "u1", role: "PANEL_MEMBER" });
   });
 
   it("switch ON: supporting staff and a faculty login with no faculty record are untouched", async () => {
@@ -172,6 +172,6 @@ describe("admin users routes", () => {
   it("the N+1 fallback (batched query fails) applies the same rule", async () => {
     seed(); process.env.FACULTY_SINGLE_SOURCE_COLLEGES = "c1"; store.failBatched = true;
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect((await list()).find((u) => u.uid === "u1")).toMatchObject({ name: "Dr Real Name", profilePhotoUrl: "faculty.jpg", recordId: "f1" });
+    expect((await list()).find((u) => u.uid === "u1")).toMatchObject({ name: "DR REAL NAME", profilePhotoUrl: "faculty.jpg", recordId: "f1" });
   });
 });

@@ -16,7 +16,7 @@ function mockFetch(handler: Handler) {
   return calls;
 }
 
-const row = { id: "f1", employeeId: "EMP7", legalName: "Asha Rao", userUid: "u9", department: "CSE" };
+const row = { id: "f1", employeeId: "EMP7", legalName: "ASHA RAO", userUid: "u9", department: "CSE" };
 const sections = ["profile", "teaching"] as never;
 
 beforeEach(() => {
@@ -52,7 +52,7 @@ describe("downloadFacultyResume", () => {
   it("falls back to the legalName for the filename when there is no employee id", async () => {
     mockFetch(() => ({}));
     await downloadFacultyResume({ ...row, employeeId: "" }, "", sections);
-    expect((downloadResumePdf.mock.calls[0] as unknown as [unknown, string])[1]).toBe("Asha Rao");
+    expect((downloadResumePdf.mock.calls[0] as unknown as [unknown, string])[1]).toBe("ASHA RAO");
   });
 
   it("uses the faculty id with URL encoding, and skips publications when there is no login uid", async () => {

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueries } from "@tanstack/react-query";
+import { RESEARCH_MODULES } from "@/lib/research/modules";
 import {
   ArrowRight, BookOpen, CalendarClock, CalendarDays, CheckCircle2, ClipboardCheck, Clock, FileText,
   GraduationCap, LogIn, Receipt, ShieldCheck, UserCheck,
@@ -42,6 +43,8 @@ const getJson = async <T,>(url: string): Promise<T> => {
   if (!r.ok) throw new Error(String(r.status));
   return (await r.json()) as T;
 };
+
+const RESEARCH_MODULES_LIST = Object.values(RESEARCH_MODULES);
 
 const LEAVE_STATUS_VARIANT: Record<LeaveRequestStatus, "pending" | "approved" | "rejected" | "modified"> = {
   PENDING_ACCEPTANCE: "pending",
@@ -149,6 +152,21 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const myDuties = useHomeQuery<{ sectionIncharge?: boolean }>(uid, "my-duties", "/api/college/faculty/my-assignments", show.classes);
   const teaching = useHomeQuery<{ assignments?: TeachingAssignment[]; timetableSlots?: WeekSlot[]; electiveSlots?: WeekSlot[] }>(uid, "teaching", `/api/college/teaching-assignments?week=${monday}`, show.teaching);
 
+  // R&D records R&D / the coordinator rejected: each module's own list (the person's OWN records by default).
+  const rejectedQueries = useQueries({
+    queries: RESEARCH_MODULES_LIST.map((mod) => ({
+      queryKey: ["faculty-home", "rd-rejected", mod.slug, uid],
+      queryFn: () => getJson<Record<string, unknown>>(`/api/college/${mod.apiPath}`),
+      enabled: !!uid && !readOnly,
+      staleTime: 60_000,
+      retry: 0,
+    })),
+  });
+  const rejectedRecords = RESEARCH_MODULES_LIST.flatMap((mod, i) => {
+    const list = (rejectedQueries[i]?.data?.[mod.responseKey] ?? []) as { id?: string; status?: string; ownerUid?: string; uid?: string }[];
+    return Array.isArray(list) ? list.filter((r) => r.status === "REJECTED" && (!(r.ownerUid ?? r.uid) || (r.ownerUid ?? r.uid) === uid)).map(() => mod) : [];
+  });
+
   const todays = [...(periods.data?.periods ?? [])].sort((a, b) => a.startTime.localeCompare(b.startTime));
   const nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
   const todayRec = (myAtt.data?.records ?? []).find((r) => recordDate(r.date) === today);
@@ -196,6 +214,16 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   // only for someone who is an Incharge, so anyone else has none and sees nothing here).
   const allocWaiting = (assignReq.data?.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length;
   if (allocWaiting) attention.push({ key: "alloc", tone: "blue", href: "/panel/assignment-requests", action: "Review", title: "Faculty Allocation Requests", count: allocWaiting, sub: "Requests waiting on you" });
+  // A rejected R&D record: one tile per module, opening that module's tab on My Profile where it can be edited and resubmitted.
+  const rejectedByModule = new Map<string, { label: string; n: number }>();
+  for (const mod of rejectedRecords) {
+    const cur = rejectedByModule.get(mod.slug);
+    rejectedByModule.set(mod.slug, { label: mod.label, n: (cur?.n ?? 0) + 1 });
+  }
+  for (const [slug, { label, n }] of rejectedByModule) {
+    attention.push({ key: `rd-${slug}`, tone: "red", href: `/panel/profile/research?tab=${slug === "citation-metrics" ? "citations" : slug}`, action: "Edit and resubmit",
+      title: `${label} Rejected`, count: n, sub: `Record${n === 1 ? "" : "s"} rejected - edit and submit again` });
+  }
   const nextDuties = (duties.data?.duties ?? []).filter((d) => d.date >= today && !["CANCELLED", "REASSIGNED"].includes(d.status));
   const unack = nextDuties.filter((d) => d.status === "PUBLISHED");
   if (unack.length) attention.push({ key: "duty", tone: "blue", href: "/panel/invigilation", action: "Acknowledge",

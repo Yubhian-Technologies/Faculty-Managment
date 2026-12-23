@@ -26,8 +26,8 @@ const STYLE = `${EXAM_HEADER_STYLE}
   hr { border: 0; border-top: 2px solid #000; margin: 6px 0 8px; }
   table { width: 100%; border-collapse: collapse; }
   th, td { border: 1.2px solid #000; padding: 4px 6px; text-align: center; vertical-align: middle; }
-  .grp { font-size: 10px; color: #333; }
-  th { background: #eee; font-size: 11.5px; }
+  .grp { font-size: 10px; color: #000; }
+  th { font-size: 11.5px; }
   td.l { text-align: left; }
   tr { break-inside: avoid-page; }
   .ranges { margin: 4px 0 8px; font-size: 12px; }
@@ -38,11 +38,11 @@ const STYLE = `${EXAM_HEADER_STYLE}
   table.sheet th.mk { font-size: 9.5px; padding: 3px 2px; }
   .sheet-foot { display: flex; justify-content: space-between; align-items: baseline; margin-top: 6px; }
   .sheet-sign { display: flex; justify-content: space-between; margin-top: 16px; font-weight: bold; }
-  .front { border: 1.2px solid #000; background: #eee; text-align: center; font-weight: bold; padding: 3px; margin-bottom: 4px; letter-spacing: 2px; }
+  .front { border: 1.2px solid #000; text-align: center; font-weight: bold; padding: 3px; margin-bottom: 4px; letter-spacing: 2px; }
   table.layout { table-layout: fixed; }
   table.layout td { padding: 3px 4px; vertical-align: top; text-align: left; }
   table.layout td.gap { border: 0; width: 3mm; }
-  table.layout .bn { font-size: 9.5px; color: #333; }
+  table.layout .bn { font-size: 9.5px; color: #000; }
   table.layout .seat { font-size: 11px; white-space: nowrap; }
   table.layout th { font-size: 10.5px; }
 `;

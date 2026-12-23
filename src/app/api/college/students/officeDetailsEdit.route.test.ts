@@ -36,7 +36,7 @@ const audits = () => [...h.db.docs.entries()].filter(([p]) => p.startsWith(`${C}
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.auth = new FakeAuth();
-  h.auth.users.set("u1", { uid: "u1", email: "r1@students.internal", password: "pw-keep-1", displayName: "Anil", disabled: false, customClaims: { role: "STUDENT" } });
+  h.auth.users.set("u1", { uid: "u1", email: "r1@students.internal", password: "pw-keep-1", displayName: "ANIL", disabled: false, customClaims: { role: "STUDENT" } });
   h.session = { collegeId: "c1", uid: "office1", role: "COLLEGE_OFFICE" };
   h.db = new FakeFirestore({
     [`${C}/users/office1`]: { name: "Office" },
@@ -48,13 +48,13 @@ beforeEach(() => {
     [`${C}/courses/course2`]: { name: "MTech", code: "MTECH", departmentId: "d-cse", catalogId: "mtech", durationYears: 2 },
     [`${C}/courses/course3`]: { name: "BPharm", code: "BPHARM", departmentId: "d-me", catalogId: "bpharm", durationYears: 4 },
     // s1: in section A, has a login. s2: unassigned, no login. s4: unassigned, in the sub-department.
-    [`${C}/students/s1`]: { name: "Anil", rollNumber: "R1", rollNumberUpper: "R1", status: "REGULAR", department: "CSE", year: 2, section: "A", course: "BTech", courseId: "course1", uid: "u1", loginEmail: "r1@students.internal", mobileNo: "9000000000" },
-    [`${C}/students/s2`]: { name: "Bala", rollNumber: "R2", rollNumberUpper: "R2", status: "REGULAR", department: "CSE", year: 2, section: "", course: "BTech", courseId: "course1", mobileNo: "9000000001" },
+    [`${C}/students/s1`]: { name: "ANIL", rollNumber: "R1", rollNumberUpper: "R1", status: "REGULAR", department: "CSE", year: 2, section: "A", course: "BTech", courseId: "course1", uid: "u1", loginEmail: "r1@students.internal", mobileNo: "9000000000" },
+    [`${C}/students/s2`]: { name: "BALA", rollNumber: "R2", rollNumberUpper: "R2", status: "REGULAR", department: "CSE", year: 2, section: "", course: "BTech", courseId: "course1", mobileNo: "9000000001" },
     [`${C}/students/s4`]: { name: "Charan", rollNumber: "R4", rollNumberUpper: "R4", status: "REGULAR", department: "CSE-CS", year: 2, section: "", course: "BTech", courseId: "course1", mobileNo: "9000000004" },
-    [`${C}/users/u1`]: { uid: "u1", role: "STUDENT", name: "Anil", email: "r1@students.internal" },
-    "systemUsers/u1": { uid: "u1", role: "STUDENT", name: "Anil", email: "r1@students.internal" },
-    "studentUsernames/R1": { uid: "u1", collegeId: "c1", studentDocId: "s1", name: "Anil", loginEmail: "r1@students.internal", rollKey: "r1", active: true, createdAt: new Date() },
-    "studentUsernames/R2": { collegeId: "c1", studentDocId: "s2", name: "Bala", rollKey: "r2", active: true, createdAt: new Date() },
+    [`${C}/users/u1`]: { uid: "u1", role: "STUDENT", name: "ANIL", email: "r1@students.internal" },
+    "systemUsers/u1": { uid: "u1", role: "STUDENT", name: "ANIL", email: "r1@students.internal" },
+    "studentUsernames/R1": { uid: "u1", collegeId: "c1", studentDocId: "s1", name: "ANIL", loginEmail: "r1@students.internal", rollKey: "r1", active: true, createdAt: new Date() },
+    "studentUsernames/R2": { collegeId: "c1", studentDocId: "s2", name: "BALA", rollKey: "r2", active: true, createdAt: new Date() },
     "colleges/c9": { name: "Other College" },
     "colleges/c9/students/z1": { name: "Other College Zed", rollNumber: "Z9" },
     "studentUsernames/Z9": { collegeId: "c9", studentDocId: "z1", name: "Other College Zed", rollKey: "z9", active: true, createdAt: new Date() },
@@ -63,44 +63,44 @@ beforeEach(() => {
 
 describe("Name is saved - and reaches every copy of it", () => {
   it("updates the student, the login profile, systemUsers, the roll registry and the Auth display name together", async () => {
-    const res = await patch("s1", { name: "Anil Kumar", mobileNo: "9000000000" });
+    const res = await patch("s1", { name: "ANIL KUMAR", mobileNo: "9000000000" });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.saved).toContain("name");
-    expect(h.db.get(`${C}/students/s1`)?.name).toBe("Anil Kumar");
-    expect(h.db.get(`${C}/users/u1`)?.name).toBe("Anil Kumar");
-    expect(h.db.get("systemUsers/u1")?.name).toBe("Anil Kumar");
-    expect(h.db.get("studentUsernames/R1")?.name).toBe("Anil Kumar");
-    expect(h.auth.users.get("u1")?.displayName).toBe("Anil Kumar");
+    expect(h.db.get(`${C}/students/s1`)?.name).toBe("ANIL KUMAR");
+    expect(h.db.get(`${C}/users/u1`)?.name).toBe("ANIL KUMAR");
+    expect(h.db.get("systemUsers/u1")?.name).toBe("ANIL KUMAR");
+    expect(h.db.get("studentUsernames/R1")?.name).toBe("ANIL KUMAR");
+    expect(h.auth.users.get("u1")?.displayName).toBe("ANIL KUMAR");
     // Nothing else about the login moved: same email, same password, same roll.
     expect(h.auth.users.get("u1")).toMatchObject({ email: "r1@students.internal", password: "pw-keep-1" });
     expect(h.db.get(`${C}/students/s1`)).toMatchObject({ rollNumber: "R1", loginEmail: "r1@students.internal" });
   });
 
   it("a student with no login: the student and the registry entry change, no Auth call", async () => {
-    expect((await patch("s2", { name: "Bala Krishna" })).status).toBe(200);
-    expect(h.db.get(`${C}/students/s2`)?.name).toBe("Bala Krishna");
-    expect(h.db.get("studentUsernames/R2")?.name).toBe("Bala Krishna");
+    expect((await patch("s2", { name: "BALA KRISHNA" })).status).toBe(200);
+    expect(h.db.get(`${C}/students/s2`)?.name).toBe("BALA KRISHNA");
+    expect(h.db.get("studentUsernames/R2")?.name).toBe("BALA KRISHNA");
     expect(h.auth.calls).toHaveLength(0);
   });
 
   it("the name and a Regd. No change together: one write, the new roll's entry carries the new name, one Auth call", async () => {
-    const res = await patch("s1", { name: "Anil Kumar", rollNumber: "R1-NEW" });
+    const res = await patch("s1", { name: "ANIL KUMAR", rollNumber: "R1-NEW" });
     expect(res.status).toBe(200);
-    expect(h.db.get(`${C}/students/s1`)).toMatchObject({ name: "Anil Kumar", rollNumber: "R1-NEW", loginEmail: "r1new@students.internal" });
-    expect(h.db.get("studentUsernames/R1NEW")).toMatchObject({ name: "Anil Kumar", uid: "u1", active: true });
+    expect(h.db.get(`${C}/students/s1`)).toMatchObject({ name: "ANIL KUMAR", rollNumber: "R1-NEW", loginEmail: "r1new@students.internal" });
+    expect(h.db.get("studentUsernames/R1NEW")).toMatchObject({ name: "ANIL KUMAR", uid: "u1", active: true });
     expect(h.db.get("studentUsernames/R1")).toMatchObject({ active: false });
-    expect(h.db.get(`${C}/users/u1`)).toMatchObject({ name: "Anil Kumar", email: "r1new@students.internal" });
-    expect(h.db.get("systemUsers/u1")).toMatchObject({ name: "Anil Kumar", email: "r1new@students.internal" });
-    expect(h.auth.users.get("u1")).toMatchObject({ displayName: "Anil Kumar", email: "r1new@students.internal", password: "pw-keep-1" });
+    expect(h.db.get(`${C}/users/u1`)).toMatchObject({ name: "ANIL KUMAR", email: "r1new@students.internal" });
+    expect(h.db.get("systemUsers/u1")).toMatchObject({ name: "ANIL KUMAR", email: "r1new@students.internal" });
+    expect(h.auth.users.get("u1")).toMatchObject({ displayName: "ANIL KUMAR", email: "r1new@students.internal", password: "pw-keep-1" });
     expect(h.auth.calls.filter((c) => c.fn === "updateUser")).toHaveLength(1);
   });
 
   it("an unchanged name is left alone: no Auth call, other fields still save", async () => {
-    const res = await patch("s1", { name: "Anil", gender: "Male" });
+    const res = await patch("s1", { name: "ANIL", gender: "Male" });
     expect(res.status).toBe(200);
     expect(h.auth.calls).toHaveLength(0);
-    expect(h.db.get(`${C}/students/s1`)).toMatchObject({ name: "Anil", gender: "Male" });
+    expect(h.db.get(`${C}/students/s1`)).toMatchObject({ name: "ANIL", gender: "Male" });
   });
 
   it("a blank name is refused with a reason and nothing at all is written", async () => {
@@ -111,27 +111,27 @@ describe("Name is saved - and reaches every copy of it", () => {
       expect(body.fieldErrors.name).toBe("Name is required");
       expect(body.saved).toEqual([]);
     }
-    expect(h.db.get(`${C}/students/s1`)).toMatchObject({ name: "Anil" });
+    expect(h.db.get(`${C}/students/s1`)).toMatchObject({ name: "ANIL" });
     expect(h.db.get(`${C}/students/s1`)?.gender).toBeUndefined();
     expect(h.auth.calls).toHaveLength(0);
   });
 
   it("a failed Auth update changes nothing anywhere", async () => {
     h.auth.failNext.updateUser = new Error("auth hiccup");
-    const res = await patch("s1", { name: "Anil Kumar", gender: "Male" });
+    const res = await patch("s1", { name: "ANIL KUMAR", gender: "Male" });
     expect(res.status).toBe(500);
-    expect(h.db.get(`${C}/students/s1`)).toMatchObject({ name: "Anil" });
+    expect(h.db.get(`${C}/students/s1`)).toMatchObject({ name: "ANIL" });
     expect(h.db.get(`${C}/students/s1`)?.gender).toBeUndefined();
-    expect(h.db.get(`${C}/users/u1`)?.name).toBe("Anil");
-    expect(h.db.get("studentUsernames/R1")?.name).toBe("Anil");
+    expect(h.db.get(`${C}/users/u1`)?.name).toBe("ANIL");
+    expect(h.db.get("studentUsernames/R1")?.name).toBe("ANIL");
   });
 
   it("an HOD in scope can correct a name too, and the audit entry records the old and new name", async () => {
     h.session = { collegeId: "c1", uid: "hod1", role: "HOD" };
-    expect((await patch("s2", { name: "Bala K" })).status).toBe(200);
-    expect(h.db.get(`${C}/students/s2`)?.name).toBe("Bala K");
+    expect((await patch("s2", { name: "BALA K" })).status).toBe(200);
+    expect(h.db.get(`${C}/students/s2`)?.name).toBe("BALA K");
     const entry = audits().find((a) => a.action === "STUDENT_DETAILS_UPDATED");
-    expect(entry?.details).toMatchObject({ nameFrom: "Bala", nameTo: "Bala K" });
+    expect(entry?.details).toMatchObject({ nameFrom: "BALA", nameTo: "BALA K" });
   });
 });
 
@@ -209,7 +209,7 @@ describe("Nothing is dropped without a word", () => {
     expect(Object.keys(body.fieldErrors).sort()).toEqual(["email", "gender", "name", "scholarship"]);
     expect(body.error).toMatch(/4 fields could not be saved/);
     expect(body.error).toMatch(/Nothing was changed/);
-    expect(h.db.get(`${C}/students/s2`)).toMatchObject({ name: "Bala" });
+    expect(h.db.get(`${C}/students/s2`)).toMatchObject({ name: "BALA" });
   });
 
   it("a number that is not a number, a bad date and a bad handicapped type are refused", async () => {
@@ -240,7 +240,7 @@ describe("Nothing is dropped without a word", () => {
   });
 
   it("the answer lists exactly what changed - not what was merely re-sent", async () => {
-    const res = await patch("s2", { name: "Bala", gender: "Male", mobileNo: "9000000001", fatherName: null });
+    const res = await patch("s2", { name: "BALA", gender: "Male", mobileNo: "9000000001", fatherName: null });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.saved).toEqual(["gender"]);
@@ -265,15 +265,15 @@ describe("A College Admin login (College Office account + College Admin seat) ed
 
   it("a Regd. No change is saved, with the login following it and the name, exactly as for the Office", async () => {
     h.session = collegeAdmin;
-    const res = await patch("s1", { rollNumber: "R1-NEW", name: "Anil Kumar", gender: "Male" });
+    const res = await patch("s1", { rollNumber: "R1-NEW", name: "ANIL KUMAR", gender: "Male" });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.saved).toEqual(expect.arrayContaining(["rollNumber", "name", "gender"]));
     expect(body.ignored).toEqual([]);
-    expect(h.db.get(`${C}/students/s1`)).toMatchObject({ rollNumber: "R1-NEW", rollNumberUpper: "R1-NEW", name: "Anil Kumar", loginEmail: "r1new@students.internal" });
-    expect(h.db.get("studentUsernames/R1NEW")).toMatchObject({ uid: "u1", active: true, name: "Anil Kumar" });
+    expect(h.db.get(`${C}/students/s1`)).toMatchObject({ rollNumber: "R1-NEW", rollNumberUpper: "R1-NEW", name: "ANIL KUMAR", loginEmail: "r1new@students.internal" });
+    expect(h.db.get("studentUsernames/R1NEW")).toMatchObject({ uid: "u1", active: true, name: "ANIL KUMAR" });
     expect(h.db.get("studentUsernames/R1")).toMatchObject({ active: false });
-    expect(h.auth.users.get("u1")).toMatchObject({ email: "r1new@students.internal", displayName: "Anil Kumar", password: "pw-keep-1" });
+    expect(h.auth.users.get("u1")).toMatchObject({ email: "r1new@students.internal", displayName: "ANIL KUMAR", password: "pw-keep-1" });
     expect(audits().map((a) => a.action)).toEqual(expect.arrayContaining(["STUDENT_ROLL_CHANGED", "STUDENT_DETAILS_UPDATED"]));
   });
 
@@ -307,14 +307,14 @@ describe("A College Admin login (College Office account + College Admin seat) ed
 
 describe("A refusal keeps the whole save out", () => {
   it("a Regd. No held in another college names that college (never the student), and nothing else is saved", async () => {
-    const res = await patch("s2", { rollNumber: "z-9", name: "Bala Krishna", gender: "Male" });
+    const res = await patch("s2", { rollNumber: "z-9", name: "BALA KRISHNA", gender: "Male" });
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.fieldErrors.rollNumber).toMatch(/another college \(Other College\)/);
     expect(body.fieldErrors.rollNumber).not.toContain("Zed");
-    expect(h.db.get(`${C}/students/s2`)).toMatchObject({ name: "Bala", rollNumber: "R2" });
+    expect(h.db.get(`${C}/students/s2`)).toMatchObject({ name: "BALA", rollNumber: "R2" });
     expect(h.db.get(`${C}/students/s2`)?.gender).toBeUndefined();
-    expect(h.db.get("studentUsernames/R2")?.name).toBe("Bala");
+    expect(h.db.get("studentUsernames/R2")?.name).toBe("BALA");
   });
 
   it("a Regd. No problem and a field problem are reported together", async () => {
@@ -322,16 +322,16 @@ describe("A refusal keeps the whole save out", () => {
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(Object.keys(body.fieldErrors).sort()).toEqual(["rollNumber", "scholarship"]);
-    expect(body.fieldErrors.rollNumber).toContain("Anil");
+    expect(body.fieldErrors.rollNumber).toContain("ANIL");
   });
 
   it("a mobile number another student holds is refused (409) naming the field, and nothing is saved", async () => {
-    const res = await patch("s2", { mobileNo: "9000000000", name: "Bala Krishna" });
+    const res = await patch("s2", { mobileNo: "9000000000", name: "BALA KRISHNA" });
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.fieldErrors.mobileNo).toMatch(/already used by another student/);
     expect(body.saved).toEqual([]);
-    expect(h.db.get(`${C}/students/s2`)).toMatchObject({ name: "Bala", mobileNo: "9000000001" });
+    expect(h.db.get(`${C}/students/s2`)).toMatchObject({ name: "BALA", mobileNo: "9000000001" });
   });
 
   it("a Core Department the department does not cross-list to is refused on the Core Department field", async () => {

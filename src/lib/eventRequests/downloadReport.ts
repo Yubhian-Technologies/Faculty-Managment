@@ -56,7 +56,7 @@ export async function downloadEventReportXlsx(requests: readonly EventRequest[],
     sheet.addRow([]);
     const h = sheet.addRow(headers);
     h.font = { bold: true }; h.alignment = { vertical: "middle", wrapText: true };
-    h.eachCell((c) => { c.border = border; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8EEF7" } }; });
+    h.eachCell((c) => { c.border = border; });
     for (const r of rows) {
       const row = sheet.addRow(r.map((v, i) => (typeof v === "string" && DATE_COLUMNS.has(headers[i]) ? dmy(v) : v)));
       row.alignment = { vertical: "top", wrapText: true };
@@ -96,10 +96,10 @@ export async function downloadEventReportXlsx(requests: readonly EventRequest[],
 }
 
 export async function downloadEventReportPdf(requests: readonly EventRequest[], meta: ReportMeta): Promise<void> {
-  const cell = "border:1px solid #999;padding:4px;text-align:left;vertical-align:top";
+  const cell = "border:1px solid #000;padding:4px;text-align:left;vertical-align:top";
   const table = (headers: string[], rows: (string | number)[][]) =>
     `<table style="width:100%;border-collapse:collapse;font-size:10px;margin-bottom:14px">
-      <thead><tr>${headers.map((h) => `<th style="${cell};background:#e8eef7">${escapeHtml(h)}</th>`).join("")}</tr></thead>
+      <thead><tr>${headers.map((h) => `<th style="${cell};">${escapeHtml(h)}</th>`).join("")}</tr></thead>
       <tbody>${rows.map((r) => `<tr>${r.map((v, i) => `<td style="${cell}">${escapeHtml(typeof v === "string" && DATE_COLUMNS.has(headers[i]) ? dmy(v) : String(v))}</td>`).join("")}</tr>`).join("")}</tbody>
     </table>`;
   let first = true;
@@ -114,11 +114,11 @@ export async function downloadEventReportPdf(requests: readonly EventRequest[], 
   if (meta.sections.length === 0) throw new Error("Choose at least one part of the report.");
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>${meta.college ? `<style>${EXAM_HEADER_STYLE}</style>` : ""}</head>
-    <body style="font-family:Arial,sans-serif;padding:20px;width:297mm;box-sizing:border-box;color:#111">
+    <body style="font-family:Arial,sans-serif;padding:20px;width:297mm;box-sizing:border-box;color: #000">
       ${meta.college ? examHeaderHTML({ college: meta.college, title }) : `<h2 style="margin:0">${title}</h2>`}
-      <p style="margin:4px 0 10px;color:#555;font-size:12px">${escapeHtml(`${meta.scope} | ${period(meta)} | ${meta.statusLabel}`)}</p>
+      <p style="margin:4px 0 10px;color: #000;font-size:12px">${escapeHtml(`${meta.scope} | ${period(meta)} | ${meta.statusLabel}`)}</p>
       ${has(meta, "OVERVIEW") ? `${heading("Overview")}<div style="display:flex;gap:8px;margin-bottom:6px">${overviewLines(requests).map(([l, n]) =>
-        `<div style="flex:1;min-width:0;border:1px solid #999;padding:6px;text-align:center"><div style="font-size:16px;font-weight:bold">${n}</div><div style="font-size:9px">${escapeHtml(l)}</div></div>`).join("")}</div>` : ""}
+        `<div style="flex:1;min-width:0;border:1px solid #000;padding:6px;text-align:center"><div style="font-size:16px;font-weight:bold">${n}</div><div style="font-size:9px">${escapeHtml(l)}</div></div>`).join("")}</div>` : ""}
       ${has(meta, "REGISTER") ? `${heading("Event Register")}${table(keep, register)}` : ""}
       ${has(meta, "FACULTY") ? `${heading("Faculty-wise Summary")}${table(FACULTY_SUMMARY_HEADERS, facultySummaryRows(requests))}` : ""}
       ${has(meta, "DEPARTMENT") ? `${heading("Department-wise Summary")}${table(DEPARTMENT_SUMMARY_HEADERS, departmentSummaryRows(requests))}` : ""}

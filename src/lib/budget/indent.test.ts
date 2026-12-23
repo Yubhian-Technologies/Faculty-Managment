@@ -36,6 +36,8 @@ vi.mock("@/lib/notify", () => ({
 
 const { POST: createIndent, GET: listIndents } = await import("@/app/api/college/indent-requests/route");
 const { GET: getIndent, PATCH: patchIndent } = await import("@/app/api/college/indent-requests/[id]/route");
+const { GET: getApprovedItems } = await import("@/app/api/college/indent-requests/approved-items/route");
+const { createInitialPurchaseOrder } = await import("@/components/shared/indent/PurchaseOrderForm");
 
 function setActor(uid: string, role: string) {
   activeSession = {
@@ -73,6 +75,59 @@ async function seedActors() {
     role: "FINANCE",
     name: "Finance Controller",
   });
+  await db.collection("systemUsers").doc("mgmt1").set({
+    role: "MANAGEMENT",
+    name: "Campus Director",
+  });
+  await db.collection("colleges").doc(COLLEGE_ID).collection("budgetRequests").doc("bud-cse-1").set({
+    collegeId: COLLEGE_ID,
+    hodUid: "hod1",
+    hodName: "Dr. CSE HOD",
+    department: "CSE",
+    academicYear: "2026-27",
+    title: "CSE Annual Budget",
+    requestDate: new Date().toISOString(),
+    status: "FINANCE_APPROVED",
+    financeBudgetId: "fb-cse-1",
+    nonRecurring: [
+      {
+        id: "nr1",
+        category: "Lab Equipment",
+        items: [
+          { id: "i1", title: "Digital Oscilloscope", description: "100MHz", price: 25000, extras: { quantity: "2" } },
+          { id: "b-comp", title: "Computers", description: "Core i7", price: 50000, extras: { quantity: "10" } },
+          { id: "g1", title: "Workstation", description: "GPU", price: 60000, extras: { quantity: "1" } },
+        ],
+      },
+      {
+        id: "nr2",
+        category: "Other Equipment",
+        items: [
+          { id: "b-wp", title: "Water Purifier", description: "RO", price: 18000, extras: { quantity: "1" } },
+        ],
+      },
+    ],
+    recurring: [
+      {
+        id: "r1",
+        category: "Staff Salaries",
+        items: [
+          { id: "b-sal", title: "Professor", description: "", price: 75000, extras: { headcount: "2" } },
+        ],
+      },
+      {
+        id: "r2",
+        category: "Workshops/Seminars/Paper Presentations",
+        items: [
+          { id: "n1", title: "Speaker honorarium & travel", description: "", price: 15000, extras: {} },
+          { id: "n2", title: "Travel", description: "", price: 5000, extras: {} },
+        ],
+      },
+    ],
+    history: [],
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
 }
 
 describe("Indent Raising & Goods / Non-Goods Workflow", () => {
@@ -89,7 +144,17 @@ describe("Indent Raising & Goods / Non-Goods Workflow", () => {
         title: "Oscilloscopes for Lab",
         category: "Lab Equipment",
         requestType: "GOODS",
-        items: [{ id: "i1", description: "Digital Oscilloscope", quantity: 2, estimatedUnitPrice: 25000 }],
+        items: [
+          {
+            id: "i1",
+            description: "Digital Oscilloscope",
+            quantity: 2,
+            estimatedUnitPrice: 25000,
+            budgetRequestId: "bud-cse-1",
+            budgetCategory: "Lab Equipment",
+            budgetItemId: "i1",
+          },
+        ],
       })
     );
     expect(createRes.status).toBe(201);
@@ -113,7 +178,17 @@ describe("Indent Raising & Goods / Non-Goods Workflow", () => {
         title: "100MHz Oscilloscopes for Lab",
         category: "Lab Equipment",
         requestType: "GOODS",
-        items: [{ id: "i1", description: "Digital Oscilloscope 100MHz", quantity: 2, estimatedUnitPrice: 25000 }],
+        items: [
+          {
+            id: "i1",
+            description: "Digital Oscilloscope 100MHz",
+            quantity: 2,
+            estimatedUnitPrice: 25000,
+            budgetRequestId: "bud-cse-1",
+            budgetCategory: "Lab Equipment",
+            budgetItemId: "i1",
+          },
+        ],
       }),
       { params: Promise.resolve({ id }) }
     );
@@ -571,7 +646,17 @@ describe("Indent Raising & Goods / Non-Goods Workflow", () => {
         title: "Annual Workshop Guest Honorarium",
         category: "Workshops/Seminars/Paper Presentations",
         requestType: "NON_GOODS",
-        items: [{ id: "n1", description: "Speaker honorarium & travel", quantity: 1, estimatedUnitPrice: 15000 }],
+        items: [
+          {
+            id: "n1",
+            description: "Speaker honorarium & travel",
+            quantity: 1,
+            estimatedUnitPrice: 15000,
+            budgetRequestId: "bud-cse-1",
+            budgetCategory: "Workshops/Seminars/Paper Presentations",
+            budgetItemId: "n1",
+          },
+        ],
       })
     );
     expect(createRes.status).toBe(201);
@@ -676,7 +761,17 @@ describe("Indent Raising & Goods / Non-Goods Workflow", () => {
         title: "Pending Lab PCs",
         category: "Lab Equipment",
         requestType: "GOODS",
-        items: [{ id: "g1", description: "Workstation", quantity: 1, estimatedUnitPrice: 60000 }],
+        items: [
+          {
+            id: "g1",
+            description: "Workstation",
+            quantity: 1,
+            estimatedUnitPrice: 60000,
+            budgetRequestId: "bud-cse-1",
+            budgetCategory: "Lab Equipment",
+            budgetItemId: "g1",
+          },
+        ],
       })
     );
     const { id: goodsId } = (await goodsRes.json()) as { id: string };
@@ -686,7 +781,17 @@ describe("Indent Raising & Goods / Non-Goods Workflow", () => {
         title: "Guest Seminar",
         category: "Workshops/Seminars/Paper Presentations",
         requestType: "NON_GOODS",
-        items: [{ id: "n1", description: "Travel", quantity: 1, estimatedUnitPrice: 5000 }],
+        items: [
+          {
+            id: "n2",
+            description: "Travel",
+            quantity: 1,
+            estimatedUnitPrice: 5000,
+            budgetRequestId: "bud-cse-1",
+            budgetCategory: "Workshops/Seminars/Paper Presentations",
+            budgetItemId: "n2",
+          },
+        ],
       })
     );
     const { id: ngId } = (await ngRes.json()) as { id: string };
@@ -739,5 +844,453 @@ describe("Indent Raising & Goods / Non-Goods Workflow", () => {
       { params: Promise.resolve({ id: goodsId }) }
     );
     expect(saSend.status).toBe(200);
+  });
+
+  it("restricts indent items strictly to Finance-approved budget items (excluding Staff Salaries) and enforces remaining quantity limits", async () => {
+    setActor("hod1", "HOD");
+
+    // 1. Approved-items list excludes Staff Salaries
+    const approvedRes = await getApprovedItems(
+      makeReq("http://localhost/api/college/indent-requests/approved-items", "GET")
+    );
+    expect(approvedRes.status).toBe(200);
+    const approvedPayload = (await approvedRes.json()) as {
+      items: Array<{ budgetItemId: string; title: string; approvedQty: number; remainingQty: number }>;
+    };
+    expect(approvedPayload.items.some((i) => i.budgetItemId === "b-sal")).toBe(false);
+    expect(approvedPayload.items.find((i) => i.budgetItemId === "b-comp")).toMatchObject({
+      approvedQty: 10,
+      remainingQty: 10,
+    });
+
+    // 2. Unapproved item & Staff Salaries are rejected
+    const unapprovedRes = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "Random Fridge",
+        category: "Other Equipment",
+        requestType: "GOODS",
+        items: [{ id: "x1", description: "Mini Fridge", quantity: 1, estimatedUnitPrice: 12000 }],
+      })
+    );
+    expect(unapprovedRes.status).toBe(400);
+
+    const salaryRes = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "Salary Indent",
+        category: "Staff Salaries",
+        requestType: "NON_GOODS",
+        items: [
+          {
+            id: "s1",
+            description: "Professor",
+            quantity: 1,
+            estimatedUnitPrice: 75000,
+            budgetRequestId: "bud-cse-1",
+            budgetItemId: "b-sal",
+          },
+        ],
+      })
+    );
+    expect(salaryRes.status).toBe(400);
+
+    // 3. Exceeding approved quantity (11 > 10 Computers) is blocked
+    const overRes = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "Too many PCs",
+        category: "Lab Equipment",
+        requestType: "GOODS",
+        items: [
+          {
+            id: "c1",
+            description: "Computers",
+            quantity: 11,
+            estimatedUnitPrice: 50000,
+            budgetRequestId: "bud-cse-1",
+            budgetItemId: "b-comp",
+          },
+        ],
+      })
+    );
+    expect(overRes.status).toBe(400);
+
+    // 4. Raise 2 Computers -> remaining becomes 8; raising 9 fails; raising 8 succeeds; raising 1 more fails
+    const first2 = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "Batch 1 Computers",
+        category: "Lab Equipment",
+        requestType: "GOODS",
+        items: [
+          {
+            id: "c1",
+            description: "Computers",
+            quantity: 2,
+            estimatedUnitPrice: 50000,
+            budgetRequestId: "bud-cse-1",
+            budgetItemId: "b-comp",
+          },
+        ],
+      })
+    );
+    expect(first2.status).toBe(201);
+    const { id: firstId } = (await first2.json()) as { id: string };
+
+    const nineRes = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "Too many remaining",
+        category: "Lab Equipment",
+        requestType: "GOODS",
+        items: [
+          {
+            id: "c2",
+            description: "Computers",
+            quantity: 9,
+            estimatedUnitPrice: 50000,
+            budgetRequestId: "bud-cse-1",
+            budgetItemId: "b-comp",
+          },
+        ],
+      })
+    );
+    expect(nineRes.status).toBe(400);
+
+    const remaining8 = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "Batch 2 Computers",
+        category: "Lab Equipment",
+        requestType: "GOODS",
+        items: [
+          {
+            id: "c3",
+            description: "Computers",
+            quantity: 8,
+            estimatedUnitPrice: 50000,
+            budgetRequestId: "bud-cse-1",
+            budgetItemId: "b-comp",
+          },
+        ],
+      })
+    );
+    expect(remaining8.status).toBe(201);
+
+    const exhaustedRes = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "Extra 1 Computer",
+        category: "Lab Equipment",
+        requestType: "GOODS",
+        items: [
+          {
+            id: "c4",
+            description: "Computers",
+            quantity: 1,
+            estimatedUnitPrice: 50000,
+            budgetRequestId: "bud-cse-1",
+            budgetItemId: "b-comp",
+          },
+        ],
+      })
+    );
+    expect(exhaustedRes.status).toBe(400);
+
+    // 5. Returning Batch 1 lets HOD edit its quantity from 2 -> 2 (not blocked by its own prior 2)
+    setActor("prin1", "PRINCIPAL");
+    await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${firstId}`, "PATCH", {
+        action: "RETURN",
+        remarks: "Confirm specs",
+      }),
+      { params: Promise.resolve({ id: firstId }) }
+    );
+    setActor("hod1", "HOD");
+    const resubmitSame = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${firstId}`, "PATCH", {
+        title: "Batch 1 Computers Revised",
+        category: "Lab Equipment",
+        requestType: "GOODS",
+        items: [
+          {
+            id: "c1",
+            description: "Computers",
+            quantity: 2,
+            estimatedUnitPrice: 50000,
+            budgetRequestId: "bud-cse-1",
+            budgetItemId: "b-comp",
+          },
+        ],
+      }),
+      { params: Promise.resolve({ id: firstId }) }
+    );
+    expect(resubmitSame.status).toBe(200);
+
+    // 6. Rejecting Batch 1 releases those 2 Computers back to the budget
+    setActor("prin1", "PRINCIPAL");
+    await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${firstId}`, "PATCH", {
+        action: "REJECT",
+        remarks: "Cancelled",
+      }),
+      { params: Promise.resolve({ id: firstId }) }
+    );
+    setActor("hod1", "HOD");
+    const afterReject = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "Batch 3 Computers",
+        category: "Lab Equipment",
+        requestType: "GOODS",
+        items: [
+          {
+            id: "c5",
+            description: "Computers",
+            quantity: 2,
+            estimatedUnitPrice: 50000,
+            budgetRequestId: "bud-cse-1",
+            budgetItemId: "b-comp",
+          },
+        ],
+      })
+    );
+    expect(afterReject.status).toBe(201);
+  });
+
+  it("persists GST, discount, freight, warranty & terms on quotations (Purchase & Finance) and auto-fills Purchase Order", async () => {
+    setActor("hod1", "HOD");
+    const cRes = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "PO Auto-fill Test",
+        category: "Lab Equipment",
+        requestType: "GOODS",
+        items: [
+          {
+            id: "c1",
+            description: "Computers",
+            quantity: 2,
+            estimatedUnitPrice: 50000,
+            budgetRequestId: "bud-cse-1",
+            budgetCategory: "Lab Equipment",
+            budgetItemId: "b-comp",
+          },
+        ],
+      })
+    );
+    expect(cRes.status).toBe(201);
+    const { id } = (await cRes.json()) as { id: string };
+
+    setActor("prin1", "PRINCIPAL");
+    await patchIndent(makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", { action: "VERIFY" }), { params: Promise.resolve({ id }) });
+
+    setActor("pur1", "PURCHASE_DEPT");
+    await patchIndent(makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", { action: "ACCEPT" }), { params: Promise.resolve({ id }) });
+
+    // 2 * 50000 = 100000 basic; -5000 discount = 95000 taxable; +9% SGST (8550) + 9% CGST (8550) + 500 freight = 112600
+    const sendRes = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", {
+        action: "SEND_TO_FINANCE",
+        quotations: [
+          {
+            id: "q1",
+            vendorName: "Vendor One",
+            vendorAddress: "Hyderabad",
+            discount: 5000,
+            sgstPercent: 9,
+            cgstPercent: 9,
+            freight: 500,
+            expectedDeliveryDate: "2027-01-10",
+            warranty: "2 Years Onsite",
+            paymentTerms: "Net 30",
+            taxes: "18% GST Extra",
+            transport: "Free door delivery",
+            itemPrices: [{ itemId: "c1", description: "Computers", quantity: 2, unitRate: 50000, total: 100000 }],
+          },
+          {
+            id: "q2",
+            vendorName: "Vendor Two",
+            expectedDeliveryDate: "2027-01-12",
+            termsAndConditions: "Standard",
+            price: 115000,
+          },
+          {
+            id: "q3",
+            vendorName: "Vendor Three",
+            expectedDeliveryDate: "2027-01-15",
+            termsAndConditions: "Standard",
+            price: 118000,
+          },
+        ],
+        selectedQuotationId: "q1",
+      }),
+      { params: Promise.resolve({ id }) }
+    );
+    expect(sendRes.status).toBe(200);
+    const sentReq = ((await sendRes.json()) as { request: { quotations: Array<{ price: number }> } }).request;
+    expect(sentReq.quotations[0].price).toBe(112600);
+
+    // Finance adds a new quotation with taxes/warranty and approves
+    setActor("fin1", "FINANCE");
+    const finRes = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${id}`, "PATCH", {
+        action: "APPROVE",
+        newQuotation: {
+          vendorName: "Finance Preferred Vendor",
+          vendorAddress: "Vijayawada",
+          quotationNumber: "FIN-Q-99",
+          discount: 2000,
+          sgstPercent: 9,
+          cgstPercent: 9,
+          otherCharges: 300,
+          expectedDeliveryDate: "2027-01-08",
+          warranty: "3 Years Comprehensive",
+          paymentTerms: "100% after demo",
+          taxes: "9% SGST + 9% CGST",
+          transport: "Vendor scope",
+          otherTerms: "Include installation",
+          itemPrices: [{ itemId: "c1", description: "Computers", quantity: 2, unitRate: 48000, total: 96000 }],
+        },
+      }),
+      { params: Promise.resolve({ id }) }
+    );
+    expect(finRes.status).toBe(200);
+    const approvedPayload = (await finRes.json()) as {
+      request: Parameters<typeof createInitialPurchaseOrder>[0];
+    };
+    const po = createInitialPurchaseOrder(approvedPayload.request);
+    // 96000 - 2000 = 94000 taxable; 9% SGST = 8460; 9% CGST = 8460; +300 other = 111220
+    expect(po.supplierAddress).toBe("Vijayawada");
+    expect(po.qutNoWithDate).toBe("FIN-Q-99");
+    expect(po.basicPrice).toBe(96000);
+    expect(po.discount).toBe(2000);
+    expect(po.sgstPercent).toBe(9);
+    expect(po.cgstPercent).toBe(9);
+    expect(po.sgstAmount).toBe(8460);
+    expect(po.cgstAmount).toBe(8460);
+    expect(po.otherCharges).toBe(300);
+    expect(po.netWorth).toBe(111220);
+    expect(po.termsAndConditions.warranty).toBe("3 Years Comprehensive");
+    expect(po.termsAndConditions.paymentTerms).toBe("100% after demo");
+    expect(po.termsAndConditions.taxes).toBe("₹16,920 (SGST 9% + CGST 9%)");
+    expect(po.termsAndConditions.transport).toBe("Vendor scope");
+    expect(po.termsAndConditions.deliveryPeriod).toBe("2027-01-08");
+    expect(po.termsAndConditions.usageAt).toBe("");
+  });
+
+  it("executes Emergency Budget Indent routing (HOD -> Principal -> Management -> Purchase Dept for GOODS or Finance for NON_GOODS) without consuming normal budget quotas", async () => {
+    // 1. Emergency indent requires emergencyReason
+    setActor("hod1", "HOD");
+    const missingReason = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "Urgent Generator Repair",
+        category: "Other Equipment",
+        requestType: "GOODS",
+        isEmergency: true,
+        items: [{ id: "em1", description: "Computers", quantity: 3, estimatedUnitPrice: 40000 }],
+      })
+    );
+    expect(missingReason.status).toBe(400);
+
+    // 2. HOD raises Emergency GOODS indent with any item -> PENDING_PRINCIPAL_VERIFICATION
+    const emGoodsRes = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "Emergency UPS & Computers",
+        category: "Other Equipment",
+        requestType: "GOODS",
+        isEmergency: true,
+        emergencyReason: "Lab server UPS burnt out before exam",
+        items: [{ id: "em1", description: "Computers", quantity: 4, estimatedUnitPrice: 45000 }],
+      })
+    );
+    expect(emGoodsRes.status).toBe(201);
+    const { id: emGoodsId } = (await emGoodsRes.json()) as { id: string };
+
+    // Normal approved budget Computers quota (10) must NOT be reduced by emergency indents
+    const appRes = await getApprovedItems(makeReq("http://localhost/api/college/indent-requests/approved-items", "GET"));
+    const compOpt = ((await appRes.json()) as { items: Array<{ budgetItemId: string; remainingQty: number }> }).items.find(
+      (i) => i.budgetItemId === "b-comp"
+    );
+    expect(compOpt?.remainingQty).toBe(10);
+
+    // 3. Principal accepts -> PENDING_MANAGEMENT_APPROVAL (still hidden from Purchase Dept & Finance)
+    setActor("prin1", "PRINCIPAL");
+    let res = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${emGoodsId}`, "PATCH", { action: "VERIFY" }),
+      { params: Promise.resolve({ id: emGoodsId }) }
+    );
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { request: { status: string } }).request.status).toBe("PENDING_MANAGEMENT_APPROVAL");
+
+    setActor("pur1", "PURCHASE_DEPT");
+    expect(((await (await listIndents(makeReq("http://localhost/api/college/indent-requests", "GET"))).json()) as { requests: unknown[] }).requests).toHaveLength(0);
+    setActor("fin1", "FINANCE");
+    expect(((await (await listIndents(makeReq("http://localhost/api/college/indent-requests", "GET"))).json()) as { requests: unknown[] }).requests).toHaveLength(0);
+
+    // 4. Management approves GOODS emergency indent -> PENDING_PURCHASE_REVIEW (Purchase prepares quotations -> Finance -> normal flow)
+    setActor("mgmt1", "MANAGEMENT");
+    res = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${emGoodsId}`, "PATCH", { action: "APPROVE" }),
+      { params: Promise.resolve({ id: emGoodsId }) }
+    );
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { request: { status: string; managementApprovedByName: string } }).request).toMatchObject({
+      status: "PENDING_PURCHASE_REVIEW",
+      managementApprovedByName: "Campus Director",
+    });
+
+    setActor("pur1", "PURCHASE_DEPT");
+    const purList = (await (await listIndents(makeReq("http://localhost/api/college/indent-requests", "GET"))).json()) as {
+      requests: Array<{ id: string }>;
+    };
+    expect(purList.requests.map((r) => r.id)).toEqual([emGoodsId]);
+
+    // 5. Emergency NON_GOODS indent -> Principal -> Management (return -> resend -> approve) -> skips Purchase straight to FINANCE
+    setActor("hod1", "HOD");
+    const emNgRes = await createIndent(
+      makeReq("http://localhost/api/college/indent-requests", "POST", {
+        title: "Emergency Guest Expert Inspection",
+        category: "Guest Faculty/Guest Lectures",
+        requestType: "NON_GOODS",
+        isEmergency: true,
+        emergencyReason: "Accreditation committee inspection fee",
+        items: [{ id: "ng-em", description: "Expert Honorarium", quantity: 1, estimatedUnitPrice: 20000 }],
+      })
+    );
+    expect(emNgRes.status).toBe(201);
+    const { id: emNgId } = (await emNgRes.json()) as { id: string };
+
+    setActor("prin1", "PRINCIPAL");
+    await patchIndent(makeReq(`http://localhost/api/college/indent-requests/${emNgId}`, "PATCH", { action: "VERIFY" }), {
+      params: Promise.resolve({ id: emNgId }),
+    });
+
+    setActor("mgmt1", "MANAGEMENT");
+    res = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${emNgId}`, "PATCH", {
+        action: "RETURN",
+        remarks: "Confirm committee dates",
+      }),
+      { params: Promise.resolve({ id: emNgId }) }
+    );
+    expect(((await res.json()) as { request: { status: string } }).request.status).toBe("RETURNED_TO_PRINCIPAL");
+
+    // Principal resends -> goes back to Management (since Management hasn't approved yet)
+    setActor("prin1", "PRINCIPAL");
+    res = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${emNgId}`, "PATCH", {
+        action: "RESEND",
+        remarks: "Scheduled next week",
+      }),
+      { params: Promise.resolve({ id: emNgId }) }
+    );
+    expect(((await res.json()) as { request: { status: string } }).request.status).toBe("PENDING_MANAGEMENT_APPROVAL");
+
+    // Management approves NON_GOODS -> skips Purchase Dept directly to PENDING_FINANCE_REVIEW
+    setActor("mgmt1", "MANAGEMENT");
+    res = await patchIndent(
+      makeReq(`http://localhost/api/college/indent-requests/${emNgId}`, "PATCH", { action: "APPROVE" }),
+      { params: Promise.resolve({ id: emNgId }) }
+    );
+    expect(((await res.json()) as { request: { status: string } }).request.status).toBe("PENDING_FINANCE_REVIEW");
+
+    setActor("fin1", "FINANCE");
+    const finList = (await (await listIndents(makeReq("http://localhost/api/college/indent-requests", "GET"))).json()) as {
+      requests: Array<{ id: string }>;
+    };
+    expect(finList.requests.map((r) => r.id)).toEqual([emNgId]);
   });
 });

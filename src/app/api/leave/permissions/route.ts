@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -134,7 +135,7 @@ export async function POST(request: Request) {
     // Principal, and a college that has re-pointed either one is honoured
     // here too rather than being second-guessed.
     const settings = await loadCollegeSettings(db, session.collegeId);
-    const stage = resolveApproverStage(settings.leaveApprovalRouting, session.role, !!identity.department);
+    const stage = resolveApproverStage(settings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, identity.department));
     const status: PermissionRequestStatus = approverStageToStatus(stage);
     const scope = stage === "HOD" ? identity.department ?? "" : "*";
     const pendingKey = `${stage}|${scope}`;

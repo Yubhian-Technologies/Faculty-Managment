@@ -52,7 +52,7 @@ export default function ManagementDashboardPage() {
         ))}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-3">
         {!isHidden("/management/budget") && (
         <Card className="shadow-md hover:shadow-lg transition-shadow duration-200">
           <CardContent className="p-5 flex items-center justify-between">
@@ -62,6 +62,19 @@ export default function ManagementDashboardPage() {
             </div>
             <Link href="/management/budget" className="text-sm font-medium text-primary hover:underline">
               View →
+            </Link>
+          </CardContent>
+        </Card>
+        )}
+        {!isHidden("/management/emergency-indents") && (
+        <Card className="shadow-md hover:shadow-lg transition-shadow duration-200">
+          <CardContent className="p-5 flex items-center justify-between">
+            <div>
+              <p className="font-medium">Emergency Indents</p>
+              <p className="text-sm text-muted-foreground">Review Emergency Budget Indents awaiting approval.</p>
+            </div>
+            <Link href="/management/emergency-indents" className="text-sm font-medium text-primary hover:underline">
+              Review →
             </Link>
           </CardContent>
         </Card>

@@ -30,7 +30,9 @@ export type IndentStatus =
   | "PENDING_PRINCIPAL_VERIFICATION" // HOD raised/resubmitted; awaiting Principal / VP
   | "PRINCIPAL_REJECTED"             // terminal: cancelled by Principal / VP
   | "RETURNED_TO_HOD"                // Principal / VP returned to HOD to edit & resubmit
-  | "PENDING_PURCHASE_REVIEW"        // GOODS: Principal/VP accepted -> Purchase Dept verifies
+  | "PENDING_MANAGEMENT_APPROVAL"    // Emergency indent: Principal/VP accepted -> awaiting Management
+  | "MANAGEMENT_REJECTED"            // terminal: Emergency indent cancelled by Management
+  | "PENDING_PURCHASE_REVIEW"        // GOODS: Principal/VP (or Management for Emergency) accepted -> Purchase Dept verifies
   | "PURCHASE_ACCEPTED"              // GOODS: Purchase Dept accepted; gathering 3+ quotations
   | "REJECTED_BY_PURCHASE"           // terminal (GOODS): rejected by Purchase Dept
   | "RETURNED_TO_PRINCIPAL"          // Purchase Dept or Finance returned to Principal/VP with reason
@@ -55,6 +57,8 @@ export const INDENT_STATUS_LABELS: Record<IndentStatus, string> = {
   PENDING_PRINCIPAL_VERIFICATION: "Pending Principal Verification",
   PRINCIPAL_REJECTED: "Rejected by Principal",
   RETURNED_TO_HOD: "Returned to HOD",
+  PENDING_MANAGEMENT_APPROVAL: "Pending Management Approval",
+  MANAGEMENT_REJECTED: "Rejected by Management",
   PENDING_PURCHASE_REVIEW: "Pending Purchase Verification",
   PURCHASE_ACCEPTED: "Accepted by Purchase Dept",
   REJECTED_BY_PURCHASE: "Rejected by Purchase Dept",
@@ -84,6 +88,11 @@ export interface IndentItem {
   description: string;
   quantity: number;
   estimatedUnitPrice: number;
+  // Link back to the Finance-approved department BudgetRequest item so indents
+  // strictly pull from approved budget lines and cap cumulative quantity.
+  budgetRequestId?: string;
+  budgetCategory?: string;
+  budgetItemId?: string;
 }
 
 export function indentItemTotal(item: IndentItem): number {
@@ -110,17 +119,136 @@ export interface IndentQuotation {
   vendorAddress?: string;
   quotationNumber?: string;
   termsAndConditions: string;
-  price: number;
+  // Detailed pricing & taxes (auto-fills Purchase Order & GRN)
+  basicPrice?: number;
+  discount?: number;
+  sgstPercent?: number;
+  cgstPercent?: number;
+  igstPercent?: number;
+  freight?: number;
+  otherCharges?: number;
+  price: number; // Net Worth / Total Quoted Amount (INR)
   expectedDeliveryDate: string; // ISO date
+  // Detailed terms (auto-fills Purchase Order Terms & Conditions)
+  paymentTerms?: string;
+  warranty?: string;
+  taxes?: string;
+  transport?: string;
+  otherTerms?: string;
   itemPrices?: IndentQuotationItemPrice[];
   addedBy?: "PURCHASE_DEPT" | "FINANCE";
+}
+
+export function computeQuotationTotals(q: {
+  itemPrices?: IndentQuotationItemPrice[];
+  basicPrice?: number;
+  discount?: number;
+  sgstPercent?: number;
+  cgstPercent?: number;
+  igstPercent?: number;
+  freight?: number;
+  otherCharges?: number;
+  price?: number;
+}) {
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const hasRatedItems = (q.itemPrices ?? []).some((it) => (Number(it.unitRate) || 0) > 0);
+  const itemSum = hasRatedItems
+    ? round2((q.itemPrices ?? []).reduce((s, it) => s + (Number(it.total) || 0), 0))
+    : 0;
+  const discount = Math.max(0, round2(Number(q.discount) || 0));
+  const sgstPercent = Math.max(0, round2(Number(q.sgstPercent) || 0));
+  const cgstPercent = Math.max(0, round2(Number(q.cgstPercent) || 0));
+  const igstPercent = Math.max(0, round2(Number(q.igstPercent) || 0));
+  const freight = Math.max(0, round2(Number(q.freight) || 0));
+  const otherCharges = Math.max(0, round2(Number(q.otherCharges) || 0));
+
+  let basicPrice = itemSum > 0 ? itemSum : Math.max(0, round2(Number(q.basicPrice) || 0));
+  if (
+    basicPrice === 0 &&
+    (Number(q.price) || 0) > 0 &&
+    discount === 0 &&
+    sgstPercent === 0 &&
+    cgstPercent === 0 &&
+    igstPercent === 0 &&
+    freight === 0 &&
+    otherCharges === 0
+  ) {
+    basicPrice = round2(Number(q.price) || 0);
+  }
+
+  const taxable = Math.max(0, round2(basicPrice - discount));
+  const sgstAmount = round2((taxable * sgstPercent) / 100);
+  const cgstAmount = round2((taxable * cgstPercent) / 100);
+  const igstAmount = round2((taxable * igstPercent) / 100);
+  const netWorth = round2(taxable + sgstAmount + cgstAmount + igstAmount + freight + otherCharges);
+  const total =
+    basicPrice > 0 || discount > 0 || sgstPercent > 0 || cgstPercent > 0 || igstPercent > 0 || freight > 0 || otherCharges > 0
+      ? netWorth
+      : Math.max(0, round2(Number(q.price) || 0));
+
+  return {
+    basicPrice,
+    discount,
+    sgstPercent,
+    cgstPercent,
+    igstPercent,
+    sgstAmount,
+    cgstAmount,
+    igstAmount,
+    freight,
+    otherCharges,
+    total,
+  };
+}
+
+export function formatQuotationTaxesText(q: {
+  sgstPercent?: number;
+  cgstPercent?: number;
+  igstPercent?: number;
+  sgstAmount?: number;
+  cgstAmount?: number;
+  igstAmount?: number;
+}): string {
+  const sgst = Number(q.sgstPercent) || 0;
+  const cgst = Number(q.cgstPercent) || 0;
+  const igst = Number(q.igstPercent) || 0;
+  const taxRupees =
+    Math.round(
+      ((Number(q.sgstAmount) || 0) + (Number(q.cgstAmount) || 0) + (Number(q.igstAmount) || 0)) * 100
+    ) / 100;
+  const amountLabel = `₹${taxRupees.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const parts: string[] = [];
+  if (sgst > 0) parts.push(`SGST ${sgst}%`);
+  if (cgst > 0) parts.push(`CGST ${cgst}%`);
+  if (igst > 0) parts.push(`IGST ${igst}%`);
+  if (parts.length === 0) return taxRupees > 0 ? amountLabel : "₹0";
+  return taxRupees > 0 ? `${amountLabel} (${parts.join(" + ")})` : parts.join(" + ");
+}
+
+export function buildQuotationTermsSummary(q: {
+  termsAndConditions?: string;
+  paymentTerms?: string;
+  warranty?: string;
+  taxes?: string;
+  transport?: string;
+  otherTerms?: string;
+}): string {
+  const direct = String(q.termsAndConditions ?? "").trim();
+  if (direct) return direct;
+  const parts: string[] = [];
+  if (q.paymentTerms?.trim()) parts.push(`Payment: ${q.paymentTerms.trim()}`);
+  if (q.warranty?.trim()) parts.push(`Warranty: ${q.warranty.trim()}`);
+  if (q.taxes?.trim()) parts.push(`Taxes: ${q.taxes.trim()}`);
+  if (q.transport?.trim()) parts.push(`Transport: ${q.transport.trim()}`);
+  if (q.otherTerms?.trim()) parts.push(q.otherTerms.trim());
+  return parts.join(" | ");
 }
 
 // ─── Approval History ───────────────────────────────────────────────────────
 
 export interface IndentApprovalAction {
   action: IndentStatus;
-  byRole: "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "PURCHASE_DEPT" | "FINANCE";
+  byRole: "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT" | "PURCHASE_DEPT" | "FINANCE";
   byUid: string;
   byName: string;
   at: Timestamp;
@@ -230,6 +358,12 @@ export interface IndentRequest {
   requestType: IndentRequestType;
   items: IndentItem[];
   status: IndentStatus;
+  // Emergency Budget Indent (bypasses approved-budget item restrictions, requires Management approval)
+  isEmergency?: boolean;
+  emergencyReason?: string;
+  managementApprovedBy?: string;
+  managementApprovedByName?: string;
+  managementApprovedAt?: Timestamp;
   quotations: IndentQuotation[]; // Purchase Department fills in, min 3 before forwarding to Finance
   selectedQuotationId?: string;  // Purchase Department's recommended vendor
   history: IndentApprovalAction[];

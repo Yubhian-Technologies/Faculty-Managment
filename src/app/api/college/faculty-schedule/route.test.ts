@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.db = new FakeFirestore({
     [`${C}/departments/d1`]: { name: "CSE" },
-    [`${C}/facultyMembers/f1`]: { legalName: "Dr Rao", department: "CSE", status: "ACTIVE" },
+    [`${C}/facultyMembers/f1`]: { legalName: "DR RAO", department: "CSE", status: "ACTIVE" },
     [`${C}/timetableIncharges/course1_year2`]: { uid: "staffIncharge", departmentName: "CSE", courseId: "course1", year: 2 },
   });
 });
@@ -36,7 +36,7 @@ describe("GET /faculty-schedule - supporting staff need a Timetable Incharge del
     h.session = { collegeId: "c1", uid: "staffPlain", role: "COLLEGE_STAFF", roles: ["COLLEGE_STAFF"] };
     const byDept = await listDept();
     expect(byDept.status).toBe(403);
-    expect(JSON.stringify(await byDept.json())).not.toContain("Dr Rao");
+    expect(JSON.stringify(await byDept.json())).not.toContain("DR RAO");
     const bySchedule = await call("facultyId=f1");
     expect(bySchedule.status).toBe(403);
   });
@@ -50,7 +50,7 @@ describe("GET /faculty-schedule - supporting staff need a Timetable Incharge del
     h.session = { collegeId: "c1", uid: "staffIncharge", role: "COLLEGE_STAFF", roles: ["COLLEGE_STAFF"] };
     const res = await listDept();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ faculty: [{ id: "f1", name: "Dr Rao" }] });
+    expect(await res.json()).toEqual({ faculty: [{ id: "f1", name: "DR RAO" }] });
   });
 
   it("ignores a delegation held in a different college", async () => {

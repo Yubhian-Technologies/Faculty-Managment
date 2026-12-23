@@ -169,7 +169,7 @@ function trainingBeneficiarySummary(t: TrainingEntry): string {
   return "";
 }
 
-function trainingCells(t: TrainingEntry): string[] {
+export function trainingCells(t: TrainingEntry): string[] {
   // MOOC/CERTIFICATION are measured in weeks, not a date range - see
   // TrainingEntryFields' own From/To Date vs Number of Weeks branch.
   const resourcePersons = normalizeResourcePersonsDetails(t.resourcePersonsDetails);

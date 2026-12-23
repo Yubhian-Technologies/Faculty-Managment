@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
@@ -141,7 +142,8 @@ export async function POST(request: Request) {
     // (as per SSC) is the primary identity name, so it takes precedence; Name
     // (as per PAN) is only a fallback for the rare case legalName is blank.
     // Mirrors Faculty's own `finalName` (src/app/api/college/faculty/route.ts).
-    const finalName = body.legalName.trim() || body.nameAsPerPan?.trim() || "";
+    body.legalName = formatNameWithTitle(body.legalName); // Name-case standard (staff have no title field: it stays in front of the name)
+    const finalName = body.legalName || formatNameWithTitle(body.nameAsPerPan) || "";
 
     const db = getAdminDb();
     const collegeId = session.collegeId;
@@ -193,11 +195,18 @@ export async function POST(request: Request) {
     }
 
     // Designation checked here, after the department is known: a Technical designation can be limited to departments.
-    const designationResult = await resolveDesignation(db, collegeId, staffCategory, designation, department || undefined);
-    if ("error" in designationResult) {
-      return NextResponse.json({ error: designationResult.error }, { status: 400 });
+    // Non-technical (office) staff need no designation; technical staff still do.
+    if (!designation?.trim() && staffCategory === "TECHNICAL") {
+      return NextResponse.json({ error: "Designation is required." }, { status: 400 });
     }
-    const resolvedDesignation = designationResult.name;
+    let resolvedDesignation = "" as SupportingStaffDesignation;
+    if (designation?.trim()) {
+      const designationResult = await resolveDesignation(db, collegeId, staffCategory, designation, department || undefined);
+      if ("error" in designationResult) {
+        return NextResponse.json({ error: designationResult.error }, { status: 400 });
+      }
+      resolvedDesignation = designationResult.name as SupportingStaffDesignation;
+    }
 
     // One employee-ID rule for faculty and staff (lib/firestore/employeeIds.ts):
     // not held by another staff member of this college, nor by any faculty member.

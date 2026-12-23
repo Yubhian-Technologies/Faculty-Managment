@@ -6,6 +6,8 @@ const STATUS_STYLES: Record<IndentStatus, string> = {
   PENDING_PRINCIPAL_VERIFICATION: "bg-amber-100 text-amber-800 border-amber-200",
   PRINCIPAL_REJECTED: "bg-red-100 text-red-800 border-red-200",
   RETURNED_TO_HOD: "bg-orange-100 text-orange-800 border-orange-200",
+  PENDING_MANAGEMENT_APPROVAL: "bg-purple-100 text-purple-800 border-purple-200",
+  MANAGEMENT_REJECTED: "bg-red-100 text-red-800 border-red-200",
   PENDING_PURCHASE_REVIEW: "bg-yellow-100 text-yellow-800 border-yellow-200",
   PURCHASE_ACCEPTED: "bg-indigo-100 text-indigo-800 border-indigo-200",
   REJECTED_BY_PURCHASE: "bg-red-100 text-red-800 border-red-200",

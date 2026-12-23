@@ -35,11 +35,11 @@ describe("counselling substitution", () => {
       [`${C}/timetableSlots/slotA`]: slot("fA", "uA"),
       [`${C}/timetableSlots/slotB`]: slot("fB", "uB"),
       [`${C}/sections/sec1`]: { name: "A" },
-      [`${C}/facultyMembers/fB`]: { legalName: "Bala", department: "ME", status: "ACTIVE", designation: "Assistant Professor" },
+      [`${C}/facultyMembers/fB`]: { legalName: "BALA", department: "ME", status: "ACTIVE", designation: "Assistant Professor" },
       [`${C}/teachingAssignments/aM`]: { facultyId: "fB", sectionId: "sec1", subjectName: "Maths", subjectType: "THEORY" },
     }) as unknown as FirebaseFirestore.Firestore;
     const [period] = await buildPeriodCoverage(db, "c1", "fA", "ME", new Date(2026, 9, 6), new Date(2026, 9, 6), new Set());
     expect(period.isCounselling).toBe(true);
-    expect(period.candidates).toEqual([{ facultyId: "fB", facultyName: "Bala", facultyDepartment: "ME", tier: 1, sameDepartment: true }]);
+    expect(period.candidates).toEqual([{ facultyId: "fB", facultyName: "BALA", facultyDepartment: "ME", tier: 1, sameDepartment: true }]);
   });
 });
