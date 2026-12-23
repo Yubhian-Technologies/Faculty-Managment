@@ -1,8 +1,14 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { BALANCES_COL, REQUESTS_COL, balanceDocId } from "./balanceEngine";
+import { DEFAULT_LATE_DEDUCTION, lateDeductionRef, readLateDeduction } from "./lateDeductionRule";
 
-const LATE_CHECKINS_PER_PENALTY = 3;
-const PENALTY_DAYS = 0.5;
+// The rule (on / off, every N late check-ins -> X days) is the college's own, lib/leave/lateDeductionRule.ts. The
+// year's counter keeps: count (all late days), pending (late days towards the next deduction) and uncounted (dates
+// that were late while the rule was off - they never count towards a deduction). A counter from before `pending`
+// existed was on the 3-per-deduction rule.
+type Counter = { count?: number; pending?: number; uncounted?: string[] };
+const pendingOf = (c: Counter) => c.pending ?? (c.count ?? 0) % DEFAULT_LATE_DEDUCTION.lateCount;
+const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 
 export const LATE_COUNTERS_COL = (collegeId: string, db: Firestore) =>
   db.collection("colleges").doc(collegeId).collection("lateAttendanceCounters");
@@ -11,17 +17,13 @@ function counterDocId(uid: string, year: number) {
   return `${uid}_${year}`;
 }
 
-// Every 3rd late check-in accumulated across the whole calendar year (not
-// reset monthly) auto-deducts 0.5 Casual Leave, and repeats for every further
-// group of 3 (6th late -> another 0.5, 9th -> another, ...) - called from
-// check-in/route.ts right after a late check-in is recorded. Never blocks the
-// check-in response if it fails - see the try/catch at its call site.
+// Every N late check-ins across the calendar year (not reset monthly) auto-deduct X days of Casual Leave, per the
+// college's rule - called from check-in/route.ts right after a late check-in is recorded. Never blocks the check-in
+// response if it fails - see the try/catch at its call site.
 //
-// The deduction is recorded two ways so it shows up everywhere a real leave
-// deduction would: directly on the CL leaveBalances doc (used += 0.5, same
-// field commitApproval() mutates), and as an auto-APPROVED LeaveRequest doc
-// tagged isLateAttendancePenalty so it appears in the CL/"All" leave history
-// list the same as any other request - see LeaveHistoryRow.
+// The deduction is recorded two ways so it shows up everywhere a real leave deduction would: directly on the CL
+// leaveBalances doc (same field commitApproval() mutates), and as an auto-APPROVED LeaveRequest doc tagged
+// isLateAttendancePenalty so it appears in the CL/"All" leave history - see LeaveHistoryRow.
 export async function recordLateCheckIn(
   db: Firestore,
   collegeId: string,
@@ -37,24 +39,27 @@ export async function recordLateCheckIn(
   const now = new Date();
 
   await db.runTransaction(async (tx) => {
-    // Both reads happen before any write - Firestore transactions require
-    // every get() to precede every set()/update(). The balance doc is read
-    // unconditionally even though it's only written on a 3rd/6th/9th... late
-    // check-in, since whether this is one of those isn't known until after
-    // the counter read below.
-    const [counterSnap, balanceSnap] = await Promise.all([tx.get(counterRef), tx.get(balanceRef)]);
-    const count = ((counterSnap.data()?.count as number | undefined) ?? 0) + 1;
+    // Every read before any write (a Firestore transaction rule).
+    const [counterSnap, balanceSnap, ruleSnap] = await Promise.all([tx.get(counterRef), tx.get(balanceRef), tx.get(lateDeductionRef(db, collegeId))]);
+    const rule = readLateDeduction(ruleSnap.data());
+    const counter = (counterSnap.data() ?? {}) as Counter;
+    const count = (counter.count ?? 0) + 1;
+    const pending = pendingOf(counter) + (rule.enabled ? 1 : 0);
+    const due = rule.enabled && pending >= rule.lateCount;
 
-    tx.set(counterRef, { collegeId, uid, year, count, updatedAt: now }, { merge: true });
+    tx.set(counterRef, {
+      collegeId, uid, year, count, pending: due ? 0 : pending, updatedAt: now,
+      ...(rule.enabled ? {} : { uncounted: [...(counter.uncounted ?? []), dayKey(today)] }),
+    }, { merge: true });
 
-    if (count % LATE_CHECKINS_PER_PENALTY !== 0) return;
+    if (!due) return;
 
     const balanceData = balanceSnap.data() ?? {};
     tx.set(
       balanceRef,
       {
         collegeId, uid, leaveTypeCode: "CL", year,
-        used: (balanceData.used as number | undefined ?? 0) + PENALTY_DAYS,
+        used: (balanceData.used as number | undefined ?? 0) + rule.days,
         updatedAt: now,
       },
       { merge: true }
@@ -68,8 +73,9 @@ export async function recordLateCheckIn(
       leaveTypeCode: "CL",
       fromDate: today,
       toDate: today,
-      totalDays: PENALTY_DAYS,
-      reason: `Automatic deduction — reached ${count} late check-ins this year (every 3 late check-ins deducts 0.5 Casual Leave)`,
+      totalDays: rule.days,
+      latesCovered: rule.lateCount,
+      reason: `Automatic deduction - reached ${count} late check-ins this year (every ${rule.lateCount} late check-ins deducts ${rule.days} Casual Leave)`,
       status: "APPROVED",
       isLateAttendancePenalty: true,
       createdAt: now,
@@ -83,11 +89,10 @@ export async function recordLateCheckIn(
 // forenoon leave is approved after the person already checked in that day (attendanceSync.ts) - the live check-in
 // route only judges lateness AT THE MOMENT of check-in.
 //
-// Decrements the per-year counter by one, then keeps the deductions in step with it: there should be exactly
-// floor(count / 3) automatic deductions for the year. If there are now more, one is removed (balance restored, the
-// record deleted so leave history stops showing it) - the one dated this day when this day triggered it, else the
-// latest. E.g. 6 late check-ins (deductions at the 3rd and 6th), the 5th excused -> 5 -> the 6th's deduction goes,
-// so the next late check-in (the 6th again) deducts once, not a second time.
+// Takes one late day back: the count drops, and so does the progress towards the next deduction. When that day
+// was already used up by a deduction (nothing pending), one deduction is removed (its own days restored, the record
+// deleted so leave history stops showing it) - the one dated this day, else the latest - and the other late days it
+// covered go back to pending, so the next late check-in deducts once, not a second time.
 export async function reverseLateCheckIn(
   db: Firestore,
   collegeId: string,
@@ -113,22 +118,33 @@ export async function reverseLateCheckIn(
       tx.get(balanceRef),
       tx.get(penaltiesQuery),
     ]);
-    const count = Math.max(0, ((counterSnap.data()?.count as number | undefined) ?? 0) - 1);
-    tx.set(counterRef, { collegeId, uid, year, count, updatedAt: now }, { merge: true });
+    const counter = (counterSnap.data() ?? {}) as Counter;
+    const count = Math.max(0, (counter.count ?? 0) - 1);
+    const save = (more: Partial<Counter>) => tx.set(counterRef, { collegeId, uid, year, count, ...more, updatedAt: now }, { merge: true });
+    // Late while the rule was off: it never counted towards a deduction.
+    if (counter.uncounted?.includes(dayKey(date))) {
+      save({ pending: pendingOf(counter), uncounted: counter.uncounted.filter((k) => k !== dayKey(date)) });
+      return;
+    }
+    const pending = pendingOf(counter);
 
     const penalties = penaltiesSnap.docs.filter((d) => {
       const t = timeOf(d.get("fromDate"));
       return t && new Date(t).getFullYear() === year;
     });
-    if (penalties.length <= Math.floor(count / LATE_CHECKINS_PER_PENALTY)) return;
+    if (pending > 0 || penalties.length === 0) {
+      save({ pending: Math.max(0, pending - 1) });
+      return;
+    }
     const thisDay = penalties.find((d) => timeOf(d.get("fromDate")) === dayStart.getTime());
     const drop = thisDay ?? [...penalties].sort((a, b) => timeOf(b.get("fromDate")) - timeOf(a.get("fromDate")) || timeOf(b.get("createdAt")) - timeOf(a.get("createdAt")))[0];
+    save({ pending: Math.max(0, ((drop.get("latesCovered") as number | undefined) ?? DEFAULT_LATE_DEDUCTION.lateCount) - 1) });
     const balanceData = balanceSnap.data() ?? {};
     tx.set(
       balanceRef,
       {
         collegeId, uid, leaveTypeCode: "CL", year,
-        used: Math.max(0, (balanceData.used as number | undefined ?? 0) - PENALTY_DAYS),
+        used: Math.max(0, (balanceData.used as number | undefined ?? 0) - ((drop.get("totalDays") as number | undefined) ?? DEFAULT_LATE_DEDUCTION.days)),
         updatedAt: now,
       },
       { merge: true },

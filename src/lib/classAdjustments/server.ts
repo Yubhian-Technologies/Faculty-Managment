@@ -1,5 +1,6 @@
 import { FieldPath, FieldValue, type Firestore } from "firebase-admin/firestore";
 import { leavePartOn, type LeaveSpan } from "@/lib/leave/leaveDayParts";
+import { isFacultyAvailable } from "@/types";
 import type { ClassAdjustment, ClassAdjustmentKind, ClassAdjustmentLeg, FacultyMember, TeachingAssignment } from "@/types";
 import { getFacultyPeriodsForDate, type FacultyPeriodOnDate } from "@/lib/timetable/currentPeriod";
 import { getNoClassReason } from "@/lib/studentAttendance/classDay";
@@ -618,7 +619,7 @@ export async function departmentFaculty(db: Firestore, c: string, departments: s
     const snap = await col(db, c).collection("facultyMembers").where("department", "in", departments.slice(i, i + 30)).get();
     for (const d of snap.docs) {
       const f = d.data() as FacultyMember;
-      if (f.status === "RESIGNED" || f.status === "RETIRED" || f.status === "INACTIVE") continue;
+      if (f.status && !isFacultyAvailable(f.status)) continue;
       out.push({ id: d.id, name: facultyDisplayName(f), department: f.department ?? "" });
     }
   }

@@ -76,7 +76,7 @@ export default function NewBatchPage() {
       fetch("/api/college/users?allDepts=true&includeAll=true")
         .then((r) => r.json() as Promise<{ users: FMSUser[] }>)
         .then((d) => d.users ?? []),
-      fetch("/api/college/faculty")
+      fetch("/api/college/faculty?availableOnly=true")
         .then((r) => r.json() as Promise<{ faculty: (FacultyRecord & { legalName?: string })[] }>)
         .then((d) => (d.faculty ?? []).map((rec) => ({ ...rec, name: facultyDisplayName(rec) })))
         .catch(() => [] as FacultyRecord[]),

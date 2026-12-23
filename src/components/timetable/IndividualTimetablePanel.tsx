@@ -81,7 +81,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetch("/api/college/faculty");
+        const res = await fetch("/api/college/faculty?availableOnly=true");
         const d = await res.json() as { faculty?: FacultyRow[]; error?: string };
         if (!res.ok) throw new Error(d.error ?? "Unable to load faculty");
         setFaculty(d.faculty ?? []);

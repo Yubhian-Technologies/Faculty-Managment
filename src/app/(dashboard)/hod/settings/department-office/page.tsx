@@ -90,7 +90,7 @@ export default function DepartmentOfficePage() {
   const { data: employeeIdByUid = new Map<string, string>() } = useQuery({
     queryKey: ["hod-department-faculty-ids"],
     queryFn: async () => {
-      const res = await fetch("/api/college/faculty?scope=own");
+      const res = await fetch("/api/college/faculty?scope=own&availableOnly=true");
       const data = await res.json() as { faculty?: { userUid?: string; employeeId?: string }[] };
       const byUid = new Map<string, string>();
       for (const f of data.faculty ?? []) {

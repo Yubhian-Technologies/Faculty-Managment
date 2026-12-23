@@ -14,7 +14,7 @@ import { applySalaryStructurePricing } from "@/lib/budget/applySalaryStructurePr
 import { notify, notifyRole } from "@/lib/notify";
 import { emitWorkflowNotification, resolveWorkflowNotifications } from "@/lib/notifications/workflowNotifications";
 import { canAssignIncharge, canInchargeEdit, cleanDraftGroups, isBudgetBeingPrepared, isBudgetIncharge } from "@/lib/budget/incharge";
-import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import type { Firestore } from "firebase-admin/firestore";
 
 const STAFF_SALARIES = "Staff Salaries";
@@ -202,7 +202,7 @@ export async function PATCH(
           if (!userSnap.exists || !isFaculty || !inDepartment) {
             return NextResponse.json({ error: "Choose an active faculty member of this department." }, { status: 400 });
           }
-          if ((await exitedFacultyUidsOrNone(db, session.collegeId)).has(newUid)) {
+          if ((await unavailableFacultyUidsOrNone(db, session.collegeId)).has(newUid)) {
             return NextResponse.json({ error: "Choose an active faculty member of this department." }, { status: 400 });
           }
           newName = u?.name ?? "Faculty";

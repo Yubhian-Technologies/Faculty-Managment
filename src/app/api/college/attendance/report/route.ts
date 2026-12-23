@@ -18,6 +18,7 @@ import { holidayAppliesToFaculty } from "@/lib/college/holidayScope";
 import { getHolidaysOnDate, type DeclaredHolidayDoc } from "@/lib/leave/holidaysCount";
 import { attachLeaveTypesToDateRoster } from "@/lib/attendance/rosterLeaveType";
 import { getInChunks } from "@/lib/firestore/inQuery";
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import type { AttendanceRecord } from "@/types";
 
 interface RosterEntry {
@@ -302,6 +303,7 @@ export async function GET(request: Request) {
     }
 
     const usersSnap = await usersQuery.get();
+    const unavailable = await unavailableFacultyUidsOrNone(db, session.collegeId);
     const [hodDocs, hodSeatsSnap] = session.role !== "HOD"
       ? await Promise.all([
           findUsersByRoles(db, session.collegeId, ["HOD"], { exact: true }),
@@ -338,7 +340,7 @@ export async function GET(request: Request) {
     // On the college-wide report (non-HOD caller), anyone currently holding an HOD seat appears in the HOD section
     // rather than being duplicated in Faculty; on an HOD's own department report they stay in the department roster.
     const roster: RosterEntry[] = usersSnap.docs
-      .filter((d) => (session.role !== "HOD" || !officeOnlyUids.has(d.id)) && (session.role === "HOD" || !hodUids.has(d.id)))
+      .filter((d) => !unavailable.has(d.id) && (session.role !== "HOD" || !officeOnlyUids.has(d.id)) && (session.role === "HOD" || !hodUids.has(d.id)))
       .map((d) => {
         const u = d.data() as { name?: string; department?: string };
         return {
@@ -356,6 +358,7 @@ export async function GET(request: Request) {
     // active HOD roleSeats).
     if (session.role !== "HOD") {
       for (const d of allHodDocs) {
+        if (unavailable.has(d.id)) continue;
         const u = d.data() as { name?: string; department?: string; departments?: string[]; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
         const seatDepts = seatDeptNamesByUid.get(d.id) ?? [];
         const userDepts = u.departments && u.departments.length > 0 ? u.departments : [u.department].filter(Boolean) as string[];

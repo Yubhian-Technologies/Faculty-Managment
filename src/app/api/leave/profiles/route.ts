@@ -12,7 +12,7 @@ import { LEGACY_TECHNICAL_DESIGNATIONS } from "@/lib/designations/config";
 import { NON_DEPARTMENTAL_STAFF_ROLES } from "@/lib/leave/nonDepartmentalStaffRoles";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
-import { ROLE_LABELS } from "@/types";
+import { ROLE_LABELS, isFacultyAvailable } from "@/types";
 
 // Roster of department (HOD) or college-wide (Principal/VP/College Office)
 // staff, split into the three tabs the UI shows: "Faculty" (Teaching
@@ -77,10 +77,10 @@ export async function GET() {
     // (still returning) or Retainership (still working), which stay. Applied
     // in JS, not a second Firestore "in" clause - a multi-department HOD's
     // `deptFilter` above may already use one.
-    const notResignedOrRetired = (status: unknown) => status !== "RESIGNED" && status !== "RETIRED";
+    const isListed = (status: unknown) => !status || isFacultyAvailable(status as string);
     const facultyMembers = facultyMembersSnap.docs
       .map((d) => ({ ...(d.data() as { userUid?: string; legalName?: string; department?: string; designation: string; status?: string }), facultyId: d.id }))
-      .filter((f) => !!f.userUid && notResignedOrRetired(f.status))
+      .filter((f) => !!f.userUid && isListed(f.status))
       // Full Name (as per SSC) is the only faculty display name (facultyDisplayName()).
       .map((f) => ({ ...f, displayName: facultyDisplayName(f) }));
     const facultyList = facultyMembers
@@ -94,7 +94,7 @@ export async function GET() {
       .map((f) => ({ ...f, staffType: "supportingStaff" as const }));
     const supportingStaffList = supportingStaffSnap.docs
       .map((d) => d.data() as { userUid?: string; nameAsPerPan?: string; legalName?: string; department?: string; designation: string; status?: string })
-      .filter((f) => !!f.userUid && notResignedOrRetired(f.status))
+      .filter((f) => !!f.userUid && isListed(f.status))
       .map((f) => ({ ...f, staffType: "supportingStaff" as const, displayName: supportingStaffDisplayName(f) }));
     // No department (these roles are college-wide) and no designation of
     // their own to show - the role itself (e.g. "R&D", "Academics") is the

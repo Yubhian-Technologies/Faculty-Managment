@@ -37,7 +37,7 @@ import { toDate } from "@/lib/utils";
 import { allPreviousExperienceEntries, experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { compareDefaultFacultyOrder } from "@/lib/faculty/listOrder";
 import type { FacultyMember, CollegeType, Department } from "@/types";
-import { DESIGNATION_LABELS } from "@/types";
+import { DESIGNATION_LABELS, isFacultyAvailable } from "@/types";
 import { useListUrlSync } from "@/hooks/useListUrlSync";
 import { buildListUrl, readListChoice, readListString, withListBack } from "@/lib/listReturn";
 
@@ -58,6 +58,7 @@ const LIST_PATH = "/hod/faculty";
 // The Status dropdown. The stored statuses (Inactive = not working for now, view-only login), and
 // Ratified / Non-Ratified, which read the ratification status.
 const STATUS_OPTIONS = [
+  { key: "ANY", label: "All Statuses" },
   { key: "INTERVIEW_DONE", label: "Interview Done" },
   { key: "ACTIVE", label: "Active" },
   { key: "INACTIVE", label: "Inactive" },
@@ -72,8 +73,10 @@ const GENDER_OPTIONS = ["Male", "Female"];
 const ALL = "__all";
 
 function matchesStatus(f: FacultyRow, key: string): boolean {
-  if (!key) return true;
+  if (key === "ANY") return true;
   const status = f.status as string | undefined;
+  // Nothing picked = faculty working now; the others are listed only when their status (or All Statuses) is picked.
+  if (!key) return !status || isFacultyAvailable(status);
   if (key === "RATIFIED") return f.ratificationStatus === "Ratified";
   if (key === "NOT_RATIFIED") return ["Not Ratified", "Attended", "Not Yet Attended"].includes(f.ratificationStatus as string);
   return status === key;
@@ -799,7 +802,7 @@ function HODFacultyContent() {
         <SortPill label="Experience" active={sort?.key === "experience" ? sort.dir : null} onChange={(dir) => changeFilter("sort", dir ? { key: "experience", dir } : null)} />
         <FilterSelect
           label="Status"
-          allLabel="All Statuses"
+          allLabel="Active & Retainership"
           value={statusFilter}
           options={STATUS_OPTIONS}
           onChange={(v) => changeFilter("status", v)}

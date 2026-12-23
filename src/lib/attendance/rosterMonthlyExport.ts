@@ -1,3 +1,4 @@
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { closeMissedCheckouts, toAttendanceDate } from "./closeMissedCheckouts";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { fillMissingDays } from "./fillMissingDays";
@@ -87,13 +88,15 @@ export async function resolveDepartmentRoster(
   });
   const matchingHodUids = new Set(matchingHodDocs.map((d) => d.id));
 
+  const unavailable = await unavailableFacultyUidsOrNone(db, collegeId);
   const roster: ExportRosterMember[] = [];
   for (const d of facultySnap.docs) {
-    if (matchingHodUids.has(d.id)) continue;
+    if (matchingHodUids.has(d.id) || unavailable.has(d.id)) continue;
     const u = d.data() as { name?: string; department?: string };
     roster.push({ uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "PANEL_MEMBER" });
   }
   for (const d of matchingHodDocs) {
+    if (unavailable.has(d.id)) continue;
     const u = d.data() as { name?: string; department?: string; departments?: string[] };
     const seatDepts = seatDeptNamesByUid.get(d.id) ?? [];
     const matchedDept = [...seatDepts, ...(u.departments ?? []), u.department ?? ""].find((n) => nameSet.has(n.trim())) ?? u.department ?? "";
