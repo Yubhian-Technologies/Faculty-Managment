@@ -124,15 +124,19 @@ export default function LeaveAdjustmentsPage() {
   }
 
   return (
-    <div className="max-w-3xl space-y-6">
-      <PageHeader
-        title="Work Adjustments"
-        description={teaches
-          ? "Manage class adjustments and period swaps with colleagues, and respond to requests for class substitutions or leave-period responsibilities."
-          : "Requests from colleagues to cover a class or act as their point of contact while they are on leave."}
-      />
-      {teaches && <ClassAdjustmentsPanel />}
-      {teaches && <h2 className="text-sm font-semibold pt-2">Leave Cover Requests</h2>}
+    <div className="max-w-3xl flex flex-col gap-6">
+      <div className="order-1">
+        <PageHeader
+          title="Work Adjustments"
+          description={teaches
+            ? "Manage class adjustments and period swaps with colleagues, and respond to requests for class substitutions or leave-period responsibilities."
+            : "Requests from colleagues to cover a class or act as their point of contact while they are on leave."}
+        />
+      </div>
+      {teaches && <div className="order-3"><ClassAdjustmentsPanel /></div>}
+      {/* Requests waiting for the person's answer come first (right under the title); with nothing waiting this block sits below the class adjustments. */}
+      <div className={`space-y-3 ${teaches && items.length > 0 ? "order-2" : "order-4"}`}>
+      {teaches && <h2 className="text-sm font-semibold">Leave Cover Requests{items.length > 0 ? ` (${items.length})` : ""}</h2>}
       {isLoading ? (
         <div className="h-32 rounded-lg border bg-muted/30 animate-pulse" />
       ) : items.length === 0 ? (
@@ -214,6 +218,7 @@ export default function LeaveAdjustmentsPage() {
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }
