@@ -9,7 +9,7 @@ import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/depa
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { DAY_BY_JS_DAY } from "@/lib/timetable/currentPeriod";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
-import { isOnDutyMark } from "@/lib/studentAttendance/counting";
+import { isAttendedMark } from "@/lib/studentAttendance/counting";
 import type { Section, StudentAttendanceMark, StudentAttendanceSession, TimetableSlot } from "@/types";
 
 function toDateStr(v: unknown): string {
@@ -216,9 +216,8 @@ export async function GET(request: Request) {
               const entry = r.entries.find((e) => e.studentId === stu.id);
               if (!entry) continue; // not on this class's list
               const mark = entry.status;
-              if (isOnDutyMark(mark)) continue; // away on approved duty: left out of the percentage
               held += 1;
-              if (mark === "PRESENT") attend += 1;
+              if (isAttendedMark(mark)) attend += 1; // approved duty counts as attended (counting.ts)
             }
             bySubject[sub.assignmentId] = { held, attend, percent: held > 0 ? Math.round((attend / held) * 10000) / 100 : null };
           }
@@ -353,9 +352,9 @@ export async function GET(request: Request) {
           let attended = 0;
           for (const s of sessionsForAssignment) {
             const entry = s.entries.find((e) => e.studentId === row.studentId);
-            if (!entry || isOnDutyMark(entry.status)) continue;
+            if (!entry) continue;
             held += 1;
-            if (entry.status === "PRESENT") attended += 1;
+            if (isAttendedMark(entry.status)) attended += 1;
           }
           percentageByStudent[row.studentId] = held > 0 ? Math.round((attended / held) * 100) : 0;
         }
