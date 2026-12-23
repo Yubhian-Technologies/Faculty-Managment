@@ -59,6 +59,8 @@ export async function GET() {
     const items = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
       .filter((r) => !isExpiredPending(r))
+      // Newest request first.
+      .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0))
       .flatMap((r) =>
         (r.adjustmentRequests ?? [])
           // A College Admin sees every pending one - it may answer on the named person's behalf (a stalled leave).
@@ -89,6 +91,7 @@ export async function GET() {
                       date: p.date, timetableSlotId: p.timetableSlotId,
                       day: detail?.day, periodNumber: detail?.periodNumber,
                       subjectName: detail?.subjectName, sectionName: detail?.sectionName ?? null,
+                      startTime: detail?.startTime, endTime: detail?.endTime,
                     };
                   })
               : undefined,

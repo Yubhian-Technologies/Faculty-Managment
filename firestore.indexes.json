@@ -1,6 +1,22 @@
 {
   "indexes": [
     {
+      "collectionGroup": "classAdjustments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "facultyIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "classAdjustments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "departmentNames", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "permissionRequests",
       "queryScope": "COLLECTION",
       "fields": [

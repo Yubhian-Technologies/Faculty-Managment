@@ -1,4 +1,4 @@
-import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { FieldPath, FieldValue, type Firestore } from "firebase-admin/firestore";
 import { leavePartOn, type LeaveSpan } from "@/lib/leave/leaveDayParts";
 import type { ClassAdjustment, ClassAdjustmentKind, ClassAdjustmentLeg, FacultyMember, TeachingAssignment } from "@/types";
 import { getFacultyPeriodsForDate, type FacultyPeriodOnDate } from "@/lib/timetable/currentPeriod";
@@ -516,20 +516,72 @@ function plain(a: ClassAdjustment, id: string): AdjustmentRow {
   return { ...a, id, createdAt: ts(a.createdAt), updatedAt: ts(a.updatedAt), respondedAt: ts(a.respondedAt), cancelledAt: ts(a.cancelledAt) };
 }
 
+// Lists are read a page at a time in Firestore. Today and later come whole with the first page (they can still be
+// answered or cancelled); past dates follow ADJUSTMENT_PAGE at a time, newest first. `next` is "<date>|<id>".
+export const ADJUSTMENT_PAGE = 10;
+export interface AdjustmentPage { rows: AdjustmentRow[]; next: string | null }
+
+interface PageInput {
+  /** Every record the caller may see; Firestore narrows it. */
+  base: FirebaseFirestore.Query;
+  /** The same records without that narrowing's index, for when the index is not deployed yet. */
+  unindexed: () => Promise<AdjustmentRow[]>;
+  /** Oldest date listed ("" = no limit). */
+  from: string;
+  before?: string;
+}
+
+async function pageByDate({ base, unindexed, from, before }: PageInput): Promise<AdjustmentPage> {
+  const today = todayIST();
+  const cursor = /^(\d{4}-\d{2}-\d{2})\|([\w-]+)$/.exec(before ?? "");
+  const toRow = (d: FirebaseFirestore.QueryDocumentSnapshot) => plain(d.data() as ClassAdjustment, d.id);
+  const cursorOf = (r: AdjustmentRow) => `${r.date}|${r.id}`;
+  try {
+    let past = base.where("date", "<", today);
+    if (from) past = past.where("date", ">=", from);
+    past = past.orderBy("date", "desc").orderBy(FieldPath.documentId(), "desc");
+    if (cursor) past = past.startAfter(cursor[1], cursor[2]);
+    const [upcomingSnap, pastSnap] = await Promise.all([
+      cursor ? null : base.where("date", ">=", today).orderBy("date", "desc").get(),
+      past.limit(ADJUSTMENT_PAGE + 1).get(),
+    ]);
+    const older = pastSnap.docs.slice(0, ADJUSTMENT_PAGE).map(toRow);
+    return {
+      rows: [...sortRows(upcomingSnap?.docs.map(toRow) ?? []), ...older],
+      next: pastSnap.docs.length > ADJUSTMENT_PAGE ? cursorOf(older[older.length - 1]) : null,
+    };
+  } catch (err) {
+    if (!(/FAILED_PRECONDITION|requires an index/i.test(String((err as Error)?.message ?? "")) || (err as { code?: number })?.code === 9)) throw err;
+    const all = (await unindexed()).filter((r) => !from || r.date >= from)
+      .sort((x, y) => y.date.localeCompare(x.date) || y.id.localeCompare(x.id));
+    const past = all.filter((r) => r.date < today && (!cursor || r.date < cursor[1] || (r.date === cursor[1] && r.id < cursor[2])));
+    const older = past.slice(0, ADJUSTMENT_PAGE);
+    return {
+      rows: [...(cursor ? [] : all.filter((r) => r.date >= today)), ...older],
+      next: past.length > ADJUSTMENT_PAGE ? cursorOf(older[older.length - 1]) : null,
+    };
+  }
+}
+
 /** The faculty member's own adjustments (asked by or of them), newest date first. */
-export async function listMine(db: Firestore, c: string, facultyId: string): Promise<AdjustmentRow[]> {
-  const snap = await col(db, c).collection("classAdjustments").where("facultyIds", "array-contains", facultyId).get();
-  return sortRows(snap.docs.map((d) => plain(d.data() as ClassAdjustment, d.id))).slice(0, 100);
+export function listMine(db: Firestore, c: string, facultyId: string, before?: string): Promise<AdjustmentPage> {
+  const base = col(db, c).collection("classAdjustments").where("facultyIds", "array-contains", facultyId);
+  return pageByDate({ base, before, from: "", unindexed: async () => (await base.get()).docs.map((d) => plain(d.data() as ClassAdjustment, d.id)) });
 }
 
 /** The HOD's departments' adjustments from 30 days back. */
-export async function listForDepartments(db: Firestore, c: string, departments: string[]): Promise<AdjustmentRow[]> {
-  if (!departments.length) return [];
-  const from = new Date(`${todayIST()}T00:00:00Z`);
-  from.setUTCDate(from.getUTCDate() - 30);
-  const snap = await col(db, c).collection("classAdjustments").where("date", ">=", from.toISOString().slice(0, 10)).get();
+export async function listForDepartments(db: Firestore, c: string, departments: string[], before?: string): Promise<AdjustmentPage> {
+  if (!departments.length) return { rows: [], next: null };
+  const start = new Date(`${todayIST()}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() - 30);
+  const from = start.toISOString().slice(0, 10);
+  const all = col(db, c).collection("classAdjustments");
   const set = new Set(departments);
-  return sortRows(snap.docs.map((d) => plain(d.data() as ClassAdjustment, d.id)).filter((a) => a.departmentNames.some((d) => set.has(d)))).slice(0, 300);
+  const unindexed = async () => (await all.where("date", ">=", from).get()).docs
+    .map((d) => plain(d.data() as ClassAdjustment, d.id)).filter((a) => a.departmentNames.some((d) => set.has(d)));
+  // Firestore matches at most 30 names at once; more than that (a College Admin) is the whole window.
+  if (departments.length > 30) return { rows: sortRows(await unindexed()), next: null };
+  return pageByDate({ base: all.where("departmentNames", "array-contains-any", departments), before, from, unindexed });
 }
 
 /** Adjustments with a period in this section, from 30 days back (a Class Representative's read-only view). */

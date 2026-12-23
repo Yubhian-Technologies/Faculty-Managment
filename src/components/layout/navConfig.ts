@@ -1129,7 +1129,7 @@ export function getCollegeAdminNavItems(): NavItem[] {
       section: idx === 0 ? "Research & Development" : undefined,
     }));
   // Leave cover waiting on a named substitute: the College Admin answers it on their behalf (a stalled leave).
-  const cover: NavItem[] = [{ label: "Leave Cover Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PRINCIPAL" as UserRole] }];
+  const cover: NavItem[] = [{ label: "Leave Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PRINCIPAL" as UserRole] }];
   // It belongs with the other administration pages: at the end of that group, or it would be listed under whichever
   // College Office group came before it.
   let lastAdministration = -1;
