@@ -83,9 +83,9 @@ describe("buildSubjectMatrixReport", () => {
     });
 
     expect(report.groups.map((g) => g.title)).toEqual([
-      "CSE — I Year · Sem I",
-      "CSE — II Year · Sem III",
-      "ECE — II Year · Sem III",
+      "CSE — I-I",
+      "CSE — II-I",
+      "ECE — II-I",
     ]);
     expect(report.grandTotals).toEqual({
       count: 3,
@@ -111,9 +111,9 @@ describe("buildSubjectMatrixReport", () => {
     });
 
     expect(report.groups.map((g) => g.title)).toEqual([
-      "I Year · Sem I — CSE",
-      "II Year · Sem III — CSE",
-      "II Year · Sem III — ECE",
+      "I-I — CSE",
+      "II-I — CSE",
+      "II-I — ECE",
     ]);
   });
 

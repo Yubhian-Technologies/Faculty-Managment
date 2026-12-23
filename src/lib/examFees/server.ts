@@ -160,7 +160,7 @@ async function viewFor(db: Firestore, c: string, n: ExamFeeNotification, s: FeeS
   // Nothing to pay and nothing paid: only worth showing when it is their own class and no list could be made.
   if (subjects.length === 0 && !(n.status === "PUBLISHED" && fine !== null && inOwnClass(n, s))) return null;
   return {
-    id: n.id, title: n.title, instructions: n.instructions, semester: n.semester, examType: n.examType, examMonth: n.examMonth,
+    id: n.id, title: n.title, instructions: n.instructions, year: n.year, semester: n.semester, examType: n.examType, examMonth: n.examMonth,
     lastDate: n.lastDate, slabs: n.slabs, open: n.status === "PUBLISHED" && fine !== null && !reg?.blocked,
     fineDue: fine === null ? 0 : Math.max(0, fine - (reg?.finePaid ?? 0)), blocked: reg?.blocked?.reason ?? null, subjects,
     receipts: (reg?.payments ?? []).map((p) => ({ paymentId: p.paymentId, receiptNo: p.receiptNo, amount: p.amount, at: p.at, refunded: !!p.refundedAt })),

@@ -33,14 +33,36 @@ function loadFaculty(): Promise<FacultyOption[]> {
   return cache;
 }
 
+// Name matching for the suggestion: "Dr. K. Hima Bindu" ~ "KOLLI HIMA BINDU". Lower-case words without titles / dots;
+// a one-letter word matches a word that starts with it. DOI names come in many orders ("Bonthu S", "Sridevi B"), so a
+// person is suggested when at least one full word (3+ letters) matches; the more words match, the higher they rank.
+const TITLES = new Set(["dr", "mr", "mrs", "ms", "miss", "prof", "professor", "sri", "smt", "shri"]);
+const words = (s: string) => s.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter((w) => w && !TITLES.has(w));
+export function suggestFaculty(hint: string, people: FacultyOption[]): FacultyOption[] {
+  const h = words(hint);
+  if (!h.some((w) => w.length >= 3)) return [];
+  return people
+    .map((p) => {
+      const c = words(p.name);
+      const hits = h.filter((w) => c.some((x) => (w.length === 1 ? x.startsWith(w) : x === w)));
+      return { p, hits: hits.length, full: hits.some((w) => w.length >= 3) };
+    })
+    .filter((r) => r.full)
+    .sort((a, b) => b.hits - a.hits)
+    .slice(0, 5)
+    .map((r) => r.p);
+}
+
 export function InternalFacultyPicker({
-  facultyId, label, required, allowFormer, onPick,
+  facultyId, label, required, allowFormer, hint, onPick,
 }: {
   facultyId: string;
   label: React.ReactNode;
   required?: boolean;
   /** Offer the "Include former faculty" choice (publications, patents, projects). */
   allowFormer?: boolean;
+  /** A name already typed / fetched for this person (e.g. from the DOI); matching faculty are suggested. */
+  hint?: string;
   onPick: (p: { facultyId: string; name: string; department?: string }) => void;
 }) {
   const [all, setAll] = useState<FacultyOption[] | null>(null);
@@ -58,8 +80,39 @@ export function InternalFacultyPicker({
   const departments = useMemo(() => [...new Set(visible.map((f) => f.department))].sort(), [visible]);
   const people = useMemo(() => visible.filter((f) => f.department === activeDept), [visible, activeDept]);
 
+  // Suggestions look in every department (former people only when that box is ticked).
+  const suggestions = useMemo(() => (!selected && hint ? suggestFaculty(hint, visible) : []), [selected, hint, visible]);
+  const formerMatch = useMemo(
+    () => (allowFormer && !formerShown && !selected && hint ? suggestFaculty(hint, (all ?? []).filter((f) => f.former)).length > 0 : false),
+    [allowFormer, formerShown, selected, hint, all],
+  );
+
   return (
     <div className="col-span-full space-y-2">
+      {!selected && hint && (
+        <p className="text-xs text-muted-foreground">Name from the paper: <span className="font-medium text-foreground">{hint}</span></p>
+      )}
+      {!selected && hint && suggestions.length === 0 && !formerMatch && (
+        <p className="text-xs text-muted-foreground">No faculty of this college match that name. Pick the person below, or change Nature of Author back to External.</p>
+      )}
+      {suggestions.length > 0 && (
+        <div className="rounded-md border border-dashed p-2 text-xs space-y-1.5">
+          <p className="text-muted-foreground">Possible matches - select one:</p>
+          <div className="flex flex-wrap gap-2">
+            {suggestions.map((f) => (
+              <Button
+                key={f.employeeId} type="button" size="sm" variant="outline" className="h-auto py-1 text-xs"
+                onClick={() => { setDept(f.department); onPick({ facultyId: f.employeeId, name: f.name, department: f.department }); }}
+              >
+                {f.name} ({f.employeeId}) · {f.department}{f.former ? " · Former" : ""}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      {formerMatch && suggestions.length === 0 && (
+        <p className="text-xs text-muted-foreground">A former faculty member matches &quot;{hint}&quot;. Tick &quot;Include former faculty&quot; to select them.</p>
+      )}
       {allowFormer && (
         <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer w-fit">
           <Checkbox

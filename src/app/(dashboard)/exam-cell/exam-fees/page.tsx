@@ -17,6 +17,7 @@ import { buildCourseGroups } from "@/lib/departments/hodScope";
 import { courseYearNumbers } from "@/lib/college/courseYears";
 import { examHeldLabel } from "@/lib/examResults/sheet";
 import { dmy } from "@/lib/utils";
+import { semLabel } from "@/lib/academic/format";
 import { api, errorText, selectClass } from "@/components/examFees/client";
 import { FeeDates, type SlabDraft } from "@/components/examFees/SlabsInput";
 import type { Course, CourseYearTiming, ExamFeeNotification } from "@/types";
@@ -46,7 +47,7 @@ export default function ExamFeesPage() {
           <Card key={n.id}><CardContent className="flex flex-wrap items-center justify-between gap-2 p-4">
             <div>
               <p className="font-medium">{n.title}</p>
-              <p className="text-sm text-muted-foreground">{n.courseName} · Year {n.year} · Semester {n.semester} · {TYPE_LABEL[n.examType]} {examHeldLabel(n.examMonth)} · pay by {dmy(n.lastDate)}</p>
+              <p className="text-sm text-muted-foreground">{n.courseName} · Year {n.year} · Semester {semLabel(n.semester, n.year)} · {TYPE_LABEL[n.examType]} {examHeldLabel(n.examMonth)} · pay by {dmy(n.lastDate)}</p>
             </div>
             <div className="flex items-center gap-2">
               <Badge variant="outline">{n.status === "DRAFT" ? "Draft" : n.status === "PUBLISHED" ? "Released" : "Closed"}</Badge>

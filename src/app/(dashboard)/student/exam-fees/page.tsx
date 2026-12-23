@@ -10,6 +10,7 @@ import { toast } from "@/hooks/useToast";
 import { payExamFeeOnline, printFeeReceipt } from "@/components/payments/payOnline";
 import { api, errorText, rupees } from "@/components/examFees/client";
 import { dmy } from "@/lib/utils";
+import { semLabel } from "@/lib/academic/format";
 import type { studentNotifications } from "@/lib/examFees/server";
 
 type Notice = Awaited<ReturnType<typeof studentNotifications>>[number];
@@ -54,7 +55,7 @@ function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
           <Badge variant="outline">{n.open ? "Open" : "Closed"}</Badge>
         </div>
         <CardDescription>
-          Semester {n.semester} · pay by {dmy(n.lastDate)}
+          Semester {semLabel(n.semester, n.year)} · pay by {dmy(n.lastDate)}
           {n.slabs.map((s) => ` · up to ${dmy(s.lastDate)} with ${rupees(s.fine)} fine`).join("")}
         </CardDescription>
       </CardHeader>

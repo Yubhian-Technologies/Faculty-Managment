@@ -54,7 +54,7 @@ describe("resolveReportRange", () => {
   it("semester uses its configured dates and refuses an unknown one", () => {
     const sems = [sem(5, "2025-06-16", "2025-11-15"), sem(6, "2025-12-01", "2026-04-30")];
     expect(resolveReportRange("semester", { semester: "6" }, sems)).toEqual({
-      ok: true, from: "2025-12-01", to: "2026-04-30", label: "Semester 3-2",
+      ok: true, from: "2025-12-01", to: "2026-04-30", label: "Semester III-II",
     });
     expect(resolveReportRange("semester", { semester: "7" }, sems).ok).toBe(false);
     expect(resolveReportRange("semester", {}, sems).ok).toBe(false);

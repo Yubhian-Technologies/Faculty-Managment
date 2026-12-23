@@ -1,4 +1,5 @@
 import { formatDate } from "@/lib/utils";
+import { semLabel } from "@/lib/academic/format";
 import { SUBJECT_CATEGORY_LABELS, SUBJECT_TYPE_LABELS, type SubjectCategory, type SubjectType } from "@/types";
 
 export type MatrixViewMode = "dept-wise" | "year-wise";
@@ -117,7 +118,8 @@ export interface SubjectMatrixReport {
 
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 export const romanYear = (y: number) => (y >= 1 && y < ROMAN.length ? `${ROMAN[y]} Year` : `Year ${y}`);
-export const romanSem = (s: number) => (s >= 1 && s < ROMAN.length ? `Sem ${ROMAN[s]}` : `Sem ${s}`);
+/** "II-I": year and the semester's position in it, in Roman numerals (the stored semester may run across the course or within the year). */
+export const romanYearSemLabel = (year: number, semester: number) => semLabel(semester, year) || `Sem ${semester}`;
 
 export function formatCategory(row: Pick<SubjectMatrixRow, "category" | "customCategory">): string {
   if (!row.category) return "-";
@@ -158,7 +160,7 @@ export function cellValue(row: SubjectMatrixRow, index: number, col: SubjectMatr
     case "name": return row.name;
     case "shortCode": return row.shortCode || "-";
     case "department": return row.departmentName;
-    case "yearSem": return `${romanYear(row.year)} / ${romanSem(row.semester)}`;
+    case "yearSem": return romanYearSemLabel(row.year, row.semester);
     case "category": return formatCategory(row);
     case "type": return formatType(row.type);
     case "lectureHours": return String(row.lectureHours);
@@ -235,8 +237,8 @@ export function buildSubjectMatrixReport(params: {
           : `${r.year}__${r.semester}__${r.departmentId}`;
       const title =
         params.viewMode === "dept-wise"
-          ? `${r.departmentName} — ${romanYear(r.year)} · ${romanSem(r.semester)}`
-          : `${romanYear(r.year)} · ${romanSem(r.semester)} — ${r.departmentName}`;
+          ? `${r.departmentName} — ${romanYearSemLabel(r.year, r.semester)}`
+          : `${romanYearSemLabel(r.year, r.semester)} — ${r.departmentName}`;
       const existing = map.get(key);
       if (existing) existing.rows.push(r);
       else map.set(key, { title, rows: [r] });
