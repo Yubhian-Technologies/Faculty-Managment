@@ -90,8 +90,6 @@ export interface ApprovalStore<Tx = unknown> {
    * Specs are data (see search.ts); a store that has no index for one throws instead of loading rows to filter them.
    */
   search<P>(collegeId: string, spec: SearchSpec, opts?: SearchOptions): Promise<SearchPage<P>>;
-  /** Requests whose `payload.<field>` array contains `value` (e.g. every request that covers a given student). */
-  listByPayloadArray<P>(collegeId: string, kind: string, field: string, value: string, opts?: ListOptions): Promise<ApprovalRequest<P>[]>;
 }
 
 export type EngineEvent = "SUBMITTED" | "ADVANCED" | "ESCALATED" | "APPROVED" | "REJECTED" | "CANCELLED" | "REVOKED";

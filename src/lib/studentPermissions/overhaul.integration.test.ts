@@ -9,7 +9,7 @@ import * as reg from "./register";
 import { openRequestsOfStudents } from "./queries";
 import { shiftDate } from "./rules";
 import { svcWithUploader as svc } from "./proofUploader.testutil";
-import type { ActingUser } from "./service";
+import { assertActionAllowed, type ActingUser } from "./service";
 
 // The permission overhaul against the Firestore EMULATOR (skipped unless FIRESTORE_EMULATOR_HOST is set): department scoping
 // at query level, the HOD's edit / send-back / documents / keep-or-remove revoke, and the immutable audit trail.
@@ -92,7 +92,7 @@ describe.skipIf(!RUN)("permission overhaul (emulator)", () => {
     });
 
     it("pages with a cursor instead of loading everything", async () => {
-      for (let i = 0; i < 2; i++) await svc.createStudentRequest(db, stu("stuC2"), input(classDay(-4 - i), { title: `Extra ${i}` }));
+      for (let i = 0; i < 2; i++) await svc.createStudentRequest(db, stu("stuC2"), input(classDay(-4 - i * 21), { title: `Extra ${i}` }));
       const p1 = await svc.listForOversightPage(db, hodCse, { limit: 2 });
       expect(p1.items).toHaveLength(2);
       expect(p1.nextBefore).not.toBeNull();
@@ -155,6 +155,36 @@ describe.skipIf(!RUN)("permission overhaul (emulator)", () => {
       expect((await svc.getRequest(db, stu("stuC1"), r.id)).payload.proof).toHaveLength(2);
       await fail(svc.addDocuments(db, hodCse, r.id, [{ url: proofUrl("letter.pdf"), name: "again" }]), "INVALID");
       expect((await audit.listPermissionAudit(db, C, r.id)).items[0].action).toBe("DOCUMENTS_ADDED");
+    });
+  });
+
+  describe("the request's state decides which action is allowed", () => {
+    const allowed = async (id: string, who: ActingUser, action: Parameters<typeof assertActionAllowed>[3]) => {
+      try { await assertActionAllowed(db, who, id, action); return true; } catch (e) { expect((e as ApprovalError).status).toBe(409); return false; }
+    };
+    it("follows a request from pending, through send-back and approval, to revoked", async () => {
+      const r = await svc.createStudentRequest(db, stu("stuC3"), input(classDay(-55), { title: "State guard" }));
+      expect(await allowed(r.id, hodCse, "APPROVE")).toBe(true);
+      expect(await allowed(r.id, hodCse, "EDIT")).toBe(true);
+      for (const a of ["VERIFY_PROOF", "SUBMIT_PROOF", "REVOKE", "RESUBMIT"] as const) expect(await allowed(r.id, hodCse, a)).toBe(false);
+
+      await svc.returnForCorrection(db, hodCse, r.id, "Add the venue");
+      expect(await allowed(r.id, stu("stuC3"), "RESUBMIT")).toBe(true);
+      for (const a of ["APPROVE", "REJECT", "RETURN_FOR_CORRECTION"] as const) expect(await allowed(r.id, hodCse, a)).toBe(false);
+
+      await svc.resubmitRequest(db, stu("stuC3"), r.id, {});
+      await svc.decide(db, hodCse, r.id, "APPROVE");
+      expect(await allowed(r.id, hodCse, "REVOKE")).toBe(true);
+      for (const a of ["APPROVE", "CANCEL", "RETURN_FOR_CORRECTION", "SUBMIT_PROOF"] as const) expect(await allowed(r.id, hodCse, a)).toBe(false);
+
+      await svc.revokeRequest(db, hodCse, r.id, "Event cancelled", "REMOVE");
+      for (const a of ["APPROVE", "REVOKE", "EDIT", "ADD_DOCUMENTS", "CANCEL"] as const) expect(await allowed(r.id, hodCse, a)).toBe(false);
+    });
+    it("answers someone who cannot see the request exactly as for a missing one", async () => {
+      const r = await svc.createStudentRequest(db, stu("stuE1"), input(classDay(-61), { title: "Hidden" }));
+      await svc.decide(db, hodEce, r.id, "APPROVE");
+      await expect(assertActionAllowed(db, hodCse, r.id, "APPROVE")).rejects.toMatchObject({ status: 404 });
+      await expect(assertActionAllowed(db, hodCse, "no-such-id", "APPROVE")).rejects.toMatchObject({ status: 404 });
     });
   });
 

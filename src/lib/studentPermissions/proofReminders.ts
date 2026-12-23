@@ -1,4 +1,4 @@
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldPath, type Firestore, type QueryDocumentSnapshot } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { notify } from "@/lib/notify";
 import { dmy } from "@/lib/utils";
@@ -36,10 +36,17 @@ export function reminderDue(dueDate: string, today: string): Kind | null {
   return today >= shiftDate(dueDate, -2) ? "soon" : null;
 }
 
+const REMINDER_PAGE = 200;
+
 export async function sendProofReminders(db: Firestore, collegeId: string, today: string = istDateKey()): Promise<number> {
-  const snap = await db.collection("colleges").doc(collegeId).collection("approvalRequests")
-    .where("kind", "==", PERMISSION_KIND).where("status", "==", "APPROVED").where("payload.proofOpen", "==", true).get();
+  const base = db.collection("colleges").doc(collegeId).collection("approvalRequests")
+    .where("kind", "==", PERMISSION_KIND).where("status", "==", "APPROVED").where("payload.proofOpen", "==", true);
   let sent = 0;
+  // A page at a time (ordered by document id, which needs no extra index), so a college with many open proofs is never one huge read.
+  let last: QueryDocumentSnapshot | undefined;
+  for (;;) {
+    const snap = await (last ? base.orderBy(FieldPath.documentId()).startAfter(last) : base.orderBy(FieldPath.documentId())).limit(REMINDER_PAGE).get();
+    if (snap.empty) break;
   for (const doc of snap.docs) {
     const req = { id: doc.id, ...(doc.data() as Omit<PermissionRequest, "id">) } as PermissionRequest;
     const p = req.payload as PermissionPayload;
@@ -65,6 +72,9 @@ export async function sendProofReminders(db: Firestore, collegeId: string, today
         sent += 1;
       }
     }
+  }
+    last = snap.docs[snap.docs.length - 1];
+    if (snap.size < REMINDER_PAGE) break;
   }
   return sent;
 }
