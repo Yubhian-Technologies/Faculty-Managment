@@ -685,7 +685,7 @@ function HODSectionsContent() {
             >
               {name}
               <span
-                className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${
+                className={`rounded-full px-1.5 py-0.5 text-xs font-medium uppercase tracking-wide ${
                   ownedDeptFilter === name ? "bg-primary-foreground/20" : "bg-muted text-muted-foreground"
                 }`}
               >
@@ -878,7 +878,7 @@ function HODSectionsContent() {
                       <div className="flex items-start justify-between">
                         <Link href={withListBack(`/hod/sections/${sec.id}`, listUrl, LIST_PATH)} className="hover:underline">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <p className="text-2xl font-bold tracking-tight">{sec.name}</p>
+                            <p className="text-2xl font-semibold tracking-tight">{sec.name}</p>
                             {sec.accessLevel === "secondary" && (
                               <Badge variant="secondary" className="text-xs">View only</Badge>
                             )}
@@ -949,7 +949,7 @@ function HODSectionsContent() {
                           <GraduationCap className="h-4 w-4 opacity-50 shrink-0" />
                           <span className="text-sm">
                             <strong>{Math.ceil((sec.studentCount ?? 0) / STUDENT_FACULTY_RATIO)}</strong> faculty needed
-                            <span className="text-[11px] opacity-60 ml-1">(1:{STUDENT_FACULTY_RATIO})</span>
+                            <span className="text-xs opacity-60 ml-1">(1:{STUDENT_FACULTY_RATIO})</span>
                           </span>
                         </div>
                       )}

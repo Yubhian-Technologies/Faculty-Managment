@@ -123,7 +123,7 @@ export default function EditStaffAccountPage() {
 
   if (!loaded || !role) {
     return (
-      <div className="max-w-xl space-y-4">
+      <div className="space-y-4">
         <Button variant="ghost" size="sm" onClick={() => router.push(`/principal/staff/${uid}`)}>
           <ArrowLeft className="h-4 w-4 mr-1" />
           Back
@@ -134,7 +134,7 @@ export default function EditStaffAccountPage() {
   }
 
   return (
-    <div className="max-w-xl space-y-4">
+    <div className="space-y-4">
       <Button variant="ghost" size="sm" onClick={() => router.push(`/principal/staff/${uid}`)}>
         <ArrowLeft className="h-4 w-4 mr-1" />
         Back
@@ -144,13 +144,13 @@ export default function EditStaffAccountPage() {
       <Card>
         <CardHeader><CardTitle className="text-base">Account Details</CardTitle></CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div className="flex flex-col gap-5 pb-5 border-b sm:flex-row sm:items-start">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="flex flex-col gap-4 border-b pb-4 sm:flex-row sm:items-start">
               <div className="flex shrink-0 flex-col items-center gap-2 sm:pt-6">
                 <Label>Profile Photo</Label>
                 <AvatarUploadField name={name || "?"} photoUrl={photoUrl} targetId={uid} onUploaded={setPhotoUrl} onDeleted={() => setPhotoUrl("")} />
               </div>
-              <div className="grid flex-1 grid-cols-1 gap-4">
+              <div className="grid flex-1 grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Full Name <span className="text-destructive">*</span></Label>
                   <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" />
@@ -162,7 +162,7 @@ export default function EditStaffAccountPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               <div className="space-y-2">
                 <Label>Personal Email <span className="text-destructive">*</span></Label>
                 <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@example.com" />
@@ -203,7 +203,7 @@ export default function EditStaffAccountPage() {
               )}
             </div>
 
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end pt-4 border-t">
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end border-t pt-4">
               <Button type="button" variant="outline" onClick={() => router.push(`/principal/staff/${uid}`)}>Cancel</Button>
               <Button type="submit" loading={saving} disabled={!isValid}>Save Changes</Button>
             </div>

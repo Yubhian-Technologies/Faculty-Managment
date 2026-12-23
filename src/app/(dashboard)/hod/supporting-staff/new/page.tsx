@@ -222,7 +222,7 @@ export default function NewHodSupportingStaffPage() {
 
   if (!collegeTypeLoading && !hasSupportingStaffSplit(collegeType)) {
     return (
-      <div className="max-w-2xl">
+      <div className="space-y-6">
         <PageHeader title="Add Supporting Staff" description="Managed centrally by the Principal for your college." />
         <Card>
           <CardContent className="py-16">
@@ -239,7 +239,7 @@ export default function NewHodSupportingStaffPage() {
 
   if (!collegeTypeLoading && designationsLoaded && designationOptions.length === 0 && departmentOptions.length <= 1) {
     return (
-      <div className="max-w-2xl">
+      <div className="space-y-6">
         <PageHeader title="Add Supporting Staff" description="No designations have been added yet." />
         <Card>
           <CardContent className="py-16">

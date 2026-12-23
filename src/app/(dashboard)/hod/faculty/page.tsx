@@ -619,7 +619,7 @@ function HODFacultyContent() {
                   department instead. */}
               <OfficeOnlyBadge row={row} />
               {(row.department as string) && (
-                <Badge variant="secondary" className="text-[10px]">{row.department as string}</Badge>
+                <Badge variant="secondary" className="text-xs">{row.department as string}</Badge>
               )}
             </div>
             <p className="text-xs text-muted-foreground">{(row.collegeEmail as string) || (row.email as string)}</p>

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FacultySearchSelect } from "@/components/timetable/FacultySearchSelect";
 import { electiveKindOf } from "@/lib/openElectives/groupRules";
@@ -1336,100 +1337,75 @@ const effectiveSemester = semesterOptions.length === 0
 
       {subTabs}
 
-      <Card>
-        <CardHeader className="pb-3"><CardTitle className="text-base">Course, Year &amp; Department</CardTitle></CardHeader>
-        <CardContent>
-          {/* Only for an HOD who heads more than one department. */}
-          {myDepartments.length > 1 && (
-            <div className="mb-4 max-w-xs space-y-2">
-              <Label>Department</Label>
-              <Select value={topDepartment} onValueChange={handleTopDepartmentChange}>
-                <SelectTrigger><SelectValue placeholder="Select department" /></SelectTrigger>
-                <SelectContent>
-                  {myDepartments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 sm:max-w-4xl">
-            <div className="space-y-2">
-              <Label>Course</Label>
-              <Select value={courseKey} onValueChange={handleCourseChange}>
-                <SelectTrigger><SelectValue placeholder="Select course" /></SelectTrigger>
-                <SelectContent>
-                  {/* Grouped, so one programme is a single choice rather than
-                      one identical-looking entry per department that owns a
-                      copy of it. */}
-                  {courseGroups.map((g) => <SelectItem key={g.key} value={g.key}>{g.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Year</Label>
-              <Select value={year} onValueChange={(v) => void handleYearChange(v)} disabled={!course}>
-                <SelectTrigger><SelectValue placeholder="Select year" /></SelectTrigger>
-                <SelectContent>
-                  {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            {/* Only once this course-year has semesters configured (see
-                College Office/Principal's "Semester Timings") - otherwise
-                there's nothing to pick and the page behaves exactly as
-                before this feature existed. */}
-            {semesterOptions.length > 0 && (
-              <div className="space-y-2">
-                <Label>Semester</Label>
-                <Select value={String(effectiveSemester ?? "")} onValueChange={(v) => { setApplied(null); setSelectedSemester(Number(v)); }}>
-                  <SelectTrigger><SelectValue placeholder="Select semester" /></SelectTrigger>
-                  <SelectContent>
-                    {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{semesterInYearLabel(semesterOptions, s, { format: "short" })}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-            {/* Only for an HOD who actually has something to narrow by: real
-                sub-departments and/or core/managed branches (subDepartmentOptions
-                covers both - see its own doc-comment). A sub-HOD has neither and
-                works solely within their own, so the field is omitted rather than
-                shown with a single option. Labeled "Department" (not
-                "Sub-department") since the list is routinely all core/managed
-                branches and no real sub-departments at all - same label
-                hod/sections/page.tsx already uses for this identical concept. */}
-            {subDepartmentOptions.length > 0 && (
-              <div className="space-y-2">
-                <Label>Department</Label>
-                <Select
-                  value={departmentFilter || ALL_DEPARTMENTS}
-                  onValueChange={handleDepartmentChange}
-                  disabled={!year}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder={year ? "All departments" : "Select a year first"} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL_DEPARTMENTS}>All departments</SelectItem>
-                    {subDepartmentOptions.map((d) => (
-                      <SelectItem key={d.id} value={d.name}>
-                        {departmentCode(d.name, departments)} · {d.name}
-                        {d.id === scope.ownDept?.id ? " (your department)" : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-            <div className="space-y-2 flex flex-col justify-end">
-              <Button
-                onClick={() => { if (courseKey && year) { setApplied({ key: courseKey, year }); setShowAllAssignments(false); } }}
-                disabled={!courseKey || !year || !timingsLoaded || (semesterOptions.length > 0 && effectiveSemester == null)}
-              >
-                <Search className="h-4 w-4 mr-2" />{applied ? "Reload" : "Load"}
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <FilterBar
+        actions={
+          <Button
+            onClick={() => { if (courseKey && year) { setApplied({ key: courseKey, year }); setShowAllAssignments(false); } }}
+            disabled={!courseKey || !year || !timingsLoaded || (semesterOptions.length > 0 && effectiveSemester == null)}
+          >
+            <Search className="mr-2 size-4" />{applied ? "Reload" : "Load"}
+          </Button>
+        }
+      >
+        {/* Only for an HOD who heads more than one department. */}
+        {myDepartments.length > 1 && (
+          <FilterField label="Your Department" className="sm:w-auto sm:min-w-40 sm:flex-1">
+            <Select value={topDepartment} onValueChange={handleTopDepartmentChange}>
+              <SelectTrigger><SelectValue placeholder="Select a department" /></SelectTrigger>
+              <SelectContent>
+                {myDepartments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </FilterField>
+        )}
+        <FilterField label="Course" className="sm:w-auto sm:min-w-40 sm:flex-1">
+          <Select value={courseKey} onValueChange={handleCourseChange}>
+            <SelectTrigger><SelectValue placeholder="Select a course" /></SelectTrigger>
+            <SelectContent>
+              {/* Grouped, so one programme is a single choice rather than one entry per department that owns a copy. */}
+              {courseGroups.map((g) => <SelectItem key={g.key} value={g.key}>{g.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </FilterField>
+        <FilterField label="Year" className="sm:w-auto sm:min-w-40 sm:flex-1">
+          <Select value={year} onValueChange={(v) => void handleYearChange(v)} disabled={!course}>
+            <SelectTrigger><SelectValue placeholder="Select a year" /></SelectTrigger>
+            <SelectContent>
+              {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </FilterField>
+        {/* Only once this course-year has semesters configured (Semester Timings). */}
+        {semesterOptions.length > 0 && (
+          <FilterField label="Semester" className="sm:w-auto sm:min-w-40 sm:flex-1">
+            <Select value={String(effectiveSemester ?? "")} onValueChange={(v) => { setApplied(null); setSelectedSemester(Number(v)); }}>
+              <SelectTrigger><SelectValue placeholder="Select a semester" /></SelectTrigger>
+              <SelectContent>
+                {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{semesterInYearLabel(semesterOptions, s, { format: "short" })}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </FilterField>
+        )}
+        {/* Only for an HOD with real sub-departments and/or core / managed branches to narrow by (subDepartmentOptions). */}
+        {subDepartmentOptions.length > 0 && (
+          <FilterField label="Department" className="sm:w-auto sm:min-w-40 sm:flex-1">
+            <Select value={departmentFilter || ALL_DEPARTMENTS} onValueChange={handleDepartmentChange} disabled={!year}>
+              <SelectTrigger>
+                <SelectValue placeholder={year ? "All Departments" : "Select a year first"} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_DEPARTMENTS}>All Departments</SelectItem>
+                {subDepartmentOptions.map((d) => (
+                  <SelectItem key={d.id} value={d.name}>
+                    {departmentCode(d.name, departments)} · {d.name}
+                    {d.id === scope.ownDept?.id ? " (your department)" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FilterField>
+        )}
+      </FilterBar>
 
       <div className="grid gap-6 md:grid-cols-2">
         <Card>
@@ -1438,7 +1414,7 @@ const effectiveSemester = semesterOptions.length === 0
             {!applied ? (
               <p className="text-sm text-muted-foreground text-center py-6">Select the course, academic year, semester, and sub-department, then click Load to view subjects that require faculty allocation.</p>
             ) : !subjectsSemesterReady ? (
-              <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-14 bg-muted animate-pulse rounded-lg" />)}</div>
+              <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-14 rounded-md bg-muted animate-shimmer" />)}</div>
             ) : subjects.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-6">No subjects defined yet for {course?.name} · {ordinalYear(Number(year))}.</p>
             ) : sections.length === 0 ? (
@@ -1504,7 +1480,7 @@ const effectiveSemester = semesterOptions.length === 0
           <CardHeader className="pb-3"><CardTitle className="text-base">Assign Faculty</CardTitle></CardHeader>
           <CardContent>
             {!applied ? (
-              <p className="text-sm text-muted-foreground text-center py-6">Select the course, year, semester and sub-department, then choose Load to assign faculty.</p>
+              <p className="text-sm text-muted-foreground text-center py-6">Set the course and year above, then choose Load.</p>
             ) : sections.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-6">No sections created yet for {course?.name} · {ordinalYear(Number(year))}.</p>
             ) : (
@@ -1623,7 +1599,7 @@ const effectiveSemester = semesterOptions.length === 0
                     }
                     onClick={() => setExtraFacultyIds((ids) => [...ids, ""])}
                   >
-                    <Plus className="mr-1.5 h-4 w-4" />Add another faculty
+                    <Plus className="mr-1.5 h-4 w-4" />Add Another Faculty
                   </Button>}
                 </div>
                 <Button
@@ -1631,17 +1607,17 @@ const effectiveSemester = semesterOptions.length === 0
                   loading={savingAssignment}
                   disabled={!assignForm.sectionId || !assignForm.subjectId || !assignForm.facultyId || extraFacultyIds.some((id) => !id) || (!!elective && !batchPick)}
                 >
-                  {elective ? "Assign to Batch" : extraFacultyIds.length > 0 ? `Assign ${1 + extraFacultyIds.length} faculty` : "Assign"}
+                  {elective ? "Assign to Batch" : extraFacultyIds.length > 0 ? `Assign ${1 + extraFacultyIds.length} Faculty` : "Assign"}
                 </Button>
                 <p className="text-xs text-muted-foreground">
                   {elective
-                    ? "The batch's students are in several sections: the faculty is assigned in each of them, and the period is added once in the timetable for all of them."
-                    : "Periods for this subject are selected afterwards on the faculty member's Edit page."}
+                    ? "The batch's students sit in several sections. The faculty is assigned in each, and the period is added once in the timetable for all of them."
+                    : "Choose the periods afterwards on the faculty member's Edit page."}
                 </p>
 
                 {assignForm.sectionId && assignForm.subjectId && !elective && (
                   <div className="pt-3 mt-3 border-t space-y-2">
-                    <Label>Or ask other departments to lend a faculty member</Label>
+                    <Label>Or Ask Other Departments to Lend a Faculty Member</Label>
                     {/* Tick as many departments as you like - each gets its own request, and the subject can
                         be asked of more departments later even if it already has faculty. */}
                     <div className="max-h-44 space-y-1 overflow-y-auto rounded-md border p-2">
@@ -1660,7 +1636,7 @@ const effectiveSemester = semesterOptions.length === 0
                               onCheckedChange={(v) => setRequestTargetIds((ids) => (v === true ? [...ids, d.id] : ids.filter((x) => x !== d.id)))}
                             />
                             <span>{d.name}{parentName ? ` (${parentName})` : ""}</span>
-                            {alreadyAsked && <span className="text-[10px] text-muted-foreground">already requested</span>}
+                            {alreadyAsked && <span className="text-xs text-muted-foreground">already requested</span>}
                           </label>
                         );
                       })}
@@ -1710,7 +1686,7 @@ const effectiveSemester = semesterOptions.length === 0
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-14 bg-muted animate-pulse rounded-lg" />)}</div>
+            <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-14 rounded-md bg-muted animate-shimmer" />)}</div>
           ) : assignments.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-8">No teaching assignments yet.</p>
           ) : assignmentsInView.length === 0 ? (

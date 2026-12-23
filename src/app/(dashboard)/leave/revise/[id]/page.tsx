@@ -118,7 +118,7 @@ export default function ReviseAdjustmentPage() {
   }
 
   return (
-    <div className="max-w-lg space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Pick Someone Else"
         description="Replace a substitute or handover colleague who declined your leave request."
@@ -129,13 +129,13 @@ export default function ReviseAdjustmentPage() {
         }
       />
       {isLoading ? (
-        <div className="h-32 rounded-lg border bg-muted/30 animate-pulse" />
+        <div className="h-32 rounded-md border bg-muted animate-shimmer" />
       ) : !request ? (
         <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">Leave request not found.</CardContent></Card>
       ) : declined.length === 0 ? (
         <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">Nothing declined on this request right now.</CardContent></Card>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {declined.map((a) => {
             const options = a.kind === "SUBSTITUTE" ? candidatesFor(a) : handoverCandidates.map((c) => ({ facultyId: c.uid, facultyName: c.name, facultyDepartment: undefined }));
             return (

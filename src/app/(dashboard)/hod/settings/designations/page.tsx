@@ -5,7 +5,7 @@ import { DesignationCatalogCard } from "@/components/academics/DesignationCatalo
 
 export default function HodDesignationsSettingsPage() {
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Supporting Staff Designations"
         description="Manage the supporting staff designations available in your department."

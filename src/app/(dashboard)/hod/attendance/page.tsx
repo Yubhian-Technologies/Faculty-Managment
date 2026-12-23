@@ -47,9 +47,9 @@ function statusBadgeClass(status: AttendanceStatus): string {
     case "HALF_DAY": return "bg-yellow-100 text-yellow-800 border-yellow-200";
     case "ON_LEAVE": return "bg-blue-100 text-blue-800 border-blue-200";
     case "ON_DUTY":  return "bg-purple-100 text-purple-800 border-purple-200";
-    case "HOLIDAY":  return "bg-gray-100 text-gray-700 border-gray-200";
-    case "WEEKEND":  return "bg-gray-100 text-gray-700 border-gray-200";
-    default:         return "bg-gray-100 text-gray-700 border-gray-200";
+    case "HOLIDAY":  return "bg-gray-100 text-foreground border-gray-200";
+    case "WEEKEND":  return "bg-gray-100 text-foreground border-gray-200";
+    default:         return "bg-gray-100 text-foreground border-gray-200";
   }
 }
 
@@ -283,7 +283,7 @@ export default function HODAttendancePage() {
               <Card key={c.label}>
                 <CardContent className="p-4">
                   <p className="text-xs text-muted-foreground">{c.label}</p>
-                  <p className={`text-3xl font-bold mt-1 ${c.colorClass}`}>{c.value}</p>
+                  <p className={`text-3xl font-semibold mt-1 ${c.colorClass}`}>{c.value}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     of {summary.totalWorkingDays} working days
                   </p>
@@ -350,7 +350,7 @@ export default function HODAttendancePage() {
                         <span className="ml-1.5 text-xs text-muted-foreground">{r.day}</span>
                       </td>
                       <td className="px-4 py-2.5 tabular-nums">{r.checkIn}</td>
-                      <td className={`px-4 py-2.5 tabular-nums ${r.missedCheckOut ? "font-bold text-red-600" : ""}`}
+                      <td className={`px-4 py-2.5 tabular-nums ${r.missedCheckOut ? "font-semibold text-red-600" : ""}`}
                         title={r.missedCheckOut ? "Checked in but did not check out" : undefined}>
                         {r.checkOut}
                       </td>
