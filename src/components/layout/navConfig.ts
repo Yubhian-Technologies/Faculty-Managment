@@ -128,6 +128,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/administration", iconName: "LayoutDashboard", roles: ["ADMINISTRATION"] },
   { label: "Staff & Role Assignments", href: "/administration/users", iconName: "Users", roles: ["ADMINISTRATION"], section: "Management" },
   { label: "Colleges", href: "/administration/colleges", iconName: "Building2", roles: ["ADMINISTRATION"] },
+  // Campus units (Admission Hub ...) whose members are faculty / students of the campus colleges (lib/functionalUnits).
+  { label: "Functional Units", href: "/administration/functional-units", iconName: "Building", roles: ["ADMINISTRATION"] },
   { label: "Sports", href: "/administration/sports", iconName: "Trophy", roles: ["ADMINISTRATION"] },
   { label: "Hiring Requests", href: "/administration/vacancies", iconName: "ClipboardList", roles: ["ADMINISTRATION"], section: "Hiring" },
   { label: "Interview Plans", href: "/administration/interviews", iconName: "CalendarCheck", roles: ["ADMINISTRATION"] },
@@ -273,6 +275,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Day Report", href: "/principal/day-report", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   // WhatsApp messages to parents, whole college (automatic + HODs' Mid marks reports) - components/whatsapp/college.
   { label: "WhatsApp Notifications", href: "/principal/whatsapp", iconName: "MessageSquare", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
+  // Approve adding this college's faculty (after their HOD) to a campus Functional Unit; who is in which unit.
+  { label: "Functional Units", href: "/principal/functional-units", iconName: "Building", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Counselling", href: "/principal/counselling", iconName: "UserCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Academics", "Academic Management"] },
   { label: "Student Permissions", href: "/principal/student-permissions", iconName: "ShieldCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Academic Management"] },
   // The shared certificate workspace (approve / issue / register / setup of the configurable certificates).
@@ -360,6 +364,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "WhatsApp Notifications", href: "/hod/whatsapp", iconName: "MessageSquare", roles: ["HOD"], module: "students" },
   { label: "Student Permissions", href: "/hod/student-permissions", iconName: "ShieldCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
   { label: "Student Gate Passes", href: "/hod/gate-passes", iconName: "DoorOpen", roles: ["HOD"] },
+  // Approve adding the department's faculty / students to a campus Functional Unit; who is in which unit.
+  { label: "Functional Units", href: "/hod/functional-units", iconName: "Building", roles: ["HOD"] },
   { label: "Fee Dashboard", href: "/hod/fees", iconName: "IndianRupee", roles: ["HOD"] },
   { label: "Fee Permissions", href: "/hod/fee-permissions", iconName: "CalendarClock", roles: ["HOD"] },
   { label: "Certificate Requests", href: "/hod/certificate-requests", iconName: "FileCheck", roles: ["HOD"], movedFrom: ["Approvals"] },

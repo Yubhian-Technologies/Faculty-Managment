@@ -8,6 +8,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { notifyPermissionDecision } from "@/lib/leave/permissionNotify";
+import { withUnitHeadMessage } from "@/lib/functionalUnits/leaveRoute";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequest } from "@/types/permission";
 
 const COL = "permissionRequests";
@@ -58,7 +59,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     // The tier it was routed to is what decides it - checked against the
     // stored status or current stage.
-    if (req.status === "PENDING_HOD" || req.approverStage === "HOD") {
+    if ((req.status === "PENDING_HOD" || req.approverStage === "HOD") && req.unitRoute) {
+      // A Functional Unit member's permission: the unit head decides (api/college/functional-units/permissions); the HOD views it.
+      if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
+        return NextResponse.json({ error: withUnitHeadMessage(req.unitRoute), code: "WITH_UNIT_HEAD" }, { status: 403 });
+      }
+    } else if (req.status === "PENDING_HOD" || req.approverStage === "HOD") {
       if (session.role !== "HOD") {
         return NextResponse.json({ error: "This request is waiting on the department's HOD" }, { status: 403 });
       }

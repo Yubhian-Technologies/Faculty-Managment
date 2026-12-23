@@ -86,6 +86,8 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
   // Mounted when the dialog opens, so the client's clock at that moment is the first guess (the server decides).
   const [isLate, setIsLate] = useState(() => mode === "check-in" && isLateCheckIn(nowInIndia().timeHHMM, null, null));
   const [campusLocation, setCampusLocation] = useState<CampusLocation | null>(null);
+  // A Functional Unit member checks in at the unit's place (campus-location tells which).
+  const [unitName, setUnitName] = useState<string | null>(null);
   const [userCoords, setUserCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const coordsRef = useRef<LocationFix | null>(null);
   const [userAccuracy, setUserAccuracy] = useState<number | null>(null);
@@ -114,9 +116,10 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
     coordsRef.current = null;
     locationErrorRef.current = null;
     fetch("/api/college/attendance/campus-location")
-      .then((r) => r.json() as Promise<{ campusLocation: CampusLocation | null; lateAfter?: string }>)
+      .then((r) => r.json() as Promise<{ campusLocation: CampusLocation | null; lateAfter?: string; unitName?: string }>)
       .then((d) => {
         setCampusLocation(d.campusLocation);
+          setUnitName(d.unitName ?? null);
         if (d.lateAfter) {
           lateAfterRef.current = d.lateAfter;
           if (mode === "check-in") setIsLate(isLateCheckIn(nowInIndia().timeHHMM, null, d.lateAfter));
@@ -252,7 +255,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
             ) : (
               <p className={`text-sm font-medium flex items-center gap-1.5 ${geofence.withinBounds ? "text-green-600" : "text-destructive"}`}>
                 <MapPin className="h-4 w-4" />
-                {geofence.withinBounds ? "You're within the campus boundary" : (geofence.message ?? "You appear to be outside the campus boundary")}
+                {geofence.withinBounds ? (unitName ? `You're within the area of ${unitName}` : "You're within the campus boundary") : (geofence.message ?? "You appear to be outside the campus boundary")}
               </p>
             )}
             <CampusBoundaryMap campusLocation={campusLocation} userLocation={userCoords} accuracyMeters={userAccuracy} className="h-36 w-full rounded-lg border" />

@@ -1,0 +1,148 @@
+// Functional Units - where and when a person checks in.
+//
+// A faculty member (or head) in a functional unit checks in at the UNIT's place and timings, set by the campus
+// Administration on the top unit (a sub-unit works to its parent's). Everyone else: their college's, exactly as before.
+// The attendance record still lives in the person's own college and stores the cut-off in force (`lateAfter`), so
+// every report reads it unchanged and a later change of the unit's timings never rewrites history.
+//
+// Cost: one get of the person's lookup doc (functionalUnitOf) per call (fresh, so a membership change applies at once),
+// plus the unit doc(s) for a member, kept 60 s per server instance. A unit with no timings saved uses the college's; a unit with no place saved refuses
+// check-in with a clear message (never a silent fall back to the college's area).
+
+import type { Firestore } from "firebase-admin/firestore";
+import { HALF_DAY_SPLIT } from "@/lib/leave/leaveDayParts";
+import { lateAfterOf, type AttendanceTimings } from "@/lib/attendance/attendanceTimings";
+import { isValidCampusLocation, type CampusLocation } from "@/lib/attendance/geofence";
+import { collegeEndTime, collegeLateAfter, loadAttendanceTimings } from "@/lib/attendance/attendanceTimingsServer";
+import type { FunctionalUnit, UnitMembership } from "@/types/functionalUnit";
+
+type Db = Firestore;
+
+export interface PersonAttendanceSettings {
+  /** The unit whose place / timings apply, or null = the college's. */
+  unit: { id: string; name: string; locationId: string } | null;
+  /** Where they must be to check in / out. null = not set (see `areaMissingMessage`). */
+  campusLocation: CampusLocation | null;
+  /** Start + grace ("HH:MM"). */
+  lateAfter: string;
+  /** Closing time, or null = no early check-out rule. */
+  endTime: string | null;
+  /** The cut-off on a forenoon-leave day (1 PM + grace). */
+  forenoonLateAfter: () => Promise<string>;
+  /** The refusal when `campusLocation` is null. */
+  areaMissingMessage: string;
+}
+
+export const UNIT_AREA_MISSING = (unitName: string) =>
+  `The check-in area of ${unitName} is not set yet - contact the campus Administration.`;
+export const COLLEGE_AREA_MISSING = "Campus location is not configured for your college — contact your Super Admin";
+
+// The unit's own settings, kept 60 s per server instance (`clearUnitSettingsCache` - called by updateUnit - empties it).
+type UnitSettingsSource = { name: string; active: boolean; timings: AttendanceTimings | null; campusLocation: CampusLocation | null } | null;
+const unitCache = new Map<string, { at: number; value: Promise<UnitSettingsSource> }>();
+export function clearUnitSettingsCache(): void { unitCache.clear(); }
+
+function unitSettings(db: Db, locationId: string, unitId: string): Promise<UnitSettingsSource> {
+  const key = `${locationId}/${unitId}`;
+  const hit = unitCache.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit.value;
+  const value = db.collection("locations").doc(locationId).collection("functionalUnits").doc(unitId).get().then(async (snap) => {
+    if (!snap.exists) return null;
+    const u = snap.data() as FunctionalUnit;
+    // A sub-unit works to its main unit's place and timings (and is closed with it).
+    let source = u;
+    if (u.parentId) {
+      const p = await db.collection("locations").doc(locationId).collection("functionalUnits").doc(u.parentId).get();
+      if (!p.exists) return null;
+      source = p.data() as FunctionalUnit;
+      if (!source.active) return { name: u.name, active: false, timings: null, campusLocation: null };
+    }
+    return {
+      name: u.name,
+      active: !!u.active,
+      timings: source.timings ?? null,
+      campusLocation: source.campusLocation && isValidCampusLocation(source.campusLocation) ? source.campusLocation : null,
+    };
+  });
+  if (unitCache.size > 500) unitCache.clear();
+  unitCache.set(key, { at: Date.now(), value });
+  value.catch(() => { if (unitCache.get(key)?.value === value) unitCache.delete(key); });
+  return value;
+}
+
+/** The unit a login is in now (read fresh - a membership change applies at once), with its main unit's settings. */
+export async function unitAttendanceSource(db: Db, collegeId: string, uid: string): Promise<{ unitId: string; unitName: string; locationId: string; timings: AttendanceTimings | null; campusLocation: CampusLocation | null } | null> {
+  if (!uid) return null;
+  const m = await db.collection("colleges").doc(collegeId).collection("functionalUnitOf").doc(uid).get();
+  const data = m.data() as UnitMembership | undefined;
+  const active = data?.active;
+  if (!active || !data?.locationId) return null;
+  const u = await unitSettings(db, data.locationId, active.unitId);
+  if (!u || !u.active) return null;
+  return { unitId: active.unitId, unitName: u.name, locationId: data.locationId, timings: u.timings, campusLocation: u.campusLocation };
+}
+
+/**
+ * Where and when this login checks in. Reads: the lookup doc (always), the unit (cached) for a member, the college
+ * doc for everyone else (the routes read it anyway); the college's cut-off / End Time through the same 60 s caches
+ * as before.
+ */
+export async function attendanceSettingsFor(db: Db, collegeId: string, uid: string): Promise<PersonAttendanceSettings> {
+  const src = await unitAttendanceSource(db, collegeId, uid);
+  if (src) {
+    if (src.timings) {
+      const t = src.timings;
+      return {
+        unit: { id: src.unitId, name: src.unitName, locationId: src.locationId },
+        campusLocation: src.campusLocation,
+        lateAfter: lateAfterOf(t),
+        endTime: t.endTime ?? null,
+        forenoonLateAfter: async () => lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: t.graceMinutes }),
+        areaMissingMessage: UNIT_AREA_MISSING(src.unitName),
+      };
+    }
+    // No unit timings saved: the college's timings, the unit's place.
+    const [lateAfter, endTime] = await Promise.all([collegeLateAfter(db, collegeId), collegeEndTime(db, collegeId)]);
+    return {
+      unit: { id: src.unitId, name: src.unitName, locationId: src.locationId },
+      campusLocation: src.campusLocation, lateAfter, endTime,
+      forenoonLateAfter: () => collegeForenoon(db, collegeId),
+      areaMissingMessage: UNIT_AREA_MISSING(src.unitName),
+    };
+  }
+  const [collegeSnap, lateAfter, endTime] = await Promise.all([
+    db.collection("colleges").doc(collegeId).get(),
+    collegeLateAfter(db, collegeId),
+    collegeEndTime(db, collegeId),
+  ]);
+  const college = collegeSnap.data() as { campusLocation?: CampusLocation } | undefined;
+  return {
+    unit: null,
+    campusLocation: college?.campusLocation ?? null,
+    lateAfter, endTime,
+    forenoonLateAfter: () => collegeForenoon(db, collegeId),
+    areaMissingMessage: COLLEGE_AREA_MISSING,
+  };
+}
+
+// On a forenoon-leave day the working day starts at 1 PM: the cut-off is 1 PM + the grace (read fresh, as before).
+const collegeForenoon = async (db: Db, collegeId: string) =>
+  lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: (await loadAttendanceTimings(db, collegeId)).graceMinutes });
+
+/** The person's Late cut-off ("HH:MM"): the unit's for a unit member with timings, else the college's (cached). */
+export async function personLateAfter(db: Db, collegeId: string, uid: string): Promise<string> {
+  const src = await unitAttendanceSource(db, collegeId, uid);
+  return src?.timings ? lateAfterOf(src.timings) : collegeLateAfter(db, collegeId);
+}
+
+/** The forenoon-leave cut-off (1 PM + grace): the unit's grace for a unit member with timings, else the college's. */
+export async function personForenoonLateAfter(db: Db, collegeId: string, uid: string): Promise<string> {
+  const src = await unitAttendanceSource(db, collegeId, uid);
+  return src?.timings ? lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: src.timings.graceMinutes }) : collegeForenoon(db, collegeId);
+}
+
+/** The person's closing time, or null. */
+export async function personEndTime(db: Db, collegeId: string, uid: string): Promise<string | null> {
+  const src = await unitAttendanceSource(db, collegeId, uid);
+  return src?.timings ? src.timings.endTime ?? null : collegeEndTime(db, collegeId);
+}
