@@ -18,6 +18,7 @@ import { fixQuality, poorLocationMessage, shouldTakeFix, type LocationFix } from
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { PasskeyAttendanceDialog } from "@/components/attendance/PasskeyAttendanceDialog";
+import { ForgotCheckOutStep, useForgotCheckOut } from "@/components/attendance/ForgotCheckOutStep";
 
 // Same 3-step guided liveness sequence for both Register and Check-in/out —
 // one instruction on screen at a time, in this order. "Tilt" accepts a head
@@ -56,9 +57,11 @@ interface MarkAttendanceDialogProps {
   onSuccess: () => void;
   /** Check-out before the college's End Time: the reason already asked by EarlyCheckOutButton. */
   earlyReason?: string;
+  /** Forgot Check-Out: the reason given for each earlier day with no check-out (date -> reason), sent with the check-in. */
+  forgotReasons?: Record<string, string>;
 }
 
-function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason }: MarkAttendanceDialogProps) {
+function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason, forgotReasons }: MarkAttendanceDialogProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [stage, setStage] = useState<Stage>("init");
@@ -450,6 +453,7 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
           capturedAt: proof.capturedAt,
           accuracy: coordsRef.current.accuracy,
           ...(mode === "check-in" && late ? { lateReason: lateReason.trim() } : {}),
+          ...(mode === "check-in" && forgotReasons ? { forgotCheckOutReasons: forgotReasons } : {}),
           ...(mode === "check-out" && earlyReason ? { earlyReason } : {}),
         }),
       });
@@ -641,12 +645,20 @@ export function MarkAttendanceDialog(props: MarkAttendanceDialogProps) {
       .catch(() => { if (live) setSetup({ method: "FACE", phones: 0 }); });
     return () => { live = false; };
   }, []);
+  const forgot = useForgotCheckOut(props.mode === "check-in" && props.open);
+  // Closing the dialog forgets the reasons typed (the next opening asks the server again).
+  const onOpenChange = (o: boolean) => { if (!o) forgot.reset(); props.onOpenChange(o); };
   if (!setup) return null;
+  if (props.mode === "check-in" && props.open && !forgot.done && forgot.days === null) return null;
+  if (props.mode === "check-in" && forgot.days && forgot.days.length > 0 && !forgot.done) {
+    return <ForgotCheckOutStep days={forgot.days} open={props.open} onOpenChange={onOpenChange} onDone={forgot.finish} />;
+  }
+  const withReasons = { ...props, onOpenChange, ...(forgot.reasons ? { forgotReasons: forgot.reasons } : {}) };
   const passkey = !forceFace && (
     setup.method === "PASSKEY"
     || (setup.method === "EITHER" && props.mode !== "register" && setup.phones > 0)
   );
   return passkey
-    ? <PasskeyAttendanceDialog {...props} onUseFace={setup.method === "EITHER" ? () => setForceFace(true) : undefined} />
-    : <FaceAttendanceDialog {...props} />;
+    ? <PasskeyAttendanceDialog {...withReasons} onUseFace={setup.method === "EITHER" ? () => setForceFace(true) : undefined} />
+    : <FaceAttendanceDialog {...withReasons} />;
 }

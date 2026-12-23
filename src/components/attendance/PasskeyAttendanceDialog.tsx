@@ -65,10 +65,11 @@ function webauthnMessage(err: unknown, checkIn = false, canUseFace = false): str
   return (err as Error)?.message || "Unable to use phone unlock. Try again.";
 }
 
-export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, onUseFace, earlyReason }: {
+export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, onUseFace, earlyReason, forgotReasons }: {
   mode: "check-in" | "check-out" | "register";
   /** Check-out before the college's End Time: the reason already asked by EarlyCheckOutButton. */
   earlyReason?: string;
+  forgotReasons?: Record<string, string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
@@ -208,6 +209,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
         body: JSON.stringify({
           latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, passkey, touchPoints: touchPoints(), screenShort: screenShort(),
           ...(late ? { lateReason: lateReason.trim() } : {}),
+          ...(mode === "check-in" && forgotReasons ? { forgotCheckOutReasons: forgotReasons } : {}),
           ...(mode === "check-out" && earlyReason ? { earlyReason } : {}),
         }),
       });
