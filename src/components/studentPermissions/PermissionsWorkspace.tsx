@@ -113,6 +113,9 @@ export function PermissionsWorkspace({
   }, [visibleTabs, tab]);
 
   const [version, setVersion] = useState(0); // remounts the lists after a new request
+  // Routing stays mounted once opened, so unsaved changes survive a look at another tab.
+  const [routingOpened, setRoutingOpened] = useState(false);
+  if (tab === "routing" && !routingOpened) setRoutingOpened(true);
 
   // Count badges for the decision-bearing tabs, refreshed alongside the lists.
   const countable = useMemo(
@@ -285,8 +288,9 @@ export function PermissionsWorkspace({
 
       <div
         key={tab}
+        hidden={tab === "routing"}
         role="tabpanel"
-        id={`perm-panel-${tab}`}
+        id={tab === "routing" ? undefined : `perm-panel-${tab}`}
         aria-labelledby={`perm-tab-${tab}`}
         tabIndex={0}
         className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150"
@@ -317,8 +321,12 @@ export function PermissionsWorkspace({
           />
         )}
         {tab === "register" && <PermissionRegister />}
-        {tab === "routing" && <ConfigPanel />}
       </div>
+      {routingOpened && (
+        <div hidden={tab !== "routing"} role="tabpanel" id="perm-panel-routing" aria-labelledby="perm-tab-routing">
+          <ConfigPanel />
+        </div>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { currentStage } from "@/lib/approvals/stateMachine";
+import { dmy } from "@/lib/utils";
 import { lifecycleOf, STATE_DISPLAY, type Tone } from "@/lib/studentPermissions/lifecycle";
 import {
   PERMISSION_STAGE_LABELS,
@@ -42,7 +43,7 @@ export function StatusBadge({
 }
 
 export const formatRange = (from: string, to: string) =>
-  from === to ? from : `${from} → ${to}`;
+  from === to ? dmy(from) : `${dmy(from)} → ${dmy(to)}`;
 export const formatPeriods = (p: "ALL" | number[], byDate?: Record<string, "ALL" | number[]>) =>
   (p === "ALL"
     ? "All periods"
@@ -107,7 +108,7 @@ export function LoadError({
       role="alert"
     >
       <p className="text-sm font-medium text-red-800">
-        Couldn&apos;t load requests.
+        Unable to load this page.
       </p>
       {message && <p className="text-xs text-red-700 mt-1">{message}</p>}
       <button
