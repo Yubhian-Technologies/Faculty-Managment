@@ -6,6 +6,7 @@ import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { loadEffectiveTiming, resolveCurrentSemester, matchesCurrentSemester } from "@/lib/college/semester";
 import { attendancePostingCheck, classDaySemester, semesterState } from "@/lib/college/semesterPhase";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
+import { periodsHeldBySubstitute } from "@/lib/leave/heldBySubstitute";
 import { getNoClassReasonCached, getTimetableDay, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 
 /** Drops the periods of sections a holiday given to their year / branch only closes on dateISO (lib/college/holidayScope.ts). */
@@ -341,6 +342,8 @@ export async function getFacultyPeriodsForDate(
 
 export type PeriodWindowCheck =
   | { ok: true; slot: TimetableSlot & { id: string }; startTime: string; endTime: string }
+  // A leave substitute holds this class, so the person covered can't post it (lib/leave/heldBySubstitute.ts).
+  | { ok: false; reason: "SUBSTITUTE"; substituteName: string }
   // `date` isn't today - a stale/replayed request against an old (or future) session.
   | { ok: false; reason: "WRONG_DATE" }
   // No PUBLISHED timetableSlot puts this exact faculty+assignment on today's
@@ -431,6 +434,13 @@ export async function checkFacultyPeriodWindow(
     if (window) resolved.push({ slot, ...window });
   });
   if (resolved.length === 0) return { ok: false, reason: "NOT_SCHEDULED" };
+  // Their own periods a leave substitute holds are the substitute's to mark.
+  const held = await periodsHeldBySubstitute(db, collegeId, facultyMemberId, dateISO, resolved.map((r) => r.slot));
+  if (held.size > 0) {
+    const wanted = resolved.filter((r) => expectedPeriodNumber == null || r.slot.periodNumber === expectedPeriodNumber);
+    if (wanted.length > 0 && wanted.every((r) => held.has(r.slot.id))) return { ok: false, reason: "SUBSTITUTE", substituteName: held.get(wanted[0].slot.id)! };
+    resolved.splice(0, resolved.length, ...resolved.filter((r) => !held.has(r.slot.id)));
+  }
   resolved.sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
 
   // Postable from the period's start until the year's college end time. A
@@ -482,6 +492,8 @@ export async function checkFacultyPeriodWindow(
 /** Human-readable reason for an API error response, from a failed check above. */
 export function periodWindowMessage(check: Exclude<PeriodWindowCheck, { ok: true }>): string {
   switch (check.reason) {
+    case "SUBSTITUTE":
+      return `${check.substituteName} is taking this class as your substitute.`;
     case "WRONG_DATE":
       return "Attendance can only be marked for the current date.";
     case "NOT_SCHEDULED":

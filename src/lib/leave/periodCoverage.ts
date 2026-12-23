@@ -785,6 +785,13 @@ async function loadApprovedLeaves(collegeRef: FirebaseFirestore.DocumentReferenc
 
 type ActiveSubstitution = { req: { uid: string; employeeName: string }; sub: PeriodSubstitution };
 
+/** The substitutions in force on these dates as stored (no timetable read), each with whose class it is. */
+export async function getSubstitutionEntries(
+  db: Firestore, collegeId: string, dateISOs: string[], opts: { fresh?: boolean } = {},
+): Promise<(PeriodSubstitution & { requesterUid: string })[]> {
+  return (await loadActiveRawCached(db, collegeId, dateISOs, opts.fresh)).map((a) => ({ ...a.sub, requesterUid: a.req.uid }));
+}
+
 // The leaves / adjustments in force are the same for every section and every viewer, so ONE pool per college serves
 // every caller: all substitution entries dated from POOL_LOOKBACK_DAYS ago onward (a week's timetable, or a faculty
 // member's Late Marking days, look back a few days). Callers filter it by date in memory - asking day by day used to

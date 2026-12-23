@@ -9,6 +9,7 @@ import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { getFacultyPeriodsForDate, UNAVAILABLE_MESSAGES, type FacultyPeriodOnDate } from "@/lib/timetable/currentPeriod";
 import { getAllocatedPeriodsForDate, loadFacultyAllocations } from "@/lib/studentAttendance/labAllocation";
 import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
+import { periodsHeldBySubstitute } from "@/lib/leave/heldBySubstitute";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { classKey, coveredCounsellingKeys } from "@/lib/studentAttendance/labClash";
 import type { CoverSlot } from "@/lib/leave/substituteTeaching";
@@ -131,7 +132,10 @@ export async function checkOutClasses(
   if (!facultyId) return null;
   const today = istDateKey(at);
   const college = db.collection("colleges").doc(collegeId);
-  const periods = await facultyDayPeriods(db, collegeId, facultyId, today, { isToday: true });
+  const day = await facultyDayPeriods(db, collegeId, facultyId, today, { isToday: true });
+  // A class a leave substitute holds is not asked for at check-out (nor could they post it).
+  const held = await periodsHeldBySubstitute(db, collegeId, facultyId, today, day.map((p) => p.slot));
+  const periods = day.filter((p) => !held.has(p.slot.id));
   if (periods.length === 0) return { toMark: [], notAsked: [] };
 
   const sessionIds = periods.map((p) => `${p.slot.assignmentId}_${today}_${p.slot.periodNumber}`);

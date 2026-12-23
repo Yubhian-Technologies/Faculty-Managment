@@ -38,7 +38,7 @@ interface FacultyOption {
 /** One of the HOD's classes (Edit Attendance > By Class). */
 interface SectionOption { id: string; label: string; department: string; year: number }
 
-type PeriodStatus = "ON_TIME" | "LATE" | "NOT_MARKED" | "PENDING" | "BY_COLLEAGUE";
+type PeriodStatus = "ON_TIME" | "LATE" | "NOT_MARKED" | "PENDING" | "BY_COLLEAGUE" | "WITH_SUBSTITUTE";
 
 interface PeriodRow {
   assignmentId: string;
@@ -52,6 +52,8 @@ interface PeriodRow {
   status: PeriodStatus;
   /** A class several faculty teach together, marked by this colleague. */
   markedByName?: string | null;
+  /** Held by this leave substitute: counted under them, not under this faculty member. */
+  substituteName?: string | null;
   submittedAtDisplay: string | null;
   /** Marked on the phone with no internet and sent later - the phone's time at Submit (ISO). */
   markedOfflineAt?: string | null;
@@ -78,6 +80,7 @@ function statusBadgeClass(status: PeriodStatus): string {
     case "LATE":       return "bg-orange-100 text-orange-800 border-orange-200";
     case "NOT_MARKED": return "bg-red-100 text-red-800 border-red-200";
     case "BY_COLLEAGUE": return "bg-sky-100 text-sky-800 border-sky-200";
+    case "WITH_SUBSTITUTE": return "bg-sky-100 text-sky-800 border-sky-200";
     case "PENDING":    return "bg-gray-100 text-gray-600 border-gray-200";
   }
 }
@@ -88,9 +91,14 @@ const STATUS_LABELS: Record<PeriodStatus, string> = {
   NOT_MARKED: "Not Marked",
   PENDING: "Pending",
   BY_COLLEAGUE: "Marked by Colleague",
+  WITH_SUBSTITUTE: "With Substitute",
 };
 
-const statusText = (p: PeriodRow) => (p.status === "BY_COLLEAGUE" && p.markedByName ? `Marked by ${p.markedByName}` : STATUS_LABELS[p.status]);
+const statusText = (p: PeriodRow) => {
+  if (p.status === "BY_COLLEAGUE" && p.markedByName) return `Marked by ${p.markedByName}`;
+  if (p.status === "WITH_SUBSTITUTE" && p.substituteName) return `Substitute: ${p.substituteName}`;
+  return STATUS_LABELS[p.status];
+};
 
 interface FacultyAttendanceCompletionViewProps {
   title: string;
@@ -233,7 +241,9 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
 
   const selectedFaculty = faculty.find((f) => f.facultyId === selectedFacultyId) ?? null;
   const markedOnTimeCount = periods.filter((p) => p.status === "ON_TIME").length;
-  const ownPeriodCount = periods.filter((p) => p.status !== "BY_COLLEAGUE").length;
+  const ownPeriodCount = periods.filter((p) => p.status !== "BY_COLLEAGUE" && p.status !== "WITH_SUBSTITUTE").length;
+  const substituteCount = periods.filter((p) => p.status === "WITH_SUBSTITUTE").length;
+  const colleagueCount = periods.length - ownPeriodCount - substituteCount;
 
   return (
     <div className="space-y-6">
@@ -352,7 +362,7 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
         <div className="space-y-3">
           <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <CheckCircle2 className="h-4 w-4 text-green-600" />
-            {markedOnTimeCount} of {ownPeriodCount} periods marked on time{periods.length > ownPeriodCount ? ` · ${periods.length - ownPeriodCount} marked by a colleague` : ""}
+            {markedOnTimeCount} of {ownPeriodCount} periods marked on time{colleagueCount > 0 ? ` · ${colleagueCount} marked by a colleague` : ""}{substituteCount > 0 ? ` · ${substituteCount} with a substitute` : ""}
           </div>
           {hodScoped ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
