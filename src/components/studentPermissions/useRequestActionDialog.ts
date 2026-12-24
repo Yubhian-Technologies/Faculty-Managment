@@ -65,7 +65,7 @@ export function useRequestActionDialog() {
   /** What the action sends besides the note: the approval's proof-later choice, the files, the keep / remove choice or the edits. */
   function extraFor(p: Exclude<PendingAction, null>) {
     const changes = edit && (p.action === "EDIT" || p.action === "RESUBMIT") ? changedValues(p.request, edit) : undefined;
-    if (p.action === "APPROVE") return { proofLater: proofLaterOverride };
+    if (p.action === "APPROVE") return p.request.payload.eventLocation === "INTERNAL" ? undefined : { proofLater: proofLaterOverride };
     if (p.action === "SUBMIT_PROOF" || p.action === "ADD_DOCUMENTS") return { files: proofFiles };
     if (p.action === "REVOKE" && pastAttendance) return { pastAttendance };
     return changes ? { changes } : undefined;

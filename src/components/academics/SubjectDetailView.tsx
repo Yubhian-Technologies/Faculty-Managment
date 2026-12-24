@@ -1,5 +1,6 @@
 "use client";
 
+import { useCategoryLabels } from "@/hooks/useCategoryLabels";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -10,12 +11,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { SUBJECT_CATEGORY_LABELS, subjectTypeDisplayLabel, type SubjectType } from "@/types";
+import { subjectTypeDisplayLabel, type SubjectType } from "@/types";
 import type { SubjectDetailResponse } from "@/app/api/college/academics/subjects/[subjectId]/route";
 
 const ALL = "__all__";
 
 export function SubjectDetailView({ subjectId }: { subjectId: string }) {
+  const categoryName = useCategoryLabels();
   const [deptFilter, setDeptFilter] = useState(ALL);
   const [statusFilter, setStatusFilter] = useState<string>(ALL);
   const [search, setSearch] = useState("");
@@ -76,12 +78,7 @@ export function SubjectDetailView({ subjectId }: { subjectId: string }) {
   }
 
   const { subject, curriculumAssignments, summary } = data;
-  const categoryLabel =
-    subject.category === "OTHER"
-      ? subject.customCategory || "Other"
-      : subject.category
-        ? (SUBJECT_CATEGORY_LABELS[subject.category] ?? subject.category)
-        : "—";
+  const categoryText = categoryName(subject.category, subject.customCategory) || "—";
 
   return (
     <div className="space-y-6">
@@ -142,7 +139,7 @@ export function SubjectDetailView({ subjectId }: { subjectId: string }) {
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Category</dt>
-              <dd className="mt-0.5 font-medium">{categoryLabel}</dd>
+              <dd className="mt-0.5 font-medium">{categoryText}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Type</dt>

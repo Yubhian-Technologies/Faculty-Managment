@@ -33,7 +33,7 @@ const classDay = (back: number) => {
 };
 const proofUrl = (file = "a.pdf") => `https://firebasestorage.googleapis.com/v0/b/b/o/${encodeURIComponent(`student-permission-proofs/${C}/hodCse/${file}`)}?alt=media`;
 const input = (day: string, extra: object = {}) => ({
-  categoryId: "external-participation.hackathons", title: "Hackathon", description: "Finals", fromDate: day, toDate: day, periods: "ALL",
+  categoryId: "external-participation.hackathons", eventLocation: "EXTERNAL", title: "Hackathon", description: "Finals", fromDate: day, toDate: day, periods: "ALL",
   proof: [{ url: proofUrl("first.pdf"), name: "Invite" }], ...extra,
 });
 const fail = async (p: Promise<unknown>, code: string) => {

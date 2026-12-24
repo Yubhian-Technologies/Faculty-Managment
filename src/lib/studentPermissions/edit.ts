@@ -10,10 +10,11 @@ import { categoryTypeKeys, findCategory } from "./categories";
 import { loadPermissionConfig } from "./configStore";
 import { findClash } from "./create";
 import { headsRequest } from "./directory";
+import { loadGuide } from "./guide";
 import { editInputSchema, MAX_PROOF_FILES, mergeEdit, touchesCoverage, touchesText, withDocuments, type EditInput } from "./editRules";
 import { createPermissionEventSink } from "./notifications";
 import { getRequest } from "./queries";
-import { checkLimits, isOwnProofUrl, ownProofBucket, resolveProofRequired } from "./rules";
+import { checkLimits, isOwnProofUrl, ownProofBucket, resolveProofLater, resolveProofRequired } from "./rules";
 import { oversees } from "./roles";
 import { DEFAULT_LIMITS, type ActingUser, type PermissionPayload, type PermissionRequest } from "./types";
 import { store } from "./wiring";
@@ -56,6 +57,16 @@ async function tellRequester(db: Firestore, req: PermissionRequest, type: string
   } catch { /* best-effort */ }
 }
 
+/** A faculty guide added after the request was raised is told, as one named at the start is. */
+async function tellNewGuide(db: Firestore, user: ActingUser, before: PermissionRequest, next: PermissionRequest) {
+  const uid = next.payload.guideUid;
+  if (!uid || uid === before.payload.guideUid || uid === user.uid) return;
+  try {
+    await notify(db, next.collegeId, uid, "STUDENT_PERMISSION_GUIDE", "Permission request under your guidance",
+      `${next.requesterName}: ${summary(next.payload)} is under your guidance. See it under Permissions > Involving Me.`, "/panel/student-permissions");
+  } catch { /* best-effort */ }
+}
+
 interface Change {
   action: PermissionAuditAction;
   event: ApprovalEvent["action"];
@@ -91,6 +102,8 @@ async function plan(db: Firestore, user: ActingUser, cur: PermissionRequest, inp
   const coverage = touchesCoverage(input);
   if (coverage && cur.status !== "PENDING") throw invalid("Dates and periods can't be changed after approval, because attendance has been set from them. Revoke it and raise a new request instead.", 409);
   if (!coverage && !touchesText(input)) throw invalid("Change at least one detail.");
+  const relocated = input.eventLocation !== undefined && input.eventLocation !== cur.payload.eventLocation;
+  if (relocated && cur.status !== "PENDING") throw invalid("The event location can't be changed after approval.", 409);
 
   const from = input.fromDate ?? cur.payload.fromDate;
   const to = input.toDate ?? cur.payload.toDate;
@@ -98,18 +111,30 @@ async function plan(db: Firestore, user: ActingUser, cur: PermissionRequest, inp
   const merged = mergeEdit(cur.payload, input, classDays);
   if ("error" in merged) throw invalid(merged.error);
 
-  if (coverage) {
+  if (input.guideUid !== undefined && input.guideUid !== (cur.payload.guideUid ?? "")) {
+    if (input.guideUid) Object.assign(merged.payload, await loadGuide(db, user.collegeId, input.guideUid));
+    else { delete merged.payload.guideUid; delete merged.payload.guideName; }
+  }
+
+  if (coverage || relocated) {
     const config = await loadPermissionConfig(db, user.collegeId);
     const category = findCategory(cur.payload.categoryId);
     const typeKeys = category ? categoryTypeKeys(category) : [];
     const layers = [config.departments?.[cur.scope]?.override?.limits, config.college?.limits];
-    const limits = { ...resolveLimits(config, DEFAULT_LIMITS, cur.scope), proofRequired: cur.payload.proofLater ? false : resolveProofRequired(layers, typeKeys) };
-    const errors = checkLimits(
+    const internal = merged.payload.eventLocation === "INTERNAL";
+    // Moving a request between internal and external changes what proof it needs, now or after the event.
+    const proofLater = relocated ? !internal && resolveProofLater(layers, typeKeys) : !!cur.payload.proofLater;
+    if (relocated) merged.payload.proofLater = proofLater;
+    const proofRequired = internal || proofLater ? false : resolveProofRequired(layers, typeKeys);
+    if (relocated && proofRequired && merged.payload.proof.length === 0) throw invalid("External events need proof. Add a document to the request first.");
+    const limits = { ...resolveLimits(config, DEFAULT_LIMITS, cur.scope), proofRequired };
+    // Only new dates are re-checked against the date limits: a location change alone must not fail on an older request.
+    const errors = !coverage ? [] : checkLimits(
       { categoryId: cur.payload.categoryId, otherCategory: merged.payload.otherCategory, fromDate: merged.payload.fromDate, toDate: merged.payload.toDate, proof: merged.payload.proof },
       limits, { studentCount: cur.payload.students.length, typeDisabled: false, today: istDateKey() },
     );
     if (errors.length) throw invalid(errors.join(". "));
-    const clash = await findClash(db, user.collegeId, cur.scope, cur.payload.students, merged.payload.coverageDates, { periods: merged.payload.periods, periodsByDate: merged.payload.periodsByDate }, cur.id);
+    const clash = !coverage ? null : await findClash(db, user.collegeId, cur.scope, cur.payload.students, merged.payload.coverageDates, { periods: merged.payload.periods, periodsByDate: merged.payload.periodsByDate }, cur.id);
     if (clash) throw invalid(`${clash.name} already has a permission covering ${clash.date}`);
   }
   if (Object.keys(diffPayload(cur.payload, merged.payload)).length === 0) throw invalid("Nothing changed.");
@@ -122,6 +147,7 @@ export async function editRequest(db: Firestore, user: ActingUser, id: string, r
   const cur = await managed(db, user, id);
   const payload = await plan(db, user, cur, input);
   const next = await commit(db, user, cur, { action: "EDITED", event: "EDIT", payload, remark: input.remark });
+  await tellNewGuide(db, user, cur, next);
   await tellRequester(db, next, "STUDENT_PERMISSION_EDITED", "Permission request updated", `${user.name} updated your request ${summary(next.payload)}.${input.remark ? ` ${input.remark}` : ""}`);
   return next;
 }
@@ -154,6 +180,7 @@ export async function resubmitRequest(db: Firestore, user: ActingUser, id: strin
     action: "RESUBMITTED", event: "RESUBMIT", escalateAt, remark: input.remark,
     payload: { ...payload, correction: { ...cur.payload.correction!, status: "RESOLVED", resolvedAt: now.toISOString() } },
   });
+  await tellNewGuide(db, user, cur, next);
   try { await createPermissionEventSink(db)(user.collegeId, "ADVANCED", next); } catch { /* the approver is told best-effort */ }
   return next;
 }

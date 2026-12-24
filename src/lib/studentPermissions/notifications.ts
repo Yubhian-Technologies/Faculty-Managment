@@ -52,10 +52,20 @@ export async function approversOf(db: Firestore, collegeId: string, stage: Stage
 export const summary = (p: PermissionPayload) =>
   `${p.title} (${p.fromDate === p.toDate ? p.fromDate : `${p.fromDate} to ${p.toDate}`}, ${p.students.length} student${p.students.length === 1 ? "" : "s"})`;
 
+const GUIDE_EVENTS: Partial<Record<EngineEvent, string>> = {
+  SUBMITTED: "was raised under your guidance", APPROVED: "was approved", REJECTED: "was rejected", REVOKED: "was revoked", CANCELLED: "was withdrawn",
+};
+
 export function createPermissionEventSink(db: Firestore): EventSink<PermissionPayload> {
   return async (collegeId: string, event: EngineEvent, req: ApprovalRequest<PermissionPayload>) => {
     const p = req.payload;
     const last = req.history[req.history.length - 1];
+
+    // The faculty guide hears when it is raised and how it ends. They are only told - never asked to decide.
+    if (p.guideUid && p.guideUid !== req.requesterUid && GUIDE_EVENTS[event]) {
+      await notify(db, collegeId, p.guideUid, "STUDENT_PERMISSION_GUIDE", "Permission request under your guidance",
+        `${req.requesterName}: ${summary(p)} ${GUIDE_EVENTS[event]}. See it under Permissions > Involving Me.`, "/panel/student-permissions");
+    }
 
     if (event === "SUBMITTED" || event === "ADVANCED" || event === "ESCALATED") {
       const stage = currentStage(req);

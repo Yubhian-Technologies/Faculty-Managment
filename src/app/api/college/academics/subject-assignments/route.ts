@@ -21,13 +21,13 @@ export async function GET(request: Request) {
       return NextResponse.json({ regulations });
     }
 
-    const snap = await col.where("regulation", "==", regulation).select("subjectId", "subjectCode", "subjectName", "category", "departmentName", "year", "semester", "isActive", "type", "isNonTeachingLoad").get();
-    const bySubject = new Map<string, { subjectId: string; code: string; name: string; category: string; type?: string; isNonTeachingLoad?: boolean; assignedTo: { department: string; year: number; semester: number }[] }>();
+    const snap = await col.where("regulation", "==", regulation).select("subjectId", "subjectCode", "subjectName", "category", "customCategory", "departmentName", "year", "semester", "isActive", "type", "isNonTeachingLoad").get();
+    const bySubject = new Map<string, { subjectId: string; code: string; name: string; category: string; customCategory?: string; type?: string; isNonTeachingLoad?: boolean; assignedTo: { department: string; year: number; semester: number }[] }>();
     for (const d of snap.docs) {
       const r = d.data();
       if (r.isActive === false) continue;
       const id = String(r.subjectId ?? d.id);
-      const s = bySubject.get(id) ?? bySubject.set(id, { subjectId: id, code: String(r.subjectCode ?? ""), name: String(r.subjectName ?? ""), category: String(r.category ?? ""), type: r.type ? String(r.type) : undefined, isNonTeachingLoad: r.isNonTeachingLoad === true, assignedTo: [] }).get(id)!;
+      const s = bySubject.get(id) ?? bySubject.set(id, { subjectId: id, code: String(r.subjectCode ?? ""), name: String(r.subjectName ?? ""), category: String(r.category ?? ""), customCategory: r.customCategory ? String(r.customCategory) : undefined, type: r.type ? String(r.type) : undefined, isNonTeachingLoad: r.isNonTeachingLoad === true, assignedTo: [] }).get(id)!;
       s.assignedTo.push({ department: String(r.departmentName ?? ""), year: Number(r.year), semester: Number(r.semester) });
     }
     const subjects = [...bySubject.values()]

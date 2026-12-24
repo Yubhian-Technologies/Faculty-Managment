@@ -9,12 +9,12 @@ export const SUBJECT_TYPE_LABELS: Record<SubjectType, string> = {
   PRACTICAL: "Practical",
   TUTORIAL: "Tutorial",
   PROJECT: "Project",
-  NON_TEACHING: "Non-Teaching / Attendance Only",
+  NON_TEACHING: "Co-Curricular",
 };
 
-/** How a subject type is shown to readers (timetable, section subjects): Attendance Only reads "Co-Curricular". */
+/** How a subject type is shown to readers (timetable, section subjects); no type reads as Theory. */
 export function subjectTypeDisplayLabel(type: SubjectType | undefined): string {
-  return type === "NON_TEACHING" ? "Co-Curricular" : SUBJECT_TYPE_LABELS[type ?? "THEORY"];
+  return SUBJECT_TYPE_LABELS[type ?? "THEORY"];
 }
 
 // Standard AICTE model-curriculum categories, used across most Indian

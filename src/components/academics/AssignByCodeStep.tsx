@@ -1,5 +1,6 @@
 "use client";
 
+import { useCategoryLabels } from "@/hooks/useCategoryLabels";
 import { groupSubjectRows } from "@/lib/subjects/subjectOrder";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
@@ -42,6 +43,7 @@ const STATUS_STYLE: Record<AssignCodeResult["status"], { label: string; classNam
 // Regulation and the Course; the checks run on the server (SubjectAssignService) and a single bad code
 // means nothing is assigned.
 export function AssignByCodeStep({ catalogId, regulation, courseName, initialDepartmentId }: { catalogId: string; regulation: string; courseName: string; initialDepartmentId?: string }) {
+  const categoryName = useCategoryLabels();
   const [courses, setCourses] = useState<CourseOption[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loadError, setLoadError] = useState("");
@@ -527,7 +529,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
                                 ))}
                               </div>
                             </td>
-                            <td className="py-1.5 pr-3 whitespace-nowrap text-xs text-muted-foreground">{r.category || "-"}</td>
+                            <td className="py-1.5 pr-3 whitespace-nowrap text-xs text-muted-foreground">{categoryName(r.category) || "-"}</td>
                             <td className="py-1.5 pr-3 whitespace-nowrap tabular-nums">{r.lectureHours ?? 0}-{r.tutorialHours ?? 0}-{r.practicalHours ?? 0}</td>
                             <td className="py-1.5 pr-3 tabular-nums">{r.credits ?? 0}</td>
                             <td className="py-1.5 text-right whitespace-nowrap">

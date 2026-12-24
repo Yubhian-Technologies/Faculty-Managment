@@ -103,10 +103,11 @@ export async function maySeeSection(db: Firestore, user: ActingUser, department:
   return teachesSection(collegeRef, doc.id, ids);
 }
 
-/** May this login see this request? Requester, a covered student, their mentor, the department's HOD, Vice Principal / Principal, or its class incharge. */
+/** May this login see this request? Requester, a covered student, their mentor, faculty guide, Specific Faculty approver, the department's HOD, Vice Principal / Principal, or its class incharge. */
 export async function canView(db: Firestore, user: ActingUser, req: PermissionRequest): Promise<boolean> {
   if (req.requesterUid === user.uid || req.payload.studentUids.includes(user.uid)) return true;
   if (req.payload.mentorUids?.includes(user.uid) || req.payload.students.some((s) => s.mentorUid === user.uid)) return true;
+  if (req.payload.guideUid === user.uid || req.payload.delegatedFacultyUid === user.uid) return true;
   if (oversees(user.roles) || viewsCollege(user.roles)) return true;
   if (await headsRequest(db, user.collegeId, user.uid, user.roles, req)) return true;
   if (req.payload.inchargeUid) return (await getFacultyIdCandidates(db, user.collegeId, user.uid)).includes(req.payload.inchargeUid);

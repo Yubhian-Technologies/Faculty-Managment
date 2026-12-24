@@ -43,6 +43,7 @@ import {
   stageLabel,
   StatusBadge,
 } from "./statusBadge";
+import { EVENT_LOCATION_LABELS } from "./eventFields";
 import { changedValues, EditFields, needsPastChoice, RevokeChoice } from "./manageFields";
 import { actionsFor } from "@/lib/studentPermissions/lifecycle";
 import { useRequestActionDialog, type PendingAction } from "./useRequestActionDialog";
@@ -179,6 +180,9 @@ function RequestCard({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+            {p.eventLocation && (
+              <Badge variant="outline" className="text-xs rounded-md">{EVENT_LOCATION_LABELS[p.eventLocation]}</Badge>
+            )}
             {p.late && (
               <Badge
                 variant="outline"
@@ -223,6 +227,12 @@ function RequestCard({
               <dd className="font-medium text-foreground">
                 Year {p.students[0].year}, Section {p.students[0].section}
               </dd>
+            </div>
+          )}
+          {p.guideName && (
+            <div className="flex min-w-0 gap-1.5">
+              <dt className="shrink-0 text-muted-foreground">Faculty Guide</dt>
+              <dd className="min-w-0 break-words">{p.guideName}</dd>
             </div>
           )}
           {p.venue && (
@@ -571,7 +581,7 @@ export function RequestList({
               {pending?.request.requesterName}
             </DialogDescription>
           </DialogHeader>
-          {pending?.action === "APPROVE" && (
+          {pending?.action === "APPROVE" && pending.request.payload.eventLocation !== "INTERNAL" && (
             <label className="flex items-start gap-2.5 rounded-md border bg-muted/30 p-3 text-xs cursor-pointer">
               <input
                 type="checkbox"

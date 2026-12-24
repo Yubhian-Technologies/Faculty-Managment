@@ -8,6 +8,7 @@ import { getInChunks } from "@/lib/firestore/inQuery";
 import { getHodDepartmentScope, canHodEditDepartmentId } from "@/lib/departments/scope";
 import { subjectDepartmentBranches } from "@/lib/subjects/subjectDepartmentBranches";
 import { subjectErrorResponse } from "@/lib/subjects/http";
+import { categoryLabel } from "@/lib/subjects/categoryDefinitions";
 import type { Course, Department, SubjectSemesterAssignment } from "@/types";
 import type { SubjectMatrixRow } from "@/lib/subjects/report/subjectMatrixReport";
 
@@ -40,11 +41,18 @@ export async function GET(request: Request) {
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
 
-    const [collegeSnap, deptDocs, courseDocs] = await Promise.all([
+    const [collegeSnap, deptDocs, courseDocs, categorySnap] = await Promise.all([
       collegeRef.get(),
       cachedCollectionDocs(db, session.collegeId, "departments"),
       cachedCollectionDocs(db, session.collegeId, "courses"),
+      collegeRef.collection("subjectCategories").get(),
     ]);
+
+    const categoryLabels: Record<string, string> = {};
+    for (const doc of categorySnap.docs) {
+      const { code, fullForm } = doc.data() as { code?: string; fullForm?: string };
+      if (code && fullForm) categoryLabels[code] = fullForm;
+    }
 
     const collegeData = (collegeSnap.data() as { name?: string; logoUrl?: string } | undefined) ?? {};
     const deptById = new Map(
@@ -115,6 +123,7 @@ export async function GET(request: Request) {
         courseName: a.courseName ?? "",
         category: a.category,
         customCategory: a.customCategory,
+        categoryName: categoryLabel(a.category, a.customCategory, categoryLabels),
         type: a.type ?? "THEORY",
         lectureHours: l,
         tutorialHours: t,

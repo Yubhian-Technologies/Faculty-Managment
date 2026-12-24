@@ -123,7 +123,7 @@ export class SubjectCatalogValidator {
     if (typeText) {
       const matched = resolveSubjectType(typeText);
       if (matched) type = matched;
-      else errors.push(`Type "${typeText}" is not recognised (Theory, Practical, Tutorial, Project or Non-teaching)`);
+      else errors.push(`Type "${typeText}" is not recognised (Theory, Practical, Tutorial, Project or Co-Curricular)`);
     }
 
     const creditsParsed = parseNumber(row.credits);

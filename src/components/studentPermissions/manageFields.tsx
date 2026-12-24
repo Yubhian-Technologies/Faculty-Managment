@@ -3,7 +3,9 @@
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import type { EventLocation } from "@/lib/studentPermissions/types";
 import type { PermissionRequestView } from "./api";
+import { EventLocationChoice, GuidePicker } from "./eventFields";
 
 // The fields the manage actions add to the action dialog: the keep / remove choice on a revoke, and the editable details.
 
@@ -33,13 +35,14 @@ export function RevokeChoice({ value, onChange }: { value: "KEEP" | "REMOVE" | "
   );
 }
 
-export interface EditValues { title: string; description: string; venue: string; fromDate: string; toDate: string; periods: string }
+export interface EditValues { title: string; description: string; venue: string; fromDate: string; toDate: string; periods: string; eventLocation: EventLocation | ""; guideUid: string; guideName: string }
 
 const periodsText = (p: "ALL" | number[]) => (p === "ALL" ? "All" : p.join(", "));
 
 export const editValuesOf = (r: PermissionRequestView): EditValues => ({
   title: r.payload.title, description: r.payload.description, venue: r.payload.venue ?? "",
   fromDate: r.payload.fromDate, toDate: r.payload.toDate, periods: periodsText(r.payload.periods),
+  eventLocation: r.payload.eventLocation ?? "", guideUid: r.payload.guideUid ?? "", guideName: r.payload.guideName ?? "",
 });
 
 /** "All" or "1, 2, 3" -> what the API expects; anything else is sent as typed so the server refuses it. */
@@ -54,7 +57,7 @@ function parsePeriods(text: string): "ALL" | number[] | string {
 export function changedValues(r: PermissionRequestView, v: EditValues): Record<string, unknown> {
   const before = editValuesOf(r);
   const out: Record<string, unknown> = {};
-  for (const k of ["title", "description", "venue", "fromDate", "toDate"] as const) if (v[k] !== before[k]) out[k] = v[k];
+  for (const k of ["title", "description", "venue", "fromDate", "toDate", "eventLocation", "guideUid"] as const) if (v[k] !== before[k]) out[k] = v[k];
   if (v.periods !== before.periods) out.periods = parsePeriods(v.periods);
   return out;
 }
@@ -76,6 +79,8 @@ export function EditFields({ request, value, onChange }: { request: PermissionRe
         <Label htmlFor="edit-venue">Place</Label>
         <Input id="edit-venue" value={value.venue} maxLength={200} onChange={set("venue")} />
       </div>
+      <EventLocationChoice value={value.eventLocation} disabled={locked} onChange={(v) => onChange({ ...value, eventLocation: v })} />
+      <GuidePicker value={value.guideUid ? { uid: value.guideUid, name: value.guideName } : null} onChange={(g) => onChange({ ...value, guideUid: g?.uid ?? "", guideName: g?.name ?? "" })} />
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1.5">
           <Label htmlFor="edit-from">From</Label>

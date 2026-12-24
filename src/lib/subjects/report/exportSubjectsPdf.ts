@@ -18,7 +18,7 @@ export function buildSubjectsMatrixHtml(report: SubjectMatrixReport): string {
         .join("");
 
       const trs = matrixBlocks(group.rows)
-        .map((block) => `<tr><td colspan="${report.columns.length}" style="border:0;padding:12px 4px 4px;font-weight:bold">${esc(block.label)}</td></tr>` + block.rows
+        .map((block) => `<tr class="block-row"><td colspan="${report.columns.length}">${esc(block.label)}</td></tr>` + block.rows
           .map((row, idx) => {
             const tds = report.columns
               .map((col) => `<td class="align-${col.align}">${esc(cellValue(row, idx, col.key))}</td>`)
@@ -72,6 +72,7 @@ export function buildSubjectsMatrixHtml(report: SubjectMatrixReport): string {
     .matrix-table th, .matrix-table td { border: 1px solid #000; padding: 5px 6px; vertical-align: top; }
     .matrix-table thead th { font-weight: 700; font-size: 9.5px; }
     .matrix-table tbody tr { break-inside: avoid-page; }
+    .matrix-table .block-row td { background: #e8e8e8; font-weight: 700; font-size: 10.5px; padding: 6px; }
     .totals-row td { font-weight: 700; border-top: 2px solid #000; }
     .align-left { text-align: left; }
     .align-center { text-align: center; }

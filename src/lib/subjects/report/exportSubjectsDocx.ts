@@ -155,7 +155,7 @@ export async function exportSubjectsMatrixDocx(report: SubjectMatrixReport, file
       ),
     });
 
-    // Theory, Practical and Co-Curricular each under their own spaced heading row, numbered from 1.
+    // One table: Theory, Practical and Co-Curricular each under a shaded heading band, numbered from 1.
     const dataRows = matrixBlocks(group.rows).flatMap((block) => [
       new TableRow({
         cantSplit: true,
@@ -163,7 +163,8 @@ export async function exportSubjectsMatrixDocx(report: SubjectMatrixReport, file
           new TableCell({
             borders: CELL_BORDERS,
             columnSpan: report.columns.length,
-            margins: { top: 200, bottom: 60, left: 80, right: 80 },
+            shading: { type: ShadingType.CLEAR, fill: "E8E8E8" },
+            margins: { top: 80, bottom: 80, left: 80, right: 80 },
             children: [new Paragraph({ keepNext: true, children: [new TextRun({ text: block.label, bold: true, size: 18, font: "Arial" })] })],
           }),
         ],

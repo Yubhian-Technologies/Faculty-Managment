@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/store/authStore";
 import { formatDateTime } from "@/lib/utils";
 import { loadAudit, registerPage, registerSearch, registerSummary, type PermissionRequestView, type RegisterSeat, type RegisterStudent } from "./api";
+import { EVENT_LOCATION_LABELS } from "./eventFields";
 import { EmptyState, formatPeriods, formatRange, ListSkeleton, LoadError, stageLabel, StatusBadge } from "./statusBadge";
 
 // The Permissions tab: read only. Seats a login can use: oversight (HOD / Principal / Vice Principal / College Office),
@@ -85,6 +86,8 @@ function Detail({ request, onClose }: { request: PermissionRequestView | null; o
               <dl className="grid gap-3 rounded-md bg-muted/50 p-3 sm:grid-cols-2">
                 <div><dt className="text-xs text-muted-foreground">Dates</dt><dd>{formatRange(p.fromDate, p.toDate)}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Periods</dt><dd>{formatPeriods(p.periods, p.periodsByDate)}</dd></div>
+                {p.eventLocation && <div><dt className="text-xs text-muted-foreground">Event Location</dt><dd>{EVENT_LOCATION_LABELS[p.eventLocation]}</dd></div>}
+                {p.guideName && <div><dt className="text-xs text-muted-foreground">Faculty Guide</dt><dd className="break-words">{p.guideName}</dd></div>}
                 {p.venue && <div><dt className="text-xs text-muted-foreground">Place</dt><dd className="break-words">{p.venue}</dd></div>}
                 <div><dt className="text-xs text-muted-foreground">Department</dt><dd>{request.scope}</dd></div>
                 <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Students</dt><dd>{p.students.map((s) => `${s.rollNumber} ${s.name}`).join(", ")}</dd></div>

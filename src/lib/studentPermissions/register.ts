@@ -7,7 +7,7 @@ import { inboxKeys } from "./queries";
 import { searchAll, searchAny } from "./paging";
 import { hasAnyRole, OVERSIGHT_ROLES } from "./roles";
 import { hodOwnership, oversightSpecs } from "./scoping";
-import { byMentor, byPendingKeys, byRequester, bySection, spec, type PermissionFilter } from "./specs";
+import { byGuide, byMentor, byPendingKeys, byRequester, bySection, spec, type PermissionFilter } from "./specs";
 import { periodsOn } from "./rules";
 import type { ActingUser, PermissionPayload, PermissionRequest } from "./types";
 import { store } from "./wiring";
@@ -17,7 +17,7 @@ import { store } from "./wiring";
 //   OVERSIGHT  HOD (their students), Principal / Vice Principal / College Office (everyone)
 //   MENTOR     my mentees' requests (view only)
 //   INCHARGE   requests of the classes I am in charge of (view only)
-//   FACULTY    requests I raised, or that are (or were assigned to be) waiting for me
+//   FACULTY    requests I raised or am the faculty guide of, or that are (or were assigned to be) waiting for me
 
 export type RegisterSeat = "OVERSIGHT" | "MENTOR" | "INCHARGE" | "FACULTY";
 export const REGISTER_SEATS: RegisterSeat[] = ["OVERSIGHT", "MENTOR", "INCHARGE", "FACULTY"];
@@ -56,6 +56,7 @@ export async function seatSpecs(db: Firestore, user: ActingUser, seat: RegisterS
   const keys = await inboxKeys(db, user);
   return [
     spec([byRequester(user.uid)], status),
+    spec([byGuide(user.uid)], status),
     spec([{ field: "payload.delegatedFacultyUid", op: "==", value: user.uid }], status),
     ...(keys.length > 0 ? [spec([byPendingKeys(keys)], status)] : []),
   ];

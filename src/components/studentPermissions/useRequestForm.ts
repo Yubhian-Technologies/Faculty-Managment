@@ -7,6 +7,8 @@ import {
   dayListOf, daysBetween, formProblems, hasEmptyDay, hoursUntil, isOtherCategory, isPerDay, periodsToSend, requiredMissing as firstMissing, todayISO,
   type FormContext, type FormValues,
 } from "@/lib/studentPermissions/requestFormRules";
+import type { EventLocation } from "@/lib/studentPermissions/types";
+import type { GuideChoice } from "./eventFields";
 
 // What the person has typed into the request form, what the server offered (types, limits, periods), and sending it. The
 // rules - what is wrong, what is missing, which periods are sent - are plain functions in lib/studentPermissions/requestFormRules.
@@ -21,6 +23,8 @@ export function useRequestForm(mode: "student" | "faculty", onCreated: () => voi
   const [optionsError, setOptionsError] = useState<string | null>(null);
   const [categoryId, setCategoryId] = useState("");
   const [otherCategory, setOtherCategory] = useState("");
+  const [eventLocation, setEventLocation] = useState<EventLocation | "">("");
+  const [guide, setGuide] = useState<GuideChoice | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [venue, setVenue] = useState("");
@@ -45,12 +49,13 @@ export function useRequestForm(mode: "student" | "faculty", onCreated: () => voi
   const hours = hoursUntil(fromDate);
   const short = hours !== null && limits ? hours < limits.advanceNoticeHours : false;
   const other = isOtherCategory(categoryId);
-  const proofLater = !!(categoryId && options?.proofLaterByCategory?.[categoryId]);
-  const needsProof = proofLater ? false : (options?.proofRequiredByCategory?.[categoryId] ?? limits?.proofRequired ?? true);
+  const internal = eventLocation === "INTERNAL";
+  const proofLater = !internal && !!(categoryId && options?.proofLaterByCategory?.[categoryId]);
+  const needsProof = internal || proofLater ? false : (options?.proofRequiredByCategory?.[categoryId] ?? limits?.proofRequired ?? true);
 
   const days = useMemo(() => daysBetween(fromDate, toDate), [fromDate, toDate]);
   const dayList = useMemo(() => dayListOf(fromDate, days), [fromDate, days]);
-  const values: FormValues = { categoryId, otherCategory, title, description, fromDate, toDate, allPeriods, periods, perDay, byDate, proofCount: proof.length, studentCount: students.length };
+  const values: FormValues = { categoryId, eventLocation, otherCategory, title, description, fromDate, toDate, allPeriods, periods, perDay, byDate, proofCount: proof.length, studentCount: students.length };
   const ctx: FormContext = { mode, maxDays: limits?.maxDays ?? null, needsProof };
   const perDayActive = isPerDay(values, dayList);
   const emptyDay = hasEmptyDay(values, dayList);
@@ -78,7 +83,7 @@ export function useRequestForm(mode: "student" | "faculty", onCreated: () => voi
 
   /** Clears what belongs to one request, keeping the dates and the chosen type for the next one. */
   function reset() {
-    setTitle(""); setOtherCategory(""); setDescription(""); setVenue(""); setProof([]); setStudents([]);
+    setTitle(""); setOtherCategory(""); setDescription(""); setVenue(""); setProof([]); setStudents([]); setGuide(null);
     setPeriods([]); setByDate({}); setPerDay(false); setAllPeriods(true);
   }
 
@@ -91,6 +96,8 @@ export function useRequestForm(mode: "student" | "faculty", onCreated: () => voi
     try {
       const created = await createRequest({
         categoryId,
+        eventLocation,
+        ...(guide ? { guideUid: guide.uid } : {}),
         ...(other && otherCategory.trim() ? { otherCategory: otherCategory.trim() } : {}),
         title, description, venue, fromDate, toDate,
         periods: periodsToSend(values, dayList),
@@ -114,7 +121,7 @@ export function useRequestForm(mode: "student" | "faculty", onCreated: () => voi
 
   return {
     options, optionsError, limits, periodChoices, hours, short, isOtherCategory: other, proofLater, needsProof,
-    categoryId, setCategoryId, otherCategory, setOtherCategory, title, setTitle, description, setDescription, venue, setVenue,
+    categoryId, setCategoryId, eventLocation, setEventLocation, internal, guide, setGuide, otherCategory, setOtherCategory, title, setTitle, description, setDescription, venue, setVenue,
     fromDate, setFromDate, toDate, setToDate, allPeriods, setAllPeriods, periods, setPeriods, perDay, setPerDay, byDate, setByDate,
     proof, setProof, students, setStudents, uploading, submitting, fileRef,
     days, dayList, perDayActive, emptyDay, problems, requiredMissing, onFile, submit,
