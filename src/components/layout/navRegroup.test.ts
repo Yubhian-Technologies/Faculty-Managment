@@ -9,7 +9,6 @@ import type { UserRole } from "@/types";
 const EXPECTED: Record<string, string[]> = {
   "VICE_PRINCIPAL": [
     "/vice-principal",
-    "/vice-principal/sports-approvals",
     "/principal/courses",
     "/principal/students",
     "/principal/hostel-students",
@@ -103,7 +102,6 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/semester-changeover",
     "/principal/role-assignments",
     "/principal/incident-record",
-    "/principal/special-faculty",
     "/principal/settings"
   ],
   "HOD": [
@@ -181,7 +179,6 @@ const EXPECTED: Record<string, string[]> = {
     "/panel/topics-covered",
     "/panel/counselling",
     "/panel/section",
-    "/panel/sports-approvals",
     "/panel/fees",
     "/panel/students",
     "/panel/students/batches",
@@ -288,7 +285,7 @@ describe("regrouped by who a page is about (Dec 2026)", () => {
     for (const role of ["PRINCIPAL", "VICE_PRINCIPAL"] as const) {
       expect(groupNavItems(getNavItemsForRole(role)).map((g) => g.title))
         .toEqual(role === "VICE_PRINCIPAL"
-          ? [null, "Approvals", "Students", "Faculty & Staff", "Academics", "Recruitment", "Finance", "Administration", "My Work"]
+          ? [null, "Students", "Faculty & Staff", "Academics", "Recruitment", "Finance", "Administration", "My Work"]
           : [null, "Students", "Faculty & Staff", "Academics", "Recruitment", "Finance", "Administration", "My Work"]);
     }
   });
