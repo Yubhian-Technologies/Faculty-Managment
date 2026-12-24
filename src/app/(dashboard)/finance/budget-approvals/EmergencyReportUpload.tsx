@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
+import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
+import { fetchWithSessionRefresh } from "@/lib/auth/refreshClientSession";
 import { toast } from "@/hooks/useToast";
 import { formatDate } from "@/lib/utils";
 import type { BudgetRequest } from "@/types";
@@ -16,24 +18,43 @@ type Row = BudgetRequest & { collegeId: string; collegeName: string };
 // Non-Goods emergency requests Finance has already approved - Finance can attach a
 // report here (any file form) for the requesting Principal/VP to view. Goods requests
 // don't appear: they continue into the existing Purchase Clearance pipeline instead.
-export function EmergencyReportUpload() {
+export function EmergencyReportUpload({
+  onCountChange,
+}: {
+  onCountChange?: (pendingCount: number) => void;
+} = {}) {
   const [requests, setRequests] = useState<Row[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
-  function load() {
+  function load(isCancelled?: () => boolean) {
     setIsLoading(true);
     // FINANCE is a GLOBAL role overseeing every college - fan out across all
     // of them instead of whichever college the sidebar has "selected".
-    fetch("/api/finance/budget-requests/overview?status=FINANCE_APPROVED&isEmergency=true")
-      .then((r) => r.json() as Promise<{ requests: Row[] }>)
-      .then((d) => setRequests((d.requests ?? []).filter((r) => r.emergencyType === "NON_GOODS")))
-      .catch(() => toast({ variant: "destructive", title: "Unable to load emergency requests" }))
-      .finally(() => setIsLoading(false));
+    void fetchWithSessionRefresh("/api/finance/budget-requests/overview?status=FINANCE_APPROVED&isEmergency=true")
+      .then((r) => r.json() as Promise<{ requests?: Row[]; error?: string }>)
+      .then((d) => {
+        if (isCancelled?.()) return;
+        const list = (d.requests ?? []).filter((r) => r.emergencyType === "NON_GOODS");
+        setRequests(list);
+        onCountChange?.(list.filter((r) => !r.reportFileUrl).length);
+      })
+      .catch(() => {
+        if (!isCancelled?.()) toast({ variant: "destructive", title: "Unable to load emergency requests" });
+      })
+      .finally(() => {
+        if (!isCancelled?.()) setIsLoading(false);
+      });
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => { await load(() => cancelled); })();
+    return () => {
+      cancelled = true;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- run on mount
 
   async function handleFileChosen(request: Row, file: File | undefined) {
     if (!file) return;
@@ -41,14 +62,14 @@ export function EmergencyReportUpload() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const uploadRes = await fetch("/api/upload/budget-report", { method: "POST", body: formData });
+      const uploadRes = await fetchWithSessionRefresh("/api/upload/budget-report", { method: "POST", body: formData });
       if (!uploadRes.ok) {
         const err = (await uploadRes.json()) as { error?: string };
         throw new Error(err.error ?? "Upload failed");
       }
       const { url, fileName } = (await uploadRes.json()) as { url: string; fileName: string };
 
-      const patchRes = await fetch(`/api/college/budget-requests/${request.id}?collegeId=${encodeURIComponent(request.collegeId)}`, {
+      const patchRes = await fetchWithSessionRefresh(`/api/college/budget-requests/${request.id}?collegeId=${encodeURIComponent(request.collegeId)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reportFileUrl: url, reportFileName: fileName }),
@@ -100,6 +121,7 @@ export function EmergencyReportUpload() {
                   </div>
                   <p className="text-xs text-muted-foreground">{item.title} · {item.collegeName} - requested by {item.hodName} on {formatDate(item.createdAt)}</p>
                 </div>
+                <BudgetHistoryButton request={item} />
               </div>
             </CardHeader>
             <CardContent className="pt-0">

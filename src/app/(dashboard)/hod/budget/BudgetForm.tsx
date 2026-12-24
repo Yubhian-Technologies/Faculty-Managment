@@ -9,8 +9,10 @@ import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { BudgetCategorySection, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
 import {
+  isStaffSalariesGroup,
   NON_RECURRING_CATEGORIES,
   RECURRING_CATEGORIES,
+  subCategoriesForCategory,
   type BudgetCategoryGroup,
   type BudgetRequest,
 } from "@/types";
@@ -58,9 +60,8 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
   );
   // Staff Salaries (pay structures and headcounts) are the HOD's to enter; an in-charge neither sees nor edits them
   // (the server keeps whatever is stored for that category).
-  const recurringCategories = draftOnly ? RECURRING_CATEGORIES.filter((c) => c !== "Staff Salaries") : RECURRING_CATEGORIES;
   const [recurring, setRecurring] = useState<BudgetCategoryGroup[]>(() => {
-    const own = (editingRequest?.recurring ?? []).filter((g) => !draftOnly || g.category !== "Staff Salaries");
+    const own = (editingRequest?.recurring ?? []).filter((g) => !draftOnly || !isStaffSalariesGroup(g));
     return own.length ? own : [emptyBudgetCategoryGroup()];
   });
   const [isSaving, setIsSaving] = useState(false);
@@ -127,6 +128,13 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
     }
     if ([...cleanedNonRecurring, ...cleanedRecurring].some((g) => !g.category.trim())) {
       toast({ variant: "destructive", title: "Every category with items needs a category selected" });
+      return;
+    }
+    const missingSub = [...cleanedNonRecurring, ...cleanedRecurring].find(
+      (g) => subCategoriesForCategory(g.category).length > 0 && !g.subCategory?.trim()
+    );
+    if (missingSub) {
+      toast({ variant: "destructive", title: `Select a sub-category for ${missingSub.category}` });
       return;
     }
 
@@ -237,11 +245,12 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
         <CardContent className="pt-6">
           <BudgetCategorySection
             label="Recurring"
-            categories={recurringCategories}
+            categories={RECURRING_CATEGORIES}
             groups={recurring}
             onChange={setRecurring}
             department={effectiveDepartment}
             showPriority
+            hiddenSubCategories={draftOnly ? ["Staff Salaries"] : undefined}
           />
         </CardContent>
       </Card>

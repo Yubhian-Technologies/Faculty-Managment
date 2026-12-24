@@ -1,6 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { AVAILABLE_FACULTY_STATUSES } from "@/types";
-import type { BudgetCategoryGroup } from "@/types";
+import { AVAILABLE_FACULTY_STATUSES, isStaffSalariesGroup, type BudgetCategoryGroup } from "@/types";
 import { PAY_BASIS_LABELS, loadStaffSalaryLines, type StaffSalaryLine } from "@/lib/budget/staffSalaryLines";
 
 interface StructureInfo {
@@ -34,7 +33,7 @@ export async function applySalaryStructurePricing(
   let hasStaffSalariesItems = false;
   let hasPersonLines = false;
   for (const group of groups) {
-    if (group.category !== "Staff Salaries") continue;
+    if (!isStaffSalariesGroup(group)) continue;
     hasStaffSalariesItems = true;
     for (const item of group.items ?? []) {
       const id = item.extras?.salaryStructureId;
@@ -115,7 +114,7 @@ export async function applySalaryStructurePricing(
   };
 
   return groups.map((group) => {
-    if (group.category !== "Staff Salaries") return group;
+    if (!isStaffSalariesGroup(group)) return group;
     return {
       ...group,
       items: (group.items ?? []).flatMap((item) => {

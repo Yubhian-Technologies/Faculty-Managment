@@ -1,6 +1,7 @@
 import {
   defaultIndentRequestType,
   fieldConfigForCategory,
+  isStaffSalariesGroup,
   normalizeBudgetRequest,
   type BudgetCategoryGroup,
   type BudgetRequest,
@@ -111,7 +112,7 @@ export function computeApprovedIndentItems(params: {
     const groups: BudgetCategoryGroup[] = [...req.nonRecurring, ...req.recurring];
     for (const group of groups) {
       const category = (group.category ?? "").trim();
-      if (!category || EXCLUDED_INDENT_CATEGORIES.has(category.toLowerCase())) continue;
+      if (!category || EXCLUDED_INDENT_CATEGORIES.has(category.toLowerCase()) || isStaffSalariesGroup(group)) continue;
 
       const reqType = defaultIndentRequestType(category);
       for (const bItem of group.items ?? []) {
