@@ -2,7 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { issuedCol } from "@/lib/certifications/store";
 import { feeStandingOf } from "@/lib/fees/permissionServer";
-import { releaseState } from "@/lib/fees/rules";
+import { defaultCategory, releaseState } from "@/lib/fees/rules";
 import { loadMenteeAttendance, loadMenteeInternalMarks, loadMenteeResults, loadStudentSemesterRanges, type MenteeAttendance, type MenteeInternalMarks, type MenteeResults } from "@/lib/mentoring/progress";
 import { ENTRY_SECTIONS, formatEntryDate, formatEntryMonth } from "@/lib/mentoring/recordSections";
 import { entriesCol, toEntry } from "@/lib/mentoring/recordStore";
@@ -13,6 +13,7 @@ import { buildOwnProfileGroups, type OwnProfileGroup } from "@/lib/students/ownP
 import type { StudentRecord } from "@/types";
 import type { StudentFeeAccount } from "@/types/fees";
 import { loadStudentCie, type StudentCieSubject } from "./cie";
+import { cgpaStanding } from "./standing";
 
 // The Student Profile: one student's whole record in one object, for the PDF (lib/pdf/studentProfileTemplate.ts).
 // Every part comes from the app's own readers (mentoring progress, results, attendance, CIE, fees, certificates,
@@ -25,6 +26,10 @@ export interface StudentProfile {
   student: {
     id: string; name: string; rollNumber: string; course: string; department: string; secondaryDepartment: string | null;
     year: number | null; section: string; batch: string; regulation: string; status: string; photoUrl: string | null; mentorName: string | null;
+    /** Not stored = Day Scholar (false), the same rule as the Gate Pass. */
+    hosteller: boolean;
+    /** Fee category: the latest fee account's (category + FR / NFR), else guessed from the admission type (no funding). */
+    feeCategory: { category: "A" | "B" | "SPOT"; funding: "FR" | "NFR" | null } | null;
   };
   personal: OwnProfileGroup[];
   results: MenteeResults | null;
@@ -38,7 +43,7 @@ export interface StudentProfile {
   mentoring: { mentorName: string | null; meetings: number; sections: { title: string; rows: string[][]; columns: string[] }[] };
   certificates: { number: string; type: string; issuedAt: string; revoked: boolean }[];
   permissions: { total: number; recent: { title: string; category: string; from: string; to: string; status: string }[] };
-  fees: { standing: string; accounts: { academicYear: string; gross: number; concession: number; government: number; studentShare: number; paid: number; balance: number; status: string; funding: string; fr: { status: string; released: number; pending: number } | null }[] };
+  fees: { standing: string; accounts: { academicYear: string; category: "A" | "B" | "SPOT" | null; gross: number; concession: number; government: number; studentShare: number; paid: number; balance: number; status: string; funding: string; fr: { status: string; released: number; pending: number } | null }[] };
   /** Parts that could not be loaded (shown as a line in the PDF). */
   missing: string[];
 }
@@ -138,7 +143,7 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
       return {
         standing: standing.label,
         accounts: accounts.docs.map((d) => d.data() as StudentFeeAccount).sort((a, b) => a.academicYear.localeCompare(b.academicYear)).map((a) => ({
-          academicYear: a.academicYear, gross: a.gross, concession: a.concessionTotal, government: a.govtShare, studentShare: a.studentShare,
+          academicYear: a.academicYear, category: a.category ?? null, gross: a.gross, concession: a.concessionTotal, government: a.govtShare, studentShare: a.studentShare,
           paid: a.paid, balance: a.balance, status: a.status, funding: a.funding,
           fr: (() => { const r = releaseState(a); return r ? { status: r.status, released: r.released, pending: r.pending } : null; })(),
         })),
@@ -146,12 +151,19 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
     }, { standing: "", accounts: [] }),
   ]);
 
+  const lastAccount = [...fees.accounts].reverse().find((a) => a.category);
+  const guessed = defaultCategory(student.admissionType ?? "");
+  const feeCategory = lastAccount?.category
+    ? { category: lastAccount.category, funding: lastAccount.funding === "FR" || lastAccount.funding === "NFR" ? lastAccount.funding : null }
+    : guessed ? { category: guessed, funding: null } : null;
+
   return {
     generatedAt: new Date().toISOString(),
     student: {
       id: student.id, name: student.name, rollNumber: student.rollNumber ?? "", course: student.course ?? "", department: student.department,
       secondaryDepartment: student.secondaryDepartment ?? null, year: student.year ?? null, section: student.section ?? "", batch,
       regulation, status: student.status ?? "REGULAR", photoUrl: student.profilePhotoUrl ?? null, mentorName: student.mentorName ?? null,
+      hosteller: student.hosteller === true, feeCategory,
     },
     // Aadhar, ration card and bank details are never printed (the profile goes to Placement / T&P too).
     personal: buildOwnProfileGroups(student, { includeEmpty: false }).filter((g) => g.title !== "Bank & Documents"),
@@ -163,6 +175,5 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
 
 /** The latest CGPA the profile prints (for the QR record). */
 export function latestCgpa(p: StudentProfile): number | null {
-  const s = [...(p.results?.semesters ?? [])].reverse().find((x) => x.cgpa != null && !x.cgpaWithheld);
-  return s?.cgpa ?? null;
+  return cgpaStanding(p).cgpa;
 }
