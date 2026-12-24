@@ -25,7 +25,6 @@ import { approverOf, awaitingApprovalText, decideByText } from "@/lib/leave/appr
 import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest, type LeaveRequestStatus } from "@/types/leave";
 import { dmy } from "@/lib/utils";
 import { groupMissedPeriods, type MissedPeriodLike } from "@/lib/studentAttendance/lateMark";
-import { SubjectDayWiseNotMarkedPanel } from "@/components/attendance/SubjectDayWiseNotMarkedPanel";
 import { useTodayHoliday } from "@/components/timetable/TodayHolidayBanner";
 import { weeklyPeriodCount } from "@/lib/timetable/weeklyPeriodCount";
 import { SEAT_BLURB } from "@/components/dashboard/MyDashboardOverview";
@@ -149,7 +148,6 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const midMarks = useHomeQuery<{ classes?: { subjectName: string; sectionName: string; midNumber: number; status: string; state: { canEdit: boolean; lastDate: string | null } }[] }>(uid, "mid-marks", "/api/college/mid-marks-sheets", true);
   const duties = useHomeQuery<{ duties?: Duty[] }>(uid, "duties", "/api/college/invigilation/my", true);
   const mids = useHomeQuery<{ timetables?: MidTimetable[] }>(uid, "mids", "/api/college/mid-timetables/published", true);
-  const myDuties = useHomeQuery<{ sectionIncharge?: boolean }>(uid, "my-duties", "/api/college/faculty/my-assignments", show.classes);
   const teaching = useHomeQuery<{ assignments?: TeachingAssignment[]; timetableSlots?: WeekSlot[]; electiveSlots?: WeekSlot[] }>(uid, "teaching", `/api/college/teaching-assignments?week=${monday}`, show.teaching);
 
   // R&D records R&D / the coordinator rejected: each module's own list (the person's OWN records by default).
@@ -426,14 +424,6 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
         )}
 
       </div>
-
-      {/* Day-wise Subject Attendance Not Marked: Left = Subjects, Right = Dates (plus Class Teacher Section Subjects tab) */}
-      {show.classes && (
-        <SubjectDayWiseNotMarkedPanel
-          mode={myDuties.data?.sectionIncharge ? "both" : "faculty"}
-          hideWhenEmpty={!myDuties.data?.sectionIncharge}
-        />
-      )}
 
       {/* Numbers */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

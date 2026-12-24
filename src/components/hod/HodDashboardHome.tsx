@@ -26,7 +26,6 @@ import {
   acronym, Bar, Card, CRIT, fmtPct, getJson, GOOD, hhmm12, initials, Kpi, Legend, Panel, SectionTitle, SHORT, shortDay, Tag, TrendChart, WARN,
 } from "@/components/dashboard/DashboardParts";
 import { ClassGrid } from "@/components/dashboard/ClassGrid";
-import { DayWiseNotMarkedPanel } from "@/components/attendance/DayWiseNotMarkedPanel";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import {
   ClassesTodayDetail, FacultyTodayDetail, KpiDetailDialog, ShortageDetail, StudentsTodayDetail,
@@ -384,8 +383,6 @@ export function HodDashboardHome() {
             ))}
           </Panel>
         </div>
-
-        <DayWiseNotMarkedPanel scope="hod" />
 
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           <Panel id="faculty" title="Faculty Attendance Status" sub={faculty ? `Total Faculty: ${faculty.total}${faculty.staff ? ` · ${faculty.staff} supporting staff` : ""}` : undefined}
