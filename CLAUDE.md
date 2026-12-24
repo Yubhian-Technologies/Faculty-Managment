@@ -150,6 +150,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Faculty department transfer (office move; HOD request with handover) -> `.claude/rules/faculty-transfer.md`
 - Department Office delegates (several, per-person modules) + Staff Attendance view -> `.claude/rules/department-office-delegates.md`
 - Budget In-charge (HOD names a faculty member to enter the department budget; HOD submits) -> `.claude/rules/budget-incharge.md`
+- Popup banners (College Office uploads; once per device per day) -> `.claude/rules/popup-banners.md`
 - Circulars, Notices and Letters (College Office composes, Principal approves, in-app delivery) -> `.claude/rules/circulars-notices-letters.md`
 
 ### Exam fees (Exam Cell releases, students pay per subject, separate CCAvenue account)
