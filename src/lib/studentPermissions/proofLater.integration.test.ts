@@ -28,7 +28,7 @@ const stu = user("stu1", ["STUDENT"]);
 const other = user("stu2", ["STUDENT"]);
 
 const file = (uid: string) => ({ url: `https://firebasestorage.googleapis.com/v0/b/b/o/${encodeURIComponent(`student-permission-proofs/${C}/${uid}/cert.pdf`)}?alt=media`, name: "Certificate" });
-const input = (extra: object = {}) => ({ categoryId: "external-participation.hackathons", title: "Hackathon", description: "Finals", fromDate: DAY, toDate: DAY, periods: [2], proof: [], ...extra });
+const input = (extra: object = {}) => ({ categoryId: "external-participation.hackathons", eventLocation: "EXTERNAL", title: "Hackathon", description: "Finals", fromDate: DAY, toDate: DAY, periods: [2], proof: [], ...extra });
 const sessionStatus = async () => (await col("studentAttendance").doc(`asg1_${DAY}_2`).get()).data()!.entries[0].status;
 const fail = async (p: Promise<unknown>, code: string) => {
   try { await p; } catch (e) { expect(e).toBeInstanceOf(ApprovalError); expect((e as ApprovalError).code).toBe(code); return; }

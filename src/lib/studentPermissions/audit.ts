@@ -35,7 +35,7 @@ const col = (db: Firestore, collegeId: string) => db.collection("colleges").doc(
 
 /** The payload fields an edit can change, and so the ones the trail compares. */
 const TRACKED: (keyof PermissionPayload)[] = [
-  "title", "description", "venue", "otherCategory", "fromDate", "toDate", "periods", "periodsByDate", "coverageDates", "proof",
+  "title", "description", "venue", "otherCategory", "eventLocation", "guideName", "fromDate", "toDate", "periods", "periodsByDate", "coverageDates", "proof",
 ];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

@@ -22,8 +22,12 @@ const httpsUrl = z.string().trim().max(2000).refine((u) => { try { return new UR
 export const periodChoice = z.union([z.literal("ALL"), z.array(z.number().int().min(1).max(12)).min(1).max(12)])
   .transform((p) => (p === "ALL" ? p : Array.from(new Set(p)).sort((a, b) => a - b)));
 
+export const eventLocationSchema = z.enum(["INTERNAL", "EXTERNAL"], { message: "Select the event location." });
+
 export const permissionInputSchema = z.object({
   categoryId: short(80),
+  eventLocation: eventLocationSchema,
+  guideUid: z.string().trim().max(128).optional().transform((v) => v || undefined),
   otherCategory: z.string().trim().max(120).optional().transform((v) => v || undefined),
   title: short(120),
   description: short(2000),

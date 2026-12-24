@@ -23,6 +23,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { formatTime12h } from "@/lib/timetable/facultyTimetablePdf";
 import { StudentPicker } from "./StudentPicker";
+import { EventLocationChoice, GuidePicker } from "./eventFields";
 import { useRequestForm } from "./useRequestForm";
 import { EmptyState, ListSkeleton } from "./statusBadge";
 
@@ -53,7 +54,7 @@ export function RequestForm({
 }) {
   const {
     options, optionsError, limits, periodChoices, hours, short, isOtherCategory, proofLater, needsProof,
-    categoryId, setCategoryId, otherCategory, setOtherCategory, title, setTitle, description, setDescription, venue, setVenue,
+    categoryId, setCategoryId, eventLocation, setEventLocation, internal, guide, setGuide, otherCategory, setOtherCategory, title, setTitle, description, setDescription, venue, setVenue,
     fromDate, setFromDate, toDate, setToDate, allPeriods, setAllPeriods, periods, setPeriods, perDay, setPerDay, byDate, setByDate,
     proof, setProof, students, setStudents, uploading, submitting, fileRef,
     dayList, perDayActive, problems, requiredMissing, onFile, submit,
@@ -120,6 +121,27 @@ export function RequestForm({
               </SelectContent>
             </Select>
           </div>
+          <EventLocationChoice value={eventLocation} onChange={setEventLocation} required />
+        </div>
+
+        {isOtherCategory && (
+          <div className="space-y-1.5">
+            <Label htmlFor="pm-other-type">
+              Specify Permission Type
+              <Required />
+            </Label>
+            <Input
+              id="pm-other-type"
+              value={otherCategory}
+              maxLength={120}
+              required
+              onChange={(e) => setOtherCategory(e.target.value)}
+              placeholder="Blood Donation Camp, NSS Event, Paper Presentation"
+            />
+          </div>
+        )}
+
+        <div className="grid gap-4 grid-cols-1 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="pm-title">
               Title
@@ -146,24 +168,8 @@ export function RequestForm({
               </p>
             )}
           </div>
+          <GuidePicker value={guide} onChange={setGuide} ownDepartment={mode === "student" ? options.department : undefined} />
         </div>
-
-        {isOtherCategory && (
-          <div className="space-y-1.5">
-            <Label htmlFor="pm-other-type">
-              Specify Permission Type
-              <Required />
-            </Label>
-            <Input
-              id="pm-other-type"
-              value={otherCategory}
-              maxLength={120}
-              required
-              onChange={(e) => setOtherCategory(e.target.value)}
-              placeholder="Blood Donation Camp, NSS Event, Paper Presentation"
-            />
-          </div>
-        )}
 
         <div className="space-y-1.5">
           <Label htmlFor="pm-desc">
@@ -395,6 +401,9 @@ export function RequestForm({
               </span>
             )}
           </Label>
+          {internal && (
+            <p className="text-xs text-muted-foreground" role="status">Proof is not required for events inside the college.</p>
+          )}
           {proofLater && (
             <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
               Proof is collected after the event for this permission type. You can submit without a document now, then upload your certificate after the event so attendance can be marked Present.
