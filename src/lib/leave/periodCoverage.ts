@@ -1,4 +1,6 @@
 import { PROGRAMME_LABELS, programmeKindOf } from "@/lib/programmes/rules";
+import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
+import { isNonTeachingFaculty } from "@/lib/faculty/facultyGroup";
 import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { expireSharedPool, readSharedPool, writeSharedPool } from "@/lib/leave/substitutionPool";
 import { isGivenAway, overlaps, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
@@ -459,7 +461,7 @@ export async function buildPeriodCoverage(
   //  - everyone on (or awaiting a decision on) leave, the subject of another adjustment, or already named to cover.
   const settle = <T,>(p: Promise<T>) => { p.catch(() => undefined); return p; };
   const facultyRead = settle(collegeRef.collection("facultyMembers")
-    .select("legalName", "honorific", "department", "status", "designation", "userUid", "officeOnly").get());
+    .select("legalName", "honorific", "department", "status", "designation", "userUid", "officeOnly", "employeeCategory").get());
   const slotsRead = settle(collegeRef.collection("timetableSlots").where("day", "in", days).get()
     .then((snap) => filterToCurrentSlots(db, collegeId, snap.docs.map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string }))));
   const unavailabilityRead = settle(loadUnavailability(
@@ -478,6 +480,7 @@ export async function buildPeriodCoverage(
   }
 
   const [deptFacultySnap, currentSlots, unavailability] = await Promise.all([facultyRead, slotsRead, unavailabilityRead]);
+  const groupsOn = await facultyGroupsOn(db, collegeId);
 
   const eligibleFaculty = deptFacultySnap.docs
     .filter((d) => d.id !== facultyMemberId)
@@ -488,7 +491,7 @@ export async function buildPeriodCoverage(
     // scripts/migrate-technical-staff-to-supporting-staff.mjs).
     .filter((f) => isFacultyAvailable(f.status) && !LEGACY_TECHNICAL_DESIGNATIONS.includes(f.designation))
     // Office-Only Faculty never cover classes (lib/faculty/officeOnly.ts) - also refused on save (the same list).
-    .filter((f) => !(f as { officeOnly?: { reason?: string } }).officeOnly?.reason)
+    .filter((f) => !isNonTeachingFaculty(f, groupsOn))
     .filter((f) => !opts.candidateFilter || opts.candidateFilter(f));
 
   // Only the LIVE timetable counts as "already teaching then" (filterToCurrentSlots above) - a section's earlier

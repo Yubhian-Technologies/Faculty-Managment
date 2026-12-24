@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -39,6 +40,9 @@ export async function POST(request: Request) {
     const { date, dateISO: docSuffix, timeHHMM: checkIn } = nowInIndia();
     const db = getAdminDb();
     const today = date;
+    if (await isOfficeManaged(db, session.collegeId, session)) {
+      return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
+    }
     // A Working Day override (see academics/holidays/page.tsx) naming
     // this caller's own role flips today from a Sunday off to a working day
     // for them specifically - everyone else still gets the day off.

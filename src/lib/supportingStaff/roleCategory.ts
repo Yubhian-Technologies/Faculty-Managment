@@ -1,44 +1,50 @@
-import type { SupportingStaffCategory } from "@/types";
+import type { StaffGroup, SupportingStaffCategory } from "@/types/supportingStaff";
 import { STAFF_CATEGORY_LABELS } from "@/types/supportingStaff";
+import { staffGroupOf, type StaffGroupFields } from "@/lib/supportingStaff/staffGroup";
 
-// Supporting Staff has two owners: HOD manages Technical staff within their
-// own department (Lab Assistant/Programmer/System Administrator/Network
-// Engineer - see LEGACY_TECHNICAL_DESIGNATIONS in
-// src/lib/designations/config.ts), College Office manages Non-Technical
-// staff college-wide. This map drives GET's default category filter for
-// roles that only ever see one category. SUPER_ADMIN is unrestricted
-// (omitted from this map). PRINCIPAL/VICE_PRINCIPAL are deliberately NOT
-// here - they need unfiltered GET (both categories) but a restricted POST,
-// see canRolePostCategory below.
-export const SUPPORTING_STAFF_ROLE_CATEGORY: Partial<Record<string, SupportingStaffCategory>> = {
-  HOD: "TECHNICAL",
-  COLLEGE_OFFICE: "NON_TECHNICAL",
-  // Library manages its own unit's Non-Technical staff, department-scoped to
-  // "Library" the same way HOD is scoped to their own department - see the
-  // LIBRARY branches in api/college/supporting-staff/route.ts and [id]/route.ts.
-  LIBRARY: "NON_TECHNICAL",
-};
+// Who owns which Supporting Staff record, by Staff Group (lib/supportingStaff/staffGroup.ts):
+//   HOD            - Department staff of their own department(s), Technical and Non-Technical.
+//   College Office - College and Admin staff, Technical and Non-Technical.
+//   Library        - its own unit's Non-Technical staff (the department check is in the routes).
+//   Principal / VP - see everyone; edit Non-Technical only; add nobody.
+// The HOD's own-department check is in the routes too; these are only about the group and category.
 
-// POST-only category permission - separate from SUPPORTING_STAFF_ROLE_CATEGORY
-// because PRINCIPAL/VICE_PRINCIPAL may still edit/deactivate existing
-// Non-Technical records (their GET stays unfiltered) but must never be
-// allowed to create/edit Technical ones - that stays HOD's department-scoped
-// domain. Whether a role may CREATE a new record is a separate, narrower
-// question - see canRoleCreateSupportingStaff below.
-export function canRolePostCategory(role: string, category: SupportingStaffCategory): boolean {
-  if (role === "PRINCIPAL" || role === "VICE_PRINCIPAL") return category === "NON_TECHNICAL";
-  const required = SUPPORTING_STAFF_ROLE_CATEGORY[role];
-  return !required || required === category;
+/** View a record, and create its login. */
+export function canRoleAccessStaff(role: string, rec: StaffGroupFields): boolean {
+  if (role === "HOD") return staffGroupOf(rec) === "DEPT";
+  if (role === "COLLEGE_OFFICE") return staffGroupOf(rec) !== "DEPT";
+  if (role === "LIBRARY") return rec.staffCategory !== "TECHNICAL";
+  return true;
 }
 
-// Creation-only permission, used by the POST route alone. PRINCIPAL/VICE_PRINCIPAL
-// may still view and manage (edit/deactivate) existing Non-Technical Staff via
-// canRolePostCategory above, but new hires are College Office's own paperwork to
-// enter - Principal/VP no longer get a "create" path for Supporting Staff of
-// either category.
-export function canRoleCreateSupportingStaff(role: string, category: SupportingStaffCategory): boolean {
-  if (role === "PRINCIPAL" || role === "VICE_PRINCIPAL") return false;
-  return canRolePostCategory(role, category);
+/** Edit or delete a record. */
+export function canRoleEditStaff(role: string, rec: StaffGroupFields): boolean {
+  if (role === "PRINCIPAL" || role === "VICE_PRINCIPAL") return rec.staffCategory !== "TECHNICAL";
+  return canRoleAccessStaff(role, rec);
+}
+
+/** Add a new record to a group. */
+export function canRoleCreateSupportingStaff(role: string, category: SupportingStaffCategory, group: StaffGroup): boolean {
+  if (role === "HOD") return group === "DEPT";
+  if (role === "COLLEGE_OFFICE") return group !== "DEPT";
+  if (role === "LIBRARY") return group === "COLLEGE" && category === "NON_TECHNICAL";
+  return false;
+}
+
+/** The group a new record gets when none is asked for. */
+export function defaultStaffGroup(role: string): StaffGroup {
+  return role === "HOD" ? "DEPT" : "COLLEGE";
+}
+
+/**
+ * Move a record to another group. The HOD may hand a Department person to the College group; only the College Office
+ * puts anyone in Admin (which ends their own check-in and leave requests) or sends them back to a department.
+ */
+export function canRoleMoveStaffGroup(role: string, from: StaffGroup, to: StaffGroup): boolean {
+  if (from === to) return true;
+  if (role === "HOD") return from === "DEPT" && to === "COLLEGE";
+  if (role === "COLLEGE_OFFICE") return from !== "DEPT";
+  return false;
 }
 
 export function supportingStaffCategoryLabel(category: SupportingStaffCategory): string {

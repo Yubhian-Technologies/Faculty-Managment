@@ -1076,7 +1076,7 @@ export interface FacultyNorms {
   // Which approval tier each requester role's leave request goes to first
   // (see src/lib/leave/approvalRouting.ts). A role with no entry here uses the
   // built-in default for that role.
-  leaveApprovalRouting?: Partial<Record<UserRole, "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT">>;
+  leaveApprovalRouting?: Partial<Record<UserRole, "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT" | ("HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT")[]>>;
   // Per requester role: true = vacation staff (teaching-style leave), false =
   // non-vacation (see src/lib/leave/staffCategoryRouting.ts). A role with no
   // entry keeps its built-in default.
@@ -1159,7 +1159,7 @@ export const DESIGNATION_LABELS: Record<string, string> = {
 // engaged), not designations; a person's designation is a separate field.
 export type EmployeeCategory =
   | "REGULAR" | "VISITING" | "CONTRACT" | "PART_TIME"
-  | "PROFESSOR_OF_PRACTICE" | "ASST_PROF_OF_PRACTICE";
+  | "PROFESSOR_OF_PRACTICE" | "ASST_PROF_OF_PRACTICE" | "SBTET" | "GAD" | "HEAD_OFFICE";
 export const EMPLOYEE_CATEGORY_LABELS: Record<EmployeeCategory, string> = {
   REGULAR: "Regular",
   VISITING: "Visiting",
@@ -1167,6 +1167,9 @@ export const EMPLOYEE_CATEGORY_LABELS: Record<EmployeeCategory, string> = {
   PART_TIME: "Part Time",
   PROFESSOR_OF_PRACTICE: "Professor of Practice",
   ASST_PROF_OF_PRACTICE: "Asst.prof. of Practice",
+  SBTET: "SBTET",
+  GAD: "GAD",
+  HEAD_OFFICE: "Head Office",
 };
 // Single source of truth for API validation (faculty POST/PATCH, faculty
 // account requests) so the accepted list can't drift between routes.
@@ -3613,6 +3616,8 @@ export type AuditAction =
   | "LEAVE_EXPIRED"
   | "LEAVE_COVERAGE_ADJUSTED"
   | "LEAVE_HISTORY_IMPORTED"
+  | "OFFICE_MONTHLY_ATTENDANCE_UPLOADED"
+  | "FACULTY_GROUPS_SWITCHED"
   // Permission & On-Duty
   | "PERMISSION_APPLIED"
   | "PERMISSION_APPROVED"

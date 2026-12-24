@@ -20,8 +20,8 @@ export function permissionKey(uid: string, date: string, fromTime: string, toTim
 /** Does an existing request with the same key still stand? A rejected or cancelled one may be raised again. */
 export const blocksResubmission = (status: PermissionRequestStatus): boolean => status !== "REJECTED" && status !== "CANCELLED";
 
-export function describePermission(r: Pick<PermissionRequest, "status" | "approverStage" | "decidedByName">) {
-  const approver = APPROVER_LABEL[r.approverStage] ?? "Approver";
+export function describePermission(r: Pick<PermissionRequest, "status" | "approverStage" | "approverStages" | "decidedByName">) {
+  const approver = (r.approverStages ?? [r.approverStage]).map((s) => APPROVER_LABEL[s] ?? "Approver").join(" or ");
   if (isPendingPermission(r.status)) {
     return { approver, lastAction: "Submitted", nextAction: `${approver} to decide` };
   }

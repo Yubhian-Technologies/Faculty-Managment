@@ -83,6 +83,7 @@ import { designationLabel } from "@/lib/designations/config";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
+import { employeeCategoriesFor } from "@/lib/faculty/facultyGroup";
 import { facultyDepartmentOptions, isFacultyDestination, type FacultyDepartmentLike } from "@/lib/departments/facultyDepartmentOptions";
 import type { FacultyProfileFields } from "@/types";
 
@@ -164,8 +165,9 @@ export default function NewFacultyPage() {
   }, []);
 
   const ownDepartments = useMyDepartments();
+  const isOffice = user?.role === "COLLEGE_OFFICE";
   const isCollegeLevel =
-    user?.role === "PRINCIPAL" || user?.role === "VICE_PRINCIPAL" || ownDepartments.length === 0;
+    isOffice || user?.role === "PRINCIPAL" || user?.role === "VICE_PRINCIPAL" || ownDepartments.length === 0;
 
   type DeptRow = FacultyDepartmentLike & { isActive?: boolean };
   const [allDepartments, setAllDepartments] = useState<DeptRow[]>([]);
@@ -179,7 +181,7 @@ export default function NewFacultyPage() {
   const myDepartments = isCollegeLevel
     ? allDepartments.filter((d) => isFacultyDestination(d, allDepartments)).map((d) => d.name)
     : facultyDepartmentOptions(allDepartments, ownDepartments).map((d) => d.name);
-  const listPath = isCollegeLevel ? "/principal/faculty" : "/hod/faculty";
+  const listPath = isOffice ? "/college-office/faculty" : isCollegeLevel ? "/principal/faculty" : "/hod/faculty";
 
   const linkUid = searchParams.get("linkUid") ?? "";
   const linkDepartment = searchParams.get("department") ?? "";
@@ -852,7 +854,7 @@ export default function NewFacultyPage() {
                           <SelectValue placeholder="Select category" />
                         </SelectTrigger>
                         <SelectContent>
-                          {Object.entries(EMPLOYEE_CATEGORY_LABELS).map(([k, label]) => (
+                          {employeeCategoriesFor(user?.role).map(([k, label]) => (
                             <SelectItem key={k} value={k}>
                               {label}
                             </SelectItem>

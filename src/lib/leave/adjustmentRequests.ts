@@ -1,3 +1,4 @@
+import { waitingStages } from "@/lib/leave/approvalRouting";
 import { decideByText } from "@/lib/leave/approvalWaiting";
 import type { Firestore } from "firebase-admin/firestore";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
@@ -147,12 +148,14 @@ export async function notifyPendingApprover(
   db: Firestore,
   collegeId: string,
   status: LeaveRequestStatus,
-  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department"> & { fromDate?: unknown; unitRoute?: LeaveRequest["unitRoute"] }
+  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department"> & { fromDate?: unknown; unitRoute?: LeaveRequest["unitRoute"]; approverStages?: LeaveRequest["approverStages"] }
 ): Promise<void> {
   const title = "Leave Request Awaiting Approval";
   const by = decideByText(req.fromDate);
   const message = `${req.employeeName}'s leave request for ${req.totalDays} day(s) needs your decision.${by ? ` It expires if not decided by ${by}.` : ""}`;
-  if (status === "PENDING_HOD" && req.unitRoute) {
+  // Several approvers can be waiting on it; each is told.
+  const stages = waitingStages({ status, approverStages: req.approverStages });
+  if (stages.includes("HOD") && req.unitRoute) {
     // A Functional Unit member: their unit head decides (in the head's own college); the HOD is told for their view only.
     const r = req.unitRoute;
     await notify(db, r.headCollegeId, r.headUid, "LEAVE_PENDING_APPROVAL", title, message, "/functional-units/leave");
@@ -161,17 +164,20 @@ export async function notifyPendingApprover(
       await notify(db, collegeId, uid, "LEAVE_APPLIED_FUNCTIONAL_UNIT", "Leave Applied (Functional Unit)",
         `${req.employeeName} applied for ${req.totalDays} day(s) of leave. Their unit head (${r.headName}, ${r.approverUnitName}) decides it; you can view it.`, "/hod/leave-approvals");
     }
-  } else if (status === "PENDING_HOD") {
+  } else if (stages.includes("HOD")) {
     const heads = new Set([...(await getDepartmentHeadUids(db, collegeId, req.department)), ...(await parentHeadUids(db, collegeId, req.department ?? ""))]);
     for (const uid of heads) {
       await notify(db, collegeId, uid, "LEAVE_PENDING_APPROVAL", title, message, "/hod/leave-approvals");
     }
-  } else if (status === "PENDING_PRINCIPAL") {
+  }
+  // A Vice Principal request is the Principal's too (senior override).
+  if (stages.includes("PRINCIPAL") || stages.includes("VICE_PRINCIPAL")) {
     await notifyRole(db, collegeId, "PRINCIPAL", "LEAVE_PENDING_APPROVAL", title, message, "/principal/leave-approvals");
-  } else if (status === "PENDING_VICE_PRINCIPAL") {
-    await notifyRole(db, collegeId, "PRINCIPAL", "LEAVE_PENDING_APPROVAL", title, message, "/principal/leave-approvals");
+  }
+  if (stages.includes("VICE_PRINCIPAL")) {
     await notifyRole(db, collegeId, "VICE_PRINCIPAL", "LEAVE_PENDING_APPROVAL", title, message, "/principal/leave-approvals");
-  } else if (status === "PENDING_MANAGEMENT") {
+  }
+  if (stages.includes("MANAGEMENT")) {
     await notifyRole(db, collegeId, "MANAGEMENT", "LEAVE_PENDING_APPROVAL", title, message, "/management/leave-approvals");
   }
 }

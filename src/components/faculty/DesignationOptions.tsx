@@ -16,7 +16,7 @@ import { designationLabel, designationKey } from "@/lib/designations/config";
 // "non-technical" is College Office/Principal's Non-Technical-only picker
 // (excludes whatever HOD's Technical module owns); "both" combines
 // teaching + the full supporting list.
-type DesignationKind = "teaching" | "supporting" | "non-technical" | "both";
+type DesignationKind = "teaching" | "supporting" | "technical" | "non-technical" | "both";
 
 interface Props {
   kind?: DesignationKind;
@@ -42,10 +42,11 @@ function useDesignationCatalog(kind: DesignationKind) {
         const res = await fetch("/api/college/designations");
         const data = await res.json() as { items?: DesignationCatalogItem[] };
         const items = (data.items ?? []).filter((d) => d.isActive);
-        setTeaching(kind !== "supporting" && kind !== "non-technical" ? items.filter((d) => d.category === "FACULTY") : []);
+        setTeaching(kind === "teaching" || kind === "both" ? items.filter((d) => d.category === "FACULTY") : []);
         setSupporting(
           kind === "teaching" ? []
             : kind === "non-technical" ? items.filter((d) => d.category === "NON_TECHNICAL")
+            : kind === "technical" ? items.filter((d) => d.category === "TECHNICAL")
             : items.filter((d) => d.category === "TECHNICAL" || d.category === "NON_TECHNICAL")
         );
       } catch {

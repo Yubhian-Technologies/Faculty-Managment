@@ -152,6 +152,14 @@ export const TEMPLATE_SPECS = [
   // 04-Attendance-and-Leave
   {
     driveFolder: "04-Attendance-and-Leave",
+    fileName: "faculty_monthly_attendance_template.xlsx",
+    sourceFiles: [
+      "src/app/(dashboard)/college-office/faculty-monthly-attendance/page.tsx",
+      "src/lib/faculty/monthlyUploadSheet.ts",
+    ],
+  },
+  {
+    driveFolder: "04-Attendance-and-Leave",
     fileName: "attendance_import_template.csv",
     sourceFiles: [
       "src/components/attendance/AttendanceImportPage.tsx",
@@ -373,6 +381,7 @@ export async function generateAllTemplates(outDir) {
   const { ATTENDANCE_IMPORT_COLUMNS } = await jiti.import("./src/lib/attendance/importCsvColumns");
   const { buildPastAttendanceTemplate } = await jiti.import("./src/lib/studentAttendance/pastImportTemplate");
   const { LEAVE_IMPORT_COLUMNS } = await jiti.import("./src/lib/leave/importCsvColumns");
+  const { monthlySheetRows, MONTHLY_CODES } = await jiti.import("./src/lib/faculty/monthlyUploadSheet");
   const { YEARLY_IMPORT_COLUMNS } = await jiti.import("./src/lib/leave/yearlyImport");
   const { FIXED_HEADERS: MID_FIXED_HEADERS } = await jiti.import("./src/lib/exams/midMarksUploadRows");
   const { TAX_IMPORT_HEADERS } = await jiti.import("./src/lib/payroll/taxImport");
@@ -597,6 +606,16 @@ export async function generateAllTemplates(outDir) {
       ATTENDANCE_IMPORT_COLUMNS.map((c) => c.label),
       ATTENDANCE_IMPORT_COLUMNS.map((c) => c.sample),
     ]);
+    {
+      const wb = new ExcelJS.Workbook();
+      wb.addWorksheet("Attendance").addRows(monthlySheetRows("2027-01", [
+        { employeeId: "EMP001", name: "SAMPLE FACULTY", department: "COMPUTER SCIENCE AND ENGINEERING", staffType: "Faculty", groupLabel: "Faculty - College", offDates: ["2027-01-03"] },
+      ]));
+      wb.addWorksheet("Codes").addRows([["Code", "Meaning"], ...MONTHLY_CODES.map((c) => [c.code, c.meaning])]);
+      const full = path.join(outDir, "04-Attendance-and-Leave/faculty_monthly_attendance_template.xlsx");
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, Buffer.from(await wb.xlsx.writeBuffer()));
+    }
     {
       const wb = buildPastAttendanceTemplate(ExcelJS);
       const full = path.join(outDir, "04-Attendance-and-Leave/past_student_attendance_template.xlsx");

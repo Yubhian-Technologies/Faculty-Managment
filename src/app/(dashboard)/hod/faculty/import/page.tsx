@@ -79,7 +79,7 @@ export default function FacultyImportPage() {
   // Also reached from Principal/Vice Principal's own Faculty page (same
   // route tree re-exported at principal/faculty/import) - the two links back
   // to the Faculty list below need to point at whichever section got here.
-  const facultyBasePath = isHod ? "/hod/faculty" : "/principal/faculty";
+  const facultyBasePath = isHod ? "/hod/faculty" : user?.role === "COLLEGE_OFFICE" ? "/college-office/faculty" : "/principal/faculty";
   const ownDepartments = useMyDepartments();
   // Every department this account may import faculty into - an HOD's own
   // department(s) plus true sub-departments (facultyDepartmentOptions), or

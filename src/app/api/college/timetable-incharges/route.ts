@@ -2,7 +2,8 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
-import { OFFICE_ONLY_MESSAGE } from "@/lib/faculty/officeOnly";
+import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
+import { noAcademicWorkMessage } from "@/lib/faculty/facultyGroup";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getHodDepartmentScope, canHodEditDepartmentId } from "@/lib/departments/scope";
@@ -129,8 +130,9 @@ export async function POST(request: Request) {
     if (missingCourse !== -1) return NextResponse.json({ error: "Course not found. It may have been deleted." }, { status: 404 });
     if (!personSnap.exists) return NextResponse.json({ error: "That person was not found" }, { status: 404 });
     // Office-Only Faculty can't be a Timetable Incharge (lib/faculty/officeOnly.ts).
-    if (personType === "FACULTY" && (personSnap.data() as { officeOnly?: { reason?: string } }).officeOnly?.reason) {
-      return NextResponse.json({ error: OFFICE_ONLY_MESSAGE((personSnap.data() as { name?: string }).name), code: "OFFICE_ONLY" }, { status: 409 });
+    const blocked = personType === "FACULTY" ? noAcademicWorkMessage(personSnap.data(), (personSnap.data() as { name?: string }).name, await facultyGroupsOn(db, session.collegeId)) : null;
+      if (blocked) {
+      return NextResponse.json({ error: blocked, code: "OFFICE_ONLY" }, { status: 409 });
     }
 
     const courses = courseSnaps.map((s) => ({ id: s.id, ...(s.data() as { name: string; departmentId: string; catalogId?: string }) }));

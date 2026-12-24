@@ -68,8 +68,11 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Previous Teaching Assignments (free text) -> `.claude/rules/previous-teaching-assignments.md`
 - Student attendance counts from the Date of Joining (DOJ) -> `.claude/rules/student-attendance-counts-from-the-date-of-joining.md`
 - College Admin: always every role (no workflow stalls) -> `.claude/rules/college-admin-every-role.md`
+- Leave approval routing (one or several approvers; waiting requests follow a change) -> `.claude/rules/leave-approval-routing.md`
 - Leave rules for all colleges (Super Admin) -> `.claude/rules/leave-rules-for-all-colleges.md`
 - Office-Only Faculty (real faculty who work only in the office) -> `.claude/rules/office-only-faculty.md`
+- Faculty groups: Department / College / Admin (office-managed, no classes) -> `.claude/rules/faculty-groups.md`
+- Faculty groups switch (off by default) and the College Office's monthly attendance upload -> `.claude/rules/faculty-monthly-attendance.md`
 - College Office sees the whole college (view only) -> `.claude/rules/college-office-sees-the-whole-college.md`
 - HOD Edit Attendance: any class of the department, whoever taught it -> `.claude/rules/hod-edit-attendance.md`
 - College Admin / Principal edits timetables and student attendance ("Updated by <name> (Admin)") -> `.claude/rules/admin-edits-timetables-and-attendance.md`
