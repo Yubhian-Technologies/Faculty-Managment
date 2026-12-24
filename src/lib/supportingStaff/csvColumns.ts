@@ -42,6 +42,9 @@ const PERSONAL_COLUMNS: SupportingStaffCsvColumn[] = [
   { key: "password",          label: "Login Password (min 8 characters)", required: true, sample: "Required; minimum 8 characters", aliases: ["Password", "Login Password"] },
   { key: "mobileNo",           label: "Mobile No",                   required: true,  sample: "Required; exactly 10 digits, starting with 6-9; unique - it is the sign-in username", aliases: ["Phone", "Mobile", "Mobile Number", "Phone Number", "Contact Number"] },
   { key: "designation",        label: "Designation",                 required: true,  sample: "" },
+  // Both optional: blank = the importer's usual value (HOD: Technical, Department; College Office: Non-Technical, College).
+  { key: "staffCategory",      label: "Staff Category",              required: false, sample: "Optional: Technical / Non-Technical" },
+  { key: "staffGroup",         label: "Staff Group",                 required: false, sample: "Optional: Department (HOD) / College / Admin (College Office)", aliases: ["Group"] },
   { key: "highestQualification", label: "Highest Qualification",     required: true,  sample: "Required; free text", aliases: ["Qualification"] },
   // Optional so an import file made before this column existed still works; a value that is given must be Regular or Voucher.
   { key: "employeeCategory",   label: "Employee Category",           required: false, sample: "Optional: Regular / Voucher", aliases: ["Category", "Employment Category"] },

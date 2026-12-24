@@ -42,7 +42,7 @@ export const programmeAttendanceId = (classId: string, academicYear: string, sem
 export interface ProgrammePeriod { day: string; periodNumber: number; startTime: string; endTime: string; classroom?: string }
 
 export const PROGRAMME_ATTENDANCE_MESSAGE =
-  "Unable to mark this class here. Honors and Minor attendance is marked from the class's card on Mark Attendance.";
+  "Unable to mark this class here. Faculty mark it on Mark Attendance; the HOD or Principal changes it under Honors / Minor Attendance Correction.";
 
 export const PROGRAMME_SUBJECT_MESSAGE =
   "Unable to assign this subject here. Honors and Minor subjects are managed on the Honors / Minors tab of Subject Allocation.";

@@ -21,8 +21,6 @@ import { formatStudentClass } from "@/lib/academic/format";
 import { buildTimetableColumns } from "@/lib/timetable/gridModel";
 import { studentSlotFilter } from "@/lib/openElectives/slotQueries";
 import { isProgramme } from "@/lib/programmes/rules";
-import { afterCollegePeriodOf, displayPeriodNumber, isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
-import { loadAfterCollegePeriods } from "@/lib/timetable/afterCollegePeriodsServer";
 import type { Course, CourseYearTiming, DayOfWeek, Section, TimetableSlot } from "@/types";
 
 const UNLINKED_MESSAGE =
@@ -171,20 +169,17 @@ export async function GET() {
       }
 
       const timeByPeriod = new Map(
-        buildTimetableColumns(timing).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []))
+        buildTimetableColumns(timing, { show: (timing.afterPeriods ?? []).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []))
       );
 
-      // An after-college Honors / Minor period has no column in the course-year's timing; its time is the college's own list.
-      const afterPeriods = slots.some((s) => isAfterCollegePeriod(s.periodNumber)) ? await loadAfterCollegePeriods(db, session.collegeId, Number(section?.year)) : [];
       const rows = slots
         .sort((a, b) => a.periodNumber - b.periodNumber)
         .map((s) => {
           const sub = subBySlot.get(s.id);
-          const col = timeByPeriod.get(s.periodNumber) ?? afterCollegePeriodOf(afterPeriods, s.periodNumber) ?? undefined;
+          const col = timeByPeriod.get(s.periodNumber);
           return {
             id: s.id,
-            // An after-college period shows right after the last regular one (P6 after P5).
-            periodNumber: displayPeriodNumber(s.periodNumber, timing.numberOfPeriods),
+            periodNumber: s.periodNumber,
             startTime: col?.startTime ?? "",
             endTime: col?.endTime ?? "",
             code: shortCodeById.get(s.subjectId) || s.subjectName,

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -57,7 +58,7 @@ export async function GET(request: Request) {
     if (optionsOnly) {
       const seen = new Map<string, { assignmentId: string; subjectId: string; subjectName: string; subjectCode: string }>();
       for (const r of mine) if (!seen.has(r.assignmentId)) seen.set(r.assignmentId, { assignmentId: r.assignmentId, subjectId: r.subjectId, subjectName: r.subjectName, subjectCode: r.subjectCode });
-      return NextResponse.json({ subjects: [...seen.values()].sort((a, b) => a.subjectName.localeCompare(b.subjectName)) });
+      return NextResponse.json({ subjects: [...seen.values()].sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode })) });
     }
 
     const sessions = mine
@@ -98,7 +99,7 @@ export async function GET(request: Request) {
         columns,
         students,
       };
-    }).sort((a, b) => a.subjectName.localeCompare(b.subjectName));
+    }).sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode }));
 
     return NextResponse.json({
       section: { id: sectionId, name: section.name, year: section.year, department: section.department },

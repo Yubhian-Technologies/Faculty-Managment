@@ -70,8 +70,8 @@ export default function ManagementDashboardPage() {
         <Card className="shadow-md hover:shadow-lg transition-shadow duration-200">
           <CardContent className="p-5 flex items-center justify-between">
             <div>
-              <p className="font-medium">Emergency Indents</p>
-              <p className="text-sm text-muted-foreground">Review Emergency Budget Indents awaiting approval.</p>
+              <p className="font-medium">Emergency Requests</p>
+              <p className="text-sm text-muted-foreground">Review Emergency Indents (HOD) &amp; Emergency Budget Requests (Principal / VP).</p>
             </div>
             <Link href="/management/emergency-indents" className="text-sm font-medium text-primary hover:underline">
               Review →

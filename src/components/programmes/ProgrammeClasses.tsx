@@ -8,7 +8,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, RotateCcw, Search } from "lucide-react";
-import { afterCollegeLabel, isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
 import { toast } from "@/hooks/useToast";
 import { downloadCSV, parseCSV, parseExcelWorkbook, readFileAsText, toCSV } from "@/lib/utils/csv";
 import { extractRegdNos } from "@/lib/students/hostellerList";
@@ -339,7 +338,7 @@ export function ProgrammeClasses() {
                   <div className="overflow-x-auto rounded-md border">
                     <table className="w-full text-sm">
                       <thead className="bg-muted/50 text-xs text-muted-foreground">
-                        <tr><th className="p-2 text-left">Day</th>{detail.grid.periods.map((p) => <th key={p.periodNumber} className="p-2">{isAfterCollegePeriod(p.periodNumber) ? afterCollegeLabel(p.periodNumber) : p.periodNumber}<br />{p.startTime}</th>)}</tr>
+                        <tr><th className="p-2 text-left">Day</th>{detail.grid.periods.map((p) => <th key={p.periodNumber} className="p-2">{p.periodNumber}<br />{p.startTime}</th>)}</tr>
                       </thead>
                       <tbody className="divide-y">
                         {detail.grid.days.map((day) => (

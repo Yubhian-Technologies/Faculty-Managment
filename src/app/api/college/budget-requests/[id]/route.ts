@@ -8,7 +8,7 @@ import { isCollegeAdmin, requireCollegeContext } from "@/lib/auth/verifySession"
 import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { BudgetCategoryGroup, BudgetCycle, BudgetRequest } from "@/types";
-import { budgetRequestTotal, daysRemaining, normalizeBudgetRequest } from "@/types";
+import { budgetRequestTotal, daysRemaining, isStaffSalariesGroup, normalizeBudgetRequest } from "@/types";
 import { resolveHodDepartments, resolveUserName } from "@/lib/budget/departmentScope";
 import { applySalaryStructurePricing } from "@/lib/budget/applySalaryStructurePricing";
 import { notify, notifyRole } from "@/lib/notify";
@@ -17,7 +17,6 @@ import { canAssignIncharge, canInchargeEdit, cleanDraftGroups, isBudgetBeingPrep
 import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import type { Firestore } from "firebase-admin/firestore";
 
-const STAFF_SALARIES = "Staff Salaries";
 const NO_ACCESS = "You do not have access to this action.";
 const WRONG_STAGE = "This action is not available at the current stage.";
 
@@ -45,7 +44,7 @@ async function saveDraft(
   // Staff Salaries lines are priced from pay structures and headcounts - the HOD's alone. An in-charge's save never
   // adds, edits or drops them: whatever is stored stays, whatever the client sends for that category is ignored.
   const keepStaff = (groups: BudgetCategoryGroup[], stored: BudgetCategoryGroup[]) => byIncharge
-    ? [...groups.filter((g) => g.category !== STAFF_SALARIES), ...stored.filter((g) => g.category === STAFF_SALARIES)]
+    ? [...groups.filter((g) => !isStaffSalariesGroup(g)), ...stored.filter((g) => isStaffSalariesGroup(g))]
     : groups;
   const nonRecurring = await applySalaryStructurePricing(db, session.collegeId, keepStaff(cleanDraftGroups<BudgetCategoryGroup>(body.nonRecurring), req.nonRecurring), req.department);
   const recurring = await applySalaryStructurePricing(db, session.collegeId, keepStaff(cleanDraftGroups<BudgetCategoryGroup>(body.recurring), req.recurring), req.department);

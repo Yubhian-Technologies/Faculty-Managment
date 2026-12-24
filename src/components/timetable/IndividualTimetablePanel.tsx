@@ -17,15 +17,13 @@ import { displayNameFor, readDisplayNameSettings } from "@/lib/faculty/displayNa
 import { arrangeByDepartmentOrder } from "@/lib/faculty/listOrder";
 import { currentWeekDates, formatDMY } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
-import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
+import { periodsOfTiming } from "@/lib/timetable/afterCollege";
 import { renderHtmlToPdf, renderHtmlToPdfBlob, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { buildFacultyTimetablePdfHtml, type FacultyTimetablePdfOptions } from "@/lib/timetable/facultyTimetablePdf";
 import { filterFacultyTimetableSlots } from "@/lib/timetable/facultyTimetableSlots";
 import { fetchUpcomingSheetData, fetchUpcomingSheetHtmls, semesterSheetKeys, type UpcomingSheetData } from "@/lib/timetable/upcomingSheets";
 import { IncludeUpcomingDialog } from "@/components/timetable/IncludeUpcomingDialog";
 import type { Course, CourseYearTiming, DayOfWeek, Department, FacultyMember, PeriodTiming, TeachingAssignment, TimetableSlot } from "@/types";
-import { isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
-import { afterTimingFor, facultyGridPeriods, fetchAfterCollegeByYear } from "@/lib/timetable/afterCollegeClient";
 
 const DAYS: DayOfWeek[] = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
@@ -224,12 +222,11 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
 
     const collegePeriods = allTimings.reduce((m, t) => Math.max(m, t.periods?.length || t.numberOfPeriods || 0), 0);
     const timingPeriods = timings.reduce((m, t) => Math.max(m, t.periods?.length || t.numberOfPeriods || 0), 0);
-    const maxPeriod = shown.reduce((m, s) => (isAfterCollegePeriod(s.periodNumber) ? m : Math.max(m, s.periodNumber)), Math.max(timingPeriods, collegePeriods));
-    const periods = facultyGridPeriods(maxPeriod, shown);
-    const afterByYear = shown.some((s) => isAfterCollegePeriod(s.periodNumber)) ? await fetchAfterCollegeByYear() : {};
+    const maxPeriod = shown.reduce((m, s) => Math.max(m, s.periodNumber), Math.max(timingPeriods, collegePeriods));
+    const periods = Array.from({ length: maxPeriod }, (_, i) => i + 1);
 
     const periodsByCourseYear = new Map<string, PeriodTiming[]>(
-      timings.map((t) => [`${t.courseId}_${t.year}`, t.periods && t.periods.length > 0 ? t.periods : defaultPeriodTimings(t)]),
+      timings.map((t) => [`${t.courseId}_${t.year}`, periodsOfTiming(t)]),
     );
     const breakAfter = (slot: TimetableSlot) => {
       const t = timings.find((x) => x.courseId === slot.courseId && x.year === slot.year);
@@ -251,7 +248,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
       periods,
       slots: shown,
       assignmentById: new Map(assignments.map((a) => [a.id, a])),
-      periodTimeFor: (courseId, year, period) => (isAfterCollegePeriod(period) ? afterTimingFor(afterByYear, year, period) : courseId && year ? periodsByCourseYear.get(`${courseId}_${year}`)?.find((p) => p.period === period) : undefined),
+      periodTimeFor: (courseId, year, period) => (courseId && year ? periodsByCourseYear.get(`${courseId}_${year}`)?.find((p) => p.period === period) : undefined),
       breakAfter,
       courseCodeById: new Map(courses.map((c) => [c.id, c.code || c.name])),
       departments,

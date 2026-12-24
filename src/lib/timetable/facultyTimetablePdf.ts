@@ -1,5 +1,4 @@
 import { subjectAbbreviation } from "@/lib/timetable/subjectAbbreviation";
-import { afterCollegeLabel, isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
 import type { Department, DayOfWeek, PeriodTiming, TeachingAssignment, TimetableSlot } from "@/types";
 import { resolveLogoUrl } from "./logoAsset";
 import { facultySpans, slotOwnSpan } from "./facultySpans";
@@ -152,7 +151,7 @@ export function buildFacultyTimetablePdfHtml(opts: FacultyTimetablePdfOptions): 
 
   const headerCells = periods
     .map((period) => {
-      const label = isAfterCollegePeriod(period) ? afterCollegeLabel(period) : `Period ${period}`;
+      const label = `Period ${period}`;
       const headStyle = fitCellTextStyle(label, singleCellWidthMm, { maxPt: 8.5, minPt: 6, bold: true });
       return `<th class="cell"><div class="fx"><div class="head-label" style="${headStyle}">${label}</div></div></th>`;
     })

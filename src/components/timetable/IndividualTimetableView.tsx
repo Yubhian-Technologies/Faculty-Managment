@@ -19,7 +19,6 @@ import {
   facultyTimetableTitle,
 } from "@/lib/timetable/timetableHeader";
 import type { DayOfWeek, TeachingAssignment, TimetableSlot } from "@/types";
-import { afterCollegeLabel, isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
 
 interface SelectedTile {
   slot: TimetableSlot & { id: string };
@@ -122,7 +121,7 @@ export function IndividualTimetableView(opts: FacultyTimetablePdfOptions) {
               const range = columnTimeByPeriod.get(p);
               return (
                 <th key={p} className="border-r last:border-r-0 p-1.5 text-center font-bold text-foreground">
-                  <div>{isAfterCollegePeriod(p) ? afterCollegeLabel(p) : `P${p}`}</div>
+                  <div>P{p}</div>
                   {range && (
                     <div className="text-[9px] font-normal text-muted-foreground truncate mt-0.5" title={range}>
                       {range}

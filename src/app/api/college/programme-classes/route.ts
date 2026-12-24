@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
+import { isNonTeachingFaculty, noAcademicWorkMessage } from "@/lib/faculty/facultyGroup";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
@@ -83,7 +85,8 @@ export async function POST(request: Request) {
         const faculty = { ...(snap.data() as FacultyMember), id: snap.id } as FacultyMember & { status?: string; officeOnly?: unknown };
         facultyName = facultyDisplayName(faculty);
         if (EXITED.has(String(faculty.status ?? ""))) return NextResponse.json({ error: faculty.status === "INACTIVE" ? `${facultyName} is inactive.` : `${facultyName} has left the college.` }, { status: 409 });
-        if (faculty.officeOnly) return NextResponse.json({ error: `${facultyName} is Office-Only Faculty and cannot be given classes.` }, { status: 409 });
+        const groupsOn = await facultyGroupsOn(db, session.collegeId);
+        if (isNonTeachingFaculty(faculty, groupsOn)) return NextResponse.json({ error: noAcademicWorkMessage(faculty, facultyName, groupsOn) }, { status: 409 });
       }
     }
 

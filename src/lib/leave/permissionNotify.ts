@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { parentHeadUids } from "@/lib/departments/hodTree";
 import { notify, notifyRole } from "@/lib/notify";
+import { waitingStages } from "@/lib/leave/approvalRouting";
 import type { PermissionRequestStatus } from "@/types/permission";
 import { dmy } from "@/lib/utils";
 
@@ -17,6 +18,7 @@ interface NotifiablePermission {
   toTime: string;
   reason: string;
   status: PermissionRequestStatus;
+  approverStages?: import("@/types/leave").LeaveApproverStage[];
   decisionNote?: string;
   unitRoute?: import("@/types/functionalUnit").UnitRoute;
 }
@@ -37,33 +39,35 @@ export async function notifyPermissionRequested(
   const title = "Permission Request";
   const message = `${request.employeeName} has requested permission for ${describe(request)} - ${request.reason}`;
 
-  if (request.status === "PENDING_HOD" && request.unitRoute) {
+  // Several approvers can be waiting on it; each is told.
+  const stages = waitingStages(request);
+  let hodUnreached = false;
+
+  if (stages.includes("HOD") && request.unitRoute) {
     // A Functional Unit member: their unit head decides (in the head's own college).
     await notify(db, request.unitRoute.headCollegeId, request.unitRoute.headUid, "PERMISSION_REQUESTED", title, message, "/functional-units/permissions");
-    return;
-  }
-
-  if (request.status === "PENDING_HOD" && request.department) {
+  } else if (stages.includes("HOD")) {
     // The department's own HOD, resolved the same way the OD-proof notifier
     // does it - through the department doc rather than a role broadcast, so
     // only the right HOD is told.
-    const deptSnap = await db.collection("colleges").doc(collegeId).collection("departments")
-      .where("name", "==", request.department).limit(1).get();
-    const hodUid = (deptSnap.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
-    if (hodUid) {
+    const deptSnap = request.department ? await db.collection("colleges").doc(collegeId).collection("departments")
+      .where("name", "==", request.department).limit(1).get() : null;
+    const hodUid = (deptSnap?.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
+    if (hodUid && request.department) {
       for (const uid of new Set([hodUid, ...(await parentHeadUids(db, collegeId, request.department))])) await notify(db, collegeId, uid, "PERMISSION_REQUESTED", title, message, "/hod/leave-approvals");
-      return;
+    } else {
+      // No sitting HOD - it still has to reach someone.
+      hodUnreached = true;
     }
-    // No sitting HOD - fall through so it still reaches someone.
   }
 
-  if (request.status === "PENDING_MANAGEMENT") {
+  if (stages.includes("MANAGEMENT")) {
     await notifyRole(db, collegeId, "MANAGEMENT", "PERMISSION_REQUESTED", title, message, "/management/leave-approvals");
-    return;
   }
-
-  await notifyRole(db, collegeId, "PRINCIPAL", "PERMISSION_REQUESTED", title, message, "/principal/leave-approvals");
-  await notifyRole(db, collegeId, "VICE_PRINCIPAL", "PERMISSION_REQUESTED", title, message, "/principal/leave-approvals");
+  if (hodUnreached || stages.includes("PRINCIPAL") || stages.includes("VICE_PRINCIPAL")) {
+    await notifyRole(db, collegeId, "PRINCIPAL", "PERMISSION_REQUESTED", title, message, "/principal/leave-approvals");
+    await notifyRole(db, collegeId, "VICE_PRINCIPAL", "PERMISSION_REQUESTED", title, message, "/principal/leave-approvals");
+  }
 }
 
 /** Tells the requester what was decided. */

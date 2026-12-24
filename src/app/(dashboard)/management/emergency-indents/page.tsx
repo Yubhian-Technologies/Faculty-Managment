@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ClipboardList, RefreshCw, RotateCcw, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardList, RefreshCw, RotateCcw, XCircle } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { IndentStatusBadge } from "@/components/shared/indent/IndentStatusBadge";
 import { IndentItemsTable } from "@/components/shared/indent/IndentItemsTable";
 import { IndentHistoryTimeline } from "@/components/shared/indent/IndentHistoryTimeline";
+import { EmergencyBudgetRequests } from "@/components/management/EmergencyBudgetRequests";
 import {
   EmergencyIndentBadge,
   EmergencyIndentReasonCard,
@@ -36,7 +37,11 @@ type OverviewIndent = IndentRequest & {
 
 type TabFilter = "PENDING" | "APPROVED" | "RETURNED_REJECTED" | "ALL";
 
+type SectionKey = "HOD_INDENTS" | "PRINCIPAL_BUDGETS";
+
 export default function ManagementEmergencyIndentsPage() {
+  const [section, setSection] = useState<SectionKey>("HOD_INDENTS");
+  const [principalPendingCount, setPrincipalPendingCount] = useState<number | null>(null);
   const [requests, setRequests] = useState<OverviewIndent[]>([]);
   const [colleges, setColleges] = useState<College[]>([]);
   const [collegeId, setCollegeId] = useState<string>("ALL");
@@ -52,6 +57,10 @@ export default function ManagementEmergencyIndentsPage() {
     fetch("/api/management/colleges")
       .then((r) => r.json() as Promise<{ colleges: College[] }>)
       .then((d) => setColleges(d.colleges ?? []))
+      .catch(() => {});
+    fetch("/api/management/emergency-budget-requests")
+      .then((r) => r.json() as Promise<{ requests?: unknown[] }>)
+      .then((d) => setPrincipalPendingCount((d.requests ?? []).length))
       .catch(() => {});
   }, []);
 
@@ -157,25 +166,76 @@ export default function ManagementEmergencyIndentsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Emergency Indents"
-        description="Review Emergency Budget Indents forwarded by Principals / Vice Principals across all colleges."
+        title="Emergency Requests"
+        description="Review and approve Emergency Budget Indents (HOD) and Emergency Budget Requests (Principal / VP) across all colleges."
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setIsLoading(true);
-              setRefreshKey((k) => k + 1);
-            }}
-            loading={isLoading}
-          >
-            <RefreshCw className="h-3.5 w-3.5 mr-1" />
-            Refresh
-          </Button>
+          section === "HOD_INDENTS" ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setIsLoading(true);
+                setRefreshKey((k) => k + 1);
+              }}
+              loading={isLoading}
+            >
+              <RefreshCw className="h-3.5 w-3.5 mr-1" />
+              Refresh
+            </Button>
+          ) : undefined
         }
       />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/50 p-1.5 w-fit">
+        <Button
+          type="button"
+          size="sm"
+          variant={section === "HOD_INDENTS" ? "default" : "ghost"}
+          onClick={() => setSection("HOD_INDENTS")}
+          className="gap-1.5"
+        >
+          <span>Emergency Indents (HOD)</span>
+          {counts.pending > 0 && (
+            <Badge variant={section === "HOD_INDENTS" ? "secondary" : "destructive"} className="text-[10px] px-1.5 py-0 h-4">
+              {counts.pending}
+            </Badge>
+          )}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={section === "PRINCIPAL_BUDGETS" ? "default" : "ghost"}
+          onClick={() => setSection("PRINCIPAL_BUDGETS")}
+          className="gap-1.5"
+        >
+          <span>Principal / VP Budget Requests</span>
+          {(principalPendingCount ?? 0) > 0 && (
+            <Badge variant={section === "PRINCIPAL_BUDGETS" ? "secondary" : "destructive"} className="text-[10px] px-1.5 py-0 h-4">
+              {principalPendingCount}
+            </Badge>
+          )}
+        </Button>
+      </div>
+
+      {section === "HOD_INDENTS" && (principalPendingCount ?? 0) > 0 && (
+        <Card className="border-amber-300 bg-amber-50/60">
+          <CardContent className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+            <span className="flex items-center gap-1.5 font-medium">
+              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+              {principalPendingCount} Emergency Budget Request(s) raised by Principal / VP are also waiting for your approval.
+            </span>
+            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setSection("PRINCIPAL_BUDGETS")}>
+              Review Principal Requests
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {section === "PRINCIPAL_BUDGETS" ? (
+        <EmergencyBudgetRequests onCountChange={setPrincipalPendingCount} />
+      ) : (
+        <>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant={tab === "PENDING" ? "default" : "outline"} onClick={() => setTab("PENDING")}>
             Pending Approval ({counts.pending})
@@ -357,6 +417,8 @@ export default function ManagementEmergencyIndentsPage() {
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );

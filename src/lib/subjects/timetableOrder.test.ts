@@ -15,8 +15,8 @@ const collegeRef = {
 } as unknown as FirebaseFirestore.DocumentReference;
 
 describe("inTimetableOrder", () => {
-  it("lists theory, then practical, then co-curricular, by code inside each", async () => {
+  it("lists theory, then practical, then co-curricular, by name inside each", async () => {
     const rows = [["lab", "AC-LAB"], ["lib", "BS1"], ["maths", "T04"], ["chem", "T10"]].map(([subjectId, code]) => ({ subjectId, code, name: subjectId }));
-    expect((await inTimetableOrder(collegeRef, rows)).map((r) => r.subjectId)).toEqual(["maths", "chem", "lab", "lib"]);
+    expect((await inTimetableOrder(collegeRef, rows)).map((r) => r.subjectId)).toEqual(["chem", "maths", "lab", "lib"]);
   });
 });

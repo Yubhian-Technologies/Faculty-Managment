@@ -1,13 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, RefreshCw } from "lucide-react";
+import { Eye, Plus, RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { formatDate } from "@/lib/utils";
@@ -39,6 +46,12 @@ export default function FinanceBudgetCyclesPage() {
   const [selected, setSelected] = useState<CycleRow | null>(null);
   const [deptRequests, setDeptRequests] = useState<BudgetRequest[]>([]);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+
+  const filteredCycles = useMemo(
+    () => (statusFilter === "ALL" ? cycles : cycles.filter((c) => c.status === statusFilter)),
+    [cycles, statusFilter]
+  );
 
   function load() {
     setIsLoading(true);
@@ -71,6 +84,25 @@ export default function FinanceBudgetCyclesPage() {
     },
     { key: "submissionDeadline", header: "Deadline", render: (c) => formatDate(new Date(c.submissionDeadline)) },
     { key: "createdByName", header: "Released By", hideOnMobile: true },
+    {
+      key: "actions",
+      header: "",
+      excludeFromCsv: true,
+      className: "text-right",
+      render: (c) => (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={(e) => {
+            e.stopPropagation();
+            openDetail(c);
+          }}
+        >
+          <Eye className="h-3.5 w-3.5 mr-1" />
+          Details
+        </Button>
+      ),
+    },
   ];
 
   return (
@@ -93,7 +125,7 @@ export default function FinanceBudgetCyclesPage() {
       />
 
       <DataTable
-        data={cycles}
+        data={filteredCycles}
         columns={columns}
         isLoading={isLoading}
         searchPlaceholder="Search by title..."
@@ -103,6 +135,19 @@ export default function FinanceBudgetCyclesPage() {
         emptyDescription="Release a budget cycle to start collecting department budgets."
         keyExtractor={(c) => c.id}
         onRowClick={openDetail}
+        filterComponent={
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-[180px] h-9 text-xs">
+              <SelectValue placeholder="All Statuses" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Statuses</SelectItem>
+              {(Object.keys(BUDGET_CYCLE_STATUS_LABELS) as BudgetCycleStatus[]).map((st) => (
+                <SelectItem key={st} value={st}>{BUDGET_CYCLE_STATUS_LABELS[st]}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
       />
 
       <Dialog open={!!selected} onOpenChange={(o) => { if (!o) setSelected(null); }}>

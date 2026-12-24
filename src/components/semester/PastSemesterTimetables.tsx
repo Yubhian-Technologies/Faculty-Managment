@@ -16,7 +16,6 @@ import { filterFacultyTimetableSlots } from "@/lib/timetable/facultyTimetableSlo
 import { dmy, formatDMY } from "@/lib/utils";
 import type { Course, DayOfWeek, Department, PeriodTiming, TeachingAssignment, TimetableSlot } from "@/types";
 import { semLabel } from "@/lib/academic/format";
-import { isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
 
 // A faculty member's past semesters (api/college/semester-archives/faculty): each semester whose class work has
 // ended, with the timetable and teaching assignments as they stood - view only, never counted anywhere. The sheet is
@@ -69,7 +68,7 @@ export function PastSemesterTimetables({ facultyId, displayName, emptyText }: { 
     if (!sem) return "";
     const slots = filterFacultyTimetableSlots(sem.slots);
     const timeOf = new Map(sem.timing.periods.map((p) => [p.period, p]));
-    const maxPeriod = slots.reduce((m, s) => (isAfterCollegePeriod(s.periodNumber) ? m : Math.max(m, s.periodNumber)), sem.timing.periods.length);
+    const maxPeriod = slots.reduce((m, s) => Math.max(m, s.periodNumber), sem.timing.periods.length);
     const breaks = new Set(sem.timing.breaksAfter);
     return buildFacultyTimetablePdfHtml({
       facultyName: name,

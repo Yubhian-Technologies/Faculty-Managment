@@ -1,5 +1,6 @@
 "use client";
 
+import { groupSubjectRows } from "@/lib/subjects/subjectOrder";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -41,8 +42,7 @@ export function AddSubjectsDialog({
     const q = search.trim().toLowerCase();
     return masters
       .filter((s) => s.isActive !== false && (s.regulation ?? "").trim() === regulation && !assignedSubjectIds.has(s.id))
-      .filter((s) => !q || `${s.code} ${s.name}`.toLowerCase().includes(q))
-      .sort((a, b) => (a.code ?? "").localeCompare(b.code ?? ""));
+      .filter((s) => !q || `${s.code} ${s.name}`.toLowerCase().includes(q));
   }, [masters, regulation, assignedSubjectIds, search]);
 
   function toggle(id: string) {
@@ -97,13 +97,18 @@ export function AddSubjectsDialog({
               <p className="p-6 text-center text-sm text-muted-foreground">
                 {regulation ? "No more subjects of this regulation to add. Ask Academics to add a subject if it is missing." : "Select a regulation."}
               </p>
-            ) : available.map((s) => (
-              <label key={s.id} className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-muted/30">
-                <Checkbox checked={picked.has(s.id)} onCheckedChange={() => toggle(s.id)} />
-                <Badge variant="secondary" className="font-mono text-xs">{s.code}</Badge>
-                <span className="flex-1 text-sm">{s.name}</span>
-                <span className="text-xs text-muted-foreground">{s.lectureHours ?? 0}-{s.tutorialHours ?? 0}-{s.practicalHours ?? 0} · {s.credits ?? 0} cr</span>
-              </label>
+            ) : groupSubjectRows(available, (s) => s).map((block) => (
+              <div key={block.label}>
+                <p className="px-3 pt-4 pb-1 text-sm font-semibold">{block.label}</p>
+                {block.rows.map((s) => (
+                <label key={s.id} className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-muted/30">
+                  <Checkbox checked={picked.has(s.id)} onCheckedChange={() => toggle(s.id)} />
+                  <Badge variant="secondary" className="font-mono text-xs">{s.code}</Badge>
+                  <span className="flex-1 text-sm">{s.name}</span>
+                  <span className="text-xs text-muted-foreground">{s.lectureHours ?? 0}-{s.tutorialHours ?? 0}-{s.practicalHours ?? 0} · {s.credits ?? 0} cr</span>
+                </label>
+                ))}
+              </div>
             ))}
           </div>
           {problems.length > 0 && (

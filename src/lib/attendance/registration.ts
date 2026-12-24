@@ -1,3 +1,4 @@
+import { isOfficeManaged } from "@/lib/faculty/officeManaged";
 import type { Firestore } from "firebase-admin/firestore";
 import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
 
@@ -14,6 +15,9 @@ export async function resolveFaceRegisteredAt(
   uid: string,
   role: string
 ): Promise<Date | null> {
+  // Staff the College Office records have no "from this date, no check-in means Absent": their days show only what the
+  // office has entered.
+  if (await isOfficeManaged(db, collegeId, { uid, role })) return null;
   const face = await resolveFaceOnlyRegisteredAt(db, collegeId, uid, role);
   const phone = (await phoneRegistrations(db, collegeId)).get(uid) ?? null;
   return earliestRegistration(face, phone);

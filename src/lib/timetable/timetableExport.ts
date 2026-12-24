@@ -22,7 +22,6 @@ import {
   slotShortCode, mergeCoTaughtSlots, continuousSpans,
 } from "./gridModel";
 import { resolveSignatureRows } from "./signatureAuthority";
-import { afterCollegeLabel, isAfterCollegePeriod } from "./afterCollegePeriods";
 import { buildTimetableHeaderLines, collegeHeading, departmentHeading, facultyClassLabel, facultyTimetableTitle, groupAllocationByType, facultyInitials, timetableTitle } from "./timetableHeader";
 
 export interface SectionTimetableXlsxOptions {
@@ -63,7 +62,7 @@ export interface SectionTimetableXlsxOptions {
    * source for derived clock times if `periodTimings` is empty; supplying it
    * never overrides an explicit `periods` breakdown.
    */
-  timing?: Pick<CourseYearTiming, "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks">;
+  timing?: Pick<CourseYearTiming, "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks" | "afterPeriods">;
   slots: TimetableSlot[];
   subjects?: Subject[];
   assignments?: TeachingAssignment[];
@@ -158,7 +157,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
       lunchBreak: lunchBreak ?? { afterPeriod: 0, durationMinutes: 0 },
       shortBreaks: shortBreaks ?? [],
     },
-    {}
+    { show: opts.slots.map((s) => s.periodNumber) }
   );
   const subjectMap = new Map(subjects.map((s) => [s.id, s]));
 
@@ -582,7 +581,7 @@ export async function downloadFacultyTimetableXlsx(opts: FacultyTimetableXlsxOpt
         .map((t) => `${formatTime12h(t.startTime)}–${formatTime12h(t.endTime)}`)
     );
     const timeLabel = rowTimes.size === 1 ? `\n${[...rowTimes][0]}` : "";
-    row.getCell(1).value = `${isAfterCollegePeriod(period) ? afterCollegeLabel(period) : `Period ${period}`}${timeLabel}`;
+    row.getCell(1).value = `Period ${period}${timeLabel}`;
     row.getCell(1).font = { bold: true, size: 9 };
     row.getCell(1).alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     row.getCell(1).border = BORDER;

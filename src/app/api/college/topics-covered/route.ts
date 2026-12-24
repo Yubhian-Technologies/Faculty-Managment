@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -53,7 +54,7 @@ export async function GET(request: Request) {
       }
     }
     const subjects = Array.from(subjectsByKey.values())
-      .sort((a, b) => a.subjectName.localeCompare(b.subjectName) || a.sectionName.localeCompare(b.sectionName));
+      .sort((a, b) => compareSubjects({ name: a.subjectName }, { name: b.subjectName }) || a.sectionName.localeCompare(b.sectionName));
     if (!assignmentId) return NextResponse.json({ subjects });
 
     const rows = groupTopicsByDate(

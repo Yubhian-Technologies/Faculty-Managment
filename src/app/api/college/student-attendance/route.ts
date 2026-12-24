@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
-import { isProgramme, PROGRAMME_ATTENDANCE_MESSAGE } from "@/lib/programmes/rules";
+import { isProgramme } from "@/lib/programmes/rules";
+import { openProgrammePeriod } from "@/lib/programmes/marking";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -76,7 +77,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Teaching assignment not found. It may have been deleted." }, { status: 404 });
     }
     const assignment = assignmentSnap.data() as TeachingAssignment;
-    if (isProgramme(assignment as { programme?: unknown })) return NextResponse.json({ error: PROGRAMME_ATTENDANCE_MESSAGE }, { status: 409 });
     // A CRT period (lib/crt): taken by the person it was given to, who may be supporting staff. A supporting-staff login
     // can post nothing else.
     const crt = assignment.crt === true;
@@ -109,12 +109,23 @@ export async function POST(request: Request) {
       // A lab a colleague handed over through Adjust a Class is marked under the colleague's lab and batch, attendance only.
       if (!substituteFor) {
         const leg = (await classAdjustmentLegsOn(db, session.collegeId, date, { fresh: true }))
-          .find((l) => l.giverLab && l.toFacultyId === facultyMemberId && l.fromAssignmentId === assignmentId);
+          // A handed-over Honors / Minor period is marked under the giver's assignment too.
+          .find((l) => (l.giverLab || !!l.elective?.groupId.startsWith("prog_")) && l.toFacultyId === facultyMemberId && l.fromAssignmentId === assignmentId);
         if (leg) substituteFor = { originalFacultyId: leg.fromFacultyId, originalFacultyName: leg.fromFacultyName };
       }
       if (!substituteFor) {
         return NextResponse.json({ error: "You are not assigned to teach this subject" }, { status: 403 });
       }
+    }
+
+    // A Honors / Minor class: one sheet for its students of every section, kept apart (lib/programmes/marking.ts).
+    if (isProgramme(assignment as { programme?: unknown })) {
+      const open = await openProgrammePeriod(db, session, {
+        classId: String((assignment as { electiveGroupId?: string }).electiveGroupId ?? ""), batch: (assignment as { electiveBatch?: string }).electiveBatch, date, periodNumber: Number(body.periodNumber),
+        lateMark: lateMarkIn, offline: parseOfflineMark(body.offline, new Date()),
+      });
+      if ("error" in open) return NextResponse.json({ error: open.error, code: open.code }, { status: open.status });
+      return NextResponse.json({ session: open.session });
     }
 
     // Two independent teachingAssignments shapes (see TeachingAssignment):

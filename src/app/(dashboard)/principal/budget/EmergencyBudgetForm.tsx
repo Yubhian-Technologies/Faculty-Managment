@@ -13,6 +13,7 @@ import { BudgetCategorySection, emptyBudgetCategoryGroup } from "@/components/sh
 import {
   NON_RECURRING_CATEGORIES,
   RECURRING_CATEGORIES,
+  subCategoriesForCategory,
   type BudgetCategoryGroup,
   type BudgetRequest,
   type EmergencyRequestType,
@@ -77,6 +78,13 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
     }
     if (cleaned.some((g) => !g.category.trim())) {
       toast({ variant: "destructive", title: "Every category with items needs a category selected" });
+      return;
+    }
+    const missingSub = cleaned.find(
+      (g) => subCategoriesForCategory(g.category).length > 0 && !g.subCategory?.trim()
+    );
+    if (missingSub) {
+      toast({ variant: "destructive", title: `Select a sub-category for ${missingSub.category}` });
       return;
     }
 

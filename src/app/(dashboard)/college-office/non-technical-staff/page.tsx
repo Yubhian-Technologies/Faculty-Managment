@@ -10,11 +10,13 @@ import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Avatar } from "@/components/shared/Avatar";
 import { toast } from "@/hooks/useToast";
+import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { staffEmployeeCategoryLabel } from "@/lib/supportingStaff/employeeCategory";
 import { exportSupportingStaffCsv } from "@/lib/supportingStaff/exportCsv";
 import {
   NON_TECHNICAL_STAFF_DESIGNATION_LABELS,
+  STAFF_GROUP_LABELS,
   FACULTY_STATUS_LABELS,
 } from "@/types";
 import type {
@@ -103,6 +105,11 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
           {row.employeeCategory && <p className="text-xs text-muted-foreground">{staffEmployeeCategoryLabel(row.employeeCategory)}</p>}
         </div>
       ),
+    },
+    {
+      key: "staffGroup",
+      header: "Staff Group",
+      render: (s) => STAFF_GROUP_LABELS[staffGroupOf(s)],
     },
     {
       key: "department",

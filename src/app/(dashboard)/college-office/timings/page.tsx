@@ -1,11 +1,11 @@
 "use client";
 
+import { AfterCollegePeriods } from "@/components/timetable/AfterCollegePeriods";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clock, CheckCircle2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { AfterCollegePeriodsCard } from "@/components/timetable/AfterCollegePeriodsCard";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
@@ -89,8 +89,7 @@ export default function CollegeOfficeTimingsPage() {
         title="Class Timings"
         description="Set college hours, period timings, and break timings by course and year."
       />
-
-      <AfterCollegePeriodsCard />
+      <AfterCollegePeriods />
 
       <Card>
         <CardContent className="p-4">

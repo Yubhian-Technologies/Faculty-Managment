@@ -1,4 +1,5 @@
 import { useAuthStore } from "@/store/authStore";
+import { fetchWithSessionRefresh } from "@/lib/auth/refreshClientSession";
 
 // Global roles (FINANCE, PURCHASE_DEPT) have no collegeId in their session, so
 // every /api/college/* route falls back to a `?collegeId=` query param (see
@@ -13,5 +14,5 @@ export function withCollegeId(path: string): string {
 }
 
 export function collegeFetch(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(withCollegeId(path), init);
+  return fetchWithSessionRefresh(withCollegeId(path), init);
 }

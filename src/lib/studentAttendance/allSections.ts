@@ -1,3 +1,4 @@
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import type { SubjectColumn, SubjectRangeStudentRow, SubjectStat } from "@/components/attendance/SubjectRangeSummaryTables";
 import type { RegisterData, RegisterSubject } from "@/components/attendance/FacultyPeriodRegisterTables";
 
@@ -28,7 +29,7 @@ export function mergeRange(parts: SectionPart<{ subjects: SubjectColumn[]; stude
       students.push({ ...student, bySubject, section });
     }
   }
-  return { subjects: [...subjects.values()].sort((a, b) => a.subjectName.localeCompare(b.subjectName)), students };
+  return { subjects: [...subjects.values()].sort((a, b) => compareSubjects({ name: a.subjectName }, { name: b.subjectName })), students };
 }
 
 export function mergeRegister(parts: SectionPart<RegisterData>[]): RegisterData {
@@ -49,5 +50,5 @@ export function mergeRegister(parts: SectionPart<RegisterData>[]): RegisterData 
     const { subjectName, subjectCode } = tables[0].table;
     return { assignmentId: subjectId, subjectId, subjectName, subjectCode, classes: columns.length, columns, students };
   });
-  return { subjects: subjects.sort((a, b) => a.subjectName.localeCompare(b.subjectName)) };
+  return { subjects: subjects.sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode })) };
 }

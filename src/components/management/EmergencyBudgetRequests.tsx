@@ -11,6 +11,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { budgetRequestTotal, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
@@ -22,7 +23,11 @@ type Row = BudgetRequest & { collegeName: string };
 // collegeId), so this pulls from the collectionGroup-backed
 // /api/management/emergency-budget-requests endpoint rather than any single college's
 // budget view.
-export function EmergencyBudgetRequests() {
+export function EmergencyBudgetRequests({
+  onCountChange,
+}: {
+  onCountChange?: (count: number) => void;
+} = {}) {
   const [requests, setRequests] = useState<Row[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -34,7 +39,11 @@ export function EmergencyBudgetRequests() {
     setIsLoading(true);
     fetch("/api/management/emergency-budget-requests")
       .then((r) => r.json() as Promise<{ requests: Row[] }>)
-      .then((d) => setRequests(d.requests ?? []))
+      .then((d) => {
+        const list = d.requests ?? [];
+        setRequests(list);
+        onCountChange?.(list.length);
+      })
       .catch(() => toast({ variant: "destructive", title: "Unable to load emergency budget requests" }))
       .finally(() => setIsLoading(false));
   }
@@ -138,6 +147,7 @@ export function EmergencyBudgetRequests() {
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      <BudgetHistoryButton request={item} />
                       <Button
                         type="button"
                         size="sm"
@@ -182,22 +192,6 @@ export function EmergencyBudgetRequests() {
                     </div>
                     <BudgetCategorySection label="Non Recurring" categories={NON_RECURRING_CATEGORIES} groups={item.nonRecurring} readOnly />
                     <BudgetCategorySection label="Recurring" categories={RECURRING_CATEGORIES} groups={item.recurring} readOnly />
-
-                    {item.history?.length > 0 && (
-                      <div className="space-y-2">
-                        <p className="text-xs uppercase tracking-wide text-muted-foreground">History</p>
-                        {item.history.map((h, i) => (
-                          <div key={i} className="rounded-md border p-2 text-xs space-y-0.5">
-                            <div className="flex justify-between font-medium">
-                              <span>{h.action}</span>
-                              <span className="text-muted-foreground">{formatDate(h.at)}</span>
-                            </div>
-                            <p className="text-muted-foreground">by {h.byName} ({h.byRole})</p>
-                            {h.remarks && <p className="text-muted-foreground">{h.remarks}</p>}
-                          </div>
-                        ))}
-                      </div>
-                    )}
 
                     {mode === "idle" && (
                       <div className="flex flex-wrap gap-2 pt-2 border-t">

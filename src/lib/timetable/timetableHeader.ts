@@ -8,6 +8,7 @@
 // Kept in one place so the two downloads can't drift apart.
 
 import { SUBJECT_TYPE_LABELS, type SubjectType, type TeachingAssignment, type TimetableSlot } from "@/types";
+import { compareSubjectNames } from "@/lib/subjects/subjectOrder";
 import { subjectAbbreviation } from "./subjectAbbreviation";
 import { toRoman, type AllocationEntry } from "./gridModel";
 
@@ -159,7 +160,7 @@ export function groupAllocationByType(allocation: AllocationEntry[]): { label: s
       : /\b(lab|laboratory|practical)\b/i.test(a.name) ? "PRACTICAL" : "THEORY";
     byType.set(type, [...(byType.get(type) ?? []), a]);
   }
-  return TYPE_ORDER.filter((t) => byType.has(t)).map((t) => ({ label: t === "NON_TEACHING" ? "Co-Curricular" : SUBJECT_TYPE_LABELS[t], entries: byType.get(t)! }));
+  return TYPE_ORDER.filter((t) => byType.has(t)).map((t) => ({ label: t === "NON_TEACHING" ? "Co-Curricular" : SUBJECT_TYPE_LABELS[t], entries: [...byType.get(t)!].sort(compareSubjectNames) }));
 }
 
 /**

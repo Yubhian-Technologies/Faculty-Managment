@@ -581,6 +581,8 @@ export interface LeaveRequest {
   // has no other way to recompute. Undefined whenever adjustmentRequests is
   // empty (status was never held at PENDING_ACCEPTANCE to begin with).
   postAcceptanceStatus?: LeaveRequestStatus;
+  /** Set when the routing names several approvers (any one decides); `status` carries the first of them. */
+  approverStages?: LeaveApproverStage[];
   // Required from the requester whenever they cancel (see
   // applications/[id]/route.ts PATCH's CANCEL branch) - shown alongside the
   // cancelled request wherever the approver above them (HOD/Principal/VP/

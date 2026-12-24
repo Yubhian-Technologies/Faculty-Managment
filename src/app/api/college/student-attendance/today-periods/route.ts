@@ -18,6 +18,8 @@ import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
 import { enrolledStudentIds, onlyEnrolled } from "@/lib/openElectives/rosterFilter";
 import { electivePeriodsFrom, isElectiveSlot, type DayPeriodLike } from "@/lib/openElectives/groupPeriods";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
+import { isProgramme } from "@/lib/programmes/rules";
+import { programmeTodayPeriods, type ProgrammeDayPeriod } from "@/lib/programmes/marking";
 import { periodsHeldBySubstitute } from "@/lib/leave/heldBySubstitute";
 import { classKey, coveredCounsellingKeys, findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "@/lib/studentAttendance/labClash";
 import { sortStudentsForList } from "@/lib/students/listOrder";
@@ -102,8 +104,10 @@ export async function GET(request: Request) {
     // card, `electivePeriods` below) - so those per-section slots are not listed again here.
     const slots = allSlots.filter((s) => !isElectiveSlot(s.slot as { electiveGroupId?: string; electiveBatch?: string }));
     // Office-Only Faculty (lib/faculty/officeOnly.ts) have no classes - say so instead of "No class assigned".
-    if (slots.length === 0 && (await officeOnlyBlock(db, session.collegeId, { facultyId: facultyMemberId }))) {
-      return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason: "you are Office-Only Faculty (College Office) and have no classes" });
+    const noWork = slots.length === 0 ? await officeOnlyBlock(db, session.collegeId, { facultyId: facultyMemberId }) : null;
+    if (noWork) {
+      const noClassReason = noWork.includes("is Office-Only") ? "you are Office-Only Faculty (College Office) and have no classes" : "your faculty group has no classes";
+      return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason });
     }
     // Holiday / summer break / non-working day: nothing to mark today.
     if (closedReason) return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason: closedReason });
@@ -232,7 +236,16 @@ export async function GET(request: Request) {
     // Elective batches of today (students of several sections, one list): their own key, so the normal periods are
     // untouched. A failed read just omits them.
     const electivePeriods = isToday
-      ? await electivePeriodsFrom(db, session.collegeId, allSlots.filter((s) => !held.has(s.slot.id)) as unknown as DayPeriodLike[], date, nowMinutes).catch((err) => { console.error("[today-periods] elective", err); return []; })
+      ? await electivePeriodsFrom(db, session.collegeId, allSlots.filter((s) => !held.has(s.slot.id) && !isProgramme(s.slot as { programme?: unknown })) as unknown as DayPeriodLike[], date, nowMinutes).catch((err) => { console.error("[today-periods] elective", err); return []; })
+      : [];
+
+    // Honors / Minor classes are ordinary rows here (one per class and period), with their own student list.
+    const programmeRows = isToday
+      ? await programmeTodayPeriods(
+          db, session.collegeId,
+          allSlots.filter((s) => !held.has(s.slot.id) && isProgramme(s.slot as { programme?: unknown })) as unknown as ProgrammeDayPeriod[],
+          date, nowMinutes, new URL(request.url).searchParams.get("withRosters") === "1",
+        )
       : [];
 
     // `?withRosters=1` (Mark Attendance, when it loads with internet): each of today's periods also
@@ -268,10 +281,10 @@ export async function GET(request: Request) {
       }));
       const rosterBy = new Map(rosters.filter((r): r is NonNullable<typeof r> => !!r).map((r) => [r.key, r.entries]));
       const withRosters = periods.map((p) => ({ ...p, roster: rosterBy.get(`${p.assignmentId}_${p.periodNumber}`) ?? null }));
-      return NextResponse.json({ date, periods: withRosters, electivePeriods, allocations: allocationSummaries(allocations), checkIn });
+      return NextResponse.json({ date, periods: [...withRosters, ...programmeRows], electivePeriods, allocations: allocationSummaries(allocations), checkIn });
     }
 
-    return NextResponse.json({ date, periods, electivePeriods, allocations: allocationSummaries(allocations), checkIn });
+    return NextResponse.json({ date, periods: [...periods, ...programmeRows], electivePeriods, allocations: allocationSummaries(allocations), checkIn });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

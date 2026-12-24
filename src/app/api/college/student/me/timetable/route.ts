@@ -11,9 +11,6 @@ import { getActiveSubstitutionsForDates, currentWeekDateKeys, prewarmSubstitutio
 import { loadSectionCore } from "@/lib/students/sectionCore";
 import { getSectionTimetableExtras } from "@/lib/students/sectionTimetableExtras";
 import { studentSlotFilter } from "@/lib/openElectives/slotQueries";
-import { afterCollegePeriodOf, displayPeriodNumber, isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
-import { loadAfterCollegePeriods } from "@/lib/timetable/afterCollegePeriodsServer";
-import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { resolveCurrentSemester, matchesCurrentSemester, writableSemester } from "@/lib/college/semester";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import type {
@@ -140,34 +137,11 @@ export async function GET(request: Request) {
         : s;
     });
 
-    // An Honors / Minor period after the college day (this student's own class only - the filter above already dropped
-    // everyone else's): shown as the next period, P6 after P5, with its own time. Only this student's copy of the
-    // timing and slots is changed; stored data keeps period 101+.
-    let shownTiming = timing;
-    let shownSlots = slots;
-    const afterNumbers = slots.filter((s) => isAfterCollegePeriod(s.periodNumber)).map((s) => s.periodNumber);
-    if (timing && afterNumbers.length > 0) {
-      const afterList = await loadAfterCollegePeriods(db, session.collegeId, Number(section.year));
-      const regular = timing.numberOfPeriods;
-      const lastAfter = Math.max(...afterNumbers);
-      const extra = afterList
-        .filter((a) => a.period <= lastAfter)
-        .map((a) => ({ period: displayPeriodNumber(a.period, regular), startTime: a.startTime, endTime: a.endTime }));
-      if (extra.length > 0 && afterCollegePeriodOf(afterList, afterNumbers[0])) {
-        shownTiming = {
-          ...timing,
-          numberOfPeriods: regular + extra.length,
-          periods: [...(timing.periods?.length ? timing.periods : defaultPeriodTimings(timing)), ...extra],
-        };
-        shownSlots = slots.map((s) => (isAfterCollegePeriod(s.periodNumber) ? { ...s, periodNumber: displayPeriodNumber(s.periodNumber, regular) } : s));
-      }
-    }
-
     return NextResponse.json({
       course,
       section,
-      timing: shownTiming,
-      slots: shownSlots,
+      timing,
+      slots,
       assignments,
       subjects: await withCurriculumSerial(collegeRef, Array.from(subjectMap.values()) as { id: string }[], section.department),
       resolvedSemester: writableSemester(currentSemester),

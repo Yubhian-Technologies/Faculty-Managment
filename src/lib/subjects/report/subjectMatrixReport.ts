@@ -1,5 +1,6 @@
 import { formatDate } from "@/lib/utils";
 import { semLabel } from "@/lib/academic/format";
+import { compareSubjects, groupSubjectRows } from "@/lib/subjects/subjectOrder";
 import { SUBJECT_CATEGORY_LABELS, SUBJECT_TYPE_LABELS, type SubjectCategory, type SubjectType } from "@/types";
 
 export type MatrixViewMode = "dept-wise" | "year-wise";
@@ -83,6 +84,7 @@ export interface SubjectMatrixRow {
   externalMarks?: number;
   totalMarks?: number;
   serialNumber?: number;
+  isNonTeachingLoad?: boolean;
 }
 
 export interface SubjectMatrixTotals {
@@ -190,19 +192,20 @@ export function sortMatrixRows(rows: SubjectMatrixRow[], viewMode: MatrixViewMod
         a.departmentName.localeCompare(b.departmentName) ||
         a.year - b.year ||
         a.semester - b.semester ||
-        (a.serialNumber ?? 9999) - (b.serialNumber ?? 9999) ||
-        a.code.localeCompare(b.code)
+        compareSubjects(a, b)
       );
     }
     return (
       a.year - b.year ||
       a.semester - b.semester ||
       a.departmentName.localeCompare(b.departmentName) ||
-      (a.serialNumber ?? 9999) - (b.serialNumber ?? 9999) ||
-      a.code.localeCompare(b.code)
+      compareSubjects(a, b)
     );
   });
 }
+
+/** One table's rows in its headed blocks (Theory, Practical, Co-Curricular), each numbered from 1. */
+export const matrixBlocks = (rows: SubjectMatrixRow[]) => groupSubjectRows(rows, (r) => r);
 
 export function buildSubjectMatrixReport(params: {
   collegeName: string;

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { NextResponse } from "next/server";
@@ -10,7 +11,7 @@ import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { categoriesByUid } from "@/lib/leave/requesterCategory";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
-import { resolveApproverStage, approverStageToStatus } from "@/lib/leave/approvalRouting";
+import { resolveApproverStages, approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
 import { notifyPermissionRequested } from "@/lib/leave/permissionNotify";
 import { createPermissionOnce } from "@/lib/leave/permissionCreate";
 import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
@@ -62,11 +63,10 @@ export async function GET(request: Request) {
         // department and its sub-department, sees one at a time), and only the ones actually routed to the HOD tier.
         const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
         rows = rows.filter((r) => r.status === "PENDING_HOD" && !!r.department && depts.includes(r.department));
-      } else if (session.role === "PRINCIPAL") {
-        // Principal sees both - senior override on VP-routed requests too.
-        rows = rows.filter((r) => r.status === "PENDING_PRINCIPAL" || r.status === "PENDING_VICE_PRINCIPAL");
-      } else if (session.role === "VICE_PRINCIPAL") {
-        rows = rows.filter((r) => r.status === "PENDING_VICE_PRINCIPAL");
+      } else if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
+        // What is routed to them; the Principal also sees the Vice Principal's (senior override).
+        const role = session.role;
+        rows = rows.filter((r) => canDecideStage(role, waitingStages(r)));
       } else {
         rows = [];
       }
@@ -126,6 +126,9 @@ export async function POST(request: Request) {
     if (!reason) return NextResponse.json({ error: "Enter a reason." }, { status: 400 });
 
     const db = getAdminDb();
+    if (await isOfficeManaged(db, session.collegeId, session)) {
+      return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
+    }
     const identity = await resolveEmployeeIdentity(db, session.collegeId, session.uid);
     if (!identity) {
       return NextResponse.json({ error: "No employee record found for your account" }, { status: 400 });
@@ -136,10 +139,11 @@ export async function POST(request: Request) {
     // Principal, and a college that has re-pointed either one is honoured
     // here too rather than being second-guessed.
     const settings = await loadCollegeSettings(db, session.collegeId);
-    const stage = resolveApproverStage(settings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, identity.department));
+    const stages = resolveApproverStages(settings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, identity.department));
+    const stage = stages[0];
     const status: PermissionRequestStatus = approverStageToStatus(stage);
     // A Functional Unit member: the HOD tier is their unit head's (lib/functionalUnits/leaveRoute.ts); the HOD only views it.
-    const unitRoute = stage === "HOD" ? await resolveUnitRoute(db, session.collegeId, session.uid) : null;
+    const unitRoute = stages.includes("HOD") ? await resolveUnitRoute(db, session.collegeId, session.uid) : null;
     const scope = stage === "HOD" ? identity.department ?? "" : "*";
     const pendingKey = `${stage}|${scope}`;
 
@@ -157,6 +161,7 @@ export async function POST(request: Request) {
       reason,
       status,
       approverStage: stage,
+      ...(stages.length > 1 ? { approverStages: stages } : {}),
       chain: [stage],
       stageIndex: 0,
       pendingKey,

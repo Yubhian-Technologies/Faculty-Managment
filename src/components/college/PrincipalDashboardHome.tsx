@@ -148,6 +148,8 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
       return { count: list.length, amount: list.reduce((n, r) => n + (Number(r.totalAmount ?? r.amount) || 0), 0) };
     }),
   });
+  // Short permission requests sit on the same Leave Approvals page, so they are counted with the leave requests.
+  const shortPerms = useQuery({ queryKey: ["pdash2", "short-perms"], queryFn: () => getJson<{ permissions?: unknown[] }>("/api/leave/permissions?scope=approvals").then((d) => d.permissions?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/principal/leave-approvals") });
   const perms = useQuery({ queryKey: ["pdash2", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/principal/student-permissions") });
   const hiring = usePrincipalPendingHiring();
   const incidents = useIncidentUnread();
@@ -297,7 +299,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   }, [day.data]);
 
   const waiting = [
-    { key: "leave", show: shown("/principal/leave-approvals"), label: "Leave Approvals", sub: "HODs and staff", href: "/principal/leave-approvals", count: leave.data, hot: true, icon: CalendarCheck2 },
+    { key: "leave", show: shown("/principal/leave-approvals"), label: "Leave Approvals", sub: "Leave and permissions", href: "/principal/leave-approvals", count: leave.data === undefined && shortPerms.data === undefined ? undefined : (leave.data ?? 0) + (shortPerms.data ?? 0), hot: true, icon: CalendarCheck2 },
     { key: "budget", show: shown("/principal/budget"), label: "Budget Verification", sub: budget.data?.amount ? `₹${budget.data.amount.toLocaleString("en-IN")} across ${budget.data.count} request${budget.data.count === 1 ? "" : "s"}` : "Waiting for your verification", href: "/principal/budget", count: budget.data?.count, hot: true, icon: PiggyBank },
     { key: "certs", show: shown("/certificates"), label: "Certificates", sub: "Waiting for your approval", href: "/certificates", count: certs.data, hot: false, icon: FileCheck },
     { key: "perms", show: shown("/principal/student-permissions"), label: "Student Permissions", sub: "On duty requests", href: "/principal/student-permissions", count: perms.data, hot: false, icon: ShieldCheck },
@@ -313,11 +315,11 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
     ...waiting.filter((w) => w.key !== "perms" && (w.count === undefined || (w.count ?? 0) > 0)),
   ];
   // The full-width "Needs Your Attention" card: leave requests and student permissions waiting on the Principal.
-  const leaveWaiting = leave.data ?? 0;
+  const leaveWaiting = (leave.data ?? 0) + (shortPerms.data ?? 0);
   const permsWaiting = perms.data ?? 0;
   const attentionItems: AttentionItem[] = [];
   if (shown("/principal/leave-approvals") && leaveWaiting > 0) attentionItems.push({ key: "leave", tone: "red", href: "/principal/leave-approvals", action: "Review",
-    title: "Leave Approvals", count: leaveWaiting, sub: `Leave request${leaveWaiting === 1 ? "" : "s"} waiting for your approval` });
+    title: "Leave Approvals", count: leaveWaiting, sub: `Leave or permission request${leaveWaiting === 1 ? "" : "s"} waiting for your approval` });
   if (shown("/principal/student-permissions") && permsWaiting > 0) attentionItems.push({ key: "perms", tone: "amber", href: "/principal/student-permissions", action: "Review",
     title: "Student Permissions", count: permsWaiting, sub: `On-duty request${permsWaiting === 1 ? "" : "s"} waiting for your approval` });
   const waitingTotal = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
