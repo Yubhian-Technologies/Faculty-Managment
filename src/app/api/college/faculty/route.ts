@@ -7,6 +7,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { OFFICE_FACULTY_MESSAGE, isOfficeOwnedFaculty } from "@/lib/faculty/facultyGroup";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
@@ -316,7 +317,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
 
     const body = (await readJsonBody(request)) as {
       employeeId: string;
@@ -363,6 +364,9 @@ export async function POST(request: Request) {
     // Category is set - enforced here, not just in the Add Faculty dropdown.
     if (!EMPLOYEE_CATEGORY_VALUES.includes(employeeCategory)) {
       return NextResponse.json({ error: EMPLOYEE_CATEGORY_ERROR_MESSAGE }, { status: 400 });
+    }
+    if (session.role === "COLLEGE_OFFICE" && !isOfficeOwnedFaculty({ employeeCategory })) {
+      return NextResponse.json({ error: OFFICE_FACULTY_MESSAGE }, { status: 403 });
     }
     // Status is selectable on the Add Faculty wizard (defaults to ACTIVE when
     // not sent, e.g. any external caller) - INTERVIEW_DONE is deliberately

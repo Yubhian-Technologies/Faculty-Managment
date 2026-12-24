@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FakeFirestore } from "@/lib/testing/fakeFirestore.testutil";
-import { runMonthlyUpload } from "@/lib/faculty/monthlyUpload";
+import { monthlyRoster, runMonthlyUpload } from "@/lib/faculty/monthlyUpload";
+import { staffSummary } from "@/lib/faculty/staffSummary";
 import { monthlySheetRows, parseDayMark, readMonthlySheet } from "@/lib/faculty/monthlyUploadSheet";
 import type { Firestore } from "firebase-admin/firestore";
 
@@ -35,7 +36,7 @@ describe("monthly sheet", () => {
     expect(parseDayMark("LEAVE")).toBeNull();
   });
   it("reads back its own sheet, and refuses another month's", () => {
-    const rows = monthlySheetRows(MONTH, [{ employeeId: "E1", name: "ASHA", department: "CSE", groupLabel: "Faculty - College", offDates: ["2026-11-01"] }]);
+    const rows = monthlySheetRows(MONTH, [{ employeeId: "E1", name: "ASHA", department: "CSE", staffType: "Faculty", groupLabel: "Faculty - College", offDates: ["2026-11-01"] }]);
     const [first] = readMonthlySheet(MONTH, rows);
     expect(first).toMatchObject({ employeeId: "E1", row: 2 });
     expect(first.days["2026-11-01"]).toBe("H");
@@ -131,5 +132,31 @@ describe("marking one day", () => {
     await mark(db, "2026-11-04", "P");
     expect(await clUsed(db)).toBe(1);
     expect((await requests(db)).filter((r) => r.status === "APPROVED")).toHaveLength(1);
+  });
+});
+
+describe("supporting staff and the summary", () => {
+  const admin = {
+    [`${C}/supportingStaff/s1`]: { userUid: "s1u", legalName: "KUMAR", mobileNo: "9876500001", staffGroup: "ADMIN", staffCategory: "NON_TECHNICAL", department: "FM", status: "ACTIVE" },
+    [`${C}/users/s1u`]: { role: "COLLEGE_STAFF" },
+    [`${C}/supportingStaff/s2`]: { userUid: "s2u", legalName: "LATA", employeeId: "S2", staffCategory: "NON_TECHNICAL", status: "ACTIVE" },
+    [`${C}/users/s2u`]: { role: "COLLEGE_STAFF" },
+  };
+
+  it("lists Admin supporting staff only, by Mobile No when there is no Employee ID", async () => {
+    const { people } = await monthlyRoster(seed(admin) as unknown as Firestore, "c1", MONTH, "2026-12-24");
+    expect(people.map((p) => p.employeeId).sort()).toEqual(["9876500001", "E1"]);
+  });
+
+  it("counts only recorded days - nothing entered is Not Updated, never Absent", async () => {
+    const db = seed();
+    const before = await staffSummary(db as unknown as Firestore, "c1", MONTH, "2026-12-24");
+    expect(before).toMatchObject([{ employeeId: "E1", recordedDays: 0, absent: 0, lopDays: 0 }]);
+    await run(db, { "2026-11-02": "CL", "2026-11-05": "A", "2026-11-06": "HD" });
+    const [row] = await staffSummary(db as unknown as Firestore, "c1", MONTH, "2026-12-24");
+    expect(row).toMatchObject({ absent: 1, halfDays: 1, leave: { CL: 1 }, lopDays: 1.5 });
+    expect(row.recordedDays).toBe(row.workingDays);
+    const [year] = await staffSummary(db as unknown as Firestore, "c1", "2026", "2026-12-24");
+    expect(year).toMatchObject({ absent: 1, leave: { CL: 1 } });
   });
 });

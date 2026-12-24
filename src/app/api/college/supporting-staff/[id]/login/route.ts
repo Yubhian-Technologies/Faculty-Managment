@@ -7,7 +7,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
-import { SUPPORTING_STAFF_ROLE_CATEGORY } from "@/lib/supportingStaff/roleCategory";
+import { canRoleAccessStaff } from "@/lib/supportingStaff/roleCategory";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
 import { isStaffMobileTaken, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
@@ -66,12 +66,11 @@ export async function POST(
 
     const data = migrateSupportingStaffDoc(snap.data() ?? {}) as {
       userUid?: string; nameAsPerPan?: string; mobileNo?: string; collegeEmail?: string; legalName?: string; department?: string; profilePhotoUrl?: string;
-      staffCategory?: SupportingStaffCategory; designation?: SupportingStaffDesignation;
+      staffCategory?: SupportingStaffCategory; staffGroup?: string; designation?: SupportingStaffDesignation;
       otherDesignationTitle?: string;
     };
 
-    const requiredCategory = SUPPORTING_STAFF_ROLE_CATEGORY[session.role];
-    if (requiredCategory && data.staffCategory !== requiredCategory) {
+    if (!canRoleAccessStaff(session.role, data)) {
       return NextResponse.json({ error: "Staff record not found. It may have been deleted." }, { status: 404 });
     }
     if (session.role === "HOD") {

@@ -17,7 +17,7 @@ export const FEATURE_LABELS: { key: keyof CollegeFeatureRow["features"]; label: 
   { key: "visitorWhatsapp", label: "Visitor Pass WhatsApp" },
   { key: "counselling", label: "Counselling Periods" },
   { key: "singleSource", label: "Faculty Single Source" },
-  { key: "facultyGroups", label: "Faculty Groups" },
+  { key: "facultyGroups", label: "Staff Groups" },
 ];
 
 export function CollegeCompare() {

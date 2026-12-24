@@ -40,6 +40,16 @@ export function isNonTeachingFaculty(rec: FacultyGroupFields | null | undefined,
   return markedOfficeOnly(rec) || (groupsOn && facultyGroupOf(rec) !== "DEPT");
 }
 
+/** The College Office adds and edits College and Admin faculty only; Regular faculty stay with the HOD and Principal. */
+export const isOfficeOwnedFaculty = (rec: FacultyGroupFields | null | undefined) => facultyGroupOf(rec) !== "DEPT";
+export const OFFICE_FACULTY_MESSAGE = "The College Office handles only College and Admin faculty. The HOD or Principal adds and edits Regular faculty.";
+
+/** The Employee Categories a role may pick. */
+export function employeeCategoriesFor(role: string | null | undefined): [EmployeeCategory, string][] {
+  const all = Object.entries(EMPLOYEE_CATEGORY_LABELS) as [EmployeeCategory, string][];
+  return role === "COLLEGE_OFFICE" ? all.filter(([employeeCategory]) => isOfficeOwnedFaculty({ employeeCategory })) : all;
+}
+
 /** Why this person can't be given academic work, or null when they can. */
 export function noAcademicWorkMessage(rec: FacultyGroupFields | null | undefined, name?: string, groupsOn = false): string | null {
   const group = facultyGroupOf(rec);

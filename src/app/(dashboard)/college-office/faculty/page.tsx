@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Wallet, Share2, Mail, Upload, Briefcase, CalendarCheck, ArrowRightLeft } from "lucide-react";
+import { Wallet, Share2, Mail, Upload, Briefcase, CalendarCheck, ArrowRightLeft, Pencil, UserPlus } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { OfficeOnlyBadge, ResearchMatchChips, SeatBadges } from "@/components/fa
 import { ResearchAreaFilter } from "@/components/faculty/ResearchAreaFilter";
 import { FilterSelect, STATUS_OPTIONS, matchesStatus } from "@/components/faculty/FacultyListFilters";
 import { filterByResearchArea } from "@/lib/faculty/researchAreas";
-import { FACULTY_GROUP_LABELS, facultyGroupOf, type FacultyGroup } from "@/lib/faculty/facultyGroup";
+import { FACULTY_GROUP_LABELS, facultyGroupOf, isOfficeOwnedFaculty, type FacultyGroup } from "@/lib/faculty/facultyGroup";
 
 type FacultyRow = Record<string, unknown> & FacultyMember;
 const GROUP_OPTIONS = (Object.keys(FACULTY_GROUP_LABELS) as FacultyGroup[]).map((key) => ({ key, label: FACULTY_GROUP_LABELS[key] }));
@@ -108,6 +108,11 @@ export default function CollegeOfficeFacultyPage() {
           >
             <Mail className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Change College Email</span>
           </Button>
+          {isOfficeOwnedFaculty(row) && (
+            <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); router.push(`/college-office/faculty/${row.id}/edit`); }}>
+              <Pencil className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Edit</span>
+            </Button>
+          )}
           <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); copyPublicProfileLink(row); }}>
             <Share2 className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Copy Public Link</span>
           </Button>
@@ -124,11 +129,17 @@ export default function CollegeOfficeFacultyPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <LoadButton dirty={false} loading={isLoading} onClick={() => { setIsLoading(true); setRefreshKey((k) => k + 1); }} />
+            <Button asChild>
+              <Link href="/college-office/faculty/new"><UserPlus className="mr-2 h-4 w-4" />Add Faculty</Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href="/college-office/faculty/import"><Upload className="mr-2 h-4 w-4" />Import Faculty</Link>
+            </Button>
             <Button variant="outline" asChild>
               <Link href="/college-office/faculty/office-only"><Briefcase className="mr-2 h-4 w-4" />Office-Only Faculty</Link>
             </Button>
             <Button variant="outline" asChild>
-              <Link href="/college-office/faculty-monthly-attendance"><CalendarCheck className="mr-2 h-4 w-4" />Mark Attendance</Link>
+              <Link href="/college-office/faculty-monthly-attendance"><CalendarCheck className="mr-2 h-4 w-4" />Staff Attendance</Link>
             </Button>
             <Button variant="outline" asChild>
               <Link href="/college-office/faculty/transfer"><ArrowRightLeft className="mr-2 h-4 w-4" />Transfer Faculty</Link>

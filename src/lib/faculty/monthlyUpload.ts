@@ -8,18 +8,24 @@ import { getHolidayDateKeys } from "@/lib/leave/holidaysCount";
 import { leavePartOn } from "@/lib/leave/leaveDayParts";
 import { getOrCreateProfile } from "@/lib/leave/profile";
 import { LEAVE_TYPE_SEED } from "@/lib/leave/seedData";
+import { designationLabel } from "@/lib/designations/config";
+import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
+import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { EMPLOYEE_CATEGORY_LABELS, type EmployeeCategory } from "@/types/core";
+import { STAFF_EMPLOYEE_CATEGORY_LABELS, type StaffEmployeeCategory } from "@/types/supportingStaff";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { dmy } from "@/lib/utils";
 import type { LeaveRequest, LeaveTypeCode } from "@/types/leave";
 
-// College Office's monthly attendance and leave for the College and Admin faculty groups (Office-Only included).
+// College Office's monthly attendance and leave for the College and Admin faculty groups (Office-Only included) and
+// Admin supporting staff.
 // One upload covers one month; uploading the month again replaces what the last upload wrote:
 //   * attendanceRecords/{uid}_{date} carry `officeUpload: "YYYY-MM"`; a day the person had checked in keeps that record
 //     unless the sheet says they were not present (the old record is kept inside, and comes back if the sheet changes);
 //   * leave is recorded as already-APPROVED requests tagged `officeUpload`, committing balance and Loss of Pay; the
 //     earlier upload's requests are cancelled and their balance given back first;
 //   * leave approved in the app always stands - the sheet never overrides it.
-// Plain faculty only: a person who signs in with a post (HOD, Principal ...) records their own.
+// Plain faculty / staff logins only: a person who signs in with a post (HOD, Principal ...) records their own.
 
 const LIMITED = (code: LeaveTypeCode) => {
   const lt = LEAVE_TYPE_SEED.find((t) => t.code === code);
@@ -31,30 +37,45 @@ const asDate = (v: unknown): Date | null => (v as { toDate?: () => Date } | unde
 const localDate = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
 
 export interface UploadPerson extends SheetPerson {
-  uid: string; facultyId: string;
+  uid: string; recordId: string; category: string; designation: string;
   /** The dates of the month (up to today) this person's sheet row is read for. */
   workingDates: string[];
 }
 
-export async function monthlyRoster(db: Firestore, collegeId: string, month: string, today = todayISODate()): Promise<{ people: UploadPerson[]; skipped: { name: string; reason: string }[] }> {
+interface StaffRecord {
+  employeeId?: string; mobileNo?: string; userUid?: string; status?: string; department?: string; joiningDate?: unknown;
+  employeeCategory?: string; designation?: string; officeOnly?: unknown; legalName?: string; staffGroup?: string; staffCategory?: string;
+}
+
+type Roster = { people: UploadPerson[]; skipped: { name: string; reason: string }[] };
+
+export function monthlyRoster(db: Firestore, collegeId: string, month: string, today = todayISODate()): Promise<Roster> {
+  return staffRoster(db, collegeId, monthDates(month), today);
+}
+
+/** The people the office manages, with their working days among `dates` (one month or a whole year). */
+export async function staffRoster(db: Firestore, collegeId: string, dates: string[], today = todayISODate()): Promise<Roster> {
   const college = db.collection("colleges").doc(collegeId);
-  const [facultySnap, usersSnap] = await Promise.all([college.collection("facultyMembers").get(), college.collection("users").get()]);
-  const roleOf = new Map(usersSnap.docs.map((d) => [d.id, String(d.get("role") ?? "")]));
-  const dates = monthDates(month);
+  const [facultySnap, staffSnap] = await Promise.all([college.collection("facultyMembers").get(), college.collection("supportingStaff").get()]);
+  const faculty = facultySnap.docs.filter((d) => facultyGroupOf(d.data() as StaffRecord) !== "DEPT");
+  const staff = staffSnap.docs.filter((d) => staffGroupOf(d.data() as StaffRecord) === "ADMIN");
+  const uids = [...new Set([...faculty, ...staff].map((d) => (d.data() as StaffRecord).userUid).filter((u): u is string => !!u))];
+  const logins = uids.length ? await db.getAll(...uids.map((uid) => college.collection("users").doc(uid))) : [];
+  const roleOf = new Map(logins.map((d) => [d.id, String((d.data() as { role?: string } | undefined)?.role ?? "")]));
   const [first, last] = [localDate(dates[0]), localDate(dates[dates.length - 1])];
   const holidays = new Map<string, Promise<Set<string>>>();
   const people: UploadPerson[] = [];
   const skipped: { name: string; reason: string }[] = [];
 
-  for (const doc of facultySnap.docs) {
-    const f = doc.data() as { employeeId?: string; userUid?: string; status?: string; department?: string; employeeCategory?: string; officeOnly?: unknown; joiningDate?: unknown; legalName?: string };
-    const group = facultyGroupOf(f);
-    if (group === "DEPT" || CLOSED.has(String(f.status ?? ""))) continue;
-    const name = facultyDisplayName(f as Parameters<typeof facultyDisplayName>[0]);
-    if (!f.userUid) { skipped.push({ name, reason: "No login" }); continue; }
-    if (!f.employeeId?.trim()) { skipped.push({ name, reason: "No Employee ID" }); continue; }
+  async function add(
+    recordId: string, f: StaffRecord, name: string,
+    kind: Pick<UploadPerson, "staffType" | "groupLabel" | "category">, loginRole: string, key: string,
+  ) {
+    if (CLOSED.has(String(f.status ?? ""))) return;
+    if (!f.userUid) { skipped.push({ name, reason: "No login" }); return; }
+    if (!key) { skipped.push({ name, reason: "No Employee ID" }); return; }
     const role = roleOf.get(f.userUid);
-    if (role && role !== "PANEL_MEMBER") { skipped.push({ name, reason: "Holds a post and records their own attendance" }); continue; }
+    if (role && role !== loginRole) { skipped.push({ name, reason: "Holds a post and records their own attendance" }); return; }
 
     const department = f.department ?? "";
     if (!holidays.has(department)) holidays.set(department, getHolidayDateKeys(db, collegeId, first, last, department || undefined));
@@ -63,10 +84,26 @@ export async function monthlyRoster(db: Firestore, collegeId: string, month: str
     const working = enumerateWorkingDates(first, last, await holidays.get(department)!).map(isoDateKey).filter((d) => d >= joinedKey);
     const workingSet = new Set(working);
     people.push({
-      uid: f.userUid, facultyId: doc.id, employeeId: f.employeeId.trim(), name, department, groupLabel: FACULTY_GROUP_LABELS[group],
+      uid: f.userUid, recordId, employeeId: key, name, department, ...kind,
+      designation: designationLabel(f.designation),
       offDates: dates.filter((d) => !workingSet.has(d)),
       workingDates: working.filter((d) => d <= today),
     });
+  }
+
+  for (const doc of faculty) {
+    const f = doc.data() as StaffRecord;
+    const group = facultyGroupOf(f);
+    const category = EMPLOYEE_CATEGORY_LABELS[f.employeeCategory as EmployeeCategory] ?? "";
+    await add(doc.id, f, facultyDisplayName(f as Parameters<typeof facultyDisplayName>[0]),
+      { staffType: "Faculty", groupLabel: FACULTY_GROUP_LABELS[group], category }, "PANEL_MEMBER", f.employeeId?.trim() ?? "");
+  }
+  for (const doc of staff) {
+    const s = doc.data() as StaffRecord;
+    const category = STAFF_EMPLOYEE_CATEGORY_LABELS[s.employeeCategory as StaffEmployeeCategory] ?? "";
+    // Employee ID is optional for supporting staff: without one the sheet lists their Mobile No.
+    await add(doc.id, s, supportingStaffDisplayName(s),
+      { staffType: "Supporting Staff", groupLabel: "Supporting Staff - Admin", category }, "COLLEGE_STAFF", s.employeeId?.trim() || (s.mobileNo ?? ""));
   }
   people.sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
   return { people, skipped };
@@ -123,7 +160,7 @@ export async function runMonthlyUpload(input: {
     const id = row.employeeId.toLowerCase();
     const person = byId.get(id);
     const fail = (error: string) => result.failed.push({ row: row.row, employeeId: row.employeeId, error });
-    if (!person) { fail("Not in Faculty - College or Faculty - Admin, or has no login."); continue; }
+    if (!person) { fail("Not in Faculty - College, Faculty - Admin or Supporting Staff - Admin, or has no login."); continue; }
     if (seen.has(id)) { fail("This Employee ID appears more than once in the file."); continue; }
     seen.add(id);
 
@@ -274,6 +311,7 @@ export async function runMonthlyUpload(input: {
 /** What one day already holds for each person on the list, to pre-fill the tick list. */
 export interface DayRow {
   employeeId: string; name: string; department: string; groupLabel: string;
+  staffType: string; category: string; designation: string;
   /** "" = nothing recorded yet. */
   code: string;
   /** Why this person can't be marked on this day (holiday, leave approved in the app). */
@@ -287,7 +325,7 @@ export async function dayView(db: Firestore, collegeId: string, date: string, to
   const records = db.collection("colleges").doc(collegeId).collection("attendanceRecords");
   const snaps = await db.getAll(...people.map((p) => records.doc(`${p.uid}_${date}`)));
   return Promise.all(people.map(async (p, i) => {
-    const base = { employeeId: p.employeeId, name: p.name, department: p.department, groupLabel: p.groupLabel };
+    const base = { employeeId: p.employeeId, name: p.name, department: p.department, groupLabel: p.groupLabel, staffType: p.staffType, category: p.category, designation: p.designation };
     if (!p.workingDates.includes(date)) return { ...base, code: "", locked: "Not a working day" };
     const requests = (await REQUESTS_COL(collegeId, db).where("uid", "==", p.uid).get()).docs.map((d) => d.data() as StoredRequest)
       .filter((r) => r.status === "APPROVED" && r.reason !== "Imported record" && leavePartOn(r, date));

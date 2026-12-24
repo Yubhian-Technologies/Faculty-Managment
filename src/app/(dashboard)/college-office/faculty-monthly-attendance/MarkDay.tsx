@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { filterStaff, StaffFilterRow, type StaffFilters } from "./filters";
 import { useToast } from "@/hooks/useToast";
 import type { DayRow, UploadResult } from "@/lib/faculty/monthlyUpload";
 import { MONTHLY_CODES } from "@/lib/faculty/monthlyUploadSheet";
@@ -16,12 +17,11 @@ const todayIST = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkat
 const AWAY = [...MONTHLY_CODES.filter((c) => !["P", "H"].includes(c.code)).map((c) => c.code), "SL/2", "EL/2", "OD/2"];
 const LABEL: Record<string, string> = { A: "Absent", HD: "Half Day", CL: "CL", SL: "SL", EL: "EL", OD: "On Duty", "CL/2": "Half Day CL", "SL/2": "Half Day SL", "EL/2": "Half Day EL", "OD/2": "Half Day On Duty" };
 
-export function MarkDay() {
+export function MarkDay({ filters, onFilters }: { filters: StaffFilters; onFilters: (f: StaffFilters) => void }) {
   const { toast } = useToast();
   const [date, setDate] = useState(todayIST);
   const [rows, setRows] = useState<DayRow[] | null>(null);
   const [codes, setCodes] = useState<Record<string, string>>({});
-  const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [failed, setFailed] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -31,19 +31,19 @@ export function MarkDay() {
     try {
       const res = await fetch(`/api/college/faculty-monthly-attendance?date=${d}`, { cache: "no-store" });
       const body = (await res.json()) as { rows?: DayRow[]; error?: string };
-      if (!res.ok || !body.rows) throw new Error(body.error ?? "Unable to load the faculty.");
+      if (!res.ok || !body.rows) throw new Error(body.error ?? "Unable to load the staff.");
       // Nothing recorded yet starts ticked (Present).
       setCodes(Object.fromEntries(body.rows.filter((r) => !r.locked).map((r) => [r.employeeId, r.code || "P"])));
       setRows(body.rows);
-    } catch (e) { setError(e instanceof Error ? e.message : "Unable to load the faculty."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to load the staff."); }
   }, []);
 
   useEffect(() => { if (date) void load(date); }, [date, load]);
 
-  const open = (rows ?? []).filter((r) => !r.locked);
+  // Saving marks only the people the filters show.
+  const shown = filterStaff(rows ?? [], filters);
+  const open = shown.filter((r) => !r.locked);
   const present = open.filter((r) => codes[r.employeeId] === "P").length;
-  const term = search.trim().toLowerCase();
-  const shown = (rows ?? []).filter((r) => !term || `${r.name} ${r.employeeId} ${r.department}`.toLowerCase().includes(term));
   const set = (id: string, code: string) => setCodes((c) => ({ ...c, [id]: code }));
   const setShown = (code: string) => setCodes((c) => ({ ...c, ...Object.fromEntries(shown.filter((r) => !r.locked).map((r) => [r.employeeId, code])) }));
 
@@ -57,7 +57,7 @@ export function MarkDay() {
       const body = (await res.json()) as UploadResult & { error?: string };
       if (!res.ok) throw new Error(body.error ?? "Unable to save the attendance.");
       setFailed(body.failed.map((f) => `${f.employeeId}: ${f.error}`));
-      toast({ variant: "success", title: "Attendance saved.", description: `${body.people.length} faculty marked for ${formatDMY(date)}.` });
+      toast({ variant: "success", title: "Attendance saved.", description: `${body.people.length} staff marked for ${formatDMY(date)}.` });
       await load(date);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to save the attendance."); }
     finally { setSaving(false); }
@@ -72,18 +72,15 @@ export function MarkDay() {
             <Label htmlFor="day">Date</Label>
             <Input id="day" type="date" className="w-44" value={date} max={todayIST()} onChange={(e) => { setDate(e.target.value); setFailed([]); }} />
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="day-search">Search</Label>
-            <Input id="day-search" className="w-64" placeholder="Name, Employee ID or department" value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
           <Button variant="outline" disabled={!open.length} onClick={() => setShown("P")}>Tick All</Button>
           <Button variant="outline" disabled={!open.length} onClick={() => setShown("A")}>Untick All</Button>
         </div>
 
+        {!!rows?.length && <StaffFilterRow people={rows} filters={filters} onChange={onFilters} />}
         {error && <p className="text-destructive">{error}</p>}
         {!!failed.length && <ul className="space-y-1 text-destructive">{failed.map((f) => <li key={f}>{f}</li>)}</ul>}
         {!rows && !error && <p className="text-muted-foreground">Loading...</p>}
-        {rows && !rows.length && <p className="text-muted-foreground">No faculty are in Faculty - College or Faculty - Admin.</p>}
+        {rows && !rows.length && <p className="text-muted-foreground">No staff to mark: none are College or Admin faculty or Admin supporting staff.</p>}
 
         {!!shown.length && (
           <div className="overflow-x-auto rounded-lg border">

@@ -1,4 +1,4 @@
-// The College Office's monthly attendance sheet for the College and Admin faculty groups: one row per person, one
+// The College Office's monthly attendance sheet for College and Admin faculty and Admin supporting staff: one row per person, one
 // column per date. Shared by the page (template download, file reading) and the server (lib/faculty/monthlyUpload.ts).
 import { dmy } from "@/lib/utils";
 
@@ -38,10 +38,12 @@ export function monthDates(month: string): string[] {
   return Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`);
 }
 
-export const SHEET_FIXED_HEADERS = ["Employee ID", "Name", "Department", "Faculty Group"] as const;
+export const SHEET_FIXED_HEADERS = ["Employee ID", "Name", "Department", "Staff Type", "Staff Group"] as const;
 
 export interface SheetPerson {
+  /** Supporting staff with no Employee ID are listed by their Mobile No. */
   employeeId: string; name: string; department: string; groupLabel: string;
+  staffType: "Faculty" | "Supporting Staff";
   /** Sundays, holidays and days before the joining date: pre-filled with H. */
   offDates: string[];
 }
@@ -52,7 +54,7 @@ export function monthlySheetRows(month: string, people: SheetPerson[]): string[]
     [...SHEET_FIXED_HEADERS, ...dates.map(dmy)],
     ...people.map((p) => {
       const off = new Set(p.offDates);
-      return [p.employeeId, p.name, p.department, p.groupLabel, ...dates.map((d) => (off.has(d) ? "H" : ""))];
+      return [p.employeeId, p.name, p.department, p.staffType, p.groupLabel, ...dates.map((d) => (off.has(d) ? "H" : ""))];
     }),
   ];
 }

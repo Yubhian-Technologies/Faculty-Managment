@@ -609,7 +609,7 @@ export async function generateAllTemplates(outDir) {
     {
       const wb = new ExcelJS.Workbook();
       wb.addWorksheet("Attendance").addRows(monthlySheetRows("2027-01", [
-        { employeeId: "EMP001", name: "SAMPLE FACULTY", department: "COMPUTER SCIENCE AND ENGINEERING", groupLabel: "Faculty - College", offDates: ["2027-01-03"] },
+        { employeeId: "EMP001", name: "SAMPLE FACULTY", department: "COMPUTER SCIENCE AND ENGINEERING", staffType: "Faculty", groupLabel: "Faculty - College", offDates: ["2027-01-03"] },
       ]));
       wb.addWorksheet("Codes").addRows([["Code", "Meaning"], ...MONTHLY_CODES.map((c) => [c.code, c.meaning])]);
       const full = path.join(outDir, "04-Attendance-and-Leave/faculty_monthly_attendance_template.xlsx");

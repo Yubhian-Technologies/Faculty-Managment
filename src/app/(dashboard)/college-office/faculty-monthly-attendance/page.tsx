@@ -6,6 +6,8 @@ import { ArrowLeft, Download, Upload } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { MarkDay } from "./MarkDay";
+import { Summary } from "./Summary";
+import { filterStaff, StaffFilterRow, type FilterablePerson, type StaffFilters } from "./filters";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -17,11 +19,11 @@ import type { UploadResult } from "@/lib/faculty/monthlyUpload";
 import { parseExcelFile } from "@/lib/utils/csv";
 import { formatDateTime } from "@/lib/utils";
 
-// College Office's monthly attendance and leave for Faculty - College and Faculty - Admin (lib/faculty/monthlyUpload.ts):
+// College Office's monthly attendance and leave for College / Admin faculty and Admin supporting staff (lib/faculty/monthlyUpload.ts):
 // download the month's sheet, fill it, check it, then upload. Uploading a month again replaces it.
 
 interface Roster {
-  people: SheetPerson[];
+  people: (SheetPerson & FilterablePerson)[];
   skipped: { name: string; reason: string }[];
   groupsOn: boolean;
   lastUpload: { at: string; byName: string } | null;
@@ -33,6 +35,7 @@ const leaveText = (leave: UploadResult["people"][number]["leave"]) => Object.ent
 export default function FacultyMonthlyAttendancePage() {
   const { toast } = useToast();
   const [tab, setTab] = useState("day");
+  const [filters, setFilters] = useState<StaffFilters>({});
   const [month, setMonth] = useState(thisMonth);
   const [roster, setRoster] = useState<Roster | null>(null);
   const [rows, setRows] = useState<UploadRow[]>([]);
@@ -50,9 +53,9 @@ export default function FacultyMonthlyAttendancePage() {
     try {
       const res = await fetch(`/api/college/faculty-monthly-attendance?month=${m}`, { cache: "no-store" });
       const d = (await res.json()) as Roster & { error?: string };
-      if (!res.ok) throw new Error(d.error ?? "Unable to load the faculty.");
+      if (!res.ok) throw new Error(d.error ?? "Unable to load the staff.");
       setRoster(d);
-    } catch (e) { setError(e instanceof Error ? e.message : "Unable to load the faculty."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to load the staff."); }
   }, []);
 
   // Reloaded on opening the month tab, so days ticked meanwhile are counted.
@@ -63,9 +66,9 @@ export default function FacultyMonthlyAttendancePage() {
     const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Attendance", { views: [{ state: "frozen", xSplit: SHEET_FIXED_HEADERS.length, ySplit: 1 }] });
-    sheet.addRows(monthlySheetRows(month, roster.people));
+    sheet.addRows(monthlySheetRows(month, filterStaff(roster.people, filters)));
     sheet.getRow(1).font = { bold: true };
-    sheet.columns.forEach((c, i) => { c.width = i < SHEET_FIXED_HEADERS.length ? [14, 32, 30, 20][i] : 11; c.numFmt = "@"; });
+    sheet.columns.forEach((c, i) => { c.width = i < SHEET_FIXED_HEADERS.length ? [14, 32, 30, 18, 24][i] : 11; c.numFmt = "@"; });
     const codes = workbook.addWorksheet("Codes");
     codes.addRows([["Code", "Meaning"], ...MONTHLY_CODES.map((c) => [c.code, c.meaning])]);
     codes.getRow(1).font = { bold: true };
@@ -104,7 +107,7 @@ export default function FacultyMonthlyAttendancePage() {
     setConfirm(false); setBusy(true); setError("");
     try {
       const done = await send(rows, true);
-      toast({ variant: "success", title: "Attendance uploaded.", description: `${done.people.length} faculty recorded.` });
+      toast({ variant: "success", title: "Attendance uploaded.", description: `${done.people.length} staff recorded.` });
       clearFile();
       await load(month);
       setPreview(done);
@@ -115,14 +118,14 @@ export default function FacultyMonthlyAttendancePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Faculty Attendance"
-        description="Attendance and leave for Faculty - College and Faculty - Admin: tick a day, or upload a month."
+        title="Staff Attendance"
+        description="Attendance and leave for College and Admin faculty and Admin supporting staff."
         actions={<Button variant="outline" asChild><Link href="/college-office/faculty"><ArrowLeft className="mr-2 h-4 w-4" />Back to Faculty</Link></Button>}
       />
 
-      <SegmentedTabs options={[{ key: "day", label: "Mark a Day" }, { key: "month", label: "Upload a Month" }]} value={tab} onChange={(k) => { setTab(k); clearFile(); }} />
+      <SegmentedTabs options={[{ key: "day", label: "Mark a Day" }, { key: "month", label: "Upload a Month" }, { key: "summary", label: "Summary" }]} value={tab} onChange={(k) => { setTab(k); clearFile(); }} />
 
-      {tab === "day" ? <MarkDay /> : (
+      {tab === "day" ? <MarkDay filters={filters} onFilters={setFilters} /> : tab === "summary" ? <Summary filters={filters} onFilters={setFilters} /> : (
       <>
       <Card>
         <CardHeader><CardTitle className="text-base">1. Download the Sheet</CardTitle></CardHeader>
@@ -132,19 +135,20 @@ export default function FacultyMonthlyAttendancePage() {
               <Label htmlFor="month">Month</Label>
               <Input id="month" type="month" className="w-44" value={month} max={thisMonth()} onChange={(e) => { setMonth(e.target.value); clearFile(); }} />
             </div>
-            <Button variant="outline" disabled={!roster?.people.length} onClick={() => void downloadTemplate()}><Download className="mr-2 h-4 w-4" />Download Sheet</Button>
+            <Button variant="outline" disabled={!roster || !filterStaff(roster.people, filters).length} onClick={() => void downloadTemplate()}><Download className="mr-2 h-4 w-4" />Download Sheet</Button>
           </div>
+          {!!roster?.people.length && <StaffFilterRow people={roster.people} filters={filters} onChange={setFilters} />}
           {!roster && !error && <p className="text-muted-foreground">Loading...</p>}
           {roster && (
             <p className="text-muted-foreground">
-              {roster.people.length} faculty are on this sheet.
+              {filterStaff(roster.people, filters).length} of {roster.people.length} staff are on this sheet.
               {roster.lastUpload ? ` Last uploaded on ${formatDateTime(new Date(roster.lastUpload.at))} by ${roster.lastUpload.byName}.` : " Not uploaded yet."}
             </p>
           )}
           {!!roster?.skipped.length && <p className="text-muted-foreground">Not on the sheet: {roster.skipped.map((s) => `${s.name} (${s.reason})`).join(", ")}.</p>}
           {roster && !roster.groupsOn && (
             <p className="rounded-md border bg-muted p-3">
-              These faculty can still check in and apply for leave themselves. A day they checked in stays as it is unless the sheet says they were not present.
+              These staff can still check in and apply for leave themselves. A day they checked in stays as it is unless the sheet says they were not present.
             </p>
           )}
           <p className="text-muted-foreground">A blank cell on a working day means Present. The Codes tab of the sheet lists every code.</p>
@@ -163,7 +167,7 @@ export default function FacultyMonthlyAttendancePage() {
 
           {preview && (
             <div className="space-y-3">
-              <p className="font-medium">{preview.applied ? "Recorded" : "Preview, nothing is saved yet"}: {preview.people.length} faculty.</p>
+              <p className="font-medium">{preview.applied ? "Recorded" : "Preview, nothing is saved yet"}: {preview.people.length} staff.</p>
               {!!preview.failed.length && (
                 <ul className="space-y-1 text-destructive">
                   {preview.failed.map((f) => <li key={`${f.row}-${f.employeeId}`}>Row {f.row} ({f.employeeId}): {f.error}</li>)}
@@ -206,7 +210,7 @@ export default function FacultyMonthlyAttendancePage() {
         open={confirm}
         onOpenChange={(o) => { if (!o) setConfirm(false); }}
         title="Upload this month's attendance?"
-        description={`Attendance and leave balances of ${preview?.people.length ?? 0} faculty will be updated.${roster?.lastUpload ? " The earlier upload of this month will be replaced." : ""}${preview?.failed.length ? ` ${preview.failed.length} rows with errors will be left out.` : ""}`}
+        description={`Attendance and leave balances of ${preview?.people.length ?? 0} staff will be updated.${roster?.lastUpload ? " The earlier upload of this month will be replaced." : ""}${preview?.failed.length ? ` ${preview.failed.length} rows with errors will be left out.` : ""}`}
         confirmLabel="Upload"
         onConfirm={() => void apply()}
       />

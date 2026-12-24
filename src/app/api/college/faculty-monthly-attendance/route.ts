@@ -8,12 +8,14 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
 import { dayView, monthlyRoster, runMonthlyUpload } from "@/lib/faculty/monthlyUpload";
 import { isMonthKey, type UploadRow } from "@/lib/faculty/monthlyUploadSheet";
+import { isPeriod, staffSummary } from "@/lib/faculty/staffSummary";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { todayISODate } from "@/lib/leave/dayCounter";
 
-// GET  ?month=YYYY-MM            the people the month's sheet lists (College and Admin faculty groups).
+// GET  ?month=YYYY-MM            the people the month's sheet lists (College / Admin faculty, Admin supporting staff).
 // GET  ?date=YYYY-MM-DD          the same people with what that day already holds (the tick list).
+// GET  ?summary=YYYY-MM | YYYY   their totals for a month or a year.
 // POST { month, rows, apply }    apply false = preview only; true = record it (replaces an earlier upload of the month).
 // POST { date, marks }           saves one day from the tick list; the other days are not touched.
 const ROLES = ["COLLEGE_OFFICE", "PRINCIPAL", "VICE_PRINCIPAL"] as const;
@@ -37,6 +39,11 @@ export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember(...ROLES);
     const params = new URL(request.url).searchParams;
+    const summary = params.get("summary");
+    if (summary !== null) {
+      if (!isPeriod(summary) || summary > todayISODate().slice(0, summary.length)) return NextResponse.json({ error: "Select a month or year up to today." }, { status: 400 });
+      return NextResponse.json({ rows: await staffSummary(getAdminDb(), session.collegeId, summary) });
+    }
     const date = params.get("date");
     if (date !== null) {
       if (!isDay(date)) return NextResponse.json({ error: "Select today or an earlier date." }, { status: 400 });
@@ -53,7 +60,8 @@ export async function GET(request: Request) {
     ]);
     const uploadedAt = (last.get("uploadedAt") as { toDate?: () => Date } | undefined)?.toDate?.();
     return NextResponse.json({
-      people: people.map(({ employeeId, name, department, groupLabel, offDates }) => ({ employeeId, name, department, groupLabel, offDates })),
+      people: people.map(({ employeeId, name, department, groupLabel, staffType, category, designation, offDates }) =>
+        ({ employeeId, name, department, groupLabel, staffType, category, designation, offDates })),
       skipped, groupsOn,
       lastUpload: uploadedAt ? { at: uploadedAt.toISOString(), byName: String(last.get("uploadedByName") ?? "") } : null,
     });

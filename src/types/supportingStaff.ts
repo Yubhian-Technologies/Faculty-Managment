@@ -16,6 +16,15 @@ export const STAFF_CATEGORY_LABELS: Record<SupportingStaffCategory, string> = {
   TECHNICAL: "Technical Staff",
 };
 
+// SupportingStaffMember.staffGroup - who adds the person and how their attendance is kept
+// (lib/supportingStaff/staffGroup.ts, `staffGroupOf`, which also covers records saved without it).
+export type StaffGroup = "DEPT" | "COLLEGE" | "ADMIN";
+export const STAFF_GROUP_LABELS: Record<StaffGroup, string> = {
+  DEPT: "Department",
+  COLLEGE: "College",
+  ADMIN: "Admin",
+};
+
 // SupportingStaffMember.employeeCategory - how the person is engaged. Exactly these two values are accepted anywhere
 // it is set (Add, Edit, bulk import): no catalog, no free text. Separate from the older, no-longer-collected
 // `employmentType` below, and from FacultyMember's own (longer) EmployeeCategory list in core.ts.
@@ -106,6 +115,7 @@ export interface SupportingStaffMember {
   // number it is). Mirrors FacultyMember.additionalPhoneNumbers exactly.
   additionalPhoneNumbers?: { label?: string; number: string }[];
   staffCategory: SupportingStaffCategory;
+  staffGroup?: StaffGroup;
   designation: SupportingStaffDesignation;
   otherDesignationTitle?: string; // when designation === "OTHER"
   // Flat mandatory field, distinct from supportingStaffProfile.qualifications
