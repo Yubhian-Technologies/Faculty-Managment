@@ -63,18 +63,19 @@ export function LeaveProfileEditForm({ backHref }: LeaveProfileEditFormProps) {
 
   if (isLoading) {
     return (
-      <div className="max-w-lg space-y-4">
+      <div className="max-w-2xl space-y-4">
         <div className="h-8 w-48 bg-muted animate-pulse rounded" />
-        <div className="h-64 bg-muted animate-pulse rounded-lg" />
+        <div className="h-64 bg-muted animate-pulse rounded-md" />
       </div>
     );
   }
 
   return (
-    <div className="max-w-lg space-y-6">
+    <div className="max-w-2xl space-y-6">
       <PageHeader title="Edit Leave Profile" description="Correct a derived category or joining date." />
       <Card>
         <CardContent className="p-4 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label>Staff Category</Label>
             <Select value={staffCategory} onValueChange={(v) => setStaffCategory(v as StaffCategory)}>
@@ -95,6 +96,7 @@ export function LeaveProfileEditForm({ backHref }: LeaveProfileEditFormProps) {
             {profile?.dateOfJoining && (
               <p className="text-xs text-muted-foreground">Currently: {formatDate(profile.dateOfJoining)}</p>
             )}
+          </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

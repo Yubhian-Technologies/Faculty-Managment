@@ -32,7 +32,7 @@ function CategoriesPageInner() {
   return (
     <div className="max-w-4xl space-y-6">
       <PageHeader
-        title="Subject categories"
+        title="Subject Categories"
         description="Define each category with a short code and its full form. Course Structure files may use either in their Category column."
         actions={
           <Button variant="outline" asChild>

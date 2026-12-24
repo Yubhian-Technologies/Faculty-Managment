@@ -18,6 +18,7 @@ import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
 import { enrolledStudentIds, onlyEnrolled } from "@/lib/openElectives/rosterFilter";
 import { electivePeriodsFrom, isElectiveSlot, type DayPeriodLike } from "@/lib/openElectives/groupPeriods";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
+import { periodsHeldBySubstitute } from "@/lib/leave/heldBySubstitute";
 import { classKey, coveredCounsellingKeys, findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "@/lib/studentAttendance/labClash";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { joinedBy } from "@/lib/studentAttendance/joiningDate";
@@ -170,8 +171,16 @@ export async function GET(request: Request) {
       }
       for (const s of await healStaleGatePassLocks(db, session.collegeId, date, loadedShared)) sessionMap.set(s.id, s);
     }
+    // A class a leave substitute holds is theirs to mark: not listed for the person covered. One already submitted
+    // under this person's subject (an attendance-only cover) stays, to view.
+    const held = await periodsHeldBySubstitute(db, session.collegeId, facultyMemberId, date, allSlots.map((s) => s.slot));
+    const listedSlots = slots.filter(({ slot }) => {
+      if (!held.has(slot.id)) return true;
+      const id = `${slot.assignmentId}_${date}_${slot.periodNumber}`;
+      return sharedBySlotId.has(id) || sessionMap.get(id)?.status === "SUBMITTED";
+    });
     const periods = await Promise.all(
-      slots.map(async ({ slot, startTime, endTime, closeTime, unavailableReason, allocated, ...rest }) => {
+      listedSlots.map(async ({ slot, startTime, endTime, closeTime, unavailableReason, allocated, ...rest }) => {
         const adjustedFrom = "adjustedFrom" in rest ? rest.adjustedFrom : undefined;
         const id = `${slot.assignmentId}_${date}_${slot.periodNumber}`;
         const shared = sharedBySlotId.get(id);
@@ -223,7 +232,7 @@ export async function GET(request: Request) {
     // Elective batches of today (students of several sections, one list): their own key, so the normal periods are
     // untouched. A failed read just omits them.
     const electivePeriods = isToday
-      ? await electivePeriodsFrom(db, session.collegeId, allSlots as unknown as DayPeriodLike[], date, nowMinutes).catch((err) => { console.error("[today-periods] elective", err); return []; })
+      ? await electivePeriodsFrom(db, session.collegeId, allSlots.filter((s) => !held.has(s.slot.id)) as unknown as DayPeriodLike[], date, nowMinutes).catch((err) => { console.error("[today-periods] elective", err); return []; })
       : [];
 
     // `?withRosters=1` (Mark Attendance, when it loads with internet): each of today's periods also

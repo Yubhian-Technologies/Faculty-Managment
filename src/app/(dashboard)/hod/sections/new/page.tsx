@@ -501,7 +501,7 @@ export default function NewSectionPage() {
   }
 
   return (
-    <div className="max-w-xl">
+    <div className="space-y-6">
       <PageHeader
         title="Add Section"
         description="Create a new section for your department."
@@ -512,7 +512,8 @@ export default function NewSectionPage() {
           <CardTitle className="text-base">Section Details</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Two balanced columns from lg; each field block stays whole, the button row spans both. */}
+          <form onSubmit={handleSubmit} className="lg:columns-2 lg:gap-x-8 [&>*]:mb-4 [&>*]:break-inside-avoid">
             {/* Only shown for an HOD who heads more than one department. */}
             {myDepartments.length > 1 && (
               <div className="space-y-1.5">
@@ -783,7 +784,7 @@ export default function NewSectionPage() {
               )}
             </div>
 
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end pt-4 border-t">
+            <div className="flex flex-col-reverse gap-3 border-t pt-4 sm:flex-row sm:justify-end [column-span:all]">
               <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
               <Button type="submit" loading={saving}>Create Section</Button>
             </div>

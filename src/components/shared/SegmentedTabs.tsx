@@ -22,21 +22,22 @@ interface SegmentedTabsProps {
 
 export function SegmentedTabs({ options, value, onChange, className }: SegmentedTabsProps) {
   return (
-    <div className={cn("inline-flex max-w-full flex-wrap items-center gap-1 rounded-3xl bg-muted p-1", className)}>
+    <div className={cn("inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl bg-muted p-1", className)}>
       {options.map((option) => {
         const isActive = option.key === value;
         const itemClassName = cn(
-          "px-4 py-1.5 rounded-full text-sm font-medium transition-colors whitespace-nowrap",
+          "inline-flex min-h-10 items-center px-4 py-1.5 rounded-full text-sm font-medium transition-colors whitespace-nowrap sm:min-h-8",
           isActive ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
         );
         return option.href ? (
-          <Link key={option.key} href={option.href} className={itemClassName}>
+          <Link key={option.key} href={option.href} aria-current={isActive ? "page" : undefined} className={itemClassName}>
             {option.label}
           </Link>
         ) : (
           <button
             key={option.key}
             type="button"
+            aria-pressed={isActive}
             onClick={() => onChange?.(option.key)}
             className={itemClassName}
           >

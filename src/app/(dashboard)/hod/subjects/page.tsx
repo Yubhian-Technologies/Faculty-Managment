@@ -644,7 +644,7 @@ export default function HODSubjectsPage() {
                                 <td className="px-4 py-2.5">
                                   <div className="font-medium text-foreground">
                                     {a.subjectName}
-                                    {taught.subjectIds.has(a.subjectId) && <Badge className="ml-2 align-middle text-[10px]">Your department</Badge>}
+                                    {taught.subjectIds.has(a.subjectId) && <Badge className="ml-2 align-middle text-xs">Your department</Badge>}
                                   </div>
                                   {!!a.taughtIn?.length && <div className="mt-0.5 text-xs text-muted-foreground">Taught in: {a.taughtIn.join(", ")}</div>}
                                   {taught.subjectIds.has(a.subjectId) && (() => {

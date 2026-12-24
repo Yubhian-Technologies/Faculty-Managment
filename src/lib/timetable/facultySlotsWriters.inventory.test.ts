@@ -26,6 +26,7 @@ const WRITERS = [
   "src/lib/departments/migrateManagedBranchSubjects.ts",
   "src/lib/faculty/cascadeDisplayName.ts", // facultyName cascade
   "src/lib/timetable/deleteSlot.ts",
+  "src/lib/programmes/server.ts", // Honors / Minor sync
   "src/lib/sections/sectionDeletion.ts",
   "src/lib/subjects/rename.ts",
   "src/lib/teaching/createAssignment.ts",
@@ -75,6 +76,7 @@ const READ_ONLY = [
   "src/lib/leave/substituteTeaching.ts",
   "src/lib/studentAttendance/heldDenominator.ts",
   "src/lib/studentAttendance/labClash.ts",
+  "src/lib/studentAttendance/lateMarkServer.ts",
   "src/lib/faculty/transferRequests.ts",
   "src/lib/timetable/slotScope.ts",
   "src/lib/students/classChangesServer.ts",

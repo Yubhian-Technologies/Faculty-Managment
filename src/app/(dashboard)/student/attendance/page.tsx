@@ -10,6 +10,8 @@ import { StudentAttendanceReport } from "@/components/attendance/StudentAttendan
 // range they choose (Month / Period / Semester / Till now), loaded on demand
 // with the Load Report button - same interaction as the faculty Attendance
 // Report. All the work is in StudentAttendanceReport.
+import { ProgrammeAttendance } from "@/components/programmes/ProgrammeAttendance";
+
 export default function StudentAttendancePage() {
   return (
     <div className="space-y-6">
@@ -23,6 +25,7 @@ export default function StudentAttendancePage() {
       </div>
 
       <StudentAttendanceReport />
+      <ProgrammeAttendance view="student" />
     </div>
   );
 }

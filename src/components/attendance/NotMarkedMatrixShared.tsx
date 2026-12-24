@@ -218,6 +218,11 @@ export function NotMarkedPeriodBreakdown({
                     <td className="px-3 py-1.5 text-muted-foreground">{p.facultyName || "-"}</td>
                     <td className="px-3 py-1.5 whitespace-nowrap">
                       <Tag tone={badge.tone}>{badge.label}</Tag>
+                      {p.postedBy && (
+                        <p className="mt-1 whitespace-normal text-muted-foreground">
+                          By {p.postedBy.facultyName}{p.postedBy.subjectName ? ` (${p.postedBy.subjectName})` : ""}
+                        </p>
+                      )}
                     </td>
                   </tr>
                 );

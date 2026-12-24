@@ -12,6 +12,7 @@ import { MenteeList } from "@/components/mentoring/MenteeList";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LoadButton } from "@/components/shared/LoadButton";
+import { useAppliedFilters } from "@/hooks/useAppliedFilters";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -123,7 +124,7 @@ function CounsellorPicker({ groups, value, onChange, disabled, placeholder }: {
             <CommandEmpty>No counsellor found.</CommandEmpty>
             {visible.map((g, i) => (
               <Fragment key={g.heading ?? i}>
-                {g.heading && <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{g.heading}</div>}
+                {g.heading && <div className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g.heading}</div>}
                 {g.options.map((o) => (
                   <CommandItem key={o.value} value={o.value} onSelect={() => { onChange(o.value); setOpen(false); setSearch(""); }}>
                     <Check className={`mr-2 h-4 w-4 shrink-0 ${o.value === value ? "opacity-100" : "opacity-0"}`} />
@@ -468,6 +469,9 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
   const [fetched, setFetched] = useState<{ key: string; students: MenteeSummary[] } | null>(null);
   const [sectionsLoaded, setSectionsLoaded] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  // The class, counsellor and search filters edit a draft; the students are read when Load is chosen.
+  const liveFilters = useMemo(() => ({ courseKey, yearKey, sectionId, mentorUid, search }), [courseKey, yearKey, sectionId, mentorUid, search]);
+  const { applied, dirty, load } = useAppliedFilters(liveFilters);
 
   useEffect(() => {
     getJson<{ sections: AssignSection[] }>("/api/college/mentoring/sections?for=view")
@@ -483,21 +487,25 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
   const sectionOptions = useMemo(() => inCourse.filter((s) => yearKey === "all" || String(s.year) === yearKey), [inCourse, yearKey]);
   const sectionLabel = (s: AssignSection) => `${s.name} · ${s.department}${yearKey === "all" ? ` · Y${s.year}` : ""}`;
 
-  const q = search.trim();
-  const narrowed = courseKey !== "all" || yearKey !== "all" || sectionId !== "all";
+  const q = applied.search.trim();
+  const narrowed = applied.courseKey !== "all" || applied.yearKey !== "all" || applied.sectionId !== "all";
+  const appliedOptions = useMemo(
+    () => sections.filter((s) => (applied.courseKey === "all" || courseOf(s) === applied.courseKey) && (applied.yearKey === "all" || String(s.year) === applied.yearKey)),
+    [sections, applied.courseKey, applied.yearKey],
+  );
   // What to ask the server for: the chosen section(s) when the class is narrowed, else the mentor's
   // mentees, else a name / Regd. No search. Everything else is a filter over what comes back.
   const plan = useMemo(() => {
     const classUrl = (id: string) => `/api/college/mentoring/students?for=view&sectionId=${encodeURIComponent(id)}`;
-    if (sectionId !== "all") return { key: `s:${sectionId}`, urls: [classUrl(sectionId)] };
+    if (applied.sectionId !== "all") return { key: `s:${applied.sectionId}`, urls: [classUrl(applied.sectionId)] };
     if (narrowed) {
-      const ids = sectionOptions.map((s) => s.id);
+      const ids = appliedOptions.map((s) => s.id);
       return { key: `c:${ids.join(",")}`, urls: ids.map(classUrl) };
     }
-    if (mentorUid !== "all") return { key: `m:${mentorUid}`, urls: [`/api/college/mentoring/students?mentorUid=${encodeURIComponent(mentorUid)}`] };
+    if (applied.mentorUid !== "all") return { key: `m:${applied.mentorUid}`, urls: [`/api/college/mentoring/students?mentorUid=${encodeURIComponent(applied.mentorUid)}`] };
     if (q.length >= 3) return { key: `q:${q}`, urls: [`/api/college/mentoring/search?q=${encodeURIComponent(q)}`] };
     return null;
-  }, [sectionId, narrowed, sectionOptions, mentorUid, q]);
+  }, [applied.sectionId, applied.mentorUid, narrowed, appliedOptions, q]);
 
   useEffect(() => {
     if (!plan) return;
@@ -506,7 +514,7 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
       Promise.all(plan.urls.map((u) => getJson<{ students: MenteeSummary[] }>(u)))
         .then((all) => { if (!cancelled) setFetched({ key: plan.key, students: all.flatMap((d) => d.students) }); })
         .catch((e: Error) => { if (!cancelled) { setFetched({ key: plan.key, students: [] }); toast({ variant: "destructive", title: e.message }); } });
-    }, plan.key.startsWith("q:") ? 350 : 0);
+    }, 0);
     return () => { cancelled = true; clearTimeout(t); };
   }, [plan, refreshKey]);
 
@@ -515,15 +523,15 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
     if (!plan || fetched?.key !== plan.key) return [];
     const needle = q.toUpperCase();
     const list = fetched.students.filter((s) => {
-      if (mentorUid !== "all" && s.mentorUid !== mentorUid) return false;
+      if (applied.mentorUid !== "all" && s.mentorUid !== applied.mentorUid) return false;
       if (mentorFilter === "assigned" && !s.mentorUid) return false;
       if (mentorFilter === "unassigned" && s.mentorUid) return false;
-      if (yearKey !== "all" && String(s.year) !== yearKey) return false;
+      if (applied.yearKey !== "all" && String(s.year) !== applied.yearKey) return false;
       if (needle && !s.rollNumber.toUpperCase().includes(needle) && !s.name.toUpperCase().includes(needle)) return false;
       return true;
     });
     return sortedBy(list, sortKey, (s) => nameFor("mentoring", { uid: s.mentorUid }, s.mentorName ?? ""));
-  }, [plan, fetched, mentorUid, mentorFilter, yearKey, q, sortKey, nameFor]);
+  }, [plan, fetched, applied.mentorUid, applied.yearKey, mentorFilter, q, sortKey, nameFor]);
 
   return (
     <div className="space-y-4">
@@ -572,7 +580,7 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
                 ] }]}
               />
             </div>
-            <LoadButton dirty={false} loading={loading} onClick={() => { setFetched(null); setRefreshKey((k) => k + 1); }} />
+            <LoadButton dirty={dirty} loading={loading} onClick={() => { load(); setFetched(null); setRefreshKey((k) => k + 1); }} />
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <div className="w-64">
@@ -595,7 +603,7 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
       {sectionsLoaded && sections.length === 0 && (
         <p className="text-sm text-amber-700">No classes were found for your department, so the Course, Year and Section lists are empty. Search by name or Regd. No meanwhile.</p>
       )}
-      {!plan && <p className="text-sm text-muted-foreground">Select a course, year, section or counsellor, or type at least 3 characters of a name or Regd. No.</p>}
+      {!plan && <p className="text-sm text-muted-foreground">No Students Loaded. Set a course, year, section or counsellor, or type 3 or more characters of a name or Regd. No, then choose Load.</p>}
       {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {plan && !loading && (
         <div className="space-y-2">

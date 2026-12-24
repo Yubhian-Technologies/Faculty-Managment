@@ -1,7 +1,10 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import { mapLimit } from "@/lib/firestore/sharedReads";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
+import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
+import { coFacultyHandOver, coFacultyHandOverMessage } from "@/lib/classAdjustments/rules";
 import { getFacultyPeriodsForDate, type FacultyPeriodOnDate, type TimingCache } from "@/lib/timetable/currentPeriod";
 import { approvedLeavePartOn, approvedLeavesOf, leavePartFromApproved } from "@/lib/leave/leaveStatusToday";
 import { partCovers } from "@/lib/leave/leaveDayParts";
@@ -10,12 +13,12 @@ import { getDepartmentHeadUids, notify, notifyRole } from "@/lib/notify";
 import { cachedValue } from "@/lib/firestore/sharedReads";
 import { dmy } from "@/lib/utils";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
-import type { StudentAttendanceSession } from "@/types";
+import type { StudentAttendanceSession, TimetableSlot } from "@/types";
 import { attendancePostingRef } from "@/lib/attendance/attendancePosting";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { CRT_COLLECTION, crtOwnSessionId, isCrtId } from "@/lib/crt/mirror";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
-import { classKey, coveredCounsellingKeys, findSharedSubmittedSession, loadSubmittedForSectionsOnDate, type SharedSessionInfo } from "./labClash";
+import { classKey, coveredCounsellingKeys, findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "./labClash";
 import { cleanLateMarkDays, DEFAULT_LATE_MARK_DAYS, lateMarkBlock, lateMarkDates, permissionCoversPeriod } from "./lateMark";
 
 const LIVE_PERMISSION: PermissionRequestStatus[] = [...PENDING_PERMISSION_STATUSES, "APPROVED"];
@@ -70,27 +73,6 @@ async function coveredPeriods(db: Firestore, collegeId: string, uid: string, dat
   return new Map(subs.filter((s) => s.requesterUid === uid).map((s) => [s.timetableSlotId, { name: s.substituteFacultyName, facultyId: s.substituteFacultyId }]));
 }
 
-/**
- * The covered periods (slot ids) the substitute has already SUBMITTED under their OWN subject - the class is done, so it
- * is not a missed class of the person covered. (An attendance-only cover is saved under the covered person's own
- * assignment and is found as their session.) Theory periods only: a lab is always posted under the absent faculty's
- * assignment, and a counselling substitute's own counselling sheet in that period is not the covered one.
- */
-async function postedBySubstitute(
-  db: Firestore, collegeId: string,
-  periods: { slot: FacultyPeriodOnDate["slot"]; substitute: Substitute }[],
-  submitted: SharedSessionInfo[],
-): Promise<Set<string>> {
-  const candidates = periods.filter((p) => !p.slot.labBatch && !p.slot.counsellorUid)
-    .map((p) => ({ ...p, sheets: submitted.filter((s) => s.sectionId === p.slot.sectionId && s.periodNumber === p.slot.periodNumber && !s.labBatch) }))
-    .filter((p) => p.sheets.length > 0);
-  const theirs = new Map(await Promise.all([...new Set(candidates.map((p) => p.substitute.facultyId))].map(async (facultyId) => {
-    const snap = await db.collection("colleges").doc(collegeId).collection("teachingAssignments").where("facultyId", "==", facultyId).get();
-    return [facultyId, new Set(snap.docs.map((d) => d.id))] as const;
-  })));
-  return new Set(candidates.filter((p) => p.sheets.some((s) => theirs.get(p.substitute.facultyId)?.has(s.assignmentId))).map((p) => p.slot.id));
-}
-
 function blockFor(p: FacultyPeriodOnDate, dateISO: string, today: string, nowMinutes: number, days: number, ctx: DayContext, substitute?: string): string | null {
   // The class's semester has ended (Semester End passed): its attendance is history.
   if (p.postingClosed) return p.postingClosed;
@@ -122,7 +104,14 @@ export async function checkLatePeriod(
   const days = await lateMarkDays(db, collegeId);
   const periods = await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, dateISO, new Map(), { semesterOnDate: dateISO !== today, now });
   const p = periods.find((x) => x.slot.assignmentId === assignmentId && x.slot.periodNumber === periodNumber && !x.unavailableReason);
-  if (!p) return { ok: false, message: "This class was not on your timetable that day." };
+  if (!p) {
+    const own = await db.collection("colleges").doc(collegeId).collection("timetableSlots")
+      .where("facultyId", "==", who.facultyMemberId).where("assignmentId", "==", assignmentId).get();
+    const legs = await classAdjustmentLegsOn(db, collegeId, dateISO, { fresh: true });
+    const gone = own.docs.map((d) => d.data() as TimetableSlot).filter((s) => s.periodNumber === periodNumber)
+      .map((s) => coFacultyHandOver(s, legs)).find(Boolean);
+    return { ok: false, message: gone ? coFacultyHandOverMessage(gone) : "This class was not on your timetable that day." };
+  }
   const ctx = await dayContext(db, collegeId, who.uid, dateISO);
   const covered = await coveredPeriods(db, collegeId, who.uid, dateISO, [p], true);
   const block = blockFor(p, dateISO, today, toMin(istTimeHHMM(now)), days, ctx, covered.get(p.slot.id)?.name);
@@ -172,7 +161,8 @@ export async function missedPeriods(
   // timetable / leave / check-in / session reads took ~10 s. The list keeps the days' order.
   const perDay = await mapLimit(dates, 6, async (date): Promise<MissedPeriod[]> => {
     const periods = (await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, date, cache, { semesterOnDate: date !== today, now, sharedSlots: true }))
-      .filter((p) => !p.unavailableReason && (date !== today || nowMinutes >= toMin(p.closeTime)));
+      // Honors / Minor periods have their own missed list (lib/programmes/missed.ts).
+      .filter((p) => !isProgramme(p.slot as { programme?: unknown }) && !p.unavailableReason && (date !== today || nowMinutes >= toMin(p.closeTime)));
     if (periods.length === 0) return [];
     const isCrt = (slot: { kind?: string | null; assignmentId: string }) => isOverlaySlot(slot) || isCrtId(slot.assignmentId);
     const [ctx, sessions] = await Promise.all([
@@ -208,16 +198,13 @@ export async function missedPeriods(
       if (!gate.ok) dayBlock = gate.message;
     }
     const covered = unsubmitted.length > 0 ? await coveredPeriods(db, collegeId, who.uid, date, unsubmitted) : new Map<string, Substitute>();
-    const takenBySubstitute = await postedBySubstitute(db, collegeId, unsubmitted.flatMap((p) => {
-      const substitute = covered.get(p.slot.id);
-      return substitute ? [{ slot: p.slot, substitute }] : [];
-    }), sharedSubmitted);
     const mine: MissedPeriod[] = [];
     const counsellingCover = coveredCounsellingKeys(periods);
     periods.forEach((p, i) => {
       const s = sessions[i].exists ? (sessions[i].data() as StudentAttendanceSession) : null;
       if (s?.status === "SUBMITTED") return;
-      if (takenBySubstitute.has(p.slot.id)) return;
+      // A substitute holds it: it is in their Missed Classes, not this person's.
+      if (covered.has(p.slot.id)) return;
       if (ownCrtSubmitted.has(`${p.slot.assignmentId}_${p.slot.periodNumber}`)) return;
       const labBatch = effectiveLabBatch(p.slot.labBatch, labModes, p.slot.sectionId, p.slot.subjectId, p.slot.facultyId, p.slot.batchPinned, p.slot) ?? null;
       if (!counsellingCover.has(classKey(p.slot)) && findSharedSubmittedSession({
@@ -228,7 +215,7 @@ export async function missedPeriods(
         labBatch,
         electiveBatch: (p.slot as { electiveBatch?: string }).electiveBatch,
       }, sharedSubmitted)) return;
-      const blocked = blockFor(p, date, today, nowMinutes, days, ctx, covered.get(p.slot.id)?.name) ?? dayBlock;
+      const blocked = blockFor(p, date, today, nowMinutes, days, ctx) ?? dayBlock;
       mine.push({
         date, assignmentId: p.slot.assignmentId, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
         subjectId: p.slot.subjectId ?? "", subjectName: p.slot.subjectName ?? "", sectionId: p.slot.sectionId ?? "",

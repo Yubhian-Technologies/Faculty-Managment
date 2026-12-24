@@ -84,10 +84,10 @@ export function AcademicCalendarView() {
                 <div>
                   <CardTitle className="flex flex-wrap items-center gap-2 text-base">
                     {showingRevised ? "Revised " : ""}Academic Calendar for {ROMAN[c.year]} {c.programme}, {c.academicYear}
-                    {showingRevised && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">Revised</span>}
+                    {showingRevised && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Revised</span>}
                   </CardTitle>
                   <p className="mt-1 text-xs text-muted-foreground">{[c.refNo && `Ref.No. ${c.refNo}`, c.issuedOn && `Date: ${dmy(c.issuedOn)}`, c.departments.length > 0 && c.departments.join(", ")].filter(Boolean).join(" · ")}</p>
-                  {showingRevised && reason && <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">Revised: {reason}</p>}
+                  {showingRevised && reason && <p className="mt-1 text-xs text-amber-800">Revised: {reason}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {rev && (

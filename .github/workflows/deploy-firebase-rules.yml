@@ -1,0 +1,60 @@
+name: Deploy Firebase Rules and Indexes
+
+# Manual only. firestore.rules in the repo can be ahead of the live ruleset
+# (see CLAUDE.md), so nothing here runs on push. Review the diff first.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "What to deploy"
+        type: choice
+        options:
+          - firestore:rules
+          - firestore:indexes
+          - storage
+          - firestore:rules,firestore:indexes
+          - firestore:rules,firestore:indexes,storage
+        default: firestore:rules,firestore:indexes
+
+concurrency:
+  group: deploy-firebase-rules
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Create a "production" environment in GitHub (Settings > Environments) and add
+    # required reviewers so a deploy needs a second person to approve.
+    environment: production
+    # Rules are reviewed code: deploy only what is on main.
+    if: github.ref == 'refs/heads/main'
+    env:
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Write service account key
+        env:
+          SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          printf '%s' "$SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-deploy.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-deploy.json" >> "$GITHUB_ENV"
+
+      - name: Deploy
+        run: >
+          npx --yes firebase-tools@latest deploy
+          --only "${{ inputs.target }}"
+          --project "$FIREBASE_PROJECT_ID"
+          --non-interactive
+
+      - name: Remove service account key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-deploy.json"

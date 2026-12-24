@@ -6,6 +6,7 @@ import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { loadEffectiveTiming, resolveCurrentSemester, matchesCurrentSemester } from "@/lib/college/semester";
 import { attendancePostingCheck, classDaySemester, semesterState } from "@/lib/college/semesterPhase";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
+import { periodsHeldBySubstitute } from "@/lib/leave/heldBySubstitute";
 import { getNoClassReasonCached, getTimetableDay, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 
 /** Drops the periods of sections a holiday given to their year / branch only closes on dateISO (lib/college/holidayScope.ts). */
@@ -18,7 +19,7 @@ import { addMinutesCapped, postingExtraMinutes } from "@/lib/attendance/attendan
 import { effectiveLabBatch, loadLabBatchModes, type LabBatchModes } from "@/lib/students/labBatchMode";
 import { sameContinuousClass, type ContinuousClassPeriod } from "@/lib/studentAttendance/continuousClass";
 import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
-import { applyAdjustments, type AdjustedFrom } from "@/lib/classAdjustments/rules";
+import { applyAdjustments, coFacultyHandOver, coFacultyHandOverMessage, type AdjustedFrom, type LegInForce } from "@/lib/classAdjustments/rules";
 
 // Exported for callers that need to map an arbitrary calendar date (not just
 // "now") to a DayOfWeek against published timetableSlots - e.g. backfilling
@@ -341,6 +342,10 @@ export async function getFacultyPeriodsForDate(
 
 export type PeriodWindowCheck =
   | { ok: true; slot: TimetableSlot & { id: string }; startTime: string; endTime: string }
+  // A leave substitute holds this class, so the person covered can't post it (lib/leave/heldBySubstitute.ts).
+  | { ok: false; reason: "SUBSTITUTE"; substituteName: string }
+  // A co-faculty of this class gave it to a colleague (lib/classAdjustments/rules.ts coFacultyHandOver).
+  | { ok: false; reason: "CO_FACULTY_ADJUSTED"; leg: LegInForce }
   // `date` isn't today - a stale/replayed request against an old (or future) session.
   | { ok: false; reason: "WRONG_DATE" }
   // No PUBLISHED timetableSlot puts this exact faculty+assignment on today's
@@ -418,10 +423,14 @@ export async function checkFacultyPeriodWindow(
   todaySlots = [...todaySlots, ...sub.ownSubject.filter((s) => s.assignmentId === assignmentId && s.day === day)];
   // Class adjustments in force today (fresh - this is the write gate): this assignment's period handed to a
   // colleague can't be posted by its own faculty; a period taken over under this (the taker's own) assignment can.
-  todaySlots = applyAdjustments(todaySlots, await classAdjustmentLegsOn(db, collegeId, dateISO, { fresh: true }), facultyMemberId, collegeId, { onlyAssignmentId: assignmentId });
+  const legs = await classAdjustmentLegsOn(db, collegeId, dateISO, { fresh: true });
+  const sharedGone = todaySlots.flatMap((s) => { const leg = coFacultyHandOver(s, legs); return leg ? [leg] : []; });
+  const wantedGone = sharedGone.find((l) => l.periodNumber === expectedPeriodNumber);
+  if (wantedGone) return { ok: false, reason: "CO_FACULTY_ADJUSTED", leg: wantedGone };
+  todaySlots = applyAdjustments(todaySlots, legs, facultyMemberId, collegeId, { onlyAssignmentId: assignmentId });
   // A slot scoped to one mid exam is only in force within that mid's teaching stretch (lib/timetable/slotScope.ts).
   todaySlots = await withoutSectionsOff(db, collegeId, dateISO, await activeSlotsOn(db, collegeId, todaySlots, dateISO));
-  if (todaySlots.length === 0) return { ok: false, reason: "NOT_SCHEDULED" };
+  if (todaySlots.length === 0) return sharedGone.length ? { ok: false, reason: "CO_FACULTY_ADJUSTED", leg: sharedGone[0] } : { ok: false, reason: "NOT_SCHEDULED" };
 
   const resolved: { slot: TimetableSlot & { id: string }; startTime: string; endTime: string; closeTime: string }[] = [];
   const timingCache: TimingCache = new Map();
@@ -431,6 +440,13 @@ export async function checkFacultyPeriodWindow(
     if (window) resolved.push({ slot, ...window });
   });
   if (resolved.length === 0) return { ok: false, reason: "NOT_SCHEDULED" };
+  // Their own periods a leave substitute holds are the substitute's to mark.
+  const held = await periodsHeldBySubstitute(db, collegeId, facultyMemberId, dateISO, resolved.map((r) => r.slot));
+  if (held.size > 0) {
+    const wanted = resolved.filter((r) => expectedPeriodNumber == null || r.slot.periodNumber === expectedPeriodNumber);
+    if (wanted.length > 0 && wanted.every((r) => held.has(r.slot.id))) return { ok: false, reason: "SUBSTITUTE", substituteName: held.get(wanted[0].slot.id)! };
+    resolved.splice(0, resolved.length, ...resolved.filter((r) => !held.has(r.slot.id)));
+  }
   resolved.sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
 
   // Postable from the period's start until the year's college end time. A
@@ -482,6 +498,10 @@ export async function checkFacultyPeriodWindow(
 /** Human-readable reason for an API error response, from a failed check above. */
 export function periodWindowMessage(check: Exclude<PeriodWindowCheck, { ok: true }>): string {
   switch (check.reason) {
+    case "SUBSTITUTE":
+      return `${check.substituteName} is taking this class as your substitute.`;
+    case "CO_FACULTY_ADJUSTED":
+      return coFacultyHandOverMessage(check.leg);
     case "WRONG_DATE":
       return "Attendance can only be marked for the current date.";
     case "NOT_SCHEDULED":

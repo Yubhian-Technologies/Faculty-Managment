@@ -61,6 +61,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 **Adding notes for a new feature:** create a new `.claude/rules/<feature>.md` with `paths:` frontmatter naming the feature's folders, and add one line to this index - do not add a new section to this file.
 
 - Read-only access for RESIGNED / RETIRED faculty (every college, no switch) -> `.claude/rules/read-only-access-for-resigned-retired-faculty.md`
+- Honors and Minor classes (opted students only, separate attendance) -> `.claude/rules/honors-minors.md`
 - Feature switch: faculty single source of truth -> `.claude/rules/faculty-single-source.md`
 - Semester flow: four dates, phases, nothing deleted -> `.claude/rules/semester-flow.md`
 - Academic scope: Years Taught, shared years, course length -> `.claude/rules/academic-scope.md`

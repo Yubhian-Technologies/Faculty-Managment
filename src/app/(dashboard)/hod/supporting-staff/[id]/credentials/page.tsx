@@ -78,14 +78,14 @@ export default function HodSupportingStaffCredentialsPage() {
 
   if (loading) {
     return (
-      <div className="max-w-xl">
+      <div className="space-y-6">
         <PageHeader title="Set Login Credentials" description="Loading…" />
       </div>
     );
   }
 
   return (
-    <div className="max-w-xl">
+    <div className="space-y-6">
       <PageHeader
         title={`Create Login - ${staffName}`}
         description="Create a login for this staff member. They will sign in as Supporting Staff."
@@ -96,7 +96,8 @@ export default function HodSupportingStaffCredentialsPage() {
           <CardTitle className="text-base">Login Credentials</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-start">
             <div className="space-y-2">
               <Label>Sign-in Mobile No</Label>
               <Input value={mobileNo || "Not set"} disabled />
@@ -134,8 +135,9 @@ export default function HodSupportingStaffCredentialsPage() {
               </div>
               <p className="text-xs text-muted-foreground">Share this password with the staff member so they can sign in.</p>
             </div>
+            </div>
 
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end pt-4 border-t">
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end border-t pt-4">
               <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
               <Button type="submit" loading={saving}>
                 <LogIn className="h-4 w-4 mr-2" />Create Login

@@ -28,20 +28,20 @@ export function QuestionSetEditor() {
     } catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
     finally { setBusy(false); }
   };
-  if (q.isLoading) return <div className="h-40 animate-pulse rounded-lg bg-muted" />;
+  if (q.isLoading) return <div className="h-40 animate-shimmer rounded-lg bg-muted" />;
   return (
     <Card><CardContent className="space-y-3 p-4">
       <p className="text-sm text-muted-foreground">{q.data?.settings.isDefault ? "Review the starter questions, then save them or edit them first." : `Last changed by ${q.data?.settings.updatedByName ?? "-"}.`} Open forms won&apos;t change.</p>
       <ol className="space-y-2">
         {list.map((item, i) => (
-          <li key={item.id || `new-${i}`} className="flex items-center gap-2">
-            <span className="w-6 shrink-0 text-right text-sm text-muted-foreground">{i + 1}.</span>
-            <Input value={item.category ?? ""} disabled={!canEdit} maxLength={60} placeholder="Heading" aria-label={`Heading of question ${i + 1}`} className="w-36 shrink-0 sm:w-56" onChange={(e) => setList((l) => l.map((x, k) => (k === i ? { ...x, category: e.target.value } : x)))} />
-            <Input value={item.text} disabled={!canEdit} maxLength={200} onChange={(e) => setList((l) => l.map((x, k) => (k === i ? { ...x, text: e.target.value } : x)))} />
+          <li key={item.id || `new-${i}`} className="flex flex-wrap items-center gap-2 rounded-md bg-muted p-2 sm:flex-nowrap">
+            <span className="w-6 shrink-0 text-right text-sm tabular-nums text-muted-foreground">{i + 1}.</span>
+            <Input value={item.category ?? ""} disabled={!canEdit} maxLength={60} placeholder="Heading" aria-label={`Heading of question ${i + 1}`} className="min-w-0 flex-1 sm:w-56 sm:flex-none" onChange={(e) => setList((l) => l.map((x, k) => (k === i ? { ...x, category: e.target.value } : x)))} />
+            <Input className="order-last w-full min-w-0 sm:order-none sm:flex-1" aria-label={`Question ${i + 1}`} placeholder="Question" value={item.text} disabled={!canEdit} maxLength={200} onChange={(e) => setList((l) => l.map((x, k) => (k === i ? { ...x, text: e.target.value } : x)))} />
             {canEdit && <>
-              <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up"><ArrowUp className="h-4 w-4" /></Button>
-              <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" disabled={i === list.length - 1} onClick={() => move(i, 1)} aria-label="Move down"><ArrowDown className="h-4 w-4" /></Button>
-              <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-destructive" disabled={list.length === 1} onClick={() => setList((l) => l.filter((_, k) => k !== i))} aria-label="Remove"><Trash2 className="h-4 w-4" /></Button>
+              <Button size="icon" variant="ghost" className="size-10 shrink-0 sm:size-8" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up"><ArrowUp className="h-4 w-4" /></Button>
+              <Button size="icon" variant="ghost" className="size-10 shrink-0 sm:size-8" disabled={i === list.length - 1} onClick={() => move(i, 1)} aria-label="Move down"><ArrowDown className="h-4 w-4" /></Button>
+              <Button size="icon" variant="ghost" className="size-10 shrink-0 text-destructive sm:size-8" disabled={list.length === 1} onClick={() => setList((l) => l.filter((_, k) => k !== i))} aria-label="Remove"><Trash2 className="h-4 w-4" /></Button>
             </>}
           </li>
         ))}

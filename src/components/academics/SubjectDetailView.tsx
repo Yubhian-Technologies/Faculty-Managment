@@ -52,9 +52,9 @@ export function SubjectDetailView({ subjectId }: { subjectId: string }) {
   if (isLoading) {
     return (
       <div className="space-y-4">
-        <div className="h-10 w-48 animate-pulse rounded-md bg-muted/40" />
-        <div className="h-44 animate-pulse rounded-xl border bg-muted/30" />
-        <div className="h-64 animate-pulse rounded-xl border bg-muted/30" />
+        <div className="h-10 w-48 animate-shimmer rounded-md bg-muted/40" />
+        <div className="h-44 animate-shimmer rounded-xl border bg-muted/30" />
+        <div className="h-64 animate-shimmer rounded-xl border bg-muted/30" />
       </div>
     );
   }
@@ -214,7 +214,7 @@ export function SubjectDetailView({ subjectId }: { subjectId: string }) {
               <p className="text-xl font-semibold tabular-nums">
                 {summary.sectionCount}
                 {summary.unassignedSectionCount > 0 && (
-                  <span className="ml-1.5 text-xs font-normal text-amber-600 dark:text-amber-400">
+                  <span className="ml-1.5 text-xs font-normal text-amber-800">
                     ({summary.unassignedSectionCount} unassigned)
                   </span>
                 )}
@@ -385,7 +385,7 @@ export function SubjectDetailView({ subjectId }: { subjectId: string }) {
                         {row.status === "ASSIGNED" ? (
                           <Badge variant="secondary">Assigned</Badge>
                         ) : (
-                          <Badge variant="outline" className="border-amber-500/40 text-amber-700 dark:text-amber-400">
+                          <Badge variant="outline" className="border-amber-500/40 text-amber-800">
                             Unassigned
                           </Badge>
                         )}

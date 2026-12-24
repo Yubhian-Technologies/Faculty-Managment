@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { getMonthRecords } from "@/lib/attendance/monthRecordsRead";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { fillMissingDays } from "@/lib/attendance/fillMissingDays";
 import { istDateKey, istMonthBounds } from "@/lib/attendance/istTime";
@@ -19,7 +20,7 @@ export async function loadIndividualReport(db: Firestore, collegeId: string, mem
 
   const [summary, recordsSnap, registeredAt, workingDays, permissionsSnap, sessionsSnap] = await Promise.all([
     loadFacultyMonthlyReport(db, collegeId, [member], year, month),
-    college.collection("attendanceRecords").where("facultyId", "==", member.uid).get(),
+    getMonthRecords(college.collection("attendanceRecords").where("facultyId", "==", member.uid), monthStart, monthEnd),
     resolveFaceRegisteredAt(db, collegeId, member.uid, member.role),
     getWorkingDayWeightsForRole(db, collegeId, monthStart, monthEnd, member.role as UserRole),
     college.collection("permissionRequests").where("uid", "==", member.uid).get(),

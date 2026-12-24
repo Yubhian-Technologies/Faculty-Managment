@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import type { Firestore } from "firebase-admin/firestore";
 import { blockEffectiveEndTimes } from "@/lib/attendance/periodAttendanceStatus";
 import { sharedCached, sharedSet } from "@/lib/cache/sharedCache";
@@ -26,6 +27,8 @@ export interface NotMarkedPeriodDetail {
   facultyName: string;
   labBatch?: string | null;
   status: NotMarkedCellStatus;
+  /** Posted under another assignment of this section and period (a co-faculty, an adjusted class). */
+  postedBy?: { facultyName: string; subjectName: string };
 }
 
 export interface NotMarkedDayCell {
@@ -102,6 +105,8 @@ export type SubmittedSessionInput = {
   date: string;
   periodNumber: number;
   assignmentId?: string;
+  facultyName?: string;
+  subjectName?: string;
 };
 
 export interface BuildMatrixInput {
@@ -174,10 +179,10 @@ async function evaluateMatrixDays(input: BuildMatrixInput): Promise<{
   const candidateDates = buildDateList(from, to, today);
 
   const submittedByAssign = new Set<string>();
-  const submittedBySectionPeriod = new Set<string>();
+  const submittedBySectionPeriod = new Map<string, SubmittedSessionInput>();
   for (const s of submitted) {
     if (s.assignmentId) submittedByAssign.add(`${s.assignmentId}|${s.date}|${s.periodNumber}`);
-    submittedBySectionPeriod.add(`${s.sectionId}|${s.date}|${s.periodNumber}`);
+    submittedBySectionPeriod.set(`${s.sectionId}|${s.date}|${s.periodNumber}`, s);
   }
 
   const sectionIds = new Set(sections.map((s) => s.id));
@@ -268,9 +273,9 @@ async function evaluateMatrixDays(input: BuildMatrixInput): Promise<{
 
         const { startTime, endTime } = windows[i];
         const effEnd = effectiveEnds[i] || endTime;
-        const isPosted =
-          submittedByAssign.has(`${sl.assignmentId}|${dateISO}|${sl.periodNumber}`) ||
-          (!sl.labBatch && submittedBySectionPeriod.has(`${sec.id}|${dateISO}|${sl.periodNumber}`));
+        const ownPosted = submittedByAssign.has(`${sl.assignmentId}|${dateISO}|${sl.periodNumber}`);
+        const other = !ownPosted && !sl.labBatch ? submittedBySectionPeriod.get(`${sec.id}|${dateISO}|${sl.periodNumber}`) : undefined;
+        const isPosted = ownPosted || !!other;
 
         let status: NotMarkedCellStatus;
         if (isPosted) {
@@ -299,6 +304,7 @@ async function evaluateMatrixDays(input: BuildMatrixInput): Promise<{
             facultyName: sl.facultyName || "",
             ...(sl.labBatch ? { labBatch: sl.labBatch } : {}),
             status,
+            ...(other?.facultyName ? { postedBy: { facultyName: other.facultyName, subjectName: other.subjectName ?? "" } } : {}),
           },
         });
       }
@@ -495,7 +501,7 @@ async function fetchSubmittedSessions(
             .where("status", "==", "SUBMITTED")
             .where("date", ">=", from)
             .where("date", "<=", to)
-            .select("sectionId", "date", "periodNumber", "assignmentId", "status")
+            .select("sectionId", "date", "periodNumber", "assignmentId", "status", "facultyName", "subjectName")
             .get(),
         ),
       )).flatMap((s) => s.docs)
@@ -503,7 +509,7 @@ async function fetchSubmittedSessions(
         await coll
           .where("date", ">=", from)
           .where("date", "<=", to)
-          .select("sectionId", "date", "periodNumber", "assignmentId", "status")
+          .select("sectionId", "date", "periodNumber", "assignmentId", "status", "facultyName", "subjectName")
           .get()
       ).docs;
 
@@ -585,7 +591,7 @@ export async function loadNotMarkedReport(
       loadTimingsForSections(db, collegeId, filteredSections),
     ]);
 
-    const slots = slotSnaps.map((d) => d.data() as NotMarkedSlotInput);
+    const slots = slotSnaps.map((d) => d.data() as NotMarkedSlotInput & { programme?: string }).filter((s) => !isProgramme(s));
     const matrix = await buildNotMarkedMatrix({
       today: live.dateISO,
       nowHHMM: live.timeHHMM,
@@ -669,7 +675,7 @@ export async function loadSubjectNotMarkedReport(
     const [sectionSlots, submitted, calendar, academicYear, timings] = await Promise.all([
       viewer.mode === "incharge"
         ? whereIn(collegeRef.collection("timetableSlots"), "sectionId", sectionIds).get().then((res) =>
-            res.docs.map((d) => d.data() as NotMarkedSlotInput),
+            res.docs.map((d) => d.data() as NotMarkedSlotInput & { programme?: string }).filter((s) => !isProgramme(s)),
           )
         : Promise.resolve(rawSlots),
       fetchSubmittedSessions(db, collegeId, sectionIds, from, to),

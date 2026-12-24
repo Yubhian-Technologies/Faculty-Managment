@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import { crtWindowsFor, isOverlaySlot, type CellSlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import type { DayOfWeek } from "@/types";
@@ -117,7 +118,8 @@ export async function loadNotPostedIndex(args: {
     };
     // A CRT overlay shares the cell with the subject; its attendance is kept apart and never counts as a held period
     // of its own (the subject's period is the one that counts - lib/crt/mirror.ts).
-    if (isOverlaySlot(s)) continue;
+    // Honors / Minor attendance is kept apart and never counts here.
+    if (isOverlaySlot(s) || isProgramme(s as { programme?: unknown })) continue;
     if (!isLive(s)) continue;
     if (args.requestedSemester != null && !matchesCurrentSemester(s.semester, args.requestedSemester)) continue;
     if (!subjects.has(s.subjectId)) subjects.set(s.subjectId, { subjectName: s.subjectName ?? "", subjectCode: "" });

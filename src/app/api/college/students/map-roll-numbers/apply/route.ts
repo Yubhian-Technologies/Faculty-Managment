@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
+import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { syncStudentRollChange, StudentLoginError } from "@/lib/students/provisionLogin";
 import { resolveRollMapping } from "@/lib/students/rollMappingResolve";
 import { summarizeRollMapping, type RollMapResult } from "@/lib/students/rollMapping";
@@ -108,6 +109,7 @@ export async function POST(request: Request) {
     // result file is a complete account of the run.
     const skipped = results.filter((r) => r.outcome !== "WILL_SET");
 
+    invalidateSectionCountCache(session.collegeId); // roll numbers feed the student lists and the Student Strength copy
     return NextResponse.json({
       appliedCount: applied.length,
       failedCount: failed.length,

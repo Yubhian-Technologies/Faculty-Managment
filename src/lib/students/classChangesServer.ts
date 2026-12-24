@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { classAdjustmentLegsBetween } from "@/lib/classAdjustments/inForce";
 import { isGivenAway, type LegInForce } from "@/lib/classAdjustments/rules";
 import { classRunsOn } from "@/lib/college/semesterPhase";
@@ -6,7 +7,7 @@ import { classScopeOf } from "@/lib/college/holidayScope";
 import { matchesCurrentSemester } from "@/lib/college/semester";
 import { getActiveSubstitutionsForDates, type DateSubstitution } from "@/lib/leave/periodCoverage";
 import { getNoClassReasonCached } from "@/lib/studentAttendance/classDay";
-import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
+import { effectiveLabBatch, isLabSubjectType, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { isLiveAcademicYear, slotVisibleToStudent, type OwnSectionContext } from "@/lib/students/ownContext";
 import { joinNames, lessonFor, mergeChanges, type ClassChange, type StudentClassChange } from "@/lib/students/classChanges";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
@@ -92,13 +93,20 @@ export async function loadStudentSchedule(
   let legsByDate = new Map<string, LegInForce[]>();
   let substitutions: DateSubstitution[] = [];
   let assignments = new Map<string, TeachingAssignment[]>();
+  let labSubjectIds = new Set<string>();
   try {
     [legsByDate, substitutions] = await Promise.all([
       classAdjustmentLegsBetween(db, collegeId, dates[0], dates[dates.length - 1]),
       getActiveSubstitutionsForDates(db, collegeId, dates, { sectionIds: [section.id] }),
     ]);
     // Only a substitute can change the subject by their own assignment - nothing to read without one.
-    if (substitutions.length) assignments = await currentAssignmentsByFaculty(db, collegeId, section.id);
+    if (substitutions.length) {
+      assignments = await currentAssignmentsByFaculty(db, collegeId, section.id);
+      const ids = usableDocIds(new Set([...liveSlots.map((s) => s.subjectId), ...[...assignments.values()].flat().map((a) => a.subjectId)]));
+      const subjectDocs = db.collection("colleges").doc(collegeId).collection("subjects");
+      const snaps = ids.length ? await db.getAll(...ids.map((id) => subjectDocs.doc(id))) : [];
+      labSubjectIds = new Set(snaps.filter((s) => isLabSubjectType(s.get("type"))).map((s) => s.id));
+    }
   } catch (err) {
     console.error("[studentSchedule] class changes", err);
     changesUnavailable = true;
@@ -130,6 +138,7 @@ export async function loadStudentSchedule(
         substitute: substituteOf.get(`${date}|${slot.id}`),
         sectionSlots: liveSlots,
         assignmentsByFaculty: assignments,
+        labSubjectIds,
       }),
     })));
 

@@ -29,11 +29,11 @@ type SlotRow = { id: string; subjectId: string; subjectCode: string; subjectName
 const SELECT_CLASS = "h-9 w-full rounded-md border bg-background px-2 text-sm";
 
 const STATUS_STYLE: Record<AssignCodeResult["status"], { label: string; className: string }> = {
-  ASSIGN: { label: "Will be assigned", className: "text-green-700 dark:text-green-400" },
+  ASSIGN: { label: "Will be assigned", className: "text-green-800" },
   ALREADY_ASSIGNED: { label: "Already here", className: "text-muted-foreground" },
-  NOT_FOUND: { label: "Not found", className: "text-red-600" },
-  INACTIVE: { label: "Deactivated", className: "text-red-600" },
-  AMBIGUOUS: { label: "Duplicate code", className: "text-red-600" },
+  NOT_FOUND: { label: "Not found", className: "text-destructive" },
+  INACTIVE: { label: "Deactivated", className: "text-destructive" },
+  AMBIGUOUS: { label: "Duplicate code", className: "text-destructive" },
 };
 
 // Curriculum > Assign: the only way a subject reaches a department's semester. Pick the Department,
@@ -347,7 +347,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
 
   return (
     <div className="space-y-4">
-      {loadError && <p className="text-sm text-red-600">{loadError}</p>}
+      {loadError && <p className="text-sm text-destructive">{loadError}</p>}
 
       <Card>
         <CardContent className="space-y-4 p-4">
@@ -382,7 +382,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
             </div>
           </div>
           {!!activeDeptId && !!yearValue && semesterOptions.length === 0 && (
-            <p className="flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-400">
+            <p className="flex items-start gap-1.5 text-sm text-amber-800">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />Year {yearValue} has no semesters configured in Course-Year Timings, so nothing can be assigned yet.
             </p>
           )}
@@ -403,7 +403,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
             </p>
           </div>
 
-          {error && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700 dark:border-destructive/20 dark:bg-destructive/10 dark:text-red-400">{error}</p>}
+          {error && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-destructive">{error}</p>}
 
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="outline" onClick={() => void runCheck()} loading={checking} disabled={!ready || !codesText.trim() || assigning}>Check codes</Button>
@@ -416,10 +416,10 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
           {check && (
             <div className="rounded-lg border">
               {check.result.warnings.map((w) => (
-                <p key={w} className="flex items-start gap-1.5 border-b bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{w}</p>
+                <p key={w} className="flex items-start gap-1.5 border-b bg-amber-50 p-2 text-xs text-amber-800"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{w}</p>
               ))}
               <table className="w-full text-sm">
-                <thead className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
                   <tr><th className="p-2">Code</th><th className="p-2">Subject</th><th className="p-2">Result</th></tr>
                 </thead>
                 <tbody className="divide-y">
@@ -479,7 +479,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <thead className="text-left text-xs font-medium text-muted-foreground">
                     <tr>{coreDepartments.length > 0 && <th className="py-1.5 pr-2 w-6" />}{hasElectives && <th className="py-1.5 pr-2 w-6" />}<th className="py-1.5 pr-3">#</th><th className="py-1.5 pr-3">Code</th><th className="py-1.5 pr-3">Subject</th><th className="py-1.5 pr-3">Category</th><th className="py-1.5 pr-3">L-T-P</th><th className="py-1.5 pr-3">Credits</th><th className="py-1.5" /></tr>
                   </thead>
                   <tbody className="divide-y">
@@ -510,11 +510,11 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
                         <td className="py-1.5 pr-3">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium">{r.subjectName}</span>
-                            {groupOfSubject.has(r.subjectId) && <span className="rounded border border-emerald-200 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">Elective: {groupOfSubject.get(r.subjectId)!.name}</span>}
-                            {r.isNonTeachingLoad && <span className="rounded border border-purple-200 bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-purple-800 dark:border-purple-800 dark:bg-purple-950/70 dark:text-purple-300">Not in teaching load</span>}
-                            {(r.secondaryDepartmentNames ?? []).length > 0 && <span className="text-[10px] text-muted-foreground">Targets:</span>}
+                            {groupOfSubject.has(r.subjectId) && <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-xs font-semibold text-emerald-800">Elective: {groupOfSubject.get(r.subjectId)!.name}</span>}
+                            {r.isNonTeachingLoad && <span className="rounded border border-purple-200 bg-purple-50 px-1.5 py-0.5 text-xs font-semibold text-purple-800">Not in teaching load</span>}
+                            {(r.secondaryDepartmentNames ?? []).length > 0 && <span className="text-xs text-muted-foreground">Targets:</span>}
                             {(r.secondaryDepartmentNames ?? []).map((name) => (
-                              <span key={name} className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800 dark:border-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
+                              <span key={name} className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-800">
                                 {name}
                                 <button type="button" aria-label={`Stop targeting ${name}`} onClick={() => void dropTarget(r, name)}><X className="h-3 w-3" /></button>
                               </span>
@@ -549,7 +549,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
                   <div key={key} className="space-y-1"><Label>{label}</Label><Input inputMode="decimal" value={editing[key]} onChange={(e) => setEditing({ ...editing, [key]: e.target.value })} /></div>
                 ))}
               </div>
-              {editError && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700 dark:border-destructive/20 dark:bg-destructive/10 dark:text-red-400">{editError}</p>}
+              {editError && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-destructive">{editError}</p>}
             </div>
           )}
           <DialogFooter>
@@ -573,8 +573,8 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
             <ul className="space-y-0.5 text-sm">
               {wrapRows.map((r) => <li key={r.id}><span className="font-mono">{r.subjectCode}</span> · {r.subjectName}</li>)}
             </ul>
-            {!wrapCategory && wrapRows.length > 0 && <p className="text-sm text-red-600">Pick subjects of one kind only: Open Electives or Professional Electives.</p>}
-            {wrapError && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700 dark:border-destructive/20 dark:bg-destructive/10 dark:text-red-400">{wrapError}</p>}
+            {!wrapCategory && wrapRows.length > 0 && <p className="text-sm text-destructive">Pick subjects of one kind only: Open Electives or Professional Electives.</p>}
+            {wrapError && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-destructive">{wrapError}</p>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowWrap(false)} disabled={wrapping}>Cancel</Button>

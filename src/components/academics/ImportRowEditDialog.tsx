@@ -72,7 +72,7 @@ export function ImportRowEditDialog({ open, onOpenChange, rowNumber, errors, dat
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Fix row {rowNumber}</DialogTitle></DialogHeader>
         {errors.length > 0 && (
-          <ul className="list-disc space-y-0.5 rounded-md border border-red-200 bg-red-50 p-2 pl-6 text-xs text-red-700 dark:border-destructive/20 dark:bg-destructive/10 dark:text-red-400">
+          <ul className="list-disc space-y-0.5 rounded-md border border-red-200 bg-red-50 p-2 pl-6 text-xs text-destructive">
             {errors.map((e, i) => <li key={i}>{e}</li>)}
           </ul>
         )}
@@ -86,7 +86,7 @@ export function ImportRowEditDialog({ open, onOpenChange, rowNumber, errors, dat
           />
           <div className="space-y-1.5"><Label>Subject Name *</Label><Input value={form.name} onChange={(e) => set("name", e.target.value)} /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label>Subject Code *</Label><Input value={form.code} onChange={(e) => set("code", e.target.value)} className="font-mono uppercase" /></div>
+            <div className="space-y-1.5"><Label>Subject Code *</Label><Input value={form.code} onChange={(e) => set("code", e.target.value)} className="font-mono" /></div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>Short Code</Label><Input value={form.shortCode} onChange={(e) => set("shortCode", e.target.value)} className="uppercase" /></div>

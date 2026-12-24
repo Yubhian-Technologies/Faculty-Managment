@@ -118,25 +118,25 @@ export default function HodIndentsPage() {
           <Card>
             <CardContent className="p-4">
               <p className="text-xs text-muted-foreground">Action Needed by You</p>
-              <p className="text-2xl font-bold mt-1 text-orange-600">{actionCount}</p>
+              <p className="text-2xl font-semibold mt-1 text-orange-600">{actionCount}</p>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="p-4">
               <p className="text-xs text-muted-foreground">In Review / Processing</p>
-              <p className="text-2xl font-bold mt-1 text-blue-600">{inProgressCount}</p>
+              <p className="text-2xl font-semibold mt-1 text-blue-600">{inProgressCount}</p>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="p-4">
               <p className="text-xs text-muted-foreground">Completed</p>
-              <p className="text-2xl font-bold mt-1 text-emerald-600">{completedCount}</p>
+              <p className="text-2xl font-semibold mt-1 text-emerald-600">{completedCount}</p>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="p-4">
               <p className="text-xs text-muted-foreground">Rejected</p>
-              <p className="text-2xl font-bold mt-1 text-red-600">{rejectedCount}</p>
+              <p className="text-2xl font-semibold mt-1 text-red-600">{rejectedCount}</p>
             </CardContent>
           </Card>
         </div>

@@ -23,6 +23,13 @@ describe("lessonFor", () => {
     expect(l).toMatchObject({ subjectName: "English", facultyName: "Kiran", change: { kind: "SUBSTITUTE" } });
   });
 
+  it("never turns a theory period into the substitute's lab, nor a lab period into their theory", () => {
+    const lab = run({ substitute: kiran, assignmentsByFaculty: own("kiran", "ppsl", "PPS Lab"), labSubjectIds: new Set(["ppsl"]) });
+    expect(lab).toMatchObject({ subjectName: "Maths", facultyName: "Kiran" });
+    const theory = run({ substitute: kiran, assignmentsByFaculty: own("kiran", "eng", "English"), labSubjectIds: new Set(["maths"]) });
+    expect(theory).toMatchObject({ subjectName: "Maths", facultyName: "Kiran" });
+  });
+
   it("keeps the subject when the substitute does not teach the section", () => {
     expect(run({ substitute: kiran })).toMatchObject({ subjectName: "Maths", facultyName: "Kiran" });
   });

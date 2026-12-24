@@ -42,6 +42,26 @@ export function isGivenAway(slot: Pick<TimetableSlot, "sectionId" | "day" | "per
   return legs.some((l) => l.fromFacultyId === slot.facultyId && (l.slotId === slot.id || samePlacement(slot, l)));
 }
 
+/**
+ * The hand-over that also takes `slot` away from a CO-FACULTY of the giver: one theory class two faculty share (same
+ * section, day, period and subject), given by one of them to a colleague who teaches another subject in it. The whole
+ * class is then with that colleague, so it is not the co-faculty's to mark either (it would count the students twice).
+ * Never for lab batches, elective batches or counselling (each faculty has their own students there), nor for the
+ * co-faculty who is the taker.
+ */
+export function coFacultyHandOver(
+  slot: Pick<TimetableSlot, "sectionId" | "day" | "periodNumber" | "subjectId" | "facultyId" | "labBatch"> & { electiveBatch?: string; counsellorUid?: string },
+  legs: LegInForce[],
+): LegInForce | undefined {
+  if (slot.labBatch || slot.electiveBatch || slot.counsellorUid) return undefined;
+  return legs.find((l) => !l.giverLab && !l.elective && l.fromFacultyId !== slot.facultyId && l.toFacultyId !== slot.facultyId
+    && l.toSubjectId !== l.fromSubjectId && l.sectionId === slot.sectionId && l.day === slot.day
+    && l.periodNumber === slot.periodNumber && l.fromSubjectId === slot.subjectId);
+}
+
+export const coFacultyHandOverMessage = (leg: Pick<LegInForce, "fromFacultyName" | "toFacultyName" | "toSubjectName">): string =>
+  `${leg.fromFacultyName} gave this class to ${leg.toFacultyName} (${leg.toSubjectName}) through Adjust a Class.`;
+
 /** The period as the taker teaches it: the giver's slot, with the taker's own assignment and subject. */
 export function virtualSlotFor(leg: LegInForce, collegeId: string): AdjustableSlot {
   return {
@@ -73,8 +93,8 @@ export function virtualSlotFor(leg: LegInForce, collegeId: string): AdjustableSl
 }
 
 /**
- * A faculty member's periods on the date after the adjustments in force: periods they handed over are dropped,
- * periods handed to them are added (as their own subject). `onlyAssignmentId` keeps just that assignment's
+ * A faculty member's periods on the date after the adjustments in force: periods they (or a co-faculty of the same
+ * class, see coFacultyHandOver) handed over are dropped, periods handed to them are added (as their own subject). `onlyAssignmentId` keeps just that assignment's
  * added periods (the attendance write gate).
  */
 export function applyAdjustments<T extends TimetableSlot & { id: string }>(
@@ -85,7 +105,7 @@ export function applyAdjustments<T extends TimetableSlot & { id: string }>(
   opts: { onlyAssignmentId?: string } = {},
 ): (T | AdjustableSlot)[] {
   if (legs.length === 0) return ownSlots;
-  const kept: (T | AdjustableSlot)[] = ownSlots.filter((s) => !isGivenAway(s, legs));
+  const kept: (T | AdjustableSlot)[] = ownSlots.filter((s) => !isGivenAway(s, legs) && !coFacultyHandOver(s, legs));
   for (const leg of legs) {
     if (leg.toFacultyId !== facultyId) continue;
     if (opts.onlyAssignmentId && legAssignmentId(leg) !== opts.onlyAssignmentId) continue;

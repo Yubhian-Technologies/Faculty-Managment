@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import { leavePartOn, type LeaveSpan } from "@/lib/leave/leaveDayParts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -218,8 +219,12 @@ export async function GET(request: Request) {
       const r = periodRange(courseId, year, periodNumber);
       if (r) addRange(busyByFaculty, facultyId, r);
     };
-    for (const d of slotsSnap.docs) {
-      const s = d.data() as TimetableSlot;
+    // A period tied to a mid exam (Mid 1 / Mid 2) is busy only inside that mid's teaching stretch: once Mid 1 begins
+    // its faculty are free again (lib/timetable/slotScope.ts). Only when a date is picked - weekday mode has no date.
+    const liveSlots = dateParam
+      ? await activeSlotsOn(db, session.collegeId, slotsSnap.docs.map((d) => d.data() as TimetableSlot), dateParam)
+      : slotsSnap.docs.map((d) => d.data() as TimetableSlot);
+    for (const s of liveSlots) {
       if (!s.facultyId || !inCurrentSemester(s.courseId, s.year, s.semester, s.academicYear)) continue;
       if (offLoadSubjectIds.has(s.subjectId)) continue;
       if (!activeOnDate(s.sectionId, s.subjectId, s.facultyId)) continue;
@@ -237,7 +242,10 @@ export async function GET(request: Request) {
     for (const d of draftsSnap.docs) {
       const draft = d.data() as TimetableDraft;
       if (draft.status !== "DRAFT" || !inCurrentSemester(draft.courseId, draft.year, draft.semester, (draft as { academicYear?: string }).academicYear)) continue;
-      for (const ds of draft.slots ?? []) {
+      const draftSlotsLive = dateParam
+        ? await activeSlotsOn(db, session.collegeId, (draft.slots ?? []).map((x) => ({ ...x, courseId: draft.courseId, year: draft.year, semester: draft.semester })), dateParam)
+        : (draft.slots ?? []);
+      for (const ds of draftSlotsLive) {
         if (!ds.facultyId || ds.day !== day || offLoadSubjectIds.has(ds.subjectId)) continue;
         if (!activeOnDate((ds as { sectionId?: string }).sectionId ?? draft.sectionId, ds.subjectId, ds.facultyId)) continue;
         if (!byWindow && ds.periodNumber !== period) continue;

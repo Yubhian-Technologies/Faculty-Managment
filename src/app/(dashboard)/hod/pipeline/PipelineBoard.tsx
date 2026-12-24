@@ -211,19 +211,19 @@ function PipelineCard({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base font-bold leading-snug">{vacancy.position}</h3>
+              <h3 className="text-base font-semibold leading-snug">{vacancy.position}</h3>
               <StatusBadge status={vacancy.status} />
-              <span className={`flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full ${vacancy.hiringMode === "ONLINE" ? "bg-blue-50 text-blue-600" : "bg-muted text-muted-foreground"}`}>
+              <span className={`flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full ${vacancy.hiringMode === "ONLINE" ? "bg-blue-50 text-blue-600" : "bg-muted text-muted-foreground"}`}>
                 {vacancy.hiringMode === "ONLINE" ? <Monitor className="h-3 w-3" /> : <MapPin className="h-3 w-3" />}
                 {vacancy.hiringMode === "ONLINE" ? "Online" : "Offline"}
               </span>
               {batch && (
-                <span className="text-[11px] bg-muted text-muted-foreground px-2 py-0.5 rounded-full font-medium">
+                <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full font-medium">
                   {BATCH_PHASE_LABELS[batch.currentPhase]}
                 </span>
               )}
               {batch?.currentPhase === "PANEL_INTERVIEW" && (
-                <Badge variant="outline" className="text-[11px] text-blue-700 border-blue-300 bg-blue-50">
+                <Badge variant="outline" className="text-xs text-blue-700 border-blue-300 bg-blue-50">
                   Panel Scoring Open
                 </Badge>
               )}
@@ -237,7 +237,7 @@ function PipelineCard({
               post{vacancy.requiredCount !== 1 ? "s" : ""} open
             </p>
           </div>
-          <span className="shrink-0 text-[11px] text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded">
+          <span className="shrink-0 text-xs text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded">
             #{vacancy.id.slice(-6).toUpperCase()}
           </span>
         </div>
@@ -338,14 +338,14 @@ function PipelineCard({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {c.isShortlisted ? (
-                        <Badge variant="default" className="text-[10px] py-0 px-1.5">
+                        <Badge variant="default" className="text-xs py-0 px-1.5">
                           <UserCheck className="h-3 w-3 mr-0.5" /> Shortlisted
                         </Badge>
                       ) : (
-                        <Badge variant="secondary" className="text-[10px] py-0 px-1.5">Added</Badge>
+                        <Badge variant="secondary" className="text-xs py-0 px-1.5">Added</Badge>
                       )}
                       {(batch?.applicationIds ?? []).includes(c.id) && !c.bioDataSubmitted && (
-                        <Badge variant="secondary" className="text-[10px] py-0 px-1.5 text-amber-700 bg-amber-100">
+                        <Badge variant="secondary" className="text-xs py-0 px-1.5 text-amber-700 bg-amber-100">
                           Bio Data Pending
                         </Badge>
                       )}
@@ -361,13 +361,13 @@ function PipelineCard({
                           accountRequestStatus: accountRequestStatusByCandidate[c.candidateId],
                         });
                         return detailedStatus ? (
-                          <Badge variant="outline" className="text-[10px] py-0 px-1.5 text-blue-700 border-blue-300 bg-blue-50">
+                          <Badge variant="outline" className="text-xs py-0 px-1.5 text-blue-700 border-blue-300 bg-blue-50">
                             {DETAILED_HIRING_STATUS_LABELS[detailedStatus]}
                           </Badge>
                         ) : null;
                       })()}
                       {c.status === "REJECTED" && (
-                        <Badge variant="outline" className="text-[10px] py-0 px-1.5 text-red-700 border-red-300 bg-red-50">
+                        <Badge variant="outline" className="text-xs py-0 px-1.5 text-red-700 border-red-300 bg-red-50">
                           Rejected
                         </Badge>
                       )}

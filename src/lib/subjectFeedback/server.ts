@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { canHodEditDepartment, getHodDepartmentScope, type HodDepartmentScope } from "@/lib/departments/scope";
@@ -112,7 +113,7 @@ async function currentAssignments(db: Db, c: string, onlyFacultyId?: string) {
   const skip = new Set(nonTeaching.docs.map((d) => d.id));
   const status = assignmentSemesterClassifier(db, c);
   const list = snap.docs.map((d) => ({ ...(d.data() as TeachingAssignment), id: d.id }))
-    .filter((a) => a.sectionId && !a.isPast && !skip.has(a.subjectId) && (a as { subjectType?: string }).subjectType !== "NON_TEACHING");
+    .filter((a) => a.sectionId && !a.isPast && !isProgramme(a as { programme?: unknown }) && !skip.has(a.subjectId) && (a as { subjectType?: string }).subjectType !== "NON_TEACHING");
   const current = (await Promise.all(list.map(async (a) => ((await status(a)) === "CURRENT" ? a : null)))).filter((a): a is typeof list[number] => !!a);
   const facultyIds = [...new Set(current.map((a) => a.facultyId).filter(Boolean))];
   const availableFaculty = new Set<string>();

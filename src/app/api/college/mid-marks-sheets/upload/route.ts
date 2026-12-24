@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isProgramme } from "@/lib/programmes/rules";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
         const sectionIds = new Set(rows.filter((r) => r.subjectId === subjectId).map((r) => r.sectionId));
         const tas = (await db.collection("colleges").doc(c).collection("teachingAssignments").where("subjectId", "==", subjectId).get()).docs
           .map((d) => ({ ...(d.data() as TeachingAssignment), id: d.id }))
-          .filter((a) => !a.isPast && a.sectionId && sectionIds.has(a.sectionId))
+          .filter((a) => !a.isPast && a.sectionId && sectionIds.has(a.sectionId) && !isProgramme(a as { programme?: unknown }))
           .sort((a, b) => a.id.localeCompare(b.id));
         const seen = new Set<string>();
         return tas.filter((a) => (seen.has(a.sectionId!) ? false : (seen.add(a.sectionId!), true)));
