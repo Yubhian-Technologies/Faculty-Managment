@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  DocumentInputError, canDo, cleanBlocks, cleanDocumentInput, cleanRecipients, emptyRecipients, nextStatus, recipientLabels, recipientLines, submitProblems,
+  DocumentInputError, canDo, changedFields, cleanBlocks, cleanDocumentInput, cleanRecipients, emptyRecipients, nextStatus, recipientLabels, recipientLines, submitProblems,
 } from "./rules";
 
-const base = { kind: "CIRCULAR", title: "Holiday", date: "2026-12-18", refNo: "VWU/CIR/2026-27/001", blocks: [{ type: "paragraph", text: "Hello" }], signatory: { name: "A", designation: "Principal" }, to: { roles: ["HOD"] } };
+const base = { kind: "CIRCULAR", title: "Holiday", date: "2026-12-18", refNo: "VWU/CIR/2026-27/001", source: "Government order", senderRole: "PRINCIPAL", blocks: [{ type: "paragraph", text: "Hello" }], signatory: { name: "A", designation: "Principal" }, to: { roles: ["HOD"] } };
 
 describe("cleanBlocks", () => {
   it("makes every table row the same width and caps size", () => {
@@ -50,6 +50,8 @@ describe("status machine", () => {
     expect(canDo("PUBLISHED", "EDIT")).toBe(false);
     expect(canDo("PENDING_APPROVAL", "APPROVE")).toBe(true);
     expect(canDo("DRAFT", "PUBLISH")).toBe(false);
+    expect(canDo("APPROVED", "WITHDRAW_FROM_APPROVAL")).toBe(true);
+    expect(canDo("PUBLISHED", "WITHDRAW_FROM_APPROVAL")).toBe(false);
     expect(nextStatus("APPROVE")).toBe("APPROVED");
   });
 });
@@ -72,5 +74,20 @@ describe("recipients", () => {
     expect(recipientLabels(mixed, (r) => r)).toEqual(["PRINCIPAL", "VICE_PRINCIPAL", "HOD - CSE", "All Non-Teaching Staff - CSE"]);
     expect(cleanRecipients({ layout: "STACKED" }).layout).toBe("STACKED");
     expect(cleanRecipients({ layout: "weird" }).layout).toBe("INLINE");
+  });
+
+  it("an Other document keeps its typed name and needs one to be sent", () => {
+    const d = cleanDocumentInput({ ...base, kind: "OTHER", kindLabel: "  Office Order  " });
+    expect(d.kindLabel).toBe("Office Order");
+    expect(submitProblems({ ...d, kindLabel: "" })).toContain("Enter the document type name.");
+  });
+
+  it("needs a sender, and reports what a sender changed", () => {
+    const d = cleanDocumentInput(base);
+    expect(submitProblems({ ...d, senderRole: "" })).toContain("Choose who is sending the document.");
+    expect(cleanDocumentInput({ ...base, senderRole: "HOD" }).senderRole).toBe("");
+    const edited = cleanDocumentInput({ ...base, title: "Holiday 2", blocks: [{ type: "paragraph", text: "Changed" }] });
+    expect(changedFields(d as never, edited)).toEqual(["Title", "Content"]);
+    expect(changedFields(d as never, d)).toEqual([]);
   });
 });

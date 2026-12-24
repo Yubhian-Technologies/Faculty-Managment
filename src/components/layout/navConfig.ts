@@ -788,7 +788,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["SPECIAL_FACULTY"] },
   { label: "My Profile", href: "/special-faculty/profile", iconName: "UserCircle", roles: ["SPECIAL_FACULTY"] },
   // Circulars, notices and letters addressed to the person (the inbox at /documents, open to every college login). The Principal, Vice Principal and College Office have their own Circulars page above.
-  { label: "Circulars and Notices", href: "/documents", iconName: "Megaphone", roles: ["HOD", "PANEL_MEMBER", "SPECIAL_FACULTY", "STUDENT", "CLASS_LEADER", "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS"] },
+  { label: "Circulars and Notices", href: "/documents", iconName: "Megaphone", roles: ["HOD", "PANEL_MEMBER", "SPECIAL_FACULTY", "STUDENT", "CLASS_LEADER", "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS", "WARDEN"] },
 ];
 
 export function getNavItemsForRole(role: UserRole): NavItem[] {

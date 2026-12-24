@@ -1,6 +1,6 @@
 import { logoSrc } from "@/lib/pdf/logo";
 import { recipientLines } from "@/lib/officialDocuments/rules";
-import { DOCUMENT_KIND_LABELS, type DocumentBlock, type OfficialDocument } from "@/types/officialDocument";
+import { kindName, type DocumentBlock, type OfficialDocument } from "@/types/officialDocument";
 
 // One renderer for the on-screen preview and the printed / PDF copy of a Circular, Notice or Letter.
 // The header (logo, name, affiliation, address, Ref. No., Date) and the footer (sender, To, Copy to) are fixed;
@@ -17,7 +17,7 @@ const nl = (s: string) => esc(s).replace(/\n/g, "<br/>");
 const safeImage = (u: string) => (u.startsWith("https://firebasestorage.googleapis.com/") ? u.replace(/["<>\s]/g, "") : "");
 
 export interface DocumentCollege { name: string; affiliation?: string; address?: string; logoUrl?: string }
-type Printable = Pick<OfficialDocument, "kind" | "title" | "refNo" | "date" | "blocks" | "letter" | "signatory" | "toLabels" | "copyToLabels"> & {
+type Printable = Pick<OfficialDocument, "kind" | "kindLabel" | "source" | "title" | "refNo" | "date" | "blocks" | "letter" | "signatory" | "toLabels" | "copyToLabels"> & {
   to?: { layout?: "INLINE" | "STACKED"; joined?: string[] };
   copyTo?: { layout?: "INLINE" | "STACKED"; joined?: string[] };
 };
@@ -96,12 +96,14 @@ export function getOfficialDocumentHTML(d: { college: DocumentCollege; doc: Prin
       ${recipientsHtml("To", doc.toLabels, doc.to, true)}
       ${doc.copyToLabels.length ? recipientsHtml("Copy to", doc.copyToLabels, doc.copyTo) : ""}
     </div>`;
+  const sourceLine = doc.source ? `<p style="margin:6px 0"><b>Reference:</b> ${esc(doc.source)}</p>` : "";
   const sign = `<div class="sign">${esc(doc.signatory.name)}<span>${esc(doc.signatory.designation)}</span></div>`;
 
   if (doc.kind === "LETTER") {
     const l = doc.letter ?? { from: "", to: "", through: "", salutation: "", subject: "", closing: "", regards: "" };
     return `<div class="od"><div class="page">${header}
       <p class="rt" style="margin:12px 0 4px"><b>Ref. No.:</b> ${refText} &nbsp;&nbsp; <b>Date:</b> ${dmy(doc.date)}</p>
+      ${sourceLine}
       <div class="letter">
         ${l.from ? `<p><b>From</b><br/>${nl(l.from)}</p>` : ""}
         ${l.to ? `<p><b>To</b><br/>${nl(l.to)}</p>` : ""}
@@ -118,8 +120,9 @@ export function getOfficialDocumentHTML(d: { college: DocumentCollege; doc: Prin
 
   return `<div class="od"><div class="page">${header}
     <div class="meta"><span>Ref. No.: ${refText}</span><span>Date: ${dmy(doc.date)}</span></div>
-    <h2 class="kind">${esc(DOCUMENT_KIND_LABELS[doc.kind].toUpperCase())}</h2>
+    <h2 class="kind">${esc(kindName(doc).toUpperCase())}</h2>
     <h3 class="title">${esc(doc.title)}</h3>
+    ${sourceLine}
     <div class="body">${body}</div>
     ${sign}${toBlock}
   </div></div>`;

@@ -3,12 +3,16 @@
 // The College Office composes it from ordered blocks on a fixed letterhead, the Principal approves it, and it is
 // delivered in-app to the people its recipient specs resolve to.
 
-export type DocumentKind = "CIRCULAR" | "NOTICE" | "LETTER";
+export type DocumentKind = "CIRCULAR" | "NOTICE" | "LETTER" | "OTHER";
 export const DOCUMENT_KIND_LABELS: Record<DocumentKind, string> = {
   CIRCULAR: "Circular",
   NOTICE: "Notice",
   LETTER: "Letter",
+  OTHER: "Other",
 };
+
+/** The name people see for a document: the typed name for an Other document, else the kind's own. */
+export const kindName = (d: { kind: DocumentKind; kindLabel?: string }) => (d.kind === "OTHER" ? d.kindLabel?.trim() || "Other" : DOCUMENT_KIND_LABELS[d.kind]);
 
 export type DocumentStatus = "DRAFT" | "PENDING_APPROVAL" | "RETURNED" | "APPROVED" | "PUBLISHED" | "WITHDRAWN";
 export const DOCUMENT_STATUS_LABELS: Record<DocumentStatus, string> = {
@@ -96,8 +100,12 @@ export interface OfficialDocument {
   id: string;
   collegeId: string;
   kind: DocumentKind;
+  kindLabel?: string; // Other only: the document type the College Office typed (Memorandum, Office Order ...)
   status: DocumentStatus;
   title: string; // Circular / Notice: the heading under the letterhead. Letter: the internal title shown in lists.
+  senderRole?: string; // the College Leadership role the document is sent by; that role approves, may edit while it waits, and may publish
+  senderEdit?: { at: Date | string; byName: string; changes: string[] } | null; // the sender's latest change while it waited, for the office to see
+  source?: string; // Reference / Source: where the instruction came from (government, university, management ...); required to send for approval
   refNo: string; // "" until published, then the college's own series
   date: string; // YYYY-MM-DD, the date printed on the document
   blocks: DocumentBlock[];
@@ -115,6 +123,8 @@ export interface OfficialDocument {
   decidedByName?: string;
   decidedAt?: Date | string | null;
   decisionRemarks?: string;
+  withdrawnReason?: string; // why a published document was withdrawn
+  copyOf?: string; // the document this one corrects (a corrected copy of a published or withdrawn one)
   publishedAt?: Date | string | null;
   publishedByName?: string;
   recipientCount?: number;
