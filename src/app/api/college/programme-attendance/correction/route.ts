@@ -7,8 +7,8 @@ import { readJsonBody } from "@/lib/http/readJsonBody";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { programmeErrorResponse } from "@/lib/programmes/access";
 import { correctionRefusal, editableIds, loadCorrection } from "@/lib/programmes/correction";
-import { college, type ProgrammeClassDoc } from "@/lib/programmes/server";
-import { PROGRAMME_ATTENDANCE, PROGRAMME_LABELS } from "@/lib/programmes/rules";
+import { batchPlans, college, sortedBatches, type ProgrammeClassDoc } from "@/lib/programmes/server";
+import { cleanProgrammeBatch, PROGRAMME_ATTENDANCE, PROGRAMME_BATCH, PROGRAMME_LABELS } from "@/lib/programmes/rules";
 import { mergeMarkUpdates, presentCountOf } from "@/lib/studentAttendance/onDuty";
 import { MAX_LATE_REASON } from "@/lib/studentAttendance/lateMark";
 
@@ -16,7 +16,7 @@ const MAX_CLASS_NOTES = 5000;
 
 // GET -> the classes the caller may correct.
 // GET ?classId&semester -> that class's posted periods.
-// GET ?classId&semester&date&periodNumber -> the list of one period.
+// GET ?classId&semester&date&periodNumber&batch? -> the list of one period of one batch (batch 1 when left out).
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL");
@@ -34,6 +34,7 @@ export async function GET(request: Request) {
       for (const k of all) if (!(await correctionRefusal(db, session, k))) mine.push(k);
       const classes = await Promise.all(mine.map(async (k) => ({
         classId: k.classId, semester: k.semester, kind: PROGRAMME_LABELS[k.programme], department: k.department,
+        batches: sortedBatches(Object.keys(batchPlans(k))),
         subjectName: String((await c.collection("subjects").doc(k.subjectId).get()).get("name") ?? ""),
       })));
       return NextResponse.json({ classes });
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
 
     const term = { academicYear, semester };
     if (date) {
-      const ctx = await loadCorrection(db, session, classId, term, date, Number(url.searchParams.get("periodNumber")));
+      const ctx = await loadCorrection(db, session, classId, term, date, Number(url.searchParams.get("periodNumber")), new Date(), cleanProgrammeBatch(url.searchParams.get("batch")));
       if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
       const editable = editableIds(ctx.entries);
       return NextResponse.json({
@@ -60,7 +61,7 @@ export async function GET(request: Request) {
     }
     return NextResponse.json({
       sessions: sessions
-        .map((s) => ({ date: String(s.date), periodNumber: Number(s.periodNumber), present: Number(s.presentCount), total: Number(s.totalStudents), lateReason: s.lateMark?.reason ?? "", correctedBy: s.correctedByName ?? "" }))
+        .map((s) => ({ date: String(s.date), batch: String(s.batch ?? PROGRAMME_BATCH), periodNumber: Number(s.periodNumber), present: Number(s.presentCount), total: Number(s.totalStudents), lateReason: s.lateMark?.reason ?? "", correctedBy: s.correctedByName ?? "" }))
         .sort((a, b) => b.date.localeCompare(a.date) || a.periodNumber - b.periodNumber),
     });
   } catch (err) {
@@ -68,7 +69,7 @@ export async function GET(request: Request) {
   }
 }
 
-// { classId, semester, date, periodNumber, marks: { [studentId]: "PRESENT" | "ABSENT" }, classNotes, reason, version }
+// { classId, semester, batch?, date, periodNumber, marks: { [studentId]: "PRESENT" | "ABSENT" }, classNotes, reason, version }
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL");
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
     const date = String(body.date ?? "");
     const periodNumber = Number(body.periodNumber);
     const term = { academicYear: await resolveCollegeAcademicYear(db, session.collegeId), semester: Number(body.semester) };
-    const ctx = await loadCorrection(db, session, classId, term, date, periodNumber);
+    const ctx = await loadCorrection(db, session, classId, term, date, periodNumber, new Date(), cleanProgrammeBatch(body.batch));
     if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
 
     const reason = String(body.reason ?? "").trim().slice(0, MAX_LATE_REASON);
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
 
     const now = new Date();
     const name = String((await c.collection("users").doc(session.uid).get()).get("name") ?? "");
-    const facultyUid = ctx.klass.facultyId ? String((await c.collection("facultyMembers").doc(ctx.klass.facultyId).get()).get("userUid") ?? "") : "";
+    const facultyUid = ctx.plan.facultyId ? String((await c.collection("facultyMembers").doc(ctx.plan.facultyId).get()).get("userUid") ?? "") : "";
     const subject = await c.collection("subjects").doc(ctx.klass.subjectId).get();
 
     const result = await db.runTransaction(async (tx) => {
@@ -113,7 +114,7 @@ export async function POST(request: Request) {
         ...(fresh.exists ? {} : {
           collegeId: session.collegeId, classId, programme: ctx.klass.programme, subjectId: ctx.klass.subjectId,
           subjectName: String(subject.get("name") ?? ""), subjectCode: String(subject.get("code") ?? ""),
-          semester: term.semester, academicYear: term.academicYear, facultyId: facultyUid, facultyName: ctx.klass.facultyName ?? "",
+          semester: term.semester, academicYear: term.academicYear, batch: ctx.batch, facultyId: facultyUid, facultyName: ctx.plan.facultyName ?? "",
           date, periodNumber, status: "SUBMITTED", postedBy: "OFFICE", submittedAt: now, createdAt: now,
         }),
         entries, totalStudents: entries.length, presentCount: presentCountOf(entries), classNotes,
@@ -123,7 +124,7 @@ export async function POST(request: Request) {
       tx.set(c.collection("auditLogs").doc(), {
         collegeId: session.collegeId, action: "STUDENT_ATTENDANCE_OFFICE_CORRECTED", performedBy: session.uid, performedByName: name,
         targetId: ctx.ref.id,
-        details: { programme: ctx.klass.programme, facultyName: ctx.klass.facultyName ?? "", date, periodNumber, subjectName: String(subject.get("name") ?? ""), reason, previouslySubmitted: fresh.exists, changes },
+        details: { programme: ctx.klass.programme, facultyName: ctx.plan.facultyName ?? "", batch: ctx.batch, date, periodNumber, subjectName: String(subject.get("name") ?? ""), reason, previouslySubmitted: fresh.exists, changes },
         timestamp: now,
       });
       return { saved: entries.length };

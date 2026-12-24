@@ -162,7 +162,7 @@ export async function missedPeriods(
   // The days are looked at several at a time (they don't depend on each other) - one after another, 30 days of
   // timetable / leave / check-in / session reads took ~10 s. The list keeps the days' order.
   const perDay = await mapLimit(dates, 6, async (date): Promise<MissedPeriod[]> => {
-    type ProgrammeSlot = { programme?: string; electiveGroupId?: string; academicYear?: string; semester?: number };
+    type ProgrammeSlot = { programme?: string; electiveGroupId?: string; electiveBatch?: string; academicYear?: string; semester?: number };
     // A Honors / Minor class sits in several sections: one row, from the same section's slot every time.
     const seenClasses = new Set<string>();
     const periods = (await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, date, cache, { semesterOnDate: date !== today, now, sharedSlots: true }))
@@ -171,7 +171,7 @@ export async function missedPeriods(
       .filter((p) => {
         const s = p.slot as ProgrammeSlot;
         if (!isProgramme(s)) return true;
-        const key = `${s.electiveGroupId}|${p.slot.periodNumber}`;
+        const key = `${s.electiveGroupId}|${s.electiveBatch ?? "1"}|${p.slot.periodNumber}`;
         return seenClasses.has(key) ? false : !!seenClasses.add(key);
       });
     if (periods.length === 0) return [];
@@ -180,7 +180,7 @@ export async function missedPeriods(
       dayContext(db, collegeId, who.uid, date, { permissionDocs: permDocs, leaveDocs }),
       db.getAll(...periods.map((p) => {
         const s = p.slot as ProgrammeSlot;
-        if (isProgramme(s)) return college.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(s.electiveGroupId!, s.academicYear!, s.semester!, date, p.slot.periodNumber));
+        if (isProgramme(s)) return college.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(s.electiveGroupId!, s.academicYear!, s.semester!, date, p.slot.periodNumber, s.electiveBatch));
         return college.collection(isCrt(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`);
       })),
     ]);

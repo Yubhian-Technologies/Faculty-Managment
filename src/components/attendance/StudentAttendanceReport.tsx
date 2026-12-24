@@ -265,6 +265,39 @@ export function StudentAttendanceReport() {
             </div>
           )}
 
+          {report.programmes && report.programmes.length > 0 && (
+            <div className="mt-6 space-y-2">
+              <div>
+                <h3 className="text-sm font-semibold">Honors / Minor</h3>
+                <p className="text-xs text-muted-foreground">Held in {report.scope.label}. Not included in the total above.</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-sm">
+                  <thead>
+                    <tr className="bg-muted">
+                      <th className={th}>Programme</th>
+                      <th className={th}>Subject</th>
+                      <th className={th}>Held</th>
+                      <th className={th}>Attend</th>
+                      <th className={th}>%</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.programmes.map((p) => (
+                      <tr key={p.classId}>
+                        <td className={td}>{p.kind === "HONORS" ? "Honors" : "Minor"}</td>
+                        <td className={td} title={p.name}>{p.code || p.name}</td>
+                        <td className={`${td} tabular-nums`}>{p.held}</td>
+                        <td className={`${td} tabular-nums`}>{p.attended}</td>
+                        <td className={`${td} tabular-nums ${isShortageByPercent(p.percent, THRESHOLD) ? "font-semibold text-red-600 dark:text-red-400" : ""}`}>{pct(p.percent)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {report.subjects.length > 0 && (
             <div className="mt-4 flex gap-2">
               <Button

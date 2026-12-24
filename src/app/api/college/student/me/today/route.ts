@@ -19,6 +19,8 @@ import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import { istDateKey, istDayOfWeek, istTimeHHMM } from "@/lib/attendance/istTime";
 import { formatStudentClass } from "@/lib/academic/format";
 import { buildTimetableColumns } from "@/lib/timetable/gridModel";
+import { studentSlotFilter } from "@/lib/openElectives/slotQueries";
+import { isProgramme } from "@/lib/programmes/rules";
 import type { Course, CourseYearTiming, DayOfWeek, Section, TimetableSlot } from "@/types";
 
 const UNLINKED_MESSAGE =
@@ -129,8 +131,16 @@ export async function GET() {
         labModes = await loadLabBatchModes(db, session.collegeId, livePairs);
         labChecked = livePairs.map((p) => p.subjectId).filter((id): id is string => !!id);
       }
-      const slots = liveSlots.filter((s) =>
+      const labSlots = liveSlots.filter((s) =>
         slotVisibleToStudent({ labBatch: effectiveLabBatch(s.labBatch, labModes, section.id, s.subjectId, s.facultyId, s.batchPinned, s) }, student.labBatch));
+      // An Honors / Minor period sits in the timetable of every section that has an opted student, so only the students who
+      // opted see it. The enrolments are read only when today holds such a period - an ordinary day costs nothing extra.
+      // (Other elective periods are shown as before.)
+      const programmeSlot = (s: TimetableSlot) => isProgramme(s as { programme?: unknown });
+      const seesProgramme = labSlots.some(programmeSlot)
+        ? await studentSlotFilter(db, session.collegeId, student.id, currentSemester, academicYear || undefined)
+        : null;
+      const slots = seesProgramme ? labSlots.filter((s) => !programmeSlot(s) || seesProgramme(s)) : labSlots;
 
       // A substitution belongs to one calendar date - only today's applies to today's list.
       const subs = slots.length > 0 ? await getActiveSubstitutionsForDates(db, session.collegeId, [today], { sectionIds: Array.from(new Set(slots.map((s) => s.sectionId).filter(Boolean))) }) : [];

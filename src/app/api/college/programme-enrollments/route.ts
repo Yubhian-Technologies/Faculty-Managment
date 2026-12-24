@@ -11,8 +11,8 @@ import { enrollmentId, studentBlock } from "@/lib/openElectives/enrollmentRules"
 import { rollKey } from "@/lib/students/rollNumberUniqueness";
 import { compareStudentsForList } from "@/lib/students/listOrder";
 import { managesClass, programmeContext, programmeErrorResponse } from "@/lib/programmes/access";
-import { classClashes, classEnrollments, classRef, college, syncProgrammeClass, type ProgrammeClassDoc } from "@/lib/programmes/server";
-import { PROGRAMME_BATCH, PROGRAMME_LABELS } from "@/lib/programmes/rules";
+import { batchPlans, classClashes, classEnrollments, classRef, college, sortedBatches, syncProgrammeClass, type ProgrammeClassDoc } from "@/lib/programmes/server";
+import { cleanProgrammeBatch, PROGRAMME_BATCH, PROGRAMME_LABELS, programmeBatchLabel } from "@/lib/programmes/rules";
 import { buildPeriodGrid } from "@/lib/programmes/grid";
 import { classAttendance } from "@/lib/programmes/summary";
 import type { StudentRecord } from "@/types";
@@ -22,7 +22,8 @@ const MAX_PER_CALL = 300;
 const row = (s: StudentRecord) => ({ id: s.id, rollNumber: s.rollNumber ?? "", name: s.name, department: s.department, section: s.section ?? "" });
 
 // ?year&semester -> the Honors and Minor subjects this caller can work on.
-// + &classId      -> that class: its students, the caller's students still to add, faculty and the period grid.
+// + &classId      -> that class: its students (each with their batch), the caller's students still to add, and the batches.
+//   &batch (default 1) picks the batch whose faculty, periods and period grid are returned.
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
@@ -50,6 +51,7 @@ export async function GET(request: Request) {
           .where("status", "==", "REGULAR").where("year", "==", ctx.year).get()),
     ]);
     const enrolledIds = enrolledSnap.docs.map((d) => String(d.get("studentId")));
+    const batchOfStudent = new Map(enrolledSnap.docs.map((d) => [String(d.get("studentId")), String(d.get("electiveBatch") ?? PROGRAMME_BATCH)]));
     const enrolledDocs = enrolledIds.length ? await db.getAll(...enrolledIds.map((id) => c.collection("students").doc(id))) : [];
     const enrolled = enrolledDocs.filter((s) => s.exists).map((s) => ({ ...(s.data() as StudentRecord), id: s.id })).sort(compareStudentsForList);
     const catalogOf = new Map(courses.map((d) => [d.id, String((d.data() as { catalogId?: string }).catalogId ?? "")]));
@@ -60,7 +62,7 @@ export async function GET(request: Request) {
     const students = [];
     for (const s of enrolled) {
       const mine = await ctx.auth.canEnroll(s);
-      if (canManage || mine) students.push({ ...row(s), canRemove: mine, ...(attendance.byStudent.get(s.id) ?? { held: 0, attended: 0, percentage: 0 }) });
+      if (canManage || mine) students.push({ ...row(s), batch: batchOfStudent.get(s.id) ?? PROGRAMME_BATCH, canRemove: mine, ...(attendance.byStudent.get(s.id) ?? { held: 0, attended: 0, percentage: 0 }) });
     }
     const chosen = new Set(enrolledIds);
     const candidates: StudentRecord[] = [];
@@ -77,17 +79,27 @@ export async function GET(request: Request) {
     candidates.sort(compareStudentsForList);
 
     const klass = klassSnap.data() as ProgrammeClassDoc | undefined;
+    const plans = batchPlans(klass);
+    const wantedBatch = cleanProgrammeBatch(url.searchParams.get("batch"));
+    const batch = plans[wantedBatch] ? wantedBatch : PROGRAMME_BATCH;
+    const plan = plans[batch];
+    const batches = sortedBatches([...Object.keys(plans), ...batchOfStudent.values()]).map((b) => ({
+      batch: b, label: programmeBatchLabel(b), facultyId: plans[b]?.facultyId ?? "", facultyName: plans[b]?.facultyName ?? "",
+      periods: plans[b]?.periods ?? [], students: enrolledIds.filter((id) => (batchOfStudent.get(id) ?? PROGRAMME_BATCH) === b).length,
+    }));
     let grid = null;
-    if (canManage && klass?.facultyId) {
+    if (canManage && plan.facultyId) {
       const built = await buildPeriodGrid(db, session.collegeId, offering);
-      const roster = await placeInSections(db, session.collegeId, enrolled);
-      const clashes = await classClashes(db, session.collegeId, classId, ctx.term, roster, built.cells, klass.facultyId);
+      const inBatch = enrolled.filter((s) => (batchOfStudent.get(s.id) ?? PROGRAMME_BATCH) === batch);
+      const roster = await placeInSections(db, session.collegeId, inBatch);
+      const clashes = await classClashes(db, session.collegeId, classId, ctx.term, roster, built.cells, plan.facultyId, batch);
       const blocked: Record<string, string> = {};
       for (const x of clashes) blocked[`${x.day}|${x.periodNumber}`] ??= `${x.section}: ${x.reason}`;
       grid = { days: built.days, periods: built.periods, blocked };
     }
     return NextResponse.json({
-      class: { ...offering, canManage, facultyId: klass?.facultyId ?? "", facultyName: klass?.facultyName ?? "", periods: klass?.periods ?? [] },
+      class: { ...offering, canManage, batch, facultyId: plan.facultyId ?? "", facultyName: plan.facultyName ?? "", periods: plan.periods ?? [] },
+      batches,
       students, total: enrolled.length, held: attendance.held, candidates: candidates.map(row), grid,
     });
   } catch (err) {
@@ -95,7 +107,8 @@ export async function GET(request: Request) {
   }
 }
 
-// { year, semester, classId, studentIds | rollNumbers, preview?, remove? }. Each student is judged on their own.
+// { year, semester, classId, studentIds | rollNumbers, batch? (the batch to add to, default 1), preview?, remove? }.
+// { ..., moveToBatch: "2" } moves students already in the class to another batch. Each student is judged on their own.
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
@@ -113,7 +126,13 @@ export async function POST(request: Request) {
     if (studentIds.length + rolls.length > MAX_PER_CALL) return NextResponse.json({ error: `Select at most ${MAX_PER_CALL} students at a time.` }, { status: 400 });
     const remove = body.remove === true;
     const preview = body.preview === true;
+    const moveTo = body.moveToBatch !== undefined ? cleanProgrammeBatch(body.moveToBatch) : null;
     const c = college(db, session.collegeId);
+    const klassNow = (await classRef(db, session.collegeId, offering.classId, ctx.term).get()).data() as ProgrammeClassDoc | undefined;
+    const plans = batchPlans(klassNow);
+    const addBatch = cleanProgrammeBatch(body.batch);
+    const targetBatch = moveTo ?? addBatch;
+    if (!remove && !plans[targetBatch]) return NextResponse.json({ error: `${programmeBatchLabel(targetBatch)} not found. It may have been removed.` }, { status: 404 });
 
     const results: { rollNumber: string; name: string; department: string; section: string; reason: string }[] = [];
     const students: StudentRecord[] = [];
@@ -144,6 +163,12 @@ export async function POST(request: Request) {
       if (!(await ctx.auth.canEnroll(s))) { say(s, "Outside your department"); continue; }
       const existing = await c.collection("openElectiveEnrollments").doc(idFor(s.id)).get();
       if (remove) { if (existing.exists) eligible.push(s); else say(s, "Not in this class"); continue; }
+      if (moveTo) {
+        if (!existing.exists) say(s, "Not in this class");
+        else if (String(existing.get("electiveBatch") ?? PROGRAMME_BATCH) === moveTo) say(s, `Already in ${programmeBatchLabel(moveTo)}`);
+        else eligible.push(s);
+        continue;
+      }
       if (existing.exists) { say(s, "Already added"); continue; }
       const block = studentBlock(s.status);
       if (block) { say(s, block); continue; }
@@ -160,12 +185,12 @@ export async function POST(request: Request) {
     // A student whose timetable clashes with the class's periods can't join it.
     let accepted = eligible;
     if (!remove && eligible.length) {
-      const klass = (await classRef(db, session.collegeId, offering.classId, ctx.term).get()).data() as ProgrammeClassDoc | undefined;
+      const targetPlan = plans[targetBatch];
       const roster = await placeInSections(db, session.collegeId, eligible);
       const placed = new Set(roster.students.map((r) => r.student.id));
       for (const s of eligible) if (!placed.has(s.id)) say(s, "Section not found");
       accepted = eligible.filter((s) => placed.has(s.id));
-      const clashes = await classClashes(db, session.collegeId, offering.classId, ctx.term, roster, klass?.facultyId ? klass.periods ?? [] : []);
+      const clashes = await classClashes(db, session.collegeId, offering.classId, ctx.term, roster, targetPlan.facultyId ? targetPlan.periods ?? [] : [], undefined, targetBatch);
       if (clashes.length) {
         const why = new Map(clashes.map((x) => [x.section, `Clash on ${x.day} period ${x.periodNumber}: ${x.reason}`]));
         accepted = accepted.filter((s) => {
@@ -183,8 +208,9 @@ export async function POST(request: Request) {
     for (const s of accepted) {
       const ref = c.collection("openElectiveEnrollments").doc(idFor(s.id));
       if (remove) writer.delete(ref);
+      else if (moveTo) writer.update(ref, { electiveBatch: moveTo });
       else writer.set(ref, {
-        groupId: offering.classId, subjectId: offering.subjectId, programme: offering.kind, electiveBatch: PROGRAMME_BATCH,
+        groupId: offering.classId, subjectId: offering.subjectId, programme: offering.kind, electiveBatch: addBatch,
         studentId: s.id, studentName: s.name, rollNumber: s.rollNumber ?? "", department: s.department, section: s.section ?? "",
         year: s.year, academicYear: ctx.term.academicYear, semester: ctx.term.semester, enrolledAt: now, byUid: session.uid, byName: session.email,
       });

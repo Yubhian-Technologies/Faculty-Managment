@@ -21,7 +21,7 @@ import type { DayOfWeek } from "@/types";
 // lookup always misses, so the behaviour there is the old per-instance cache.
 
 export const DASH_SLOTS_TTL_MS = 15 * 60_000;
-const SHAPE_VERSION = 1;
+const SHAPE_VERSION = 2;
 const LOCAL_MAX = 600;
 
 export interface DashSlotMeta {
@@ -39,6 +39,10 @@ export interface DashSlotMeta {
   labBatch: string;
   midScope?: number | null;
   semester?: number | null;
+  /** Set on an Honors / Minor period only, so the student view can show it to the students who opted in. */
+  programme?: string;
+  electiveGroupId?: string;
+  electiveBatch?: string;
 }
 
 export interface DashSlotData {

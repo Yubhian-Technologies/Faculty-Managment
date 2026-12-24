@@ -121,7 +121,7 @@ export async function POST(request: Request) {
     // A Honors / Minor class: one sheet for its students of every section, kept apart (lib/programmes/marking.ts).
     if (isProgramme(assignment as { programme?: unknown })) {
       const open = await openProgrammePeriod(db, session, {
-        classId: String((assignment as { electiveGroupId?: string }).electiveGroupId ?? ""), date, periodNumber: Number(body.periodNumber),
+        classId: String((assignment as { electiveGroupId?: string }).electiveGroupId ?? ""), batch: (assignment as { electiveBatch?: string }).electiveBatch, date, periodNumber: Number(body.periodNumber),
         lateMark: lateMarkIn, offline: parseOfflineMark(body.offline, new Date()),
       });
       if ("error" in open) return NextResponse.json({ error: open.error, code: open.code }, { status: open.status });
