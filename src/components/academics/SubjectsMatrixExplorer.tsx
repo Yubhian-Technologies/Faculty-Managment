@@ -355,7 +355,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
           </div>
           <label className="mt-3 flex w-fit items-center gap-2 text-sm">
             <Checkbox checked={includeNonTeaching} onCheckedChange={(c) => setIncludeNonTeaching(c === true)} />
-            Include non-teaching subjects (attendance only - Library, Mentoring, Seminar, Honors/Minors ...)
+            Include Co-curricular &amp; Enrichment Components (Library, Mentoring, Seminars, Student Development Activities, etc.)
           </label>
         </CardContent>
       </Card>
@@ -468,7 +468,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
               <div className="flex items-end pb-1.5 sm:col-span-2">
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox checked={includeNonTeaching} onCheckedChange={(c) => setIncludeNonTeaching(c === true)} />
-                  Include non-teaching subjects in the download
+                  Include Co-curricular &amp; Enrichment Components in the download
                 </label>
               </div>
             </div>
