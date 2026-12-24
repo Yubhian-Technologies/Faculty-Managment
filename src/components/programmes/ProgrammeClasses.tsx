@@ -5,6 +5,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RotateCcw, Search } from "lucide-react";
 import { toast } from "@/hooks/useToast";
 import { downloadCSV, parseCSV, parseExcelWorkbook, readFileAsText, toCSV } from "@/lib/utils/csv";
 import { extractRegdNos } from "@/lib/students/hostellerList";
@@ -27,7 +30,7 @@ interface Detail {
 interface Result { rollNumber: string; name: string; department: string; section: string; reason: string }
 type TimingRow = { year: number | string; semesters?: { semester: number }[] };
 
-const SELECT = "h-9 rounded-md border bg-background px-2 text-sm";
+const NO_FACULTY = "none";
 const cellKey = (day: string, periodNumber: number) => `${day}|${periodNumber}`;
 
 async function api<T>(url: string, body?: unknown): Promise<T> {
@@ -46,6 +49,9 @@ export function ProgrammeClasses() {
   const [kind, setKind] = useState<ProgrammeKind>("HONORS");
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [classId, setClassId] = useState("");
+  // The subject Load last opened: the lists below show this one, not every change of the dropdown.
+  const [openId, setOpenId] = useState("");
+  const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [faculty, setFaculty] = useState<{ id: string; name: string }[]>([]);
   const [facultyId, setFacultyId] = useState("");
@@ -72,21 +78,22 @@ export function ProgrammeClasses() {
   }, []);
 
   useEffect(() => {
-    setClasses([]); setClassId("");
+    setClasses([]); setClassId(""); setOpenId(""); setDetail(null);
     if (!year || !semester) return;
     void api<{ classes: ClassRow[] }>(`/api/college/programme-enrollments?${query}`).then((j) => setClasses(j.classes)).catch(fail);
   }, [year, semester, query]);
 
   const load = useCallback(async () => {
     setPicked(new Set()); setImported(null);
-    if (!classId) { setDetail(null); return; }
+    if (!openId) { setDetail(null); return; }
+    setLoading(true);
     try {
-      const d = await api<Detail>(`/api/college/programme-enrollments?${query}&classId=${encodeURIComponent(classId)}`);
+      const d = await api<Detail>(`/api/college/programme-enrollments?${query}&classId=${encodeURIComponent(openId)}`);
       setDetail(d);
       setFacultyId(d.class.facultyId);
       setCells(new Set(d.class.periods.map((p) => cellKey(p.day, p.periodNumber))));
-    } catch (err) { setDetail(null); fail(err); }
-  }, [classId, query]);
+    } catch (err) { setDetail(null); fail(err); } finally { setLoading(false); }
+  }, [openId, query]);
   useEffect(() => { void load(); }, [load]);
 
   async function run(work: () => Promise<void>) {
@@ -95,7 +102,7 @@ export function ProgrammeClasses() {
   }
 
   const change = (body: Record<string, unknown>, done: string) => run(async () => {
-    const out = await api<{ changed: number; results: Result[]; warning?: string }>("/api/college/programme-enrollments", { ...term, classId, ...body });
+    const out = await api<{ changed: number; results: Result[]; warning?: string }>("/api/college/programme-enrollments", { ...term, classId: openId, ...body });
     const skipped = out.results.filter((r) => r.reason);
     toast({
       title: `${out.changed} student${out.changed === 1 ? "" : "s"} ${done}.`,
@@ -105,7 +112,7 @@ export function ProgrammeClasses() {
   });
 
   const save = (body: Record<string, unknown>, done: string) => run(async () => {
-    await api("/api/college/programme-classes", { ...term, classId, ...body });
+    await api("/api/college/programme-classes", { ...term, classId: openId, ...body });
     toast({ title: done });
     await load();
   });
@@ -121,7 +128,7 @@ export function ProgrammeClasses() {
       const sheets = lower.endsWith(".csv") ? [{ name: file.name, rows: parseCSV(await readFileAsText(file)) }] : await parseExcelWorkbook(file);
       const rolls = extractRegdNos(sheets).rolls.map((r) => r.toUpperCase());
       if (rolls.length === 0) throw new Error('Unable to find a "Regd. No" column with values in that file.');
-      const out = await api<{ results: Result[]; ready: number }>("/api/college/programme-enrollments", { ...term, classId, rollNumbers: rolls, preview: true });
+      const out = await api<{ results: Result[]; ready: number }>("/api/college/programme-enrollments", { ...term, classId: openId, rollNumbers: rolls, preview: true });
       setImported({ rolls, ...out });
     });
   }
@@ -131,24 +138,54 @@ export function ProgrammeClasses() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Year" className={SELECT} value={year} onChange={(e) => { setYear(e.target.value); setSemester(""); }}>
-          <option value="">Year</option>
-          {years.map((y) => <option key={y} value={y}>Year {y}</option>)}
-        </select>
-        <select aria-label="Semester" className={SELECT} value={semester} onChange={(e) => setSemester(e.target.value)}>
-          <option value="">Semester</option>
-          {semesters.map((s) => <option key={s} value={s}>Semester {s}</option>)}
-        </select>
-        <select aria-label="Honors or Minor" className={SELECT} value={kind} onChange={(e) => { setKind(e.target.value as ProgrammeKind); setClassId(""); }}>
-          <option value="HONORS">Honors</option>
-          <option value="MINOR">Minor</option>
-        </select>
-        <select aria-label="Subject" className={`${SELECT} max-w-full`} value={classId} onChange={(e) => setClassId(e.target.value)} disabled={!offered.length}>
-          <option value="">Subject</option>
-          {offered.map((c) => <option key={c.classId} value={c.classId}>{c.courseName} · {c.department} · {c.subjectCode} {c.subjectName}</option>)}
-        </select>
-      </div>
+      <FilterBar
+        loading={loading}
+        count={detail ? `${detail.class.subjectCode} ${detail.class.subjectName} · ${detail.class.department}. ${detail.total} student${detail.total === 1 ? "" : "s"}, ${detail.held} classes held.` : year && semester ? `${offered.length} ${kind === "HONORS" ? "Honors" : "Minor"} subject${offered.length === 1 ? "" : "s"} in this semester.` : "Choose a year and semester."}
+        actions={(
+          <>
+            {(year || semester || classId) && (
+              <Button type="button" variant="outline" disabled={loading} onClick={() => { setYear(""); setSemester(""); setClassId(""); setOpenId(""); setDetail(null); }}>
+                <RotateCcw className="mr-2 h-4 w-4" />Reset
+              </Button>
+            )}
+            <Button type="button" className="whitespace-nowrap" disabled={!classId || loading} onClick={() => { if (classId === openId) void load(); else setOpenId(classId); }}>
+              <Search className="mr-2 h-4 w-4" />{loading ? "Loading…" : openId ? "Reload" : "Load"}
+            </Button>
+          </>
+        )}
+      >
+        <FilterField label="Year" className="sm:w-36">
+          <Select value={year} onValueChange={(v) => { setYear(v); setSemester(""); }}>
+            <SelectTrigger><SelectValue placeholder="Select year" /></SelectTrigger>
+            <SelectContent>{years.map((y) => <SelectItem key={y} value={String(y)}>Year {y}</SelectItem>)}</SelectContent>
+          </Select>
+        </FilterField>
+        <FilterField label="Semester" className="sm:w-40">
+          <Select value={semester} onValueChange={setSemester} disabled={!year}>
+            <SelectTrigger><SelectValue placeholder={year ? "Select semester" : "Pick a year first"} /></SelectTrigger>
+            <SelectContent>{semesters.map((x) => <SelectItem key={x} value={String(x)}>Semester {x}</SelectItem>)}</SelectContent>
+          </Select>
+        </FilterField>
+        <FilterField label="Programme" className="sm:w-36">
+          <Select value={kind} onValueChange={(v) => { setKind(v as ProgrammeKind); setClassId(""); setOpenId(""); setDetail(null); }}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="HONORS">Honors</SelectItem>
+              <SelectItem value="MINOR">Minor</SelectItem>
+            </SelectContent>
+          </Select>
+        </FilterField>
+        <FilterField label="Subject" className="sm:w-96 sm:max-w-full">
+          <Select value={classId} onValueChange={setClassId} disabled={!offered.length}>
+            <SelectTrigger><SelectValue placeholder={!semester ? "Pick a semester first" : offered.length ? "Select subject" : "No subjects"} /></SelectTrigger>
+            <SelectContent className="max-w-[calc(100vw-2rem)]">
+              {offered.map((c) => (
+                <SelectItem key={c.classId} value={c.classId}>{c.subjectCode} {c.subjectName} · {c.department}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FilterField>
+      </FilterBar>
       {year && semester && !offered.length && (
         <p className="text-sm text-muted-foreground">No {kind === "HONORS" ? "Honors" : "Minor"} subjects in this semester. Academics adds them to the course structure with the category {kind}.</p>
       )}
@@ -226,11 +263,16 @@ export function ProgrammeClasses() {
             <Card><CardContent className="space-y-3 p-4">
               <p className="text-sm font-semibold">Faculty And Periods</p>
               <div className="flex flex-wrap items-center gap-2">
-                <select aria-label="Faculty" className={SELECT} value={facultyId} onChange={(e) => setFacultyId(e.target.value)}>
-                  <option value="">No faculty</option>
-                  {detail.class.facultyId && !faculty.some((f) => f.id === detail.class.facultyId) && <option value={detail.class.facultyId}>{detail.class.facultyName}</option>}
-                  {faculty.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                </select>
+                <div className="min-w-0 w-full sm:w-72">
+                  <Select value={facultyId || NO_FACULTY} onValueChange={(v) => setFacultyId(v === NO_FACULTY ? "" : v)}>
+                    <SelectTrigger aria-label="Faculty"><SelectValue placeholder="No faculty" /></SelectTrigger>
+                    <SelectContent className="max-w-[calc(100vw-2rem)]">
+                      <SelectItem value={NO_FACULTY}>No faculty</SelectItem>
+                      {detail.class.facultyId && !faculty.some((f) => f.id === detail.class.facultyId) && <SelectItem value={detail.class.facultyId}>{detail.class.facultyName}</SelectItem>}
+                      {faculty.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <Button size="sm" disabled={busy || facultyId === detail.class.facultyId} onClick={() => void save({ facultyId }, facultyId ? "Faculty assigned." : "Faculty removed.")}>Save Faculty</Button>
               </div>
               {detail.grid && (

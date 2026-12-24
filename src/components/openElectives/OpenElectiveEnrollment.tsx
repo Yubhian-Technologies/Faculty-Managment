@@ -2,10 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
+import { RotateCcw, Search } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import type { Subject } from "@/types";
 import { OpenElectiveAssignedTiles, subjectShortLabel, type ElectiveEnrollment } from "@/components/openElectives/OpenElectiveAssignedTiles";
@@ -15,19 +18,20 @@ import { inSection, sectionOptions } from "@/lib/openElectives/sectionFilter";
 
 interface Group { id: string; name: string; catalogId: string; regulation: string; year?: number; semester?: number; subjectIds: string[] }
 interface Candidate { id: string; name: string; rollNumber: string; department: string; section: string; year: number }
+interface Applied { groupId: string; semester: string; year: string }
 
 // The picked filters are kept for the tab, so coming back from a subject's student page finds them as they were.
 const FILTER_KEY = "fms-elective-filters";
 /** Set when a subject's student page is opened, so the Subject Allocation page reopens on its Electives tab on the way back. */
 export const RETURN_TO_ELECTIVES_KEY = "fms-return-to-electives";
 
-const SELECT_CLASS = "h-9 rounded-md border bg-background px-2 text-sm";
+const ALL_SECTIONS = "all";
 type TimingRow = { year: number | string; semesters?: { semester: number }[] };
 
-// HOD / Timetable Incharge: choose a year, semester and group - the students load only once all three are
-// picked, and each filter offers only what exists for the caller's own departments. Tiles show how many students
-// took each subject (a tile opens that subject's student list on its own page); the table below lists the students
-// who have not chosen yet - a student takes one subject of a group, so an enrolled student leaves this list.
+// HOD / Timetable Incharge: choose a year, semester and group, then Load. Each filter offers only what exists for the
+// caller's own departments. Tiles show how many students took each subject (a tile opens that subject's student list
+// on its own page); the table below lists the students who have not chosen yet - a student takes one subject of a
+// group, so an enrolled student leaves this list.
 export function OpenElectiveEnrollment() {
   const pathname = usePathname();
   const basePath = pathname.startsWith("/panel") ? "/panel/open-electives" : "/hod/open-electives";
@@ -47,6 +51,9 @@ export function OpenElectiveEnrollment() {
   const [years, setYears] = useState<number[]>([]);
   const [filtersRestored, setFiltersRestored] = useState(false);
   const [sectionPick, setSectionPick] = useState("");
+  // What Load last asked for: the students load for this, not for every change of a filter.
+  const [applied, setApplied] = useState<Applied | null>(null);
+  const [loading, setLoading] = useState(false);
 
   const [timings, setTimings] = useState<TimingRow[]>([]);
   const group = groups.find((g) => g.id === groupId);
@@ -80,6 +87,8 @@ export function OpenElectiveEnrollment() {
         const saved = JSON.parse(sessionStorage.getItem(FILTER_KEY) ?? "null") as { year?: string; semester?: string; groupId?: string; section?: string } | null;
         if (saved?.year && saved.semester && saved.groupId && all.some((g) => g.id === saved.groupId)) {
           setYear(saved.year); setSemester(saved.semester); setGroupId(saved.groupId); setSectionPick(saved.section ?? "");
+          // Back from a subject's student page: the list reopens as it was, without another Load.
+          setApplied({ groupId: saved.groupId, semester: saved.semester, year: saved.year });
         }
       } catch { /* nothing kept, or unreadable: start empty */ }
       setFiltersRestored(true);
@@ -98,13 +107,14 @@ export function OpenElectiveEnrollment() {
       .catch(() => toast({ variant: "destructive", title: "Unable to load subjects" }));
   }, [group]);
 
-  // Loads only for a complete filter set; a stale response (filters changed meanwhile) is dropped.
+  // Loads when Load is chosen (or the tab reopens on kept filters); a stale response (Load chosen again meanwhile) is dropped.
   useEffect(() => {
-    if (!ready) return;
+    if (!applied) return;
     let live = true;
+    setLoading(true);
     void (async () => {
       try {
-        const res = await fetch(`/api/college/open-elective-enrollments?${new URLSearchParams({ groupId, semester, year })}`);
+        const res = await fetch(`/api/college/open-elective-enrollments?${new URLSearchParams({ ...applied })}`);
         const j = (await res.json()) as { academicYear?: string; students?: Candidate[]; enrollments?: ElectiveEnrollment[]; error?: string };
         if (!live) return;
         if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to load students" }); return; }
@@ -114,19 +124,35 @@ export function OpenElectiveEnrollment() {
         setPicked(new Set());
       } catch {
         if (live) toast({ variant: "destructive", title: "Unable to load students" });
+      } finally {
+        if (live) setLoading(false);
       }
     })();
     return () => { live = false; };
-  }, [ready, groupId, semester, year, reloadKey]);
+  }, [applied, reloadKey]);
 
-  // Changing any filter drops what was loaded for the old one.
+  // Changing any filter drops what was loaded for the old one; Load brings the new list.
   function changeFilter(set: () => void) {
     set();
+    setApplied(null);
     setSectionPick("");
     setStudents([]);
     setEnrollments([]);
     setPicked(new Set());
     setSubjectId("");
+    setAcademicYear("");
+  }
+
+  function load() {
+    if (!ready) return;
+    const next = { groupId, semester, year };
+    if (applied && applied.groupId === groupId && applied.semester === semester && applied.year === year) setReloadKey((k) => k + 1);
+    else setApplied(next);
+  }
+
+  function reset() {
+    changeFilter(() => { setYear(""); setSemester(""); setGroupId(""); });
+    setSubjects([]);
   }
 
   // Sections that really hold students of this group (waiting or enrolled); the picked one narrows the tiles and the table.
@@ -146,12 +172,12 @@ export function OpenElectiveEnrollment() {
   }
 
   async function submit(target: string) {
-    if (picked.size === 0) return;
+    if (picked.size === 0 || !applied) return;
     setBusy(true);
     try {
       const res = await fetch("/api/college/open-elective-enrollments", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ groupId, subjectId: target, semester: Number(semester), studentIds: [...picked] }),
+        body: JSON.stringify({ groupId: applied.groupId, subjectId: target, semester: Number(applied.semester), studentIds: [...picked] }),
       });
       const j = (await res.json().catch(() => ({}))) as { enrolled?: number; skipped?: { id: string; reason: string }[]; error?: string };
       if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to save" }); return; }
@@ -164,75 +190,115 @@ export function OpenElectiveEnrollment() {
     } finally { setBusy(false); }
   }
 
+  const loaded = !!applied && !!group;
+  const resultLine = loading
+    ? undefined
+    : loaded
+      ? `${group.name} · ${group.regulation}${academicYear ? ` · Academic Year ${academicYear}` : ""}. ${enrollments.length} enrolled, ${students.length} yet to choose.`
+      : ready
+        ? "Choose Load to see the students of this group."
+        : "Choose a year, semester and elective group.";
+
   return (
     <div className="space-y-4">
-      <Card>
-        <CardContent className="flex flex-wrap items-end gap-3 p-4">
-          <label className="text-xs">Year
-            <select className={`${SELECT_CLASS} mt-1 block`} value={year}
-              onChange={(e) => changeFilter(() => { setYear(e.target.value); setSemester(""); setGroupId(""); })}>
-              <option value="">Select year</option>
-              {years.map((y) => <option key={y} value={y}>{y}</option>)}
-            </select>
-          </label>
-          <label className="text-xs">Semester
-            <select className={`${SELECT_CLASS} mt-1 block`} value={semester} disabled={!year}
-              onChange={(e) => changeFilter(() => { setSemester(e.target.value); setGroupId(""); })}>
-              <option value="">{!year ? "Pick a year first" : semesterOptions.length ? "Select semester" : "No elective groups for this year"}</option>
-              {semesterOptions.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </label>
-          <label className="text-xs">Elective Group
-            <select className={`${SELECT_CLASS} mt-1 block`} value={groupId} disabled={!semester}
-              onChange={(e) => changeFilter(() => setGroupId(e.target.value))}>
-              <option value="">{!semester ? "Pick a semester first" : termGroups.length ? "Select group" : "No groups for this semester"}</option>
-              {termGroups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.regulation}</option>)}
-            </select>
-          </label>
-          {ready && group && (
-            <label className="text-xs">Section
-              <select className={`${SELECT_CLASS} mt-1 block`} value={sectionValue} onChange={(e) => setSectionPick(e.target.value)}>
-                <option value="">All sections</option>
-                {sections.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            </label>
-          )}
-          {academicYear && <p className="pb-2 text-xs text-muted-foreground">Academic Year {academicYear}</p>}
-        </CardContent>
-      </Card>
+      <FilterBar
+        loading={loading}
+        count={resultLine}
+        actions={(
+          <>
+            {(year || semester || groupId) && (
+              <Button type="button" variant="outline" onClick={reset} disabled={loading}>
+                <RotateCcw className="mr-2 h-4 w-4" />Reset
+              </Button>
+            )}
+            <Button type="button" onClick={load} disabled={!ready || loading} className="whitespace-nowrap">
+              <Search className="mr-2 h-4 w-4" />{loading ? "Loading…" : applied ? "Reload" : "Load"}
+            </Button>
+          </>
+        )}
+      >
+        <FilterField label="Year" className="sm:w-40">
+          <Select value={year} onValueChange={(v) => changeFilter(() => { setYear(v); setSemester(""); setGroupId(""); })}>
+            <SelectTrigger><SelectValue placeholder="Select year" /></SelectTrigger>
+            <SelectContent>
+              {years.map((y) => <SelectItem key={y} value={String(y)}>Year {y}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </FilterField>
+        <FilterField label="Semester" className="sm:w-44">
+          <Select value={semester} onValueChange={(v) => changeFilter(() => { setSemester(v); setGroupId(""); })} disabled={!year}>
+            <SelectTrigger>
+              <SelectValue placeholder={!year ? "Pick a year first" : semesterOptions.length ? "Select semester" : "No elective groups"} />
+            </SelectTrigger>
+            <SelectContent>
+              {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>Semester {s}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </FilterField>
+        <FilterField label="Elective Group" className="sm:w-64">
+          <Select value={groupId} onValueChange={(v) => changeFilter(() => setGroupId(v))} disabled={!semester}>
+            <SelectTrigger>
+              <SelectValue placeholder={!semester ? "Pick a semester first" : termGroups.length ? "Select group" : "No groups for this semester"} />
+            </SelectTrigger>
+            <SelectContent>
+              {termGroups.map((g) => <SelectItem key={g.id} value={g.id}>{g.name} · {g.regulation}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </FilterField>
+        {loaded && sections.length > 0 && (
+          <FilterField label="Section" className="sm:w-44">
+            <Select value={sectionValue || ALL_SECTIONS} onValueChange={(v) => setSectionPick(v === ALL_SECTIONS ? "" : v)}>
+              <SelectTrigger><SelectValue placeholder="All sections" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_SECTIONS}>All Sections</SelectItem>
+                {sections.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </FilterField>
+        )}
+      </FilterBar>
 
-      {!ready && (
-        <p className="text-sm text-muted-foreground">Select the year, semester and elective group to load the students.</p>
-      )}
-
-      {ready && group && (
-        <>
+      {loaded && (
+        <div className={loading ? "space-y-4 opacity-60 transition-opacity" : "space-y-4"} aria-busy={loading || undefined}>
           <OpenElectiveAssignedTiles
             subjects={subjects}
             enrollments={sectionEnrollments}
             notChosen={sectionStudents.length}
-            hrefFor={(sid) => `${basePath}/${groupId}/${sid}?${new URLSearchParams({ year, semester, ...(sectionValue ? { section: sectionValue } : {}) })}`}
+            hrefFor={(sid) => `${basePath}/${applied.groupId}/${sid}?${new URLSearchParams({ year: applied.year, semester: applied.semester, ...(sectionValue ? { section: sectionValue } : {}) })}`}
             onOpen={() => { try { sessionStorage.setItem(RETURN_TO_ELECTIVES_KEY, "1"); } catch { /* storage unavailable */ } }}
           />
 
           <Card>
             <CardContent className="space-y-3 p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <Input className="h-9 w-56" placeholder="Search name or Regd. No" value={search} onChange={(e) => setSearch(e.target.value)} />
-                <select className={SELECT_CLASS} value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
-                  <option value="">Enroll selected in...</option>
-                  {subjects.map((s) => <option key={s.id} value={s.id}>{subjectShortLabel(s)} · {s.name}</option>)}
-                </select>
-                <Button disabled={busy || !subjectId || picked.size === 0} onClick={() => void submit(subjectId)}>Enroll {picked.size || ""}</Button>
-                <span className="text-xs text-muted-foreground">{sectionStudents.length} student{sectionStudents.length === 1 ? "" : "s"} yet to choose</span>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="min-w-0 w-full space-y-1 sm:w-64">
+                  <p className="text-xs font-medium text-muted-foreground">Search</p>
+                  <Input placeholder="Name or Regd. No" aria-label="Search students" value={search} onChange={(e) => setSearch(e.target.value)} />
+                </div>
+                <div className="min-w-0 w-full space-y-1 sm:w-72">
+                  <p className="text-xs font-medium text-muted-foreground">Enroll Selected Students In</p>
+                  <Select value={subjectId} onValueChange={setSubjectId}>
+                    <SelectTrigger><SelectValue placeholder="Select subject" /></SelectTrigger>
+                    <SelectContent>
+                      {subjects.map((s) => <SelectItem key={s.id} value={s.id}>{subjectShortLabel(s)} · {s.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button disabled={busy || !subjectId || picked.size === 0} onClick={() => void submit(subjectId)}>
+                  {picked.size ? `Enroll ${picked.size} Student${picked.size === 1 ? "" : "s"}` : "Enroll"}
+                </Button>
               </div>
+              <p className="text-xs text-muted-foreground" role="status">
+                {sectionStudents.length} student{sectionStudents.length === 1 ? "" : "s"} yet to choose{search.trim() ? `. ${shown.length} match the search` : ""}.
+              </p>
 
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto rounded-md border">
                 <table className="w-full text-sm">
-                  <thead>
+                  <thead className="bg-muted/50">
                     <tr className="border-b text-left text-xs text-muted-foreground">
                       <th className="w-8 p-2">
                         <Checkbox
+                          aria-label="Select all"
                           checked={shown.length > 0 && shown.every((s) => picked.has(s.id))}
                           onCheckedChange={(on) => setPicked(on ? new Set(shown.map((s) => s.id)) : new Set())}
                         />
@@ -243,19 +309,19 @@ export function OpenElectiveEnrollment() {
                   </thead>
                   <tbody>
                     {shown.map((s) => (
-                      <tr key={s.id} className="border-b">
-                        <td className="p-2"><Checkbox checked={picked.has(s.id)} onCheckedChange={(on) => toggle(s.id, !!on)} /></td>
-                        <td className="p-2">{s.rollNumber || "-"}</td><td className="p-2">{s.name}</td>
+                      <tr key={s.id} className="border-b last:border-b-0">
+                        <td className="p-2"><Checkbox aria-label={`Select ${s.name}`} checked={picked.has(s.id)} onCheckedChange={(on) => toggle(s.id, !!on)} /></td>
+                        <td className="p-2 font-mono">{s.rollNumber || "-"}</td><td className="p-2">{s.name}</td>
                         <td className="p-2">{s.department}</td><td className="p-2">{s.section || "-"}</td><td className="p-2">{s.year}</td>
                       </tr>
                     ))}
-                    {shown.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-xs text-muted-foreground">No students are waiting to choose.</td></tr>}
+                    {shown.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-xs text-muted-foreground">{loading ? "Loading students…" : "No students are waiting to choose."}</td></tr>}
                   </tbody>
                 </table>
               </div>
             </CardContent>
           </Card>
-        </>
+        </div>
       )}
     </div>
   );
