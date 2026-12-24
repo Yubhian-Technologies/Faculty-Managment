@@ -6,7 +6,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
-import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
+import { earliestRegistration, phoneRegistrationsFor } from "@/lib/attendance/phoneRegistrations";
 import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { istMidnightUTC, parseISTDateParam } from "@/lib/attendance/istTime";
 import type { AttendanceRecord } from "@/types";
@@ -72,7 +72,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
 
     const uidToRegisteredAt = new Map<string, Date | null>();
     // A registered phone counts like a face (phoneRegistrations.ts).
-    const phones = await phoneRegistrations(db, collegeId);
+    const phones = await phoneRegistrationsFor(db, collegeId, usersSnap.docs.map((d) => d.id));
     const unavailable = await unavailableFacultyUidsOrNone(db, collegeId);
     const roster: RosterEntry[] = usersSnap.docs.filter((d) => !unavailable.has(d.id)).map((d) => {
       const u = d.data() as { name?: string; role?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };

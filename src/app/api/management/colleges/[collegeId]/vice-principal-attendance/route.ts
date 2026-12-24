@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { requireManagement } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
-import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
+import { earliestRegistration, phoneRegistrationOf } from "@/lib/attendance/phoneRegistrations";
 import { fillMissingDays } from "@/lib/attendance/fillMissingDays";
 import { istMonthBounds, getISTParts } from "@/lib/attendance/istTime";
 import { getWorkingDayWeightsForRole } from "@/lib/attendance/workingDays";
@@ -35,7 +35,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     const vpUid = vpDoc.id;
     const vpData = vpDoc.data() as { name?: string; department?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
     const vicePrincipalName = vpData.name ?? "";
-    const phoneAt = (await phoneRegistrations(db, collegeId)).get(vpUid);
+    const phoneAt = await phoneRegistrationOf(db, collegeId, vpUid);
     const registered = (Array.isArray(vpData.faceEmbedding) && vpData.faceEmbedding.length > 0) || phoneAt !== undefined;
     const registeredAt = earliestRegistration(vpData.faceRegisteredAt?.toDate(), phoneAt);
 

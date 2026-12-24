@@ -3,6 +3,7 @@ import { closeMissedCheckouts, toAttendanceDate } from "./closeMissedCheckouts";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { fillMissingDays } from "./fillMissingDays";
 import { resolveFaceRegisteredAt } from "./registration";
+import { phoneRegistrationsFor } from "./phoneRegistrations";
 import { istMonthBounds } from "./istTime";
 import { isLateCheckIn } from "./lateStatus";
 import { unitLabelForHeadRole, COLLEGE_STAFF_UNIT_HEAD_ROLES, type UnitHeadRole } from "./collegeStaffUnits";
@@ -210,9 +211,11 @@ export async function buildRosterMonthlySummary(
   // batch, same as every other attendance route.
   await closeMissedCheckouts(db, Array.from(recordsByUid.values()).flat());
 
+  // Phone registrations of the whole roster read once (per person for a small roster, the college for a big one).
+  const phones = await phoneRegistrationsFor(db, collegeId, roster.map((m) => m.uid));
   const registeredAtByUid = new Map(
     await Promise.all(
-      roster.map(async (m) => [m.uid, await resolveFaceRegisteredAt(db, collegeId, m.uid, m.role)] as const)
+      roster.map(async (m) => [m.uid, await resolveFaceRegisteredAt(db, collegeId, m.uid, m.role, phones)] as const)
     )
   );
 

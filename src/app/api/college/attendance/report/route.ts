@@ -11,7 +11,7 @@ import { seatsCol } from "@/lib/roles/seats";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
-import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
+import { earliestRegistration, phoneRegistrationsFor } from "@/lib/attendance/phoneRegistrations";
 import { istMidnightUTC, parseISTDateParam } from "@/lib/attendance/istTime";
 import { attendanceDateKeysReady } from "@/lib/attendance/dateKeys";
 import { holidayAppliesToFaculty } from "@/lib/college/holidayScope";
@@ -181,7 +181,7 @@ export async function GET(request: Request) {
       const usersSnap = await staffQuery.get();
 
       const uidToRegisteredAt = new Map<string, Date | null>();
-      const phones = await phoneRegistrations(db, session.collegeId);
+      const phones = await phoneRegistrationsFor(db, session.collegeId, usersSnap.docs.map((d) => d.id));
       const roster: RosterEntry[] = usersSnap.docs.map((d) => {
         const u = d.data() as { name?: string; department?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
         uidToRegisteredAt.set(d.id, earliestRegistration(u.faceRegisteredAt?.toDate(), phones.get(d.id)));
@@ -292,7 +292,7 @@ export async function GET(request: Request) {
     const uidToRegisteredAt = new Map<string, Date | null>();
     const officeOnlyUids = new Set<string>();
     // A phone (passkey) registration counts the same as a face: people who check in with their phone have no face on file.
-    const phones = await phoneRegistrations(db, session.collegeId);
+    let phones = await phoneRegistrationsFor(db, session.collegeId, facultyMembersSnap.docs.map((d) => (d.data() as { userUid?: string }).userUid ?? ""));
     for (const doc of facultyMembersSnap.docs) {
       const fm = doc.data() as { userUid?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp; officeOnly?: { reason?: string } };
       if (!fm.userUid) continue;
@@ -357,6 +357,9 @@ export async function GET(request: Request) {
     // faculty sitting in an HOD role seat (seatRoles includes "HOD" /
     // active HOD roleSeats).
     if (session.role !== "HOD") {
+      // HOD logins without a faculty record: their phones too (a new map - the one above may be the shared cache).
+      const missing = allHodDocs.map((d) => d.id).filter((id) => !uidToFacultyMemberId.has(id));
+      if (missing.length > 0) phones = new Map([...phones, ...(await phoneRegistrationsFor(db, session.collegeId, missing))]);
       for (const d of allHodDocs) {
         if (unavailable.has(d.id)) continue;
         const u = d.data() as { name?: string; department?: string; departments?: string[]; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };

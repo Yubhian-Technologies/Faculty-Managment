@@ -1,5 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
+import { earliestRegistration, phoneRegistrationOf } from "@/lib/attendance/phoneRegistrations";
 
 // Face-registration timestamp for a person, resolved the same way self
 // check-in does (see /api/college/attendance/face-registration / resolveOwnDocRef):
@@ -12,10 +12,12 @@ export async function resolveFaceRegisteredAt(
   db: Firestore,
   collegeId: string,
   uid: string,
-  role: string
+  role: string,
+  /** A list's phone registrations read once (phoneRegistrationsFor); else just this person's are read. */
+  phones?: Map<string, Date | null>,
 ): Promise<Date | null> {
   const face = await resolveFaceOnlyRegisteredAt(db, collegeId, uid, role);
-  const phone = (await phoneRegistrations(db, collegeId)).get(uid) ?? null;
+  const phone = phones ? phones.get(uid) ?? null : await phoneRegistrationOf(db, collegeId, uid);
   return earliestRegistration(face, phone);
 }
 
