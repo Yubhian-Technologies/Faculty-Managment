@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import type { LeaveSpan } from "@/lib/leave/leaveDayParts";
 import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { parentHeadUids } from "@/lib/departments/hodTree";
@@ -470,6 +471,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
       if (!isLeaveRequestEditable(req)) {
         return NextResponse.json({ error: "This request can no longer be edited - an approver has already acted on it" }, { status: 400 });
+      }
+      if (await isOfficeManaged(db, session.collegeId, session)) {
+        return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
       }
 
       const [identity, settings] = await Promise.all([

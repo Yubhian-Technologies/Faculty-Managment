@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Wallet, Share2, Mail, Upload, Briefcase, ArrowRightLeft } from "lucide-react";
+import { Wallet, Share2, Mail, Upload, Briefcase, CalendarCheck, ArrowRightLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -20,8 +20,10 @@ import { OfficeOnlyBadge, ResearchMatchChips, SeatBadges } from "@/components/fa
 import { ResearchAreaFilter } from "@/components/faculty/ResearchAreaFilter";
 import { FilterSelect, STATUS_OPTIONS, matchesStatus } from "@/components/faculty/FacultyListFilters";
 import { filterByResearchArea } from "@/lib/faculty/researchAreas";
+import { FACULTY_GROUP_LABELS, facultyGroupOf, type FacultyGroup } from "@/lib/faculty/facultyGroup";
 
 type FacultyRow = Record<string, unknown> & FacultyMember;
+const GROUP_OPTIONS = (Object.keys(FACULTY_GROUP_LABELS) as FacultyGroup[]).map((key) => ({ key, label: FACULTY_GROUP_LABELS[key] }));
 
 // College Office's own faculty list - unlike HOD's Faculty Register, this
 // exists only to reach the Promotion & Salary editor per person (see
@@ -37,6 +39,7 @@ export default function CollegeOfficeFacultyPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [researchFilter, setResearchFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [groupFilter, setGroupFilter] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [emailTarget, setEmailTarget] = useState<{ id: string; employeeId: string; name: string } | null>(null);
 
@@ -54,7 +57,10 @@ export default function CollegeOfficeFacultyPage() {
     toast({ variant: "success", title: "Public profile link copied" });
   }
 
-  const shownFaculty = useMemo(() => filterByResearchArea(faculty.filter((f) => matchesStatus(f, statusFilter)), researchFilter), [faculty, statusFilter, researchFilter]);
+  const shownFaculty = useMemo(
+    () => filterByResearchArea(faculty.filter((f) => matchesStatus(f, statusFilter) && (!groupFilter || facultyGroupOf(f) === groupFilter)), researchFilter),
+    [faculty, statusFilter, groupFilter, researchFilter],
+  );
 
   const columns: Column<FacultyRow>[] = [
     {
@@ -122,6 +128,9 @@ export default function CollegeOfficeFacultyPage() {
               <Link href="/college-office/faculty/office-only"><Briefcase className="mr-2 h-4 w-4" />Office-Only Faculty</Link>
             </Button>
             <Button variant="outline" asChild>
+              <Link href="/college-office/faculty-monthly-attendance"><CalendarCheck className="mr-2 h-4 w-4" />Mark Attendance</Link>
+            </Button>
+            <Button variant="outline" asChild>
               <Link href="/college-office/faculty/transfer"><ArrowRightLeft className="mr-2 h-4 w-4" />Transfer Faculty</Link>
             </Button>
             <Button variant="outline" asChild>
@@ -137,6 +146,7 @@ export default function CollegeOfficeFacultyPage() {
           <div className="flex flex-wrap items-center gap-2">
             <ResearchAreaFilter faculty={faculty} value={researchFilter} onChange={setResearchFilter} />
             <FilterSelect label="Status" allLabel="Active & Retainership" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} />
+            <FilterSelect label="Faculty Group" allLabel="All Groups" value={groupFilter} options={GROUP_OPTIONS} onChange={setGroupFilter} />
           </div>
         }
         columns={columns}

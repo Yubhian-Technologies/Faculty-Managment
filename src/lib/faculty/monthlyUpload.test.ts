@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import { FakeFirestore } from "@/lib/testing/fakeFirestore.testutil";
+import { runMonthlyUpload } from "@/lib/faculty/monthlyUpload";
+import { monthlySheetRows, parseDayMark, readMonthlySheet } from "@/lib/faculty/monthlyUploadSheet";
+import type { Firestore } from "firebase-admin/firestore";
+
+const C = "colleges/c1";
+const actor = { uid: "office1", name: "Office" };
+const MONTH = "2026-11";
+
+function seed(extra: Record<string, Record<string, unknown>> = {}) {
+  return new FakeFirestore({
+    [C]: { name: "VWU" },
+    [`${C}/facultyMembers/f1`]: { employeeId: "E1", userUid: "u1", legalName: "ASHA", department: "CSE", employeeCategory: "CONTRACT", status: "ACTIVE" },
+    [`${C}/facultyMembers/f2`]: { employeeId: "E2", userUid: "u2", legalName: "RAVI", department: "CSE", employeeCategory: "REGULAR", status: "ACTIVE" },
+    [`${C}/users/u1`]: { role: "PANEL_MEMBER", name: "ASHA" },
+    [`${C}/users/u2`]: { role: "PANEL_MEMBER", name: "RAVI" },
+    [`${C}/employeeLeaveProfiles/u1`]: { uid: "u1", department: "CSE" },
+    [`${C}/leaveBalances/u1_CL_2026`]: { uid: "u1", leaveTypeCode: "CL", year: 2026, entitled: 2, used: 0, pending: 0 },
+    ...extra,
+  });
+}
+const run = (db: FakeFirestore, days: Record<string, string>, apply = true, employeeId = "E1") =>
+  runMonthlyUpload({ db: db as unknown as Firestore, collegeId: "c1", month: MONTH, rows: [{ row: 2, employeeId, days }], apply, actor, today: "2026-12-24" });
+
+const record = async (db: FakeFirestore, date: string) => (await db.collection(`${C}/attendanceRecords`).doc(`u1_${date}`).get()).data();
+const requests = async (db: FakeFirestore) => (await db.collection(`${C}/leaveRequests`).get()).docs.map((d) => d.data()) as { status: string; totalDays: number; lopDays: number }[];
+const clUsed = async (db: FakeFirestore) => (await db.collection(`${C}/leaveBalances`).doc("u1_CL_2026").get()).data()?.used;
+
+describe("monthly sheet", () => {
+  it("reads the codes", () => {
+    expect(parseDayMark("")).toEqual({ kind: "PRESENT" });
+    expect(parseDayMark("cl/2")).toEqual({ kind: "LEAVE", code: "CL", half: true });
+    expect(parseDayMark("H")).toBe("OFF");
+    expect(parseDayMark("LEAVE")).toBeNull();
+  });
+  it("reads back its own sheet, and refuses another month's", () => {
+    const rows = monthlySheetRows(MONTH, [{ employeeId: "E1", name: "ASHA", department: "CSE", groupLabel: "Faculty - College", offDates: ["2026-11-01"] }]);
+    const [first] = readMonthlySheet(MONTH, rows);
+    expect(first).toMatchObject({ employeeId: "E1", row: 2 });
+    expect(first.days["2026-11-01"]).toBe("H");
+    expect(() => readMonthlySheet("2026-10", rows)).toThrow(/not in the selected month/);
+  });
+});
+
+describe("runMonthlyUpload", () => {
+  it("previews without writing", async () => {
+    const db = seed();
+    const res = await run(db, { "2026-11-02": "CL", "2026-11-03": "CL", "2026-11-04": "CL", "2026-11-05": "A" }, false);
+    expect(res.people[0]).toMatchObject({ leave: { CL: 3 }, absent: 1, lopDays: 1 });
+    expect(await record(db, "2026-11-02")).toBeUndefined();
+    expect(await requests(db)).toHaveLength(0);
+  });
+
+  it("records attendance, leave, balance and loss of pay", async () => {
+    const db = seed();
+    await run(db, { "2026-11-02": "CL", "2026-11-03": "CL", "2026-11-04": "CL", "2026-11-05": "A" });
+    expect(await record(db, "2026-11-02")).toMatchObject({ status: "ON_LEAVE", officeUpload: MONTH });
+    expect(await record(db, "2026-11-05")).toMatchObject({ status: "ABSENT" });
+    expect(await record(db, "2026-11-06")).toMatchObject({ status: "PRESENT" });
+    expect(await record(db, "2026-11-01")).toBeUndefined(); // a Sunday
+    expect(await requests(db)).toMatchObject([{ status: "APPROVED", totalDays: 3, lopDays: 1 }]);
+    expect(await clUsed(db)).toBe(2);
+  });
+
+  it("replaces the month when uploaded again, without counting leave twice", async () => {
+    const db = seed();
+    await run(db, { "2026-11-02": "CL", "2026-11-03": "CL" });
+    await run(db, { "2026-11-02": "CL", "2026-11-03": "CL" });
+    expect(await requests(db)).toHaveLength(1);
+    expect(await clUsed(db)).toBe(2);
+    await run(db, { "2026-11-02": "CL" });
+    expect((await requests(db)).filter((r) => r.status === "APPROVED")).toMatchObject([{ totalDays: 1 }]);
+    expect(await clUsed(db)).toBe(1);
+    expect(await record(db, "2026-11-03")).toMatchObject({ status: "PRESENT" });
+  });
+
+  it("keeps a day they checked in, and brings it back when the sheet is corrected", async () => {
+    const checkedIn = { facultyId: "u1", status: "PRESENT", source: "BIOMETRIC", checkIn: "08:55" };
+    const db = seed({ [`${C}/attendanceRecords/u1_2026-11-02`]: checkedIn });
+    await run(db, {});
+    expect(await record(db, "2026-11-02")).toEqual(checkedIn);
+    await run(db, { "2026-11-02": "A" });
+    expect(await record(db, "2026-11-02")).toMatchObject({ status: "ABSENT", replaced: checkedIn });
+    await run(db, { "2026-11-02": "P" });
+    expect(await record(db, "2026-11-02")).toEqual(checkedIn);
+  });
+
+  it("leaves leave approved in the app as it is", async () => {
+    const day = new Date(2026, 10, 2);
+    const db = seed({ [`${C}/leaveRequests/r1`]: { uid: "u1", status: "APPROVED", leaveTypeCode: "CL", fromDate: { toDate: () => day }, toDate: { toDate: () => day }, totalDays: 1, reason: "Family" } });
+    const res = await run(db, { "2026-11-02": "SL" });
+    expect(res.people[0].leave).toEqual({});
+    expect(res.people[0].notes[0]).toMatch(/already approved/);
+    expect(await requests(db)).toHaveLength(1);
+  });
+
+  it("won't count leave already imported in Leave History", async () => {
+    const first = new Date(2026, 10, 1);
+    const db = seed({ [`${C}/leaveRequests/h1`]: { uid: "u1", status: "APPROVED", leaveTypeCode: "CL", fromDate: { toDate: () => first }, toDate: { toDate: () => first }, totalDays: 2, reason: "Imported record" } });
+    expect((await run(db, { "2026-11-02": "CL" })).failed[0].error).toMatch(/already imported/);
+    expect(await record(db, "2026-11-02")).toBeUndefined();
+  });
+
+  it("refuses department faculty, unknown codes and repeated rows", async () => {
+    expect((await run(seed(), {}, true, "E2")).failed[0].error).toMatch(/Not in Faculty - College/);
+    expect((await run(seed(), { "2026-11-02": "XX" })).failed[0].error).toMatch(/not a code/);
+  });
+});
+
+describe("marking one day", () => {
+  const mark = (db: FakeFirestore, date: string, code: string) =>
+    runMonthlyUpload({ db: db as unknown as Firestore, collegeId: "c1", month: MONTH, rows: [{ row: 1, employeeId: "E1", days: { [date]: code } }], apply: true, actor, today: "2026-12-24", onlyDate: date });
+
+  it("records that day only", async () => {
+    const db = seed();
+    await mark(db, "2026-11-03", "A");
+    expect(await record(db, "2026-11-03")).toMatchObject({ status: "ABSENT" });
+    expect(await record(db, "2026-11-02")).toBeUndefined();
+    expect(await requests(db)).toHaveLength(0);
+  });
+
+  it("changes one day of an uploaded month and keeps the rest", async () => {
+    const db = seed();
+    await run(db, { "2026-11-02": "CL", "2026-11-05": "A" });
+    await mark(db, "2026-11-04", "CL");
+    expect(await record(db, "2026-11-05")).toMatchObject({ status: "ABSENT" });
+    expect(await record(db, "2026-11-02")).toMatchObject({ status: "ON_LEAVE" });
+    expect(await requests(db)).toHaveLength(2);
+    expect(await clUsed(db)).toBe(2);
+    await mark(db, "2026-11-04", "P");
+    expect(await clUsed(db)).toBe(1);
+    expect((await requests(db)).filter((r) => r.status === "APPROVED")).toHaveLength(1);
+  });
+});

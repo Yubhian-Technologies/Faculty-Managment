@@ -30,7 +30,7 @@ npm run test:e2e         # Run Playwright E2E suite
 > 3. Run `npm run templates:check` and `npm test` (enforced by [`src/lib/import/importTemplates.inventory.test.ts`](src/lib/import/importTemplates.inventory.test.ts)).
 > 4. Run `npm run templates:sync -- --only=<template-name>` (or `--update` if modifying an existing file) to push the template and `README.md` directly to the Google Drive **`Import Templates`** folder.
 
-### Import Templates Catalog (`34` Templates across `8` Module Folders)
+### Import Templates Catalog (`35` Templates across `8` Module Folders)
 
 #### `01-Students/`
 | Template File | Format | Generator Source |
@@ -62,6 +62,7 @@ npm run test:e2e         # Run Playwright E2E suite
 #### `04-Attendance-and-Leave/`
 | Template File | Format | Generator Source |
 |---|---|---|
+| `faculty_monthly_attendance_template.xlsx` | `.xlsx` | [faculty-monthly-attendance/page.tsx](src/app/(dashboard)/college-office/faculty-monthly-attendance/page.tsx), [monthlyUploadSheet.ts](src/lib/faculty/monthlyUploadSheet.ts) |
 | `attendance_import_template.csv` | `.csv` | [AttendanceImportPage.tsx](src/components/attendance/AttendanceImportPage.tsx), [importCsvColumns.ts](src/lib/attendance/importCsvColumns.ts) |
 | `past_student_attendance_template.xlsx` | `.xlsx` | [student-attendance-import/page.tsx](src/app/(dashboard)/college-office/student-attendance-import/page.tsx), [pastImportTemplate.ts](src/lib/studentAttendance/pastImportTemplate.ts) |
 | `leave_history_import_template.csv` | `.csv` | [leave-history/import/page.tsx](src/app/(dashboard)/college-office/leave-history/import/page.tsx), [importCsvColumns.ts](src/lib/leave/importCsvColumns.ts) |

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import { loadGroupLeavePolicy } from "@/lib/leave/groupLeavePolicy";
 import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -418,6 +419,9 @@ export async function POST(request: Request) {
     }
 
     const db = getAdminDb();
+    if (await isOfficeManaged(db, session.collegeId, session)) {
+      return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
+    }
     const [profile, identity, existingSnap] = await Promise.all([
       getOrCreateProfile(db, session.collegeId, session.uid),
       resolveEmployeeIdentity(db, session.collegeId, session.uid),

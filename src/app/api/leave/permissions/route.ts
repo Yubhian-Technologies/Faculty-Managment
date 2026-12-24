@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { NextResponse } from "next/server";
@@ -125,6 +126,9 @@ export async function POST(request: Request) {
     if (!reason) return NextResponse.json({ error: "Enter a reason." }, { status: 400 });
 
     const db = getAdminDb();
+    if (await isOfficeManaged(db, session.collegeId, session)) {
+      return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
+    }
     const identity = await resolveEmployeeIdentity(db, session.collegeId, session.uid);
     if (!identity) {
       return NextResponse.json({ error: "No employee record found for your account" }, { status: 400 });

@@ -104,8 +104,10 @@ export async function GET(request: Request) {
     // card, `electivePeriods` below) - so those per-section slots are not listed again here.
     const slots = allSlots.filter((s) => !isElectiveSlot(s.slot as { electiveGroupId?: string; electiveBatch?: string }));
     // Office-Only Faculty (lib/faculty/officeOnly.ts) have no classes - say so instead of "No class assigned".
-    if (slots.length === 0 && (await officeOnlyBlock(db, session.collegeId, { facultyId: facultyMemberId }))) {
-      return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason: "you are Office-Only Faculty (College Office) and have no classes" });
+    const noWork = slots.length === 0 ? await officeOnlyBlock(db, session.collegeId, { facultyId: facultyMemberId }) : null;
+    if (noWork) {
+      const noClassReason = noWork.includes("is Office-Only") ? "you are Office-Only Faculty (College Office) and have no classes" : "your faculty group has no classes";
+      return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason });
     }
     // Holiday / summer break / non-working day: nothing to mark today.
     if (closedReason) return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason: closedReason });

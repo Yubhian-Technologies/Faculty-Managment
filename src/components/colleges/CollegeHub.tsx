@@ -50,6 +50,7 @@ export function CollegeHub() {
   const [row, setRow] = useState<CollegeFeatureRow | null>(null);
   const [switching, setSwitching] = useState("");
   const [confirmSource, setConfirmSource] = useState<boolean | null>(null);
+  const [confirmGroups, setConfirmGroups] = useState<boolean | null>(null);
   function show(next: Tab, acc: Account = account) {
     router.replace(`${pathname}?tab=${next}&account=${acc}`, { scroll: false });
   }
@@ -91,7 +92,7 @@ export function CollegeHub() {
     return () => { off = true; };
   }, [collegeId, tab, statusKey]);
 
-  async function switchFeature(patch: { counsellingPeriods?: boolean; facultySingleSource?: boolean }, key: string) {
+  async function switchFeature(patch: { counsellingPeriods?: boolean; facultySingleSource?: boolean; facultyGroups?: boolean }, key: string) {
     setSwitching(key);
     try {
       const res = await fetch("/api/admin/colleges/features", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ collegeId, ...patch }) });
@@ -208,7 +209,7 @@ export function CollegeHub() {
               <ul className="divide-y text-sm">
                 {FEATURE_LABELS.map(({ key, label }) => {
                   const f = row.features[key];
-                  const switchable = key === "counselling" || key === "singleSource";
+                  const switchable = key === "counselling" || key === "singleSource" || key === "facultyGroups";
                   const byServer = switchable && f.detail === "On by the server setting";
                   const manage: Partial<Record<typeof key, [Tab, Account?]>> = { feesPayment: ["payments", "fees"], examFees: ["payments", "exam"], autoWhatsapp: ["messaging"], hodWhatsapp: ["messaging"], visitorWhatsapp: ["messaging"] };
                   return (
@@ -219,6 +220,7 @@ export function CollegeHub() {
                           {f.on ? "On" : "Off"}{f.detail ? ` · ${f.detail}` : ""}
                           {key === "singleSource" ? " · A faculty member's details are edited on their Faculty record, not copied onto the login." : ""}
                           {key === "counselling" ? " · The College Admin can also switch this on their Settings." : ""}
+                          {key === "facultyGroups" ? " · Faculty - College and Faculty - Admin take no classes, do not check in or apply for leave; the College Office uploads their month." : ""}
                         </p>
                       </div>
                       {switchable ? (
@@ -228,7 +230,7 @@ export function CollegeHub() {
                             aria-label={label}
                             checked={f.on}
                             disabled={byServer || switching === key}
-                            onCheckedChange={(on) => (key === "singleSource" ? setConfirmSource(on) : void switchFeature({ counsellingPeriods: on }, key))}
+                            onCheckedChange={(on) => (key === "singleSource" ? setConfirmSource(on) : key === "facultyGroups" ? setConfirmGroups(on) : void switchFeature({ counsellingPeriods: on }, key))}
                           />
                         </div>
                       ) : manage[key] ? (
@@ -242,6 +244,17 @@ export function CollegeHub() {
           </CardContent>
         </Card>
       )}
+
+      <ConfirmDialog
+        open={confirmGroups !== null}
+        onOpenChange={(o) => { if (!o) setConfirmGroups(null); }}
+        title={confirmGroups ? "Switch on Faculty Groups?" : "Switch off Faculty Groups?"}
+        description={confirmGroups
+          ? `At ${college.name}, Faculty - College and Faculty - Admin will no longer check in, apply for leave or be given classes. The College Office uploads their attendance each month. Nothing stored is changed or deleted. It takes up to a minute to apply.`
+          : `At ${college.name}, these faculty can check in, apply for leave and be given classes again. Nothing stored is changed or deleted. It takes up to a minute to apply.`}
+        confirmLabel={confirmGroups ? "Switch On" : "Switch Off"}
+        onConfirm={() => { const on = confirmGroups === true; setConfirmGroups(null); void switchFeature({ facultyGroups: on }, "facultyGroups"); }}
+      />
 
       <ConfirmDialog
         open={confirmSource !== null}

@@ -1,4 +1,5 @@
-import { OFFICE_ONLY_MESSAGE } from "@/lib/faculty/officeOnly";
+import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
+import { noAcademicWorkMessage } from "@/lib/faculty/facultyGroup";
 import type { Firestore } from "firebase-admin/firestore";
 import type { HodDepartmentScope } from "@/lib/departments/scope";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
@@ -69,8 +70,9 @@ export async function resolveMentorForHod(
     return { ok: false, status: 400, error: "This faculty member is no longer available to be a counsellor" };
   }
   // Office-Only Faculty don't mentor (lib/faculty/officeOnly.ts).
-  if ((facDoc.data() as { officeOnly?: { reason?: string } }).officeOnly?.reason) {
-    return { ok: false, status: 400, error: OFFICE_ONLY_MESSAGE(facultyDisplayName(fac)) };
+  const blocked = noAcademicWorkMessage(facDoc.data(), facultyDisplayName(fac), await facultyGroupsOn(db, collegeId));
+  if (blocked) {
+    return { ok: false, status: 400, error: blocked };
   }
   if ((await mentorDepartmentNames(db, collegeId, scope)).includes(fac.department ?? "")) {
     return { ok: true, name: facultyDisplayName(fac), otherDepartment: false, covers: everyone };

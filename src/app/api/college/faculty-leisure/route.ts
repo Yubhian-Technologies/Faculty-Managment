@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
+import { isNonTeachingFaculty } from "@/lib/faculty/facultyGroup";
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import { leavePartOn, type LeaveSpan } from "@/lib/leave/leaveDayParts";
 import { NextResponse } from "next/server";
@@ -304,13 +306,14 @@ export async function GET(request: Request) {
 
     // What "free for the whole range" looks like once breaks are carved out.
     const fullRanges = JSON.stringify(freeWithin([]));
+    const groupsOn = await facultyGroupsOn(db, session.collegeId);
 
     const faculty = facultySnap.docs
-      .map((d) => ({ id: d.id, ...d.data() }) as { id: string; userUid?: string; legalName?: string; status?: string; department?: string; employeeId?: string; officeOnly?: { reason?: string } })
+      .map((d) => ({ id: d.id, ...d.data() }) as { id: string; userUid?: string; legalName?: string; status?: string; department?: string; employeeId?: string; employeeCategory?: string; officeOnly?: { reason?: string } })
       // ON_LEAVE is a manual flag with no dates, so it no longer excludes on its
       // own - real approved leave on the chosen date does (leaveByUid).
-      // Office-Only Faculty (lib/faculty/officeOnly.ts) never cover classes, so they are never "free faculty".
-      .filter((f) => (isFacultyAvailable(f.status) || f.status === "ON_LEAVE") && !f.officeOnly?.reason
+      // College / Admin group faculty (lib/faculty/facultyGroup.ts) never cover classes, so they are never "free faculty".
+      .filter((f) => (isFacultyAvailable(f.status) || f.status === "ON_LEAVE") && !isNonTeachingFaculty(f, groupsOn)
         && (!hodDepartments || hodDepartments.has(f.department ?? ""))
         && (!departmentScope || departmentScope.has(f.department ?? "")))
       .map((f) => {
