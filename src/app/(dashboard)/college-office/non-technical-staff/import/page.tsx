@@ -15,6 +15,7 @@ import { toast } from "@/hooks/useToast";
 import { parseCSV, matchHeaders, getUnmatchedHeaders, parseExcelFile, readFileAsText } from "@/lib/utils/csv";
 import { getSupportingStaffColumns, getSupportingStaffHints, getSupportingStaffSampleRows } from "@/lib/supportingStaff/csvColumns";
 import { useActiveDepartments } from "@/hooks/useActiveDepartments";
+import { allOfficeUnits } from "@/lib/attendance/officeUnits";
 import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, AlertTriangle, Pencil } from "lucide-react";
 import type { DesignationCatalogItem } from "@/types";
 
@@ -65,7 +66,20 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
   // defaults it automatically with no picker).
   const activeDepartments = useActiveDepartments();
   const departmentNames = useMemo(() => activeDepartments.map((dep) => dep.name), [activeDepartments]);
-  const departmentCodes = useMemo(() => activeDepartments.map((dep) => dep.code).filter((c): c is string => !!c), [activeDepartments]);
+  // Office units (Exam Cell, College Office, Library ... plus the college's own) can be written in the same column.
+  const [officeUnits, setOfficeUnits] = useState<string[]>(allOfficeUnits([]));
+  useEffect(() => {
+    let live = true;
+    fetch("/api/college/settings/office-units")
+      .then((r) => (r.ok ? (r.json() as Promise<{ units?: string[] }>) : null))
+      .then((d) => { if (live && d) setOfficeUnits(allOfficeUnits(d.units ?? [])); })
+      .catch(() => { /* the built-in units stay listed */ });
+    return () => { live = false; };
+  }, []);
+  const departmentCodes = useMemo(
+    () => [...officeUnits, ...activeDepartments.map((dep) => dep.code).filter((c): c is string => !!c)],
+    [activeDepartments, officeUnits],
+  );
 
   // A two-sheet .xlsx rather than a flat CSV: sheet one is the template to fill
   // in (headers + the per-column guidance row), sheet two shows five completed
@@ -98,6 +112,14 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
       for (const row of SAMPLE_ROWS) samples.addRow(COLUMNS.map((c) => row[c.key] ?? ""));
       samples.getRow(1).font = { bold: true };
       samples.columns = widths;
+
+      // What can go in the Dept Code column: an academic department's short code, or an office unit's name.
+      const lists = workbook.addWorksheet("Departments and Units");
+      lists.addRow(["Write in Dept Code", "Name", "Kind"]);
+      for (const dep of activeDepartments) lists.addRow([dep.code ?? dep.name, dep.name, "Department"]);
+      for (const unit of officeUnits) lists.addRow([unit, unit, "Office unit"]);
+      lists.getRow(1).font = { bold: true };
+      lists.columns = [{ width: 24 }, { width: 40 }, { width: 14 }];
 
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });

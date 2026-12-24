@@ -231,7 +231,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   // Their own leave still to be decided (a substitute accepting is not an approval).
   for (const r of recentLeaves.filter((l) => approverOf(l.status)).slice(0, 2)) {
     attention.push({ key: `leave-${r.id}`, tone: "amber", href: "/panel/leave", action: "View",
-      text: <>Leave from {decideByText(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate)}</> });
+      text: <>Leave from {decideByText(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute)}</> });
   }
   for (const r of recentLeaves.filter((l) => l.status === "REVOKED" && (isLeavePeriodUnfinished(l.toDate, today) || tsMillis(l.revokedAt ?? l.updatedAt) >= sevenDaysAgoMs)).slice(0, 2)) {
     const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";
@@ -516,7 +516,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
                     ? `Cancelled${r.cancelReason ? `: ${r.cancelReason}` : ""}`
                     : r.status === "REJECTED"
                       ? (r.principalAction?.remarks || r.hodAction?.remarks || r.managementAction?.remarks || "")
-                      : awaitingApprovalText(r.status, r.fromDate) ?? "";
+                      : awaitingApprovalText(r.status, r.fromDate, r.unitRoute) ?? "";
               return (
                 <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
                   <div className="min-w-0">

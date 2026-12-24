@@ -331,6 +331,8 @@ export interface LeaveActionRecord {
   // Set by the HOD when forwarding an isOtherRequest to the Principal - not
   // balance-tracked, just a record of how the HOD classified it.
   isPaidLeave?: boolean;
+  /** Decided by the Functional Unit head (a request with `unitRoute`), not the HOD. */
+  byUnitHead?: { unitId: string; unitName: string };
 }
 
 // ─── Period Substitution ───────────────────────────────────────────────────
@@ -474,6 +476,8 @@ export interface AdjustmentRequest {
 
 export interface LeaveRequest {
   id: string;
+  /** A Functional Unit member's request: at PENDING_HOD it is the unit head's to decide (the HOD only views it). */
+  unitRoute?: import("./functionalUnit").UnitRoute;
   collegeId: string;
   uid: string;
   employeeName: string;

@@ -25,6 +25,7 @@ import { AddToHomeScreen } from "@/components/attendance/AddToHomeScreen";
 import { useAuthStore } from "@/store/authStore";
 import { sameContinuousClass } from "@/lib/studentAttendance/continuousClass";
 import { checkedMeaningFor, defaultFillFor, markSwitchClass, type AttendanceMode } from "@/lib/studentAttendance/markMode";
+import { lockTagOf, type LockTag } from "@/lib/studentAttendance/lockTag";
 import type { StudentAttendanceMark, StudentAttendanceSession } from "@/types";
 import { Input } from "@/components/ui/input";
 
@@ -64,7 +65,7 @@ interface TodayPeriod {
   /** Leave substitute covering the absent faculty's own class (a lab, or a section they don't teach): attendance only. */
   attendanceOnly?: boolean;
   // The period's student list, kept on the phone for marking with no internet (today-periods?withRosters=1).
-  roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; locked?: "GATE_PASS"; detained?: true }[] | null;
+  roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; locked?: "GATE_PASS" | "UNIT"; lockedStatus?: "PRESENT" | "ABSENT"; lockLabel?: string; detained?: true }[] | null;
 }
 
 interface LabAllocationSummary {
@@ -293,7 +294,7 @@ function offlinePhase(p: TodayPeriod): Pick<TodayPeriod, "isOpen" | "phase"> {
 
 // A period opened from the saved day: its attendance doesn't exist on the server yet - the queue creates it on sync.
 function offlineSessionFor(p: TodayPeriod, date: string): StudentAttendanceSession {
-  const entries = (p.roster ?? []).map((r) => ({ studentId: r.studentId, rollNumber: r.rollNumber, name: r.name, status: r.locked ? "ABSENT" as const : r.status, ...(r.locked ? { locked: r.locked } : {}), ...(r.detained ? { detained: true as const } : {}) }));
+  const entries = (p.roster ?? []).map((r) => ({ studentId: r.studentId, rollNumber: r.rollNumber, name: r.name, status: r.locked ? (r.lockedStatus ?? "ABSENT" as const) : r.status, ...(r.locked ? { locked: r.locked, ...(r.lockLabel ? { lockLabel: r.lockLabel } : {}) } : {}), ...(r.detained ? { detained: true as const } : {}) }));
   return {
     id: p.sessionId, assignmentId: p.assignmentId, date, periodNumber: p.periodNumber, sectionName: p.sectionName, subjectName: p.subjectName,
     status: "DRAFT", entries, totalStudents: entries.length, presentCount: 0, classNotes: "",
@@ -326,9 +327,10 @@ export default function MarkAttendancePage() {
 
   // Cells a Day Scholar gate pass has locked ABSENT ("studentId:periodNumber"): shown as a tag, never a switch, and kept
   // out of every bulk action. The server refuses a change to them anyway; this just stops the page offering one.
+  // A Unit Permission locks it too (Absent until the unit marks the student Present).
   const lockedCells = useMemo(() => {
-    const out = new Set<string>();
-    for (const [pn, sess] of Object.entries(groupSessions)) for (const e of sess.entries) if (e.locked) out.add(`${e.studentId}:${pn}`);
+    const out = new Map<string, LockTag>();
+    for (const [pn, sess] of Object.entries(groupSessions)) for (const e of sess.entries) if (e.locked) out.set(`${e.studentId}:${pn}`, lockTagOf(e));
     return out;
   }, [groupSessions]);
 
@@ -597,7 +599,7 @@ export default function MarkAttendancePage() {
           if (sessEntry?.status === "ON_DUTY") {
             initialDraft[st.studentId][p.periodNumber] = "ON_DUTY";
           } else if (sessEntry?.locked) {
-            initialDraft[st.studentId][p.periodNumber] = "ABSENT"; // a gate pass: counted absent, not changeable
+            initialDraft[st.studentId][p.periodNumber] = sessEntry.status === "PRESENT" ? "PRESENT" : "ABSENT"; // a gate pass / unit permission: not changeable
           } else if (existing != null) {
             initialDraft[st.studentId][p.periodNumber] = existing;
           } else {
@@ -630,7 +632,7 @@ export default function MarkAttendancePage() {
             if (sessEntry?.status === "ON_DUTY" || prev[st.studentId]?.[p.periodNumber] === "ON_DUTY") {
               nextDraft[st.studentId][p.periodNumber] = "ON_DUTY";
             } else if (sessEntry?.locked) {
-              nextDraft[st.studentId][p.periodNumber] = "ABSENT";
+              nextDraft[st.studentId][p.periodNumber] = sessEntry.status === "PRESENT" ? "PRESENT" : "ABSENT";
             } else if (isPeriodSubmitted(p, sess)) {
               nextDraft[st.studentId][p.periodNumber] = prev[st.studentId]?.[p.periodNumber] ?? null;
             } else {
@@ -1216,7 +1218,8 @@ export default function MarkAttendancePage() {
                             const meaning = checkedMeaningFor(mode);
                             const isChecked = status === meaning;
                             const isOnDuty = status === "ON_DUTY";
-                            const isGatePass = lockedCells.has(`${st.studentId}:${pNum}`);
+                            const lockTag = lockedCells.get(`${st.studentId}:${pNum}`);
+                            const isGatePass = !!lockTag;
 
                             return (
                               <td key={pNum} className={`${isSinglePeriod ? "px-3 sm:w-1/2 sm:px-6" : "px-2.5 sm:px-3"} py-2.5 text-center border-l whitespace-nowrap`}>
@@ -1231,13 +1234,13 @@ export default function MarkAttendancePage() {
                                   // (The server records the period as Absent and refuses any change to it.)
                                   <span className="inline-flex items-center gap-2">
                                     <Switch
-                                      checked={isGatePass ? false : isChecked}
+                                      checked={isGatePass ? lockTag?.aria.includes(", present") === true && meaning === "PRESENT" : isChecked}
                                       disabled={isReadOnly || !isExpandedOpen || !mode || isGatePass}
                                       onCheckedChange={(c) => handleCellToggle(st.studentId, pNum, c)}
                                       className={!isGatePass && mode ? markSwitchClass(status) : undefined}
-                                      aria-label={isGatePass ? `${st.name} period ${pNum}: approved exit (locked)` : `Mark ${st.name} period ${pNum} ${meaning === "PRESENT" ? "present" : "absent"}`}
+                                      aria-label={isGatePass ? `${st.name} period ${pNum}: ${lockTag?.aria}` : `Mark ${st.name} period ${pNum} ${meaning === "PRESENT" ? "present" : "absent"}`}
                                     />
-                                    {isGatePass && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700" title="An approved exit (gate pass): this period is recorded as absent and can't be changed">Approved Exit</span>}
+                                    {lockTag && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700" title={lockTag.title}>{lockTag.text}</span>}
                                   </span>
                                 )}
                               </td>

@@ -44,7 +44,12 @@ export interface StudentAttendanceEntry {
    * nobody can change it. Set only by the on-duty overlay; the pass withdrawn before its first period starts leaves
    * no session to unlock, because nothing is ever marked for a period that has not started.
    */
-  locked?: "GATE_PASS";
+  locked?: "GATE_PASS" | "UNIT";
+  /**
+   * With `locked: "UNIT"`: the Functional Unit's name ("Unit Permission (<unit>)"). The period is ABSENT until the unit
+   * takes attendance and marks the student Present, then PRESENT - locked either way (lib/functionalUnits/unitWork.ts).
+   */
+  lockLabel?: string;
   /** The student is detained but still in this section until the Class-Work End: marked as usual, shown with a "Detained" tag. */
   detained?: true;
 }

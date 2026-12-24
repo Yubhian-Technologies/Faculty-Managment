@@ -451,7 +451,7 @@ export function CertificateSetup({ canEdit }: { canEdit: boolean }) {
 
       {tab === "types" && (data.types.length === 0 ? (
         <Card><EmptyState icon={<Library className="h-6 w-6" />} title="No certificates set up yet"
-          description={canEdit ? "Add the starter certificates (28 common ones, switched off until you review them), or create your own." : "The Principal sets these up."} /></Card>
+          description={canEdit ? "Add the starter certificates (28 common ones, switched off until you review them), or create your own." : "The Principal or the College Office sets these up."} /></Card>
       ) : (
         <div className="space-y-4">
           {CERTIFICATE_CATEGORIES.map((c) => {

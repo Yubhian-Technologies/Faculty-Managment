@@ -1,0 +1,391 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { toast } from "@/hooks/useToast";
+import { cn } from "@/lib/utils";
+import { ArrowLeft, Plus, Search, Trash2, X } from "lucide-react";
+import type { FunctionalUnit, UnitMember, UnitMemberRequest, UnitPerson } from "@/types/functionalUnit";
+import { fuApi, personLine, statusText } from "./client";
+
+// Functional Units: the campus Administration (/administration/functional-units, api = /api/location/functional-units)
+// and a unit head (/functional-units, api = /api/college/functional-units) share this screen; the API decides what
+// each may do (lib/functionalUnits/server.ts) and says so in the unit view's can* flags.
+
+interface UnitView {
+  unit: FunctionalUnit;
+  parent: FunctionalUnit | null;
+  subUnits: FunctionalUnit[];
+  members: UnitMember[];
+  requests: UnitMemberRequest[];
+  canEditSettings: boolean;
+  canNameHead: boolean;
+}
+
+export function FunctionalUnitsHome({ api, admin }: { api: string; admin?: boolean }) {
+  const [unitId, setUnitId] = useState<string | null>(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("unit")));
+  const open = (id: string | null) => {
+    setUnitId(id);
+    window.history.replaceState(null, "", id ? `?unit=${id}` : window.location.pathname);
+  };
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title={admin ? "Functional Units" : "My Unit"}
+        description={admin
+          ? "Campus units such as Admission Hub: name each unit's head; members come from any college of the campus."
+          : "The units you head: their members, sub-units, and the requests waiting for approval."}
+      />
+      {unitId ? <UnitDetail api={api} unitId={unitId} onOpen={open} /> : <UnitList api={api} admin={admin} onOpen={open} />}
+    </div>
+  );
+}
+
+function UnitList({ api, admin, onOpen }: { api: string; admin?: boolean; onOpen: (id: string) => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["functional-units", api], queryFn: () => fuApi<{ units: FunctionalUnit[] }>(api) });
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const create = async () => {
+    setBusy(true);
+    try {
+      const r = await fuApi<{ unit: FunctionalUnit }>(api, "POST", { name, code });
+      toast({ title: "Unit created." });
+      setName(""); setCode("");
+      await qc.invalidateQueries({ queryKey: ["functional-units"] });
+      onOpen(r.unit.id);
+    } catch (e) { toast({ title: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  if (q.isLoading) return <div className="h-32 animate-pulse rounded-lg bg-muted" />;
+  if (q.isError) return <p className="text-sm text-destructive">{(q.error as Error).message}</p>;
+  const units = q.data?.units ?? [];
+  return (
+    <div className="space-y-4">
+      {admin && (
+        <Card>
+          <CardHeader><CardTitle className="text-base">New Unit</CardTitle></CardHeader>
+          <CardContent className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[220px] flex-1 space-y-1.5"><Label>Unit Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Admission Hub" /></div>
+            <div className="w-40 space-y-1.5"><Label>Code</Label><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="AH" /></div>
+            <Button onClick={create} disabled={busy || !name.trim()}><Plus className="mr-1 h-4 w-4" />Create Unit</Button>
+          </CardContent>
+        </Card>
+      )}
+      {units.length === 0 ? (
+        <p className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+          {admin ? "No units yet. Create the first one above." : "You don't head any unit."}
+        </p>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {units.map((u) => (
+            <button key={u.id} type="button" onClick={() => onOpen(u.id)}
+              className={cn("rounded-lg border bg-card p-4 text-left hover:border-primary", u.parentId && "border-dashed")}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium">{u.name}</span>
+                <span className="flex gap-1">
+                  {u.parentId && <Badge variant="outline">Sub-unit</Badge>}
+                  {!u.active && <Badge variant="secondary">Closed</Badge>}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">{u.code}{u.parentName ? ` · in ${u.parentName}` : ""}</p>
+              <p className="mt-2 text-sm">{u.head ? `Head: ${u.head.name} (${u.head.collegeName})` : u.pendingHead ? `Head waiting for approval: ${u.pendingHead.name}` : "No head yet"}</p>
+              {/* Check-in rules: set on the top unit (a sub-unit follows it). Without an area, members can't check in. */}
+              {!u.parentId && (
+                <div className="mt-2 space-y-0.5 text-xs">
+                  <p className={u.timings ? "text-muted-foreground" : "text-amber-700"}>
+                    {u.timings ? `Timings: ${u.timings.startTime}${u.timings.endTime ? ` - ${u.timings.endTime}` : ""}, ${u.timings.graceMinutes} min grace` : "Timings: not set (the members' college timings apply)"}
+                  </p>
+                  <p className={u.campusLocation ? "text-muted-foreground" : "font-medium text-red-700"}>
+                    {u.campusLocation ? `Check-in area: set${u.campusLocation.shape === "circle" ? ` (${u.campusLocation.radiusMeters} m)` : ""}` : "Check-in area: not set - members can't check in"}
+                  </p>
+                </div>
+              )}
+              <p className="mt-3 text-xs font-medium text-primary">Open Unit (Members, Sub-units, Settings) →</p>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOpen: (id: string | null) => void }) {
+  const qc = useQueryClient();
+  const url = `${api}/${unitId}`;
+  const q = useQuery({ queryKey: ["functional-units", api, unitId], queryFn: () => fuApi<UnitView>(url) });
+  const refresh = () => qc.invalidateQueries({ queryKey: ["functional-units"] });
+  const act = async (body: Record<string, unknown>, done: string) => {
+    try { await fuApi(url, "POST", body); toast({ title: done }); await refresh(); return true; }
+    catch (e) { toast({ title: (e as Error).message, variant: "destructive" }); return false; }
+  };
+
+  if (q.isLoading) return <div className="h-40 animate-pulse rounded-lg bg-muted" />;
+  if (q.isError) return (
+    <div className="space-y-3">
+      <Button variant="outline" size="sm" onClick={() => onOpen(null)}><ArrowLeft className="mr-1 h-4 w-4" />All Units</Button>
+      <p className="text-sm text-destructive">{(q.error as Error).message}</p>
+    </div>
+  );
+  const v = q.data!;
+  const { unit } = v;
+  const studentsAllowed = !!unit.parentId;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" onClick={() => onOpen(v.parent ? v.parent.id : null)}>
+          <ArrowLeft className="mr-1 h-4 w-4" />{v.parent ? v.parent.name : "All Units"}
+        </Button>
+        <h2 className="text-lg font-semibold">{unit.name}</h2>
+        <Badge variant="outline">{unit.code}</Badge>
+        {!unit.active && <Badge variant="secondary">Closed</Badge>}
+      </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">Head</CardTitle></CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          {unit.head ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{unit.head.name} · {unit.head.department} · {unit.head.collegeName}</span>
+              {v.canNameHead && <Button variant="outline" size="sm" onClick={() => act({ action: "REMOVE_HEAD" }, "Head removed.")}>Remove Head</Button>}
+            </div>
+          ) : <p className="text-muted-foreground">No head yet.</p>}
+          {unit.pendingHead && <p className="text-amber-700">Waiting for approval: {unit.pendingHead.name} ({unit.pendingHead.collegeName}).</p>}
+          {v.canNameHead && !unit.pendingHead && unit.active && (
+            <PersonPicker api={api} kinds={["FACULTY"]} label={unit.head ? "Change Head" : "Name the Head"}
+              onPick={(p) => act({ action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, "Sent for approval to their HOD.")} />
+          )}
+          <p className="text-xs text-muted-foreground">A head is approved by their HOD, then the Principal or Vice Principal of their college.</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">Members ({v.members.length})</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          {unit.active && (
+            <PersonPicker api={api} kinds={studentsAllowed ? ["FACULTY", "STUDENT"] : ["FACULTY"]} label="Add Member"
+              onPick={(p) => act({ action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, "Sent for approval to their HOD.")} />
+          )}
+          {v.members.length === 0 ? <p className="text-sm text-muted-foreground">No members yet.</p> : (
+            <div className="divide-y rounded-md border">
+              {v.members.map((m) => (
+                <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                  <span>{personLine(m.person)} <span className="text-xs text-muted-foreground">since {m.from.split("-").reverse().join("/")}</span></span>
+                  <Button variant="ghost" size="sm" onClick={() => { if (confirm(`Remove ${m.person.name} from ${unit.name}?`)) void act({ action: "REMOVE_MEMBER", memberId: m.id }, "Member removed."); }}>
+                    <Trash2 className="mr-1 h-4 w-4" />Remove
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+          {!studentsAllowed && <p className="text-xs text-muted-foreground">Faculty are approved by their HOD, then the Principal or Vice Principal. Students can be added to a sub-unit (approved by their HOD).</p>}
+        </CardContent>
+      </Card>
+
+      {v.requests.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle className="text-base">Waiting for Approval ({v.requests.length})</CardTitle></CardHeader>
+          <CardContent className="divide-y rounded-md border p-0">
+            {v.requests.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
+                <Button variant="ghost" size="sm" onClick={() => act({ action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {!unit.parentId && <SubUnits unit={unit} subs={v.subUnits} onOpen={onOpen} onCreate={(name, code) => act({ action: "CREATE_SUB_UNIT", name, code }, "Sub-unit created.")} />}
+      {v.canEditSettings && <UnitSettings unit={unit} onSave={(body) => act({ action: "UPDATE", expectedVersion: unit.version, ...body }, "Unit saved.")} />}
+    </div>
+  );
+}
+
+function SubUnits({ unit, subs, onOpen, onCreate }: { unit: FunctionalUnit; subs: FunctionalUnit[]; onOpen: (id: string) => void; onCreate: (name: string, code: string) => Promise<boolean> }) {
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">Sub-units ({subs.length})</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        {subs.length > 0 && (
+          <div className="divide-y rounded-md border">
+            {subs.map((s) => (
+              <button key={s.id} type="button" onClick={() => onOpen(s.id)} className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50">
+                <span className="font-medium">{s.name} <span className="text-xs text-muted-foreground">{s.code}</span></span>
+                <span className="text-muted-foreground">{s.head ? `Head: ${s.head.name}` : "No head yet"}{!s.active ? " · Closed" : ""}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {unit.active && (
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[200px] flex-1 space-y-1.5"><Label>Sub-unit Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} /></div>
+            <div className="w-32 space-y-1.5"><Label>Code</Label><Input value={code} onChange={(e) => setCode(e.target.value)} /></div>
+            <Button variant="outline" disabled={!name.trim()} onClick={async () => { if (await onCreate(name, code)) { setName(""); setCode(""); } }}><Plus className="mr-1 h-4 w-4" />Add Sub-unit</Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function UnitSettings({ unit, onSave }: { unit: FunctionalUnit; onSave: (body: Record<string, unknown>) => Promise<boolean> }) {
+  const t = unit.timings;
+  const c = unit.campusLocation?.shape === "circle" ? unit.campusLocation : null;
+  const [start, setStart] = useState(t?.startTime ?? "09:00");
+  const [grace, setGrace] = useState(String(t?.graceMinutes ?? 5));
+  const [end, setEnd] = useState(t?.endTime ?? "");
+  const [lat, setLat] = useState(c ? String(c.latitude) : "");
+  const [lng, setLng] = useState(c ? String(c.longitude) : "");
+  const [radius, setRadius] = useState(c ? String(c.radiusMeters) : "150");
+  const save = () => onSave({
+    timings: { startTime: start, graceMinutes: Number(grace), ...(end ? { endTime: end } : {}) },
+    campusLocation: lat && lng ? { shape: "circle", latitude: Number(lat), longitude: Number(lng), radiusMeters: Number(radius) } : null,
+  });
+  const here = () => navigator.geolocation?.getCurrentPosition(
+    (p) => { setLat(p.coords.latitude.toFixed(6)); setLng(p.coords.longitude.toFixed(6)); },
+    () => toast({ title: "Unable to read your location. Allow location access and try again.", variant: "destructive" }),
+  );
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">Timings and Location</CardTitle></CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-xs text-muted-foreground">Members and heads of this unit (and its sub-units) check in and out inside this area, and are marked late on these timings instead of their college&apos;s. Without an area, they cannot check in. Use My Location while standing at the unit to fill it in.</p>
+        <div className="flex flex-wrap gap-3">
+          <div className="w-32 space-y-1.5"><Label>Start Time</Label><Input value={start} onChange={(e) => setStart(e.target.value)} placeholder="09:00" /></div>
+          <div className="w-32 space-y-1.5"><Label>Grace Minutes</Label><Input value={grace} onChange={(e) => setGrace(e.target.value)} inputMode="numeric" /></div>
+          <div className="w-32 space-y-1.5"><Label>End Time</Label><Input value={end} onChange={(e) => setEnd(e.target.value)} placeholder="17:00" /></div>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-40 space-y-1.5"><Label>Latitude</Label><Input value={lat} onChange={(e) => setLat(e.target.value)} /></div>
+          <div className="w-40 space-y-1.5"><Label>Longitude</Label><Input value={lng} onChange={(e) => setLng(e.target.value)} /></div>
+          <div className="w-32 space-y-1.5"><Label>Radius (m)</Label><Input value={radius} onChange={(e) => setRadius(e.target.value)} inputMode="numeric" /></div>
+          <Button variant="outline" onClick={here}>Use My Location</Button>
+        </div>
+        <Button onClick={save}>Save</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+type Hit = UnitPerson & { exited?: boolean };
+
+/** A result row: name and ID, plus only what the filters don't already say (department, college). */
+function pickLine(p: Hit, collegePicked: boolean, departmentPicked: boolean): string {
+  const id = p.kind === "FACULTY" ? p.employeeId : p.rollNumber;
+  const cls = p.kind === "STUDENT" && p.year ? `${["", "I", "II", "III", "IV", "V"][p.year] ?? p.year}${p.section ? `-${p.section}` : ""}` : "";
+  return [p.name, id, departmentPicked ? cls : [p.department, cls].filter(Boolean).join(" "), collegePicked ? "" : p.collegeName].filter(Boolean).join(" · ");
+}
+const SELECT = "h-11 w-full rounded-md border border-input bg-background px-3 text-sm";
+
+export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds: UnitPerson["kind"][]; label: string; onPick: (p: UnitPerson) => Promise<boolean> }) {
+  const [kind, setKind] = useState<UnitPerson["kind"]>(kinds[0]);
+  const [collegeId, setCollegeId] = useState("");
+  const [department, setDepartment] = useState("");
+  const [year, setYear] = useState("");
+  const [section, setSection] = useState("");
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<Hit[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const options = useQuery({
+    queryKey: ["functional-units", "people-options", api],
+    queryFn: () => fuApi<{ colleges: { id: string; name: string; departments: string[] }[] }>(`${api}/people?options=1`),
+    staleTime: 5 * 60_000,
+  });
+  const colleges = options.data?.colleges ?? [];
+  const departments = colleges.find((c) => c.id === collegeId)?.departments ?? [];
+  const browsing = !!collegeId && !!department;
+  const canSearch = browsing || q.trim().length >= 2;
+  const search = async () => {
+    setBusy(true);
+    try {
+      const params = new URLSearchParams({ kind, q: q.trim() });
+      if (collegeId) params.set("collegeId", collegeId);
+      if (department) params.set("department", department);
+      if (kind === "STUDENT" && year) params.set("year", year);
+      if (kind === "STUDENT" && section.trim()) params.set("section", section.trim());
+      setHits((await fuApi<{ people: Hit[] }>(`${api}/people?${params}`)).people);
+    } catch (e) { toast({ title: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  const reset = () => setHits(null);
+  return (
+    <div className="space-y-3 rounded-md border bg-muted/30 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-medium">{label}</span>
+        {kinds.length > 1 && (
+          <div className="flex gap-1">
+            {kinds.map((k) => (
+              <button key={k} type="button" onClick={() => { setKind(k); reset(); }}
+                className={cn("rounded-full border px-3 py-1 text-xs", kind === k ? "border-foreground bg-foreground text-background" : "bg-card")}>
+                {k === "FACULTY" ? "Faculty" : "Student"}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-1.5">
+          <Label>College</Label>
+          <select className={SELECT} value={collegeId} onChange={(e) => { setCollegeId(e.target.value); setDepartment(""); reset(); }}>
+            <option value="">All Colleges</option>
+            {colleges.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label>Department</Label>
+          <select className={SELECT} value={department} disabled={!collegeId} onChange={(e) => { setDepartment(e.target.value); reset(); }}>
+            <option value="">{collegeId ? "All Departments" : "Select a college first"}</option>
+            {departments.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+        </div>
+        {kind === "STUDENT" && (
+          <>
+            <div className="space-y-1.5">
+              <Label>Year</Label>
+              <select className={SELECT} value={year} onChange={(e) => { setYear(e.target.value); reset(); }}>
+                <option value="">All Years</option>
+                {[1, 2, 3, 4, 5].map((y) => <option key={y} value={y}>{["", "I", "II", "III", "IV", "V"][y]} Year</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Section</Label>
+              <Input value={section} onChange={(e) => { setSection(e.target.value); reset(); }} placeholder="A" />
+            </div>
+          </>
+        )}
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-[220px] flex-1 space-y-1.5">
+          <Label>{browsing ? "Filter by Name or ID (optional)" : kind === "FACULTY" ? "Name or Employee ID" : "Regd. No"}</Label>
+          <Input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && canSearch) void search(); }}
+            placeholder={kind === "FACULTY" ? "Employee ID or name" : "Regd. No or name"} />
+        </div>
+        <Button variant="outline" onClick={search} disabled={busy || !canSearch}><Search className="mr-1 h-4 w-4" />{browsing ? "Show" : "Search"}</Button>
+      </div>
+      {!hits && <p className="text-xs text-muted-foreground">Pick a college and department to list everyone in it, or type a name / {kind === "FACULTY" ? "Employee ID" : "Regd. No"}. Then Select the person to send the request.</p>}
+      {hits && (hits.length === 0 ? <p className="text-sm text-muted-foreground">No one found for these filters.</p> : (
+        <div className="space-y-1">
+          <p className="text-xs text-muted-foreground">{hits.length} found</p>
+          <div className="max-h-96 divide-y overflow-y-auto rounded-md border bg-card">
+            {hits.map((p) => (
+              <div key={`${p.collegeId}-${p.recordId}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                <span>{pickLine(p, !!collegeId, !!department)}{p.exited ? " · Resigned / Retired" : ""}</span>
+                <Button size="sm" disabled={p.exited} onClick={async () => { if (await onPick(p)) { setHits(null); setQ(""); } }}>Select</Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

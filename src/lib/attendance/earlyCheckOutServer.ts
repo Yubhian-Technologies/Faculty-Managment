@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
-import { collegeEndTime } from "@/lib/attendance/attendanceTimingsServer";
+import { personEndTime } from "@/lib/functionalUnits/attendanceSettings";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
@@ -23,7 +23,8 @@ export async function earlyCheckOutState(
   const today = istDateKey(at);
   const now = istTimeHHMM(at);
   const [endTime, leavePart, standing] = await Promise.all([
-    collegeEndTime(db, collegeId),
+    // The college's End Time; a Functional Unit member: the unit's.
+    personEndTime(db, collegeId, uid),
     approvedLeavePartOn(db, collegeId, uid, at),
     permissionOn(db, collegeId, uid, today),
   ]);

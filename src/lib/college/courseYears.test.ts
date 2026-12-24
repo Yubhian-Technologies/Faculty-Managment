@@ -25,7 +25,7 @@ describe("selectableYears", () => {
     expect(selectableYears([], [{ durationYears: 2 }])).toEqual([1, 2]);
     expect(selectableYears([9], [{ durationYears: 3 }])).toEqual([1, 2, 3]);
   });
-  it("no courses at all -> no years (was an invented 1-4)", () => expect(selectableYears([], [])).toEqual([]));
+  it("no courses at all -> no years (was an invented I-IV)", () => expect(selectableYears([], [])).toEqual([]));
 });
 
 describe("semesterPlan", () => {
@@ -73,9 +73,9 @@ describe("semester helpers", () => {
     expect(yearOfSemester(semesterPlan(undefined), 5)).toBe(3);
   });
   it("semesterLabel reads '<year>-<position in that year>' from the plan", () => {
-    expect(semesterLabel(timed, 3)).toBe("1-3");
-    expect(semesterLabel(timed, 4)).toBe("2-1");
-    expect(semesterLabel(timed, 6)).toBe("2-3");
+    expect(semesterLabel(timed, 3)).toBe("I-III");
+    expect(semesterLabel(timed, 4)).toBe("II-I");
+    expect(semesterLabel(timed, 6)).toBe("II-III");
   });
   it("semesterLabel matches the existing yearSemesterLabel for the default two-per-year course (no behaviour change)", () => {
     for (let s = 1; s <= 8; s++) expect(semesterLabel(fallback, s)).toBe(yearSemesterLabel(s));

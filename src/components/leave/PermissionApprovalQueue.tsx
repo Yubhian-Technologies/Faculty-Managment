@@ -93,6 +93,10 @@ export function PermissionApprovalQueue({ category }: { category?: EffectiveLeav
               </p>
               <p className="text-xs text-muted-foreground">{r.reason}</p>
             </div>
+            {r.unitRoute ? (
+              // A Functional Unit member's permission: the unit head decides it; the HOD only views it.
+              <Badge variant="outline" className="shrink-0">With Unit Head · {r.unitRoute.approverUnitName} ({r.unitRoute.headName})</Badge>
+            ) : (
             <div className="flex gap-2 shrink-0">
               <Button variant="outline" size="sm" disabled={actingId === r.id} onClick={() => void decide(r, false)}>
                 <X className="h-4 w-4 mr-1" /> Reject
@@ -101,6 +105,7 @@ export function PermissionApprovalQueue({ category }: { category?: EffectiveLeav
                 <Check className="h-4 w-4 mr-1" /> Approve
               </Button>
             </div>
+            )}
           </CardContent>
         </Card>
       ))}

@@ -32,6 +32,17 @@ export interface AttendanceRecord {
   status: AttendanceStatus;
   checkIn?: string;             // "HH:MM" 24h (from biometric or manual)
   checkOut?: string;            // "HH:MM" 24h
+  /** Forgot Check-Out (lib/attendance/forgotCheckOut.ts): the reason sent at the next check-in and its decision. */
+  forgotCheckOut?: {
+    status: "PENDING" | "ACCEPTED" | "REJECTED";
+    reason: string;
+    submittedAt?: unknown;
+    decidedByName?: string;
+    decidedAt?: unknown;
+    remark?: string;
+  };
+  /** Checked in, never checked out (set when a Forgot Check-Out reason is sent). */
+  missedCheckOut?: boolean;
   source: "MANUAL" | "BIOMETRIC" | "SYSTEM" | "IMPORTED";
   markedBy?: string;            // uid of staff who marked manually
   // Self-check-in/out verification metadata (source === "BIOMETRIC" only).

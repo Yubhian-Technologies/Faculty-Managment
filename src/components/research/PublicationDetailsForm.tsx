@@ -361,6 +361,9 @@ function AuthorFields({
       ? [...otherColleges, { id: savedCollegeId, name: author.affiliationCollegeName }]
       : otherColleges;
   const scope: "PROJECT" | "OTHERS" = author.affiliationCollegeId === OTHERS_COLLEGE_ID ? "OTHERS" : "PROJECT";
+  // The name typed or fetched from the DOI while External. Switching to Internal clears the field (an internal name comes
+  // from the faculty record), but the remembered name is offered to the picker as suggestions so it is not retyped.
+  const [typedName, setTypedName] = useState("");
 
   function onAffiliationScopeChange(next: "PROJECT" | "OTHERS") {
     if (next === "OTHERS") {
@@ -385,11 +388,14 @@ function AuthorFields({
         <Label className="text-xs">Nature of Author</Label>
         <Select
           value={author.isInternal ? "INTERNAL" : "EXTERNAL"}
-          onValueChange={(v) => update(
+          onValueChange={(v) => {
+            if (v === "INTERNAL" && author.name) setTypedName(author.name);
+            update(
             v === "INTERNAL"
               ? { isInternal: true, name: "", facultyId: "", studentRegistrationNumber: "", authorType: "FACULTY", affiliationCollegeId: undefined, affiliationCollegeName: "", affiliationCountry: undefined }
               : { isInternal: false, name: "", facultyId: undefined, studentRegistrationNumber: undefined }
-          )}
+            );
+          }}
         >
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -417,6 +423,7 @@ function AuthorFields({
             <InternalFacultyPicker
               facultyId={author.facultyId ?? ""}
               allowFormer
+              hint={author.name || typedName}
               label={<>Faculty</>}
               onPick={(p) => update({ facultyId: p.facultyId, name: p.name })}
             />

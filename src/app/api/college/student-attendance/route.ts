@@ -365,7 +365,7 @@ export async function POST(request: Request) {
           // A gate pass lock stored in this draft that no longer holds (the pass was withdrawn / revoked after the draft
           // was opened - e.g. a continuous lab block opened together): back to what it held before the lock. This also
           // repairs a draft whose release did not run. Free: the day's on-duty document is already loaded above.
-          const lockLifted = prior?.locked === "GATE_PASS" && coverOf(onDutyDay?.byStudent[s.id], periodNumber) === null;
+          const lockLifted = !!prior?.locked && coverOf(onDutyDay?.byStudent[s.id], periodNumber) === null;
           return {
             studentId: s.id,
             rollNumber: s.rollNumber,

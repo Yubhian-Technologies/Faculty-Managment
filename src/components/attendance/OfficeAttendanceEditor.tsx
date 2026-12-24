@@ -1,6 +1,7 @@
 "use client";
 
 import { sortStudentsForList } from "@/lib/students/listOrder";
+import { lockTagOf, type LockTag } from "@/lib/studentAttendance/lockTag";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Lock } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -57,9 +58,10 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
 
   // Cells an approved Day Scholar gate pass has locked ABSENT ("studentId:periodNumber"): shown as a tag, left out of every
   // change and of the save. The server refuses a change to them anyway.
+  // A Unit Permission locks it too (Absent until the unit marks the student Present).
   const lockedCells = useMemo(() => {
-    const out = new Set<string>();
-    for (const sess of Object.values(sessions)) for (const e of sess.entries) if (e.locked) out.add(`${e.studentId}:${sess.periodNumber}`);
+    const out = new Map<string, LockTag>();
+    for (const sess of Object.values(sessions)) for (const e of sess.entries) if (e.locked) out.set(`${e.studentId}:${sess.periodNumber}`, lockTagOf(e));
     return out;
   }, [sessions]);
 
@@ -241,12 +243,12 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
                               // (The server records the period as Absent and refuses any change to it.)
                               <span className="inline-flex items-center gap-2">
                                 <Switch
-                                  checked={lockedCells.has(`${s.studentId}:${n}`) ? false : draft[s.studentId]?.[n] === meaning}
+                                  checked={lockedCells.has(`${s.studentId}:${n}`) ? lockedCells.get(`${s.studentId}:${n}`)?.aria.includes(", present") === true && meaning === "PRESENT" : draft[s.studentId]?.[n] === meaning}
                                   disabled={!mode || isSaving || lockedCells.has(`${s.studentId}:${n}`)}
                                   onCheckedChange={(c) => setCell(s.studentId, n, c ? meaning : opposite)}
-                                  aria-label={lockedCells.has(`${s.studentId}:${n}`) ? `${s.name} period ${n}: approved exit (locked)` : `Mark ${s.name} period ${n} ${meaning === "PRESENT" ? "present" : "absent"}`}
+                                  aria-label={lockedCells.has(`${s.studentId}:${n}`) ? `${s.name} period ${n}: ${lockedCells.get(`${s.studentId}:${n}`)?.aria}` : `Mark ${s.name} period ${n} ${meaning === "PRESENT" ? "present" : "absent"}`}
                                 />
-                                {lockedCells.has(`${s.studentId}:${n}`) && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700" title="An approved exit (gate pass): this period is recorded as absent and can't be changed">Approved Exit</span>}
+                                {lockedCells.get(`${s.studentId}:${n}`) && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700" title={lockedCells.get(`${s.studentId}:${n}`)!.title}>{lockedCells.get(`${s.studentId}:${n}`)!.text}</span>}
                               </span>
                             )}
                           </td>
