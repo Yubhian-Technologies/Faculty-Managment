@@ -1,5 +1,6 @@
 "use client";
 
+import { sortSubjectRows } from "@/lib/subjects/subjectOrder";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -1541,7 +1542,7 @@ const effectiveSemester = semesterOptions.length === 0
                           {emptySubjectsReason}
                         </div>
                       )}
-                      {availableSubjectsForAssign.map((s) => (
+                      {sortSubjectRows(availableSubjectsForAssign, (x) => x).map((s) => (
                         <SelectItem key={s.id} value={s.id}>{s.name} ({s.shortCode || s.code}{s.regulation ? ` · ${s.regulation}` : ""})</SelectItem>
                       ))}
                     </SelectContent>

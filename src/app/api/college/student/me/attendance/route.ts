@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { NextResponse } from "next/server";
 import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/students/passwordGate";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -143,15 +144,14 @@ export async function GET(request: Request) {
     const branchCode = (deptSnap.docs[0]?.data() as { code?: string } | undefined)?.code?.trim() || branchName;
     const college = collegeSnap.data() as { name?: string; logoUrl?: string; address?: string; contactPhone?: string } | undefined;
 
-    const rows = subjects
+    const rows = [...subjects].sort((x, y) => compareSubjects({ name: x.subjectName, code: x.subjectCode }, { name: y.subjectName, code: y.subjectCode }))
       .map((s) => ({
         subjectId: s.subjectId,
         code: s.shortCode || s.subjectCode,
         held: s.held,
         attended: s.attend,
         percent: calcPercent(s.attend, s.held),
-      }))
-      .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+      }));
     const held = rows.reduce((n, r) => n + r.held, 0);
     const attended = rows.reduce((n, r) => n + r.attended, 0);
 

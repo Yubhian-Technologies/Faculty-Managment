@@ -1,7 +1,8 @@
 "use client";
 
+import { groupSubjectRows } from "@/lib/subjects/subjectOrder";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { Fragment, useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { BookOpen, FileText, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { AddSubjectsDialog, EditHoursDialog, RemoveSubjectDialog } from "@/components/hod/HodSubjectManager";
@@ -341,10 +342,8 @@ export default function HODSubjectsPage() {
     const filtered = pickedRegulation
       ? assignmentsForSemester.filter((a) => !a.regulation || a.regulation === pickedRegulation)
       : assignmentsForSemester;
-    // In a branch teaching their subjects, their department's subjects first.
-    const mine = (a: SubjectSemesterAssignment) => (taught.subjectIds.has(a.subjectId) ? 0 : 1);
-    return [...filtered].sort((a, b) => mine(a) - mine(b) || a.subjectName.localeCompare(b.subjectName));
-  }, [assignmentsForSemester, pickedRegulation, taught]);
+    return filtered;
+  }, [assignmentsForSemester, pickedRegulation]);
 
   // Subjects (catalogId-scoped, department-independent) alongside Course-Year
   // Timings and this department's own semester assignments - same three-way
@@ -630,56 +629,63 @@ export default function HODSubjectsPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y">
-                          {visibleAssignments.map((a) => {
-                            const subject = subjectById.get(a.subjectId);
-                            return (
-                              <tr key={a.id}>
-                                <td className="px-4 py-2.5">
-                                  {(a.category ?? subject?.category) ? (
-                                    <Badge variant="outline" className="text-xs">
-                                      {(a.category ?? subject?.category) === "OTHER" ? (a.customCategory || subject?.customCategory || "Other") : (a.category ?? subject?.category)}
-                                    </Badge>
-                                  ) : "—"}
-                                </td>
-                                <td className="px-4 py-2.5">
-                                  <div className="font-medium text-foreground">
-                                    {a.subjectName}
-                                    {taught.subjectIds.has(a.subjectId) && <Badge className="ml-2 align-middle text-xs">Your department</Badge>}
-                                  </div>
-                                  {!!a.taughtIn?.length && <div className="mt-0.5 text-xs text-muted-foreground">Taught in: {a.taughtIn.join(", ")}</div>}
-                                  {taught.subjectIds.has(a.subjectId) && (() => {
-                                    // Their department's subject: its syllabus (units, COs, CO-PO) - prepared here, frozen by Academics.
-                                    const st = taught.syllabusStatus.get(a.subjectId) ?? null;
-                                    return (
-                                      <Link href={`/hod/subjects/syllabus/${encodeURIComponent(a.subjectId)}`} className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium text-primary hover:bg-primary/5">
-                                        <FileText className="h-3.5 w-3.5" />Syllabus · {st ? SYLLABUS_STATUS_LABEL[st] : "Not started"}
-                                      </Link>
-                                    );
-                                  })()}
-                                  <div className="flex flex-wrap items-center gap-2 mt-1">
-                                    <Badge variant="secondary" className="text-xs font-mono">{a.subjectCode}</Badge>
-                                    <Badge variant="outline" className="text-xs">{subjectTypeDisplayLabel(a.type ?? subject?.type)}</Badge>
-                                    {a.regulation && <Badge variant="secondary" className="text-xs">{a.regulation}</Badge>}
-                                    <span className="text-xs text-muted-foreground">{a.hoursPerWeek ?? subject?.hoursPerWeek ?? 0} hrs/week</span>
-                                  </div>
-                                </td>
-                                <td className="px-4 py-2.5 text-center">{a.lectureHours ?? subject?.lectureHours ?? "—"}</td>
-                                <td className="px-4 py-2.5 text-center">{a.tutorialHours ?? subject?.tutorialHours ?? "—"}</td>
-                                <td className="px-4 py-2.5 text-center">{a.practicalHours ?? subject?.practicalHours ?? "—"}</td>
-                                <td className="px-4 py-2.5 text-center">{a.credits ?? subject?.credits ?? "—"}</td>
-                                {canManage && (
-                                  <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                                    {!a.id.startsWith("owned__") && a.departmentId && (
-                                      <>
-                                        <Button variant="ghost" size="icon" aria-label={`Edit ${a.subjectCode}`} onClick={() => setEditRow(a)}><Pencil className="h-4 w-4" /></Button>
-                                        <Button variant="ghost" size="icon" aria-label={`Remove ${a.subjectCode}`} onClick={() => setRemoveRow(a)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                                      </>
-                                    )}
-                                  </td>
-                                )}
+                          {groupSubjectRows(visibleAssignments, (a) => ({ type: a.type ?? subjectById.get(a.subjectId)?.type, isNonTeachingLoad: a.isNonTeachingLoad, name: a.subjectName, code: a.subjectCode })).map((block) => (
+                            <Fragment key={block.label}>
+                              <tr>
+                                <th colSpan={canManage ? 7 : 6} className="px-4 pt-6 pb-2 text-left text-sm font-semibold normal-case text-foreground">{block.label}</th>
                               </tr>
-                            );
-                          })}
+                              {block.rows.map((a) => {
+                                const subject = subjectById.get(a.subjectId);
+                                return (
+                                  <tr key={a.id}>
+                                    <td className="px-4 py-2.5">
+                                      {(a.category ?? subject?.category) ? (
+                                        <Badge variant="outline" className="text-xs">
+                                          {(a.category ?? subject?.category) === "OTHER" ? (a.customCategory || subject?.customCategory || "Other") : (a.category ?? subject?.category)}
+                                        </Badge>
+                                      ) : "—"}
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      <div className="font-medium text-foreground">
+                                        {a.subjectName}
+                                        {taught.subjectIds.has(a.subjectId) && <Badge className="ml-2 align-middle text-xs">Your department</Badge>}
+                                      </div>
+                                      {!!a.taughtIn?.length && <div className="mt-0.5 text-xs text-muted-foreground">Taught in: {a.taughtIn.join(", ")}</div>}
+                                      {taught.subjectIds.has(a.subjectId) && (() => {
+                                        // Their department's subject: its syllabus (units, COs, CO-PO) - prepared here, frozen by Academics.
+                                        const st = taught.syllabusStatus.get(a.subjectId) ?? null;
+                                        return (
+                                          <Link href={`/hod/subjects/syllabus/${encodeURIComponent(a.subjectId)}`} className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium text-primary hover:bg-primary/5">
+                                            <FileText className="h-3.5 w-3.5" />Syllabus · {st ? SYLLABUS_STATUS_LABEL[st] : "Not started"}
+                                          </Link>
+                                        );
+                                      })()}
+                                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                                        <Badge variant="secondary" className="text-xs font-mono">{a.subjectCode}</Badge>
+                                        <Badge variant="outline" className="text-xs">{subjectTypeDisplayLabel(a.type ?? subject?.type)}</Badge>
+                                        {a.regulation && <Badge variant="secondary" className="text-xs">{a.regulation}</Badge>}
+                                        <span className="text-xs text-muted-foreground">{a.hoursPerWeek ?? subject?.hoursPerWeek ?? 0} hrs/week</span>
+                                      </div>
+                                    </td>
+                                    <td className="px-4 py-2.5 text-center">{a.lectureHours ?? subject?.lectureHours ?? "—"}</td>
+                                    <td className="px-4 py-2.5 text-center">{a.tutorialHours ?? subject?.tutorialHours ?? "—"}</td>
+                                    <td className="px-4 py-2.5 text-center">{a.practicalHours ?? subject?.practicalHours ?? "—"}</td>
+                                    <td className="px-4 py-2.5 text-center">{a.credits ?? subject?.credits ?? "—"}</td>
+                                    {canManage && (
+                                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                        {!a.id.startsWith("owned__") && a.departmentId && (
+                                          <>
+                                            <Button variant="ghost" size="icon" aria-label={`Edit ${a.subjectCode}`} onClick={() => setEditRow(a)}><Pencil className="h-4 w-4" /></Button>
+                                            <Button variant="ghost" size="icon" aria-label={`Remove ${a.subjectCode}`} onClick={() => setRemoveRow(a)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                          </>
+                                        )}
+                                      </td>
+                                    )}
+                                  </tr>
+                                );
+                              })}
+                            </Fragment>
+                          ))}
                         </tbody>
                       </table>
                     </div>

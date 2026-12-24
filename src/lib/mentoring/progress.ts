@@ -137,7 +137,7 @@ export async function loadMenteeAttendance(
       attended: s.attend,
       percent: calcPercent(s.attend, s.held),
     }));
-  const subjects = await inTimetableOrder(db.collection("colleges").doc(collegeId), rows, student.department);
+  const subjects = await inTimetableOrder(db.collection("colleges").doc(collegeId), rows);
   const held = subjects.reduce((n, r) => n + r.held, 0);
   const attended = subjects.reduce((n, r) => n + r.attended, 0);
 

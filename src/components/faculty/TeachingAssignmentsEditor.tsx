@@ -1,5 +1,6 @@
 "use client";
 
+import { sortSubjectRows } from "@/lib/subjects/subjectOrder";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, BookOpen, History } from "lucide-react";
@@ -407,9 +408,9 @@ export function TeachingAssignmentsEditor({ value, onChange, department, previou
         // assignment may have been removed since this row was saved) - same
         // escape hatch subjectsUsedElsewhere already uses below.
         const assignedSubjectIds = new Set((assignmentsCache[key] ?? []).map((a) => a.subjectId));
-        const availableSubjects = row.isPast
+        const availableSubjects = sortSubjectRows(row.isPast
           ? regulationFiltered
-          : regulationFiltered.filter((s) => s.id === row.subjectId || (!subjectsUsedElsewhere.has(s.id) && assignedSubjectIds.has(s.id)));
+          : regulationFiltered.filter((s) => s.id === row.subjectId || (!subjectsUsedElsewhere.has(s.id) && assignedSubjectIds.has(s.id))), (x) => x);
 
         return (
           <div key={row.localId} className="space-y-3 rounded-md bg-muted/30 p-3">

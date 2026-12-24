@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { groupSubjectRows } from "@/lib/subjects/subjectOrder";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { FilterBar, FilterField } from "@/components/ui/filter-bar";
@@ -8,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { semLabel } from "@/lib/academic/format";
 
-interface Row { subjectId: string; code: string; name: string; category: string; assignedCount: number; assignedTo: { department: string; year: number; semester: number }[] }
+interface Row { subjectId: string; code: string; name: string; category: string; assignedCount: number; type?: string; isNonTeachingLoad?: boolean; assignedTo: { department: string; year: number; semester: number }[] }
 
 // Reached by URL only (no menu entry): /academics/subject-assignments
 export default function SubjectAssignmentsPage() {
@@ -64,14 +65,21 @@ export default function SubjectAssignmentsPage() {
               <th className="p-3">Subject Name</th><th className="p-3">Code</th><th className="p-3">Category</th><th className="p-3 text-right">Assigned</th><th className="p-3">Assigned To (Department - Year, Semester)</th>
             </tr></thead>
             <tbody>
-              {shown.map((r) => (
-                <tr key={r.subjectId} className="border-t align-top hover:bg-muted">
-                  <td className="p-3 font-medium">{r.name}</td>
-                  <td className="p-3 whitespace-nowrap">{r.code}</td>
-                  <td className="p-3">{r.category}</td>
-                  <td className="p-3 text-right tabular-nums">{r.assignedCount}</td>
-                  <td className="p-3"><ul className="space-y-0.5">{r.assignedTo.map((a, i) => <li key={i}>{a.department} - Year {a.year}, Semester {semLabel(a.semester, a.year)}</li>)}</ul></td>
-                </tr>
+              {groupSubjectRows(shown, (r) => r).map((block) => (
+                <Fragment key={block.label}>
+                  <tr>
+                    <th colSpan={5} className="px-4 pt-6 pb-2 text-left text-sm font-semibold normal-case text-foreground">{block.label}</th>
+                  </tr>
+                  {block.rows.map((r) => (
+                    <tr key={r.subjectId} className="border-t align-top hover:bg-muted">
+                      <td className="p-3 font-medium">{r.name}</td>
+                      <td className="p-3 whitespace-nowrap">{r.code}</td>
+                      <td className="p-3">{r.category}</td>
+                      <td className="p-3 text-right tabular-nums">{r.assignedCount}</td>
+                      <td className="p-3"><ul className="space-y-0.5">{r.assignedTo.map((a, i) => <li key={i}>{a.department} - Year {a.year}, Semester {semLabel(a.semester, a.year)}</li>)}</ul></td>
+                    </tr>
+                  ))}
+                </Fragment>
               ))}
               {!shown.length && <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No subjects found.</td></tr>}
             </tbody>

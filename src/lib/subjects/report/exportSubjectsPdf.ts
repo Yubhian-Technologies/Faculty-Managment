@@ -2,6 +2,7 @@ import { EXAM_HEADER_STYLE, examHeaderHTML } from "@/lib/pdf/examHeader";
 import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import {
   cellValue,
+  matrixBlocks,
   totalCellValue,
   type SubjectMatrixReport,
 } from "./subjectMatrixReport";
@@ -16,13 +17,15 @@ export function buildSubjectsMatrixHtml(report: SubjectMatrixReport): string {
         .map((col) => `<th class="align-${col.align}">${esc(col.label)}</th>`)
         .join("");
 
-      const trs = group.rows
-        .map((row, idx) => {
-          const tds = report.columns
-            .map((col) => `<td class="align-${col.align}">${esc(cellValue(row, idx, col.key))}</td>`)
-            .join("");
-          return `<tr>${tds}</tr>`;
-        })
+      const trs = matrixBlocks(group.rows)
+        .map((block) => `<tr><td colspan="${report.columns.length}" style="border:0;padding:12px 4px 4px;font-weight:bold">${esc(block.label)}</td></tr>` + block.rows
+          .map((row, idx) => {
+            const tds = report.columns
+              .map((col) => `<td class="align-${col.align}">${esc(cellValue(row, idx, col.key))}</td>`)
+              .join("");
+            return `<tr>${tds}</tr>`;
+          })
+          .join(""))
         .join("");
 
       const totalsRow = report.includeTotals

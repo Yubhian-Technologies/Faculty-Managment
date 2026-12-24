@@ -125,6 +125,7 @@ export async function GET(request: Request) {
         externalMarks: a.externalMarks,
         totalMarks: a.totalMarks,
         serialNumber: a.serialNumber,
+        isNonTeachingLoad: a.isNonTeachingLoad === true,
       });
     }
 
