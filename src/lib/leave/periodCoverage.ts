@@ -1,3 +1,4 @@
+import { PROGRAMME_LABELS, programmeKindOf } from "@/lib/programmes/rules";
 import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { expireSharedPool, readSharedPool, writeSharedPool } from "@/lib/leave/substitutionPool";
 import { isGivenAway, overlaps, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
@@ -16,7 +17,7 @@ import { classRunsOn } from "@/lib/college/semesterPhase";
 import { midEndedAssignmentIds, midWindowsOf, slotActiveOn } from "@/lib/timetable/slotScope";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
 import { isFacultyAvailable } from "@/types";
-import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
+import { periodsOfTiming } from "@/lib/timetable/afterCollege";
 import type { DayOfWeek, FacultyMember, TimetableSlot, CourseYearTiming } from "@/types";
 import type { LeaveRequest, PeriodSubstitution, StaffAdjustment } from "@/types/leave";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
@@ -167,6 +168,8 @@ export interface RequiredPeriod {
   isLab?: boolean;
   /** The applicant's counselling period: the substitute takes the applicant's counselling students, attendance only. */
   isCounselling?: boolean;
+  /** A Honors / Minor class: students of several sections, so no section's faculty come first for it. */
+  programme?: "HONORS" | "MINOR";
   /** Set when the applicant teaches this subject to several sections in this one period (an elective): every section's
    *  own period, this one included. It is one class, so it asks for one substitute, saved against each of them. */
   classSlots?: RequiredPeriod[];
@@ -181,6 +184,9 @@ function mergeParallelSections(required: RequiredPeriod[]): RequiredPeriod[] {
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
   return [...groups.values()].flatMap((members) => {
+    // A Honors / Minor class is named by what it is, not by its students' sections.
+    const kind = programmeKindOf(members[0].programme);
+    if (kind) return [{ ...members[0], sectionName: PROGRAMME_LABELS[kind], ...(members.length > 1 ? { classSlots: members } : {}) }];
     // Two slots of ONE section (lab batches) are not this case - left as they were.
     if (members.length < 2 || new Set(members.map((m) => m.sectionId)).size !== members.length) return members;
     const names = [...new Set(members.map((m) => m.sectionName).filter(Boolean))].join(", ");
@@ -295,6 +301,7 @@ export async function resolveRequiredPeriods(
         sectionId: s.sectionId, courseId: s.courseId, year: s.year, semester: s.semester ?? null,
         subjectId: s.subjectId, subjectName: s.subjectName,
         ...(s.counsellorUid ? { isCounselling: true } : {}),
+        ...(s.programme ? { programme: s.programme } : {}),
       });
     }
     for (const l of dayLegs) {
@@ -384,8 +391,7 @@ async function attachPeriodTimes(collegeRef: FirebaseFirestore.DocumentReference
 
 /** One period's clock time in a course-year's timing: its explicit periods[], else the grid's own default formula. */
 function periodTimeOf(timing: CourseYearTiming, periodNumber: number): { startTime: string; endTime: string } | undefined {
-  const source = timing.periods && timing.periods.length > 0 ? timing.periods : defaultPeriodTimings(timing);
-  const pt = source.find((t) => t.period === periodNumber);
+  const pt = periodsOfTiming(timing).find((t) => t.period === periodNumber);
   return pt ? { startTime: pt.startTime, endTime: pt.endTime } : undefined;
 }
 
@@ -554,7 +560,7 @@ export async function buildPeriodCoverage(
         // A co-counsellor is offered like a co-teacher, but has their own students - not "already in this class".
         const co = !period.isCounselling && isBusy(f.id) && coTeaches(f.id);
         // Teaches this section - lab and counselling periods included (they have no "own subject" there, but are still the section's people).
-        const teachesSection = !!co || (ownBySection.get(period.sectionId)?.get(f.id)?.length ?? 0) > 0;
+        const teachesSection = !period.programme && (!!co || (ownBySection.get(period.sectionId)?.get(f.id)?.length ?? 0) > 0);
         const tier: 1 | 2 | 3 = teachesSection ? 1 : (f.department ?? "") === department ? 2 : 3;
         const sameDepartment = (f.department ?? "") === department;
         return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", tier, sameDepartment, ...(own?.subjectName ? { ownSubject: own.subjectName } : {}), ...(co ? { coTeaching: true } : {}) };

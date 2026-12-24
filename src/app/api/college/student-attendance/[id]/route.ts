@@ -4,6 +4,8 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { offlineStamp, parseOfflineMark } from "@/lib/studentAttendance/offlineMark";
 import { checkLatePeriod, notifyLateMark } from "@/lib/studentAttendance/lateMarkServer";
+import { parseLateMark } from "@/lib/studentAttendance/lateMark";
+import { parseProgrammeSessionId, submitProgrammePeriod } from "@/lib/programmes/marking";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { checkMarkGate } from "@/lib/attendance/checkInRuleServer";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -37,9 +39,27 @@ export async function PATCH(
       submit?: boolean;
       expectedUpdatedAt?: string | null;
       offline?: unknown;
+      lateMark?: unknown;
     };
 
     const db = getAdminDb();
+    // A Honors / Minor period is only ever submitted whole (lib/programmes/marking.ts).
+    if (parseProgrammeSessionId(id)) {
+      if (session.role === "COLLEGE_STAFF") return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+      if (!body.submit) return NextResponse.json({ error: "Submit the attendance to save it." }, { status: 400 });
+      let lateMark: { reason: string } | null;
+      try { lateMark = parseLateMark(body.lateMark); } catch (e) {
+        return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+      }
+      const entries = (Array.isArray(body.entries) ? body.entries : []).flatMap((e) =>
+        e?.status === "PRESENT" || e?.status === "ABSENT" ? [{ studentId: e.studentId, status: e.status }] : []);
+      if (typeof body.classNotes === "string" && body.classNotes.length > MAX_CLASS_NOTES) {
+        return NextResponse.json({ error: `The Record of the Class Work can be at most ${MAX_CLASS_NOTES} characters.` }, { status: 400 });
+      }
+      const out = await submitProgrammePeriod(db, session, id, { entries, classNotes: body.classNotes, lateMark, offline: parseOfflineMark(body.offline) });
+      if ("error" in out) return NextResponse.json({ error: out.error }, { status: out.status });
+      return NextResponse.json(out);
+    }
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const ref = collegeRef.collection(isCrt ? CRT_COLLECTION : "studentAttendance").doc(id);
     // Independent reads - one round trip instead of two (the faculty id is only

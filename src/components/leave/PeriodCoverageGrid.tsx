@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { formatDate } from "@/lib/utils";
 
 export interface PeriodCoverageEntry {
+  /** A Honors / Minor class: no section of its own. */
+  programme?: "HONORS" | "MINOR";
   date: string;
   day: string;
   periodNumber: number;
