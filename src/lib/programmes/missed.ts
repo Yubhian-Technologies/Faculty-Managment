@@ -7,10 +7,12 @@ import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { notify, notifyRole } from "@/lib/notify";
 import { dmy } from "@/lib/utils";
 import { classRef, college, type ProgrammeClassDoc } from "./server";
-import { isProgramme, programmeAttendanceId, programmeKindOf, PROGRAMME_ATTENDANCE, PROGRAMME_LABELS } from "./rules";
+import { isProgramme, PROGRAMME_BATCH, programmeAttendanceId, programmeKindOf, PROGRAMME_ATTENDANCE, PROGRAMME_LABELS } from "./rules";
 
 export interface MissedProgrammePeriod {
   classId: string;
+  /** The batch of the class this period belongs to ("1" for a class never split). */
+  batch: string;
   date: string;
   periodNumber: number;
   startTime: string;
@@ -41,17 +43,18 @@ export async function missedProgrammePeriods(
     const seen = new Set<string>();
     for (const p of periods) {
       const slot = p.slot as typeof p.slot & { electiveGroupId: string; programme: string; semester: number };
-      const key = `${slot.electiveGroupId}|${slot.periodNumber}`;
+      const batch = String((slot as { electiveBatch?: string }).electiveBatch ?? PROGRAMME_BATCH);
+      const key = `${slot.electiveGroupId}|${batch}|${slot.periodNumber}`;
       // One class sits in several sections: one row.
       if (seen.has(key)) continue;
       seen.add(key);
       const academicYear = await resolveAcademicYearForDate(db, collegeId, date, now);
-      const done = await c.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(slot.electiveGroupId, academicYear, slot.semester, date, slot.periodNumber)).get();
+      const done = await c.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(slot.electiveGroupId, academicYear, slot.semester, date, slot.periodNumber, batch)).get();
       if (done.exists) continue;
       const check = await checkLatePeriod(db, collegeId, who, slot.assignmentId, date, slot.periodNumber, now);
       const kind = programmeKindOf(slot.programme);
       out.push({
-        classId: slot.electiveGroupId, date, periodNumber: slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
+        classId: slot.electiveGroupId, batch, date, periodNumber: slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
         subjectName: slot.subjectName ?? "", kind: kind ? PROGRAMME_LABELS[kind] : "", blocked: check.ok ? null : check.message,
       });
     }

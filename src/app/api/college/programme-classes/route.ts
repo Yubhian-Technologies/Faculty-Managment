@@ -9,15 +9,16 @@ import { resolveRequestedSemester } from "@/lib/college/semester";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { managesClass, programmeContext, programmeErrorResponse } from "@/lib/programmes/access";
 import { buildPeriodGrid } from "@/lib/programmes/grid";
-import { classClashes, classRef, classRoster, syncProgrammeClass, college, type ProgrammeClassDoc } from "@/lib/programmes/server";
+import { batchPlans, classClashes, classEnrollments, classRef, classRoster, sortedBatches, syncProgrammeClass, college, withBatchPlan, type ProgrammeClassDoc } from "@/lib/programmes/server";
 import { clashMessage } from "@/lib/programmes/clash";
-import type { ProgrammePeriod } from "@/lib/programmes/rules";
+import { cleanProgrammeBatch, MAX_PROGRAMME_BATCHES, PROGRAMME_BATCH, programmeBatchLabel, type ProgrammePeriod } from "@/lib/programmes/rules";
 import type { FacultyMember } from "@/types";
 
 const EXITED = new Set(["RESIGNED", "RETIRED", "INACTIVE"]);
 
-// { year, semester, classId, facultyId? , periods? } - the offering department sets the class's faculty ("" removes
-// them, with their periods on the timetable) and / or its weekly periods [{ day, periodNumber, classroom }].
+// { year, semester, classId, batch? (default "1"), facultyId? , periods? } - the offering department sets a batch's faculty
+// ("" removes them, with their periods on the timetable) and / or its weekly periods [{ day, periodNumber, classroom }].
+// { ..., addBatch: true } adds the next batch; { ..., batch, removeBatch: true } removes an empty batch other than 1.
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
@@ -35,8 +36,44 @@ export async function POST(request: Request) {
 
     const ref = classRef(db, session.collegeId, offering.classId, ctx.term);
     const klass = (await ref.get()).data() as ProgrammeClassDoc | undefined;
-    let facultyId = klass?.facultyId ?? "";
-    let facultyName = klass?.facultyName ?? "";
+    const base: ProgrammeClassDoc = klass ?? {
+      classId: offering.classId, programme: offering.kind, subjectId: offering.subjectId,
+      departmentId: offering.departmentId, department: offering.department, year: offering.year,
+      academicYear: ctx.term.academicYear, semester: ctx.term.semester, facultyId: "", facultyName: "", periods: [],
+    };
+    const plans = batchPlans(klass);
+
+    if (body.addBatch === true) {
+      const used = Object.keys(plans);
+      const next = sortedBatches(Array.from({ length: MAX_PROGRAMME_BATCHES }, (_, i) => String(i + 1))).find((b) => !used.includes(b));
+      if (!next) return NextResponse.json({ error: `A class can have at most ${MAX_PROGRAMME_BATCHES} batches.` }, { status: 409 });
+      await ref.set(withBatchPlan(base, next, { facultyId: "", facultyName: "", periods: [] }));
+      await writeAuditLogSafe(db, session.collegeId, {
+        action: "TEACHING_ASSIGNMENT_CREATED", performedBy: session.uid, performedByName: session.email || session.role, targetId: ref.id,
+        details: { subjectId: offering.subjectId, subjectName: offering.subjectName, semester: ctx.term.semester, shape: offering.kind, batchAdded: next },
+      });
+      return NextResponse.json({ ok: true, batch: next });
+    }
+
+    const batch = cleanProgrammeBatch(body.batch);
+    if (!plans[batch]) return NextResponse.json({ error: `${programmeBatchLabel(batch)} not found. It may have been removed.` }, { status: 404 });
+
+    if (body.removeBatch === true) {
+      if (batch === PROGRAMME_BATCH) return NextResponse.json({ error: "Unable to remove Batch 1. Every class keeps its first batch." }, { status: 409 });
+      const inBatch = (await classEnrollments(db, session.collegeId, offering.classId, ctx.term)).docs
+        .filter((d) => String(d.get("electiveBatch") ?? PROGRAMME_BATCH) === batch).length;
+      if (inBatch > 0) return NextResponse.json({ error: `Unable to remove ${programmeBatchLabel(batch)}. Move its ${inBatch} student${inBatch === 1 ? "" : "s"} to another batch first.` }, { status: 409 });
+      const rest = { ...(base.batches ?? {}) };
+      delete rest[batch];
+      await ref.set({ ...base, batches: rest });
+      const problem = await syncProgrammeClass(db, session.collegeId, offering, ctx.term, session);
+      if (problem) return NextResponse.json({ error: problem }, { status: 409 });
+      return NextResponse.json({ ok: true });
+    }
+
+    const plan = plans[batch];
+    let facultyId = plan.facultyId ?? "";
+    let facultyName = plan.facultyName ?? "";
     if (body.facultyId !== undefined) {
       facultyId = String(body.facultyId ?? "");
       facultyName = "";
@@ -50,7 +87,7 @@ export async function POST(request: Request) {
       }
     }
 
-    let periods = klass?.periods ?? [];
+    let periods = plan.periods ?? [];
     if (body.periods !== undefined) {
       if (!facultyId) return NextResponse.json({ error: "Select a faculty before adding periods." }, { status: 400 });
       const grid = await buildPeriodGrid(db, session.collegeId, offering);
@@ -65,23 +102,19 @@ export async function POST(request: Request) {
     }
 
     if (facultyId) {
-      const roster = await classRoster(db, session.collegeId, offering, ctx.term);
+      const roster = await classRoster(db, session.collegeId, offering, ctx.term, batch);
       if (roster.unresolved.length > 0) return NextResponse.json({ error: `Unable to find the section for: ${roster.unresolved.join(", ")}. Check those students' sections.` }, { status: 409 });
-      const clashes = await classClashes(db, session.collegeId, offering.classId, ctx.term, roster, periods, facultyId);
+      const clashes = await classClashes(db, session.collegeId, offering.classId, ctx.term, roster, periods, facultyId, batch);
       if (clashes.length) return NextResponse.json({ error: clashMessage(clashes), clashes }, { status: 409 });
     }
 
-    const next: ProgrammeClassDoc = {
-      classId: offering.classId, programme: offering.kind, subjectId: offering.subjectId,
-      departmentId: offering.departmentId, department: offering.department, year: offering.year,
-      academicYear: ctx.term.academicYear, semester: ctx.term.semester, facultyId, facultyName, periods,
-    };
+    const next = withBatchPlan(base, batch, { facultyId, facultyName, periods });
     await ref.set(next);
     const problem = await syncProgrammeClass(db, session.collegeId, offering, ctx.term, session);
     if (problem) return NextResponse.json({ error: problem }, { status: 409 });
     await writeAuditLogSafe(db, session.collegeId, {
       action: facultyId ? "TEACHING_ASSIGNMENT_CREATED" : "TEACHING_ASSIGNMENT_DELETED", performedBy: session.uid, performedByName: session.email || session.role, targetId: ref.id,
-      details: { facultyId, facultyName, subjectId: offering.subjectId, subjectName: offering.subjectName, semester: ctx.term.semester, shape: offering.kind, periods: periods.length },
+      details: { facultyId, facultyName, subjectId: offering.subjectId, subjectName: offering.subjectName, semester: ctx.term.semester, shape: offering.kind, periods: periods.length, ...(batch !== PROGRAMME_BATCH ? { batch } : {}) },
     });
     return NextResponse.json({ ok: true });
   } catch (err) {

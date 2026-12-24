@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { classYearLabel } from "@/lib/academic/format";
+import { isTransientFailure, readJsonOrNull, unexpectedResponseMessage } from "@/lib/client/apiResponse";
 import { stripLeadingZeros, toDateInputValue, dmy } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { canSetSemesterDates } from "@/lib/college/semesterDates";
@@ -142,8 +143,17 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
     async function load() {
       setLoading(true);
       try {
-        const res = await fetch(`/api/college/course-year-timings?courseId=${encodeURIComponent(courseId)}`);
-        const data = await res.json() as { timings: CourseYearTiming[] };
+        const url = `/api/college/course-year-timings?courseId=${encodeURIComponent(courseId)}`;
+        let res = await fetch(url);
+        let body = await readJsonOrNull<{ timings?: CourseYearTiming[]; error?: string }>(res);
+        if (isTransientFailure(res.status, body)) {
+          await new Promise((r) => setTimeout(r, 1200));
+          res = await fetch(url);
+          body = await readJsonOrNull<{ timings?: CourseYearTiming[]; error?: string }>(res);
+        }
+        if (!body) throw new Error(unexpectedResponseMessage("load the timings", res.status));
+        if (!res.ok) throw new Error(body.error || "Unable to load the timings.");
+        const data = { timings: body.timings ?? [] } as { timings: CourseYearTiming[] };
         setFirstSemester(firstSemesterOfYear(year, (data.timings ?? []).map((t) => ({ year: Number(t.year), semesters: t.semesters }))));
         const existing = (data.timings ?? []).find((t) => t.year === year);
         setTimingForm(
@@ -169,8 +179,8 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
               }
             : EMPTY_TIMING_FORM
         );
-      } catch {
-        toast({ variant: "destructive", title: "Unable to load timings" });
+      } catch (err) {
+        toast({ variant: "destructive", title: "Unable to load timings", description: err instanceof Error ? err.message : undefined });
       } finally {
         setLoading(false);
       }
@@ -263,25 +273,30 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
     }
     setIsSaving(true);
     try {
-      const res = await fetch("/api/college/course-year-timings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          departmentId,
-          courseId,
-          year,
-          collegeStartTime: timingForm.collegeStartTime,
-          collegeEndTime: timingForm.collegeEndTime,
-          numberOfPeriods: Number(timingForm.numberOfPeriods),
-          periodDurationMinutes: Number(timingForm.periodDurationMinutes),
-          lunchBreak: timingForm.lunchBreak,
-          shortBreaks: timingForm.shortBreaks,
-          semesters: timingForm.semesters,
-        }),
+      const payload = JSON.stringify({
+        departmentId,
+        courseId,
+        year,
+        collegeStartTime: timingForm.collegeStartTime,
+        collegeEndTime: timingForm.collegeEndTime,
+        numberOfPeriods: Number(timingForm.numberOfPeriods),
+        periodDurationMinutes: Number(timingForm.periodDurationMinutes),
+        lunchBreak: timingForm.lunchBreak,
+        shortBreaks: timingForm.shortBreaks,
+        semesters: timingForm.semesters,
       });
+      const send = () => fetch("/api/college/course-year-timings", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
+      let res = await send();
+      let failure = res.ok ? null : await readJsonOrNull<{ error?: string }>(res);
+      // Saving the same timings twice is harmless, so a server-side failure that is not our route's own JSON answer
+      // (a hosting error page, a gateway timeout) gets one more try before the person sees an error.
+      if (!res.ok && isTransientFailure(res.status, failure)) {
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        res = await send();
+        failure = res.ok ? null : await readJsonOrNull<{ error?: string }>(res);
+      }
       if (!res.ok) {
-        const json = await res.json() as { error?: string };
-        throw new Error(json.error ?? "Unable to save timings");
+        throw new Error(failure?.error ?? (failure === null ? unexpectedResponseMessage("save the timings", res.status) : "Unable to save timings"));
       }
       toast({ variant: "success", title: `Timings saved for ${yearLabel}` });
       onSaved();

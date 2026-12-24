@@ -24,6 +24,8 @@ export interface StudentReportData {
   };
   subjects: StudentReportRow[];
   total: { held: number; attended: number; percent: number | null };
+  /** Honors / Minor classes the student is in: shown on screen under the table, never part of `total`. */
+  programmes?: { classId: string; kind: "HONORS" | "MINOR"; code: string; name: string; held: number; attended: number; percent: number | null }[];
   /** Filters narrowing `subjects` (set by the page when any is on) - printed under Period so the sheet says what it shows. */
   filters?: string[];
 }

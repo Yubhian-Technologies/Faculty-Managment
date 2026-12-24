@@ -56,7 +56,7 @@ export async function electivePeriodsFrom(
     // document for the whole class instead.
     const slot = first.slot as DayPeriodLike["slot"] & { programme?: string; academicYear?: string; semester?: number };
     const sessions = await db.getAll(...(isProgramme(slot)
-      ? [college.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(slot.electiveGroupId!, slot.academicYear!, slot.semester!, date, slot.periodNumber))]
+      ? [college.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(slot.electiveGroupId!, slot.academicYear!, slot.semester!, date, slot.periodNumber, first.slot.electiveBatch))]
       : list.map((p) => college.collection("studentAttendance").doc(electiveSessionId(p.slot.assignmentId, date, p.slot.periodNumber)))));
     const submitted = sessions.every((s) => s.exists && s.get("status") === "SUBMITTED");
     const isOpen = !!first.allocated || (!first.unavailableReason && nowMinutes >= toMin(first.startTime) && nowMinutes < toMin(first.closeTime));

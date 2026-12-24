@@ -3,6 +3,8 @@ import { loadFacultySlots } from "@/lib/timetable/facultySlots";
 import type { Firestore } from "firebase-admin/firestore";
 import type { CourseYearTiming, DayOfWeek, TimetableSlot } from "@/types";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
+import { afterCollegePeriodOf, isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
+import { loadAfterCollegePeriods } from "@/lib/timetable/afterCollegePeriodsServer";
 import { loadEffectiveTiming, resolveCurrentSemester, matchesCurrentSemester } from "@/lib/college/semester";
 import { attendancePostingCheck, classDaySemester, semesterState } from "@/lib/college/semesterPhase";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
@@ -161,7 +163,13 @@ export async function resolvePeriodWindow(
   }
   if (otherSemester && !lenient) return null;
   const periods = timing.periods?.length ? timing.periods : defaultPeriodTimings(timing);
-  const period = periods.find((p) => p.period === slot.periodNumber);
+  let period = periods.find((p) => p.period === slot.periodNumber);
+  // An Honors / Minor period after the college day (College Office > Class Timings): its time is the college's own list,
+  // not the course-year's. Looked up only when the course-year has no such period, so a regular class never pays for it.
+  if (!period && isAfterCollegePeriod(slot.periodNumber)) {
+    const after = afterCollegePeriodOf(await loadAfterCollegePeriods(collegeRef.firestore, collegeRef.id, Number(slot.year)), slot.periodNumber);
+    if (after) period = { period: after.period, startTime: after.startTime, endTime: after.endTime };
+  }
   if (!period) return unavailable("NO_PERIOD");
   // Attendance for a period stays postable until the course-year's college end
   // time (never earlier than the period's own end) + the college's extra posting time. endTime itself is unchanged:

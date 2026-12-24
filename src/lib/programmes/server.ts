@@ -12,7 +12,10 @@ import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stamp
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { matchesCurrentSemester } from "@/lib/college/semester";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
+import { afterCollegeTime, isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
+import { loadAfterCollegeByYear } from "@/lib/timetable/afterCollegePeriodsServer";
 import { findClashes, type Clash, type ClashSlot } from "./clash";
+import { batchPlans, sortedBatches, type ProgrammeBatchPlan } from "./batches";
 import {
   PROGRAMME_BATCH, programmeClassId, programmeKindOf, programmeTermId,
   type ProgrammeKind, type ProgrammePeriod,
@@ -48,10 +51,15 @@ export interface ProgrammeClassDoc {
   year: number;
   academicYear: string;
   semester: number;
+  /** Batch 1's faculty and periods (the fields every class has always had). */
   facultyId?: string;
   facultyName?: string;
   periods?: ProgrammePeriod[];
+  /** Batches 2, 3 ... (batch 1 lives in the fields above, so a class with one batch is stored exactly as before). */
+  batches?: Record<string, ProgrammeBatchPlan>;
 }
+
+export { batchPlans, sortedBatches, withBatchPlan, type ProgrammeBatchPlan } from "./batches";
 
 export const classRef = (db: Firestore, collegeId: string, classId: string, term: ProgrammeTerm) =>
   college(db, collegeId).collection("programmeClasses").doc(programmeTermId(classId, term.academicYear, term.semester));
@@ -96,12 +104,12 @@ export function classEnrollments(db: Firestore, collegeId: string, classId: stri
     .where("groupId", "==", classId).where("academicYear", "==", term.academicYear).where("semester", "==", term.semester).get();
 }
 
-export const classRoster = (db: Firestore, collegeId: string, o: { classId: string; subjectId: string }, term: ProgrammeTerm) =>
-  batchRoster(db, collegeId, { groupId: o.classId, subjectId: o.subjectId, batch: PROGRAMME_BATCH, ...term });
+export const classRoster = (db: Firestore, collegeId: string, o: { classId: string; subjectId: string }, term: ProgrammeTerm, batch: string = PROGRAMME_BATCH) =>
+  batchRoster(db, collegeId, { groupId: o.classId, subjectId: o.subjectId, batch, ...term });
 
 type Slot = {
   id: string; sectionId: string; day: string; periodNumber: number; subjectName?: string; courseId: string; year: number;
-  facultyId?: string; electiveGroupId?: string; programme?: string; semester?: number | null; academicYear?: string; kind?: string;
+  facultyId?: string; electiveGroupId?: string; electiveBatch?: string; programme?: string; semester?: number | null; academicYear?: string; kind?: string;
 };
 
 async function slotsWhere(db: Firestore, collegeId: string, field: string, values: string[]): Promise<Slot[]> {
@@ -123,7 +131,7 @@ export function periodTime(lookup: TimingLookup, courseId: string, year: number,
 /** What stops `periods` from holding for this roster (students' classes), and for this faculty member. */
 export async function classClashes(
   db: Firestore, collegeId: string, classId: string, term: ProgrammeTerm,
-  roster: Pick<BatchRoster, "students" | "sections">, periods: ProgrammePeriod[], facultyId?: string,
+  roster: Pick<BatchRoster, "students" | "sections">, periods: ProgrammePeriod[], facultyId?: string, batch: string = PROGRAMME_BATCH,
 ): Promise<Clash[]> {
   if (periods.length === 0) return [];
   const slots = roster.sections.length
@@ -135,6 +143,8 @@ export async function classClashes(
   const own = facultyId ? await slotsWhere(db, collegeId, "facultyId", [facultyId]) : [];
   const { lookup } = await loadTimingLookup(db, collegeId, [...roster.sections.map((s) => ({ courseId: s.courseId, year: s.year })), ...own.map((s) => ({ courseId: s.courseId, year: s.year }))]);
   const sectionById = new Map(roster.sections.map((s) => [s.id, s]));
+  // An after-college period's time is the College Office's list for the section's year of study, not a course-year's own.
+  const afterByYear = periods.some((p) => isAfterCollegePeriod(p.periodNumber)) ? await loadAfterCollegeByYear(db, collegeId) : {};
 
   const clashes = findClashes({
     classId,
@@ -147,6 +157,7 @@ export async function classClashes(
     })),
     timeOf: (sectionId, periodNumber) => {
       const sec = sectionById.get(sectionId)!;
+      if (isAfterCollegePeriod(periodNumber)) return afterCollegeTime(afterByYear[sec.year] ?? [], periodNumber);
       return periodTime(lookup, sec.courseId, sec.year, periodNumber);
     },
     otherClassStudents,
@@ -154,7 +165,8 @@ export async function classClashes(
 
   // The faculty member elsewhere at the same clock time.
   const live = makeLiveSlotPredicate(lookup, term.academicYear);
-  const busy = own.filter((s) => s.electiveGroupId !== classId && !isOverlaySlot(s) && live(s));
+  // Another batch of this same class is a different class for the faculty member, so only this batch's own slots are left out.
+  const busy = own.filter((s) => !(s.electiveGroupId === classId && String(s.electiveBatch ?? PROGRAMME_BATCH) === batch) && !isOverlaySlot(s) && live(s));
   const sample = roster.sections[0];
   for (const p of periods) {
     if (!sample) break;
@@ -165,9 +177,10 @@ export async function classClashes(
 }
 
 /**
- * Makes the section assignments and timetable slots match the class record and its current students: a section gets
- * them when its first student opts in and loses them when its last one leaves. Attendance is kept apart
- * (`programmeAttendance`), so removing a section loses no history. Returns why a section could not be placed, or null.
+ * Makes the section assignments and timetable slots match the class record and its current students, batch by batch: a
+ * section gets a batch's assignment and periods when its first student opts into that batch and loses them when its last
+ * one leaves. Attendance is kept apart (`programmeAttendance`), so removing a section loses no history. Returns why a
+ * section could not be placed, or null.
  */
 export async function syncProgrammeClass(
   db: Firestore, collegeId: string, o: Offering, term: ProgrammeTerm, actor: { uid: string; role: string },
@@ -179,15 +192,43 @@ export async function syncProgrammeClass(
     c.collection("timetableSlots").where("electiveGroupId", "==", o.classId).get(),
   ]);
   const klass = klassSnap.data() as ProgrammeClassDoc | undefined;
-  const facultyId = klass?.facultyId ?? "";
-  const roster = facultyId ? await classRoster(db, collegeId, o, term) : { students: [], sections: [], unresolved: [] };
-  const periods = facultyId ? klass?.periods ?? [] : [];
+  const plans = batchPlans(klass);
+  const existingAll = existingSnap.docs.filter((d) => d.get("timetableSemester") === term.semester && d.get("sectionId"));
+  const slotsAll = slotSnap.docs.map((d) => ({ ...(d.data() as Omit<Slot, "id">), id: d.id })).filter((s) => inTerm(s, term));
+  // A batch that was removed from the record still has assignments and slots to clear.
+  const batchIds = sortedBatches([
+    ...Object.keys(plans),
+    ...existingAll.map((d) => String(d.get("electiveBatch") ?? PROGRAMME_BATCH)),
+    ...slotsAll.map((s) => String(s.electiveBatch ?? PROGRAMME_BATCH)),
+  ]);
+  for (const batch of batchIds) {
+    const problem = await syncBatch(db, collegeId, o, term, actor, {
+      batch, plan: plans[batch] ?? {},
+      existing: existingAll.filter((d) => String(d.get("electiveBatch") ?? PROGRAMME_BATCH) === batch),
+      allExisting: existingSnap.docs,
+      slots: slotsAll.filter((s) => String(s.electiveBatch ?? PROGRAMME_BATCH) === batch),
+    });
+    if (problem) return problem;
+  }
+  return null;
+}
 
-  const existing = existingSnap.docs.filter((d) => d.get("timetableSemester") === term.semester && d.get("sectionId"));
-  const wanted = new Map(roster.sections.map((s) => [batchAssignmentId(o.classId, PROGRAMME_BATCH, term.semester, s.id), s]));
-  const isWantedSlot = (s: Slot) => wanted.has(batchAssignmentId(o.classId, PROGRAMME_BATCH, term.semester, s.sectionId))
+async function syncBatch(
+  db: Firestore, collegeId: string, o: Offering, term: ProgrammeTerm, actor: { uid: string; role: string },
+  input: {
+    batch: string; plan: ProgrammeBatchPlan; existing: FirebaseFirestore.QueryDocumentSnapshot[];
+    allExisting: FirebaseFirestore.QueryDocumentSnapshot[]; slots: Slot[];
+  },
+): Promise<string | null> {
+  const c = college(db, collegeId);
+  const { batch, existing, slots } = input;
+  const facultyId = input.plan.facultyId ?? "";
+  const roster = facultyId ? await classRoster(db, collegeId, o, term, batch) : { students: [], sections: [], unresolved: [] };
+  const periods = facultyId ? input.plan.periods ?? [] : [];
+
+  const wanted = new Map(roster.sections.map((s) => [batchAssignmentId(o.classId, batch, term.semester, s.id), s]));
+  const isWantedSlot = (s: Slot) => wanted.has(batchAssignmentId(o.classId, batch, term.semester, s.sectionId))
     && periods.some((p) => p.day === s.day && p.periodNumber === s.periodNumber);
-  const slots = slotSnap.docs.map((d) => ({ ...(d.data() as Omit<Slot, "id">), id: d.id })).filter((s) => inTerm(s, term));
   // A slot held by another faculty member is replaced too.
   const stale = slots.filter((s) => !isWantedSlot(s) || s.facultyId !== facultyId);
   if (stale.length > 0) {
@@ -197,18 +238,18 @@ export async function syncProgrammeClass(
   }
   for (const d of existing) if (!wanted.has(d.id)) await deleteAssignmentWithSlots(db, collegeId, d.id, actor.uid);
 
-  const loadRef = c.collection("teachingAssignments").doc(batchLoadId(o.classId, PROGRAMME_BATCH, term.semester));
+  const loadRef = c.collection("teachingAssignments").doc(batchLoadId(o.classId, batch, term.semester));
   if (!facultyId) { await loadRef.delete(); return null; }
 
   const now = new Date();
-  const facultyName = klass?.facultyName ?? "";
+  const facultyName = input.plan.facultyName ?? "";
   const shared = {
     collegeId, facultyId, facultyName, subjectId: o.subjectId, subjectName: o.subjectName, subjectCode: o.subjectCode,
     ...(o.shortCode ? { shortCode: o.shortCode } : {}), hoursPerWeek: o.hoursPerWeek,
-    electiveGroupId: o.classId, electiveBatch: PROGRAMME_BATCH, programme: o.kind,
+    electiveGroupId: o.classId, electiveBatch: batch, programme: o.kind,
     assignedBy: actor.uid, assignedByName: actor.role, updatedAt: now,
   };
-  const createdAt = (id: string) => existingSnap.docs.find((d) => d.id === id)?.get("createdAt") ?? now;
+  const createdAt = (id: string) => input.allExisting.find((d) => d.id === id)?.get("createdAt") ?? now;
   const writer = db.batch();
   for (const [id, sec] of wanted) {
     writer.set(c.collection("teachingAssignments").doc(id), {
@@ -239,7 +280,7 @@ export async function syncProgrammeClass(
       subjectId: o.subjectId, subjectName: o.subjectName, department: sec.department, day: p.day, periodNumber: p.periodNumber,
       classroom: p.classroom ?? null, allowSplit: true, programme: o.kind, semester: term.semester, currentAcademicYear,
       isLiveSlot: makeLiveSlotPredicate(lookup, currentAcademicYear), writer: actor.uid,
-      stamp: (data: Record<string, unknown>) => ({ ...stampDepartmentIds(data, deptIndex), electiveGroupId: o.classId, electiveBatch: PROGRAMME_BATCH, programme: o.kind }),
+      stamp: (data: Record<string, unknown>) => ({ ...stampDepartmentIds(data, deptIndex), electiveGroupId: o.classId, electiveBatch: batch, programme: o.kind }),
     }));
     if (items.length === 0) continue;
     const out = await pinSlotsBatchWithChecks(items);

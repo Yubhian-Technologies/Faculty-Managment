@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { RotateCcw, Search } from "lucide-react";
+import { Plus, RotateCcw, Search } from "lucide-react";
+import { afterCollegeLabel, isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
 import { toast } from "@/hooks/useToast";
 import { downloadCSV, parseCSV, parseExcelWorkbook, readFileAsText, toCSV } from "@/lib/utils/csv";
 import { extractRegdNos } from "@/lib/students/hostellerList";
@@ -18,9 +19,11 @@ import type { ProgrammeKind, ProgrammePeriod } from "@/lib/programmes/rules";
 // offering the subject gives it a faculty and weekly periods.
 
 interface ClassRow { classId: string; kind: ProgrammeKind; subjectName: string; subjectCode: string; department: string; courseName: string; canManage: boolean }
-interface Student { id: string; rollNumber: string; name: string; department: string; section: string; canRemove?: boolean; held?: number; attended?: number; percentage?: number }
+interface BatchRow { batch: string; label: string; facultyId: string; facultyName: string; periods: ProgrammePeriod[]; students: number }
+interface Student { id: string; rollNumber: string; name: string; department: string; section: string; batch?: string; canRemove?: boolean; held?: number; attended?: number; percentage?: number }
 interface Detail {
-  class: ClassRow & { facultyId: string; facultyName: string; periods: ProgrammePeriod[] };
+  class: ClassRow & { batch: string; facultyId: string; facultyName: string; periods: ProgrammePeriod[] };
+  batches: BatchRow[];
   students: Student[];
   total: number;
   held: number;
@@ -60,6 +63,8 @@ export function ProgrammeClasses() {
   const [search, setSearch] = useState("");
   const [imported, setImported] = useState<{ rolls: string[]; results: Result[]; ready: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  // The batch whose faculty and periods are shown, and the one new students are added to (a class can be split into batches).
+  const [batch, setBatch] = useState("1");
 
   const term = { year: Number(year), semester: Number(semester) };
   const query = `year=${year}&semester=${semester}`;
@@ -88,13 +93,15 @@ export function ProgrammeClasses() {
     if (!openId) { setDetail(null); return; }
     setLoading(true);
     try {
-      const d = await api<Detail>(`/api/college/programme-enrollments?${query}&classId=${encodeURIComponent(openId)}`);
+      const d = await api<Detail>(`/api/college/programme-enrollments?${query}&classId=${encodeURIComponent(openId)}&batch=${batch}`);
       setDetail(d);
+      setBatch(d.class.batch);
       setFacultyId(d.class.facultyId);
       setCells(new Set(d.class.periods.map((p) => cellKey(p.day, p.periodNumber))));
     } catch (err) { setDetail(null); fail(err); } finally { setLoading(false); }
-  }, [openId, query]);
+  }, [openId, query, batch]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { setBatch("1"); }, [openId]);
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -102,7 +109,7 @@ export function ProgrammeClasses() {
   }
 
   const change = (body: Record<string, unknown>, done: string) => run(async () => {
-    const out = await api<{ changed: number; results: Result[]; warning?: string }>("/api/college/programme-enrollments", { ...term, classId: openId, ...body });
+    const out = await api<{ changed: number; results: Result[]; warning?: string }>("/api/college/programme-enrollments", { ...term, classId: openId, batch, ...body });
     const skipped = out.results.filter((r) => r.reason);
     toast({
       title: `${out.changed} student${out.changed === 1 ? "" : "s"} ${done}.`,
@@ -112,7 +119,7 @@ export function ProgrammeClasses() {
   });
 
   const save = (body: Record<string, unknown>, done: string) => run(async () => {
-    await api("/api/college/programme-classes", { ...term, classId: openId, ...body });
+    await api("/api/college/programme-classes", { ...term, classId: openId, batch, ...body });
     toast({ title: done });
     await load();
   });
@@ -128,10 +135,23 @@ export function ProgrammeClasses() {
       const sheets = lower.endsWith(".csv") ? [{ name: file.name, rows: parseCSV(await readFileAsText(file)) }] : await parseExcelWorkbook(file);
       const rolls = extractRegdNos(sheets).rolls.map((r) => r.toUpperCase());
       if (rolls.length === 0) throw new Error('Unable to find a "Regd. No" column with values in that file.');
-      const out = await api<{ results: Result[]; ready: number }>("/api/college/programme-enrollments", { ...term, classId: openId, rollNumbers: rolls, preview: true });
+      const out = await api<{ results: Result[]; ready: number }>("/api/college/programme-enrollments", { ...term, classId: openId, batch, rollNumbers: rolls, preview: true });
       setImported({ rolls, ...out });
     });
   }
+
+  const split = (detail?.batches.length ?? 0) > 1;
+  const current = detail?.batches.find((b) => b.batch === batch);
+  const addBatch = () => run(async () => {
+    const out = await api<{ batch: string }>("/api/college/programme-classes", { ...term, classId: openId, addBatch: true });
+    toast({ title: `Batch ${out.batch} added.` });
+    setBatch(out.batch);
+  });
+  const removeBatch = () => run(async () => {
+    await api("/api/college/programme-classes", { ...term, classId: openId, batch, removeBatch: true });
+    toast({ title: `Batch ${batch} removed.` });
+    setBatch("1");
+  });
 
   const shown = (detail?.candidates ?? []).filter((s) => `${s.rollNumber} ${s.name} ${s.department} ${s.section}`.toLowerCase().includes(search.trim().toLowerCase()));
   const toggle = (set: Set<string>, key: string) => { const next = new Set(set); if (!next.delete(key)) next.add(key); return next; };
@@ -193,15 +213,53 @@ export function ProgrammeClasses() {
       {detail && (
         <>
           <Card><CardContent className="space-y-3 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold">Batches</p>
+                <p className="text-xs text-muted-foreground">Split the class into batches when different groups need their own faculty and periods. Each batch is marked separately.</p>
+              </div>
+              {detail.class.canManage && (
+                <div className="flex gap-2">
+                  {batch !== "1" && (current?.students ?? 0) === 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => void removeBatch()}>Remove Batch {batch}</Button>}
+                  <Button size="sm" variant="outline" disabled={busy || detail.batches.length >= 8} onClick={() => void addBatch()}><Plus className="mr-1.5 h-4 w-4" />Add Batch</Button>
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {detail.batches.map((b) => (
+                <button
+                  key={b.batch} type="button" disabled={busy}
+                  onClick={() => setBatch(b.batch)}
+                  className={`rounded-md border px-3 py-2 text-left text-xs ${b.batch === batch ? "border-primary bg-primary/5" : "hover:bg-muted"}`}
+                >
+                  <span className="block text-sm font-medium">{b.label}</span>
+                  <span className="block text-muted-foreground">{b.students} student{b.students === 1 ? "" : "s"} · {b.facultyName || "No faculty"}</span>
+                </button>
+              ))}
+            </div>
+          </CardContent></Card>
+
+          <Card><CardContent className="space-y-3 p-4">
             <p className="text-sm font-semibold">Students ({detail.total}) · {detail.held} classes held</p>
             {detail.students.length === 0 ? <p className="text-sm text-muted-foreground">No students added yet.</p> : (
               <div className="max-h-72 overflow-auto rounded-md border">
                 <table className="w-full text-sm">
-                  <thead className="bg-muted/50 text-left text-xs text-muted-foreground"><tr><th className="p-2">Regd. No</th><th className="p-2">Name</th><th className="p-2">Department</th><th className="p-2">Section</th><th className="p-2">Attendance</th><th className="p-2" /></tr></thead>
+                  <thead className="bg-muted/50 text-left text-xs text-muted-foreground"><tr><th className="p-2">Regd. No</th><th className="p-2">Name</th><th className="p-2">Department</th><th className="p-2">Section</th>{split && <th className="p-2">Batch</th>}<th className="p-2">Attendance</th><th className="p-2" /></tr></thead>
                   <tbody className="divide-y">
                     {detail.students.map((s) => (
                       <tr key={s.id}>
-                        <td className="p-2 font-mono">{s.rollNumber || "-"}</td><td className="p-2">{s.name}</td><td className="p-2">{s.department}</td><td className="p-2">{s.section}</td><td className="p-2 tabular-nums">{s.held ? `${s.attended} / ${s.held} (${s.percentage}%)` : "-"}</td>
+                        <td className="p-2 font-mono">{s.rollNumber || "-"}</td><td className="p-2">{s.name}</td><td className="p-2">{s.department}</td><td className="p-2">{s.section}</td>
+                        {split && (
+                          <td className="p-2">
+                            {detail.class.canManage ? (
+                              <Select value={s.batch ?? "1"} disabled={busy} onValueChange={(v) => void change({ studentIds: [s.id], moveToBatch: v }, "moved")}>
+                                <SelectTrigger className="h-8 w-28 text-xs" aria-label={`Batch of ${s.name}`}><SelectValue /></SelectTrigger>
+                                <SelectContent>{detail.batches.map((b) => <SelectItem key={b.batch} value={b.batch}>{b.label}</SelectItem>)}</SelectContent>
+                              </Select>
+                            ) : `Batch ${s.batch ?? "1"}`}
+                          </td>
+                        )}
+                        <td className="p-2 tabular-nums">{s.held ? `${s.attended} / ${s.held} (${s.percentage}%)` : "-"}</td>
                         <td className="p-2 text-right">{s.canRemove && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void change({ studentIds: [s.id], remove: true }, "removed")}>Remove</Button>}</td>
                       </tr>
                     ))}
@@ -213,7 +271,7 @@ export function ProgrammeClasses() {
 
           <Card><CardContent className="space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-semibold">Add Students From Your Department</p>
+              <p className="text-sm font-semibold">Add Students From Your Department{split ? ` To Batch ${batch}` : ""}</p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => downloadCSV("honors-minor-students.csv", toCSV([["Regd. No"]]))}>Download Template</Button>
                 <label className="inline-flex cursor-pointer items-center rounded-md border px-3 py-1.5 text-sm hover:bg-muted">
@@ -261,7 +319,7 @@ export function ProgrammeClasses() {
 
           {detail.class.canManage && (
             <Card><CardContent className="space-y-3 p-4">
-              <p className="text-sm font-semibold">Faculty And Periods</p>
+              <p className="text-sm font-semibold">Faculty And Periods{split ? ` · Batch ${batch}` : ""}</p>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0 w-full sm:w-72">
                   <Select value={facultyId || NO_FACULTY} onValueChange={(v) => setFacultyId(v === NO_FACULTY ? "" : v)}>
@@ -281,7 +339,7 @@ export function ProgrammeClasses() {
                   <div className="overflow-x-auto rounded-md border">
                     <table className="w-full text-sm">
                       <thead className="bg-muted/50 text-xs text-muted-foreground">
-                        <tr><th className="p-2 text-left">Day</th>{detail.grid.periods.map((p) => <th key={p.periodNumber} className="p-2">{p.periodNumber}<br />{p.startTime}</th>)}</tr>
+                        <tr><th className="p-2 text-left">Day</th>{detail.grid.periods.map((p) => <th key={p.periodNumber} className="p-2">{isAfterCollegePeriod(p.periodNumber) ? afterCollegeLabel(p.periodNumber) : p.periodNumber}<br />{p.startTime}</th>)}</tr>
                       </thead>
                       <tbody className="divide-y">
                         {detail.grid.days.map((day) => (

@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { downloadTableXlsx } from "@/lib/attendance/tableExport";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
+import { AFTER_COLLEGE_FIRST, isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
 import type { NotMarkedReportPayload } from "@/lib/studentAttendance/notMarkedReport";
 
 export interface DayWiseNotMarkedPanelProps {
@@ -146,7 +147,7 @@ export function DayWiseNotMarkedPanel({
         const c = r.byDate[d];
         if (!c || c.total === 0) return c?.holiday ? "Holiday" : "-";
         if (c.notMarked > 0) {
-          const ps = c.periods.filter((p) => p.status === "NOT_MARKED").map((p) => `P${p.periodNumber}`).join(",");
+          const ps = c.periods.filter((p) => p.status === "NOT_MARKED").map((p) => (isAfterCollegePeriod(p.periodNumber) ? `AC${p.periodNumber - AFTER_COLLEGE_FIRST + 1}` : `P${p.periodNumber}`)).join(",");
           return `✗ (${ps})`;
         }
         return c.posted === c.total ? "✓" : `${c.posted}/${c.total}`;

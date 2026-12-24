@@ -31,6 +31,7 @@ import { weeklyPeriodCount } from "@/lib/timetable/weeklyPeriodCount";
 import { SEAT_BLURB } from "@/components/dashboard/MyDashboardOverview";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import { deadlineLabel } from "@/lib/midBank/deadline";
+import { isAfterCollegePeriod, afterCollegeLabel } from "@/lib/timetable/afterCollegePeriods";
 import type { MidBankListItem } from "@/lib/midBank/clientTypes";
 
 // The faculty member's home: today first. Who they are and whether they've checked in; today's classes with what is
@@ -82,6 +83,11 @@ interface Period {
   unavailableMessage?: string | null;
   labBatch?: string | null;
 }
+// An elective / Honors / Minor batch is one list for the whole group (the Elective Classes card on Mark Attendance).
+interface ElectiveToday {
+  groupId: string; batch: string; subjectName: string; periodNumber: number; startTime: string; endTime: string;
+  phase: "UPCOMING" | "OPEN" | "ENDED"; isOpen: boolean; submitted: boolean; blocked?: string | null;
+}
 interface MissedPeriod extends MissedPeriodLike {
   sectionName: string;
 }
@@ -127,7 +133,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
     teaching: !hidden("/panel/teaching"), mid: !hidden("/panel/mid-bank"), cie: !hidden("/panel/cea"), adjustments: !hidden("/leave/adjustments"),
   };
 
-  const periods = useHomeQuery<{ periods?: Period[]; noClassReason?: string }>(uid, "periods", "/api/college/student-attendance/today-periods", show.classes);
+  const periods = useHomeQuery<{ periods?: Period[]; electivePeriods?: ElectiveToday[]; noClassReason?: string }>(uid, "periods", "/api/college/student-attendance/today-periods", show.classes);
   const lateMark = useHomeQuery<{ days?: number; periods?: MissedPeriod[] }>(uid, "late-mark", "/api/college/student-attendance/late-mark", show.classes);
   const myAtt = useHomeQuery<AttendanceMonth>(uid, "attendance", `/api/college/attendance?year=${y}&month=${m}`, show.attendance);
   const todayStatus = useHomeQuery<{ isSunday?: boolean; isHoliday?: boolean; holidayName?: string | null; isOnLeave?: boolean }>(
@@ -167,7 +173,12 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
     return Array.isArray(list) ? list.filter((r) => r.status === "REJECTED" && (!(r.ownerUid ?? r.uid) || (r.ownerUid ?? r.uid) === uid)).map(() => mod) : [];
   });
 
-  const todays = [...(periods.data?.periods ?? [])].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const electiveToday: Period[] = (periods.data?.electivePeriods ?? []).map((e) => ({
+    assignmentId: `elective_${e.groupId}_${e.batch}`, periodNumber: e.periodNumber, startTime: e.startTime, endTime: e.endTime,
+    subjectName: e.subjectName, sectionName: e.batch && e.batch !== "1" ? `Elective / Honors / Minor, Batch ${e.batch}` : "Elective / Honors / Minor",
+    classroom: null, sessionStatus: e.submitted ? "SUBMITTED" : null, phase: e.phase, isOpen: e.isOpen, unavailableMessage: e.blocked ?? null,
+  }));
+  const todays = [...(periods.data?.periods ?? []), ...electiveToday].sort((a, b) => a.startTime.localeCompare(b.startTime));
   const nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
   const todayRec = (myAtt.data?.records ?? []).find((r) => recordDate(r.date) === today);
 
@@ -406,9 +417,9 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
                       <span className={`absolute -left-[1.4rem] top-4 h-3 w-3 rounded-full border-2 border-background ${marked ? "bg-emerald-500" : live ? "bg-primary" : "bg-muted-foreground/40"}`} />
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-xs text-muted-foreground">{hhmm12(p.startTime)} - {hhmm12(p.endTime)} · P{p.periodNumber}{p.classroom ? ` · ${p.classroom}` : ""}</p>
+                          <p className="text-xs text-muted-foreground">{hhmm12(p.startTime)} - {hhmm12(p.endTime)} · {isAfterCollegePeriod(p.periodNumber) ? afterCollegeLabel(p.periodNumber) : `P${p.periodNumber}`}{p.classroom ? ` · ${p.classroom}` : ""}</p>
                           <p className="truncate font-medium">{p.subjectName}</p>
-                          <p className="text-xs text-muted-foreground">Section {p.sectionName}</p>
+                          <p className="text-xs text-muted-foreground">{p.assignmentId.startsWith("elective_") ? p.sectionName : `Section ${p.sectionName}`}</p>
                         </div>
                         <div className="flex items-center gap-2">
                           <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${state.c}`}>{state.t}</span>

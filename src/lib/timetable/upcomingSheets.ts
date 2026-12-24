@@ -5,6 +5,7 @@ import { formatDMY } from "@/lib/utils";
 import type { Course, CourseYearTiming, DayOfWeek, Department, TeachingAssignment, TimetableSlot } from "@/types";
 import { semLabel } from "@/lib/academic/format";
 import { electiveFacultyView, type ElectiveSlotDoc } from "@/lib/openElectives/slotDisplay";
+import { isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
 
 // The "include upcoming timetable" part of a faculty timetable download: one print-ready sheet per course-year
 // semester whose class work has not started yet (`GET teaching-assignments?upcoming=1`, each slot stamped
@@ -83,7 +84,7 @@ export async function fetchUpcomingSheetData(o: UpcomingSheetOptions): Promise<U
       const breaks = new Set<number>();
       if (timing?.lunchBreak?.afterPeriod != null) breaks.add(timing.lunchBreak.afterPeriod);
       for (const b of timing?.shortBreaks ?? []) breaks.add(b.afterPeriod);
-      const maxPeriod = g.slots.reduce((m, s) => Math.max(m, s.periodNumber), periodList.length);
+      const maxPeriod = g.slots.reduce((m, s) => (isAfterCollegePeriod(s.periodNumber) ? m : Math.max(m, s.periodNumber)), periodList.length);
       const start = new Date(`${g.from}T00:00:00`);
       return {
         key: g.key,

@@ -22,6 +22,7 @@ import {
   slotShortCode, mergeCoTaughtSlots, continuousSpans,
 } from "./gridModel";
 import { resolveSignatureRows } from "./signatureAuthority";
+import { afterCollegeLabel, isAfterCollegePeriod } from "./afterCollegePeriods";
 import { buildTimetableHeaderLines, collegeHeading, departmentHeading, facultyClassLabel, facultyTimetableTitle, groupAllocationByType, facultyInitials, timetableTitle } from "./timetableHeader";
 
 export interface SectionTimetableXlsxOptions {
@@ -581,7 +582,7 @@ export async function downloadFacultyTimetableXlsx(opts: FacultyTimetableXlsxOpt
         .map((t) => `${formatTime12h(t.startTime)}–${formatTime12h(t.endTime)}`)
     );
     const timeLabel = rowTimes.size === 1 ? `\n${[...rowTimes][0]}` : "";
-    row.getCell(1).value = `Period ${period}${timeLabel}`;
+    row.getCell(1).value = `${isAfterCollegePeriod(period) ? afterCollegeLabel(period) : `Period ${period}`}${timeLabel}`;
     row.getCell(1).font = { bold: true, size: 9 };
     row.getCell(1).alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     row.getCell(1).border = BORDER;

@@ -13,7 +13,7 @@ import { college } from "@/lib/programmes/server";
 import { PROGRAMME_LABELS, type ProgrammeKind } from "@/lib/programmes/rules";
 import type { StudentRecord } from "@/types";
 
-interface Mine { classId: string; subjectId: string; semester: number }
+interface Mine { classId: string; subjectId: string; semester: number; batches?: Set<string> }
 
 // Honors / Minor attendance, apart from regular attendance. A student gets their own subjects; a faculty member gets
 // the register of each class they teach.
@@ -37,10 +37,14 @@ export async function GET() {
       const facultyId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
       if (!facultyId) return NextResponse.json({ classes: [] });
       const taught = await c.collection("teachingAssignments").where("facultyId", "==", facultyId).get();
-      // The one load row of a class (no section) stands for it.
+      // The load row of a class (no section) stands for it; a class split into batches has one per batch the person
+      // teaches, which add up to one register listing just those batches' students.
       for (const d of taught.docs) {
         if (d.get("programme") && !d.get("sectionId") && d.get("academicYear") === academicYear) {
-          mine.push({ classId: d.get("electiveGroupId"), subjectId: d.get("subjectId"), semester: d.get("semester") });
+          const batch = String(d.get("electiveBatch") ?? "1");
+          const have = mine.find((m) => m.classId === d.get("electiveGroupId") && m.semester === d.get("semester"));
+          if (have) have.batches?.add(batch);
+          else mine.push({ classId: d.get("electiveGroupId"), subjectId: d.get("subjectId"), semester: d.get("semester"), batches: new Set([batch]) });
         }
       }
     }
@@ -53,6 +57,7 @@ export async function GET() {
       ]);
       const rows = enrolled.docs
         .filter((d) => !studentId || d.get("studentId") === studentId)
+        .filter((d) => !m.batches || m.batches.has(String(d.get("electiveBatch") ?? "1")))
         .map((d) => ({ name: String(d.get("studentName") ?? ""), rollNumber: String(d.get("rollNumber") ?? ""), ...(attendance.byStudent.get(d.get("studentId")) ?? { held: 0, attended: 0, percentage: 0 }) }))
         .sort(compareStudentsForList);
       const kind = enrolled.docs[0]?.get("programme") as ProgrammeKind | undefined;

@@ -45,6 +45,7 @@ export function OpenElectiveSubjectStudents() {
   const [sectionPick, setSectionPick] = useState(query.get("section") ?? "");
   const [madeBatches, setMadeBatches] = useState<string[]>([]);
   const [newBatch, setNewBatch] = useState("");
+  const [addingBatch, setAddingBatch] = useState(false);
   const [moveBatch, setMoveBatch] = useState("");
   const [batchPick, setBatchPick] = useState("");
   const [busy, setBusy] = useState(false);
@@ -125,7 +126,7 @@ export function OpenElectiveSubjectStudents() {
       });
       const j = (await res.json().catch(() => ({}))) as { names?: string[]; error?: string };
       if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to add the batch." }); return; }
-      setMadeBatches(j.names ?? []); setNewBatch("");
+      setMadeBatches(j.names ?? []); setNewBatch(""); setAddingBatch(false);
       toast({ variant: "success", title: `Batch ${name} added.` });
     } finally { setBusy(false); }
   }
@@ -158,17 +159,17 @@ export function OpenElectiveSubjectStudents() {
 
       <Card>
         <CardContent className="space-y-3 p-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="min-w-0 max-w-2xl space-y-1">
-              <p className="text-sm font-semibold">Batches</p>
-              <p className="text-xs text-muted-foreground">
-                Split a large class into batches (B1, B2). Move students into a batch below, then give each batch its faculty on Teaching Assignments. The timetable still shows each section.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Input className="w-44" aria-label="New batch name" placeholder="New batch name" maxLength={20} value={newBatch} onChange={(e) => setNewBatch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void makeBatch(); }} />
-              <Button disabled={busy || !newBatch.trim()} onClick={() => void makeBatch()} className="whitespace-nowrap"><Plus className="mr-1.5 h-4 w-4" />Add Batch</Button>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-semibold">Batches</p>
+            {addingBatch ? (
+              <div className="flex items-center gap-2">
+                <Input className="h-11 w-80 text-base" autoFocus aria-label="New batch name" placeholder="New batch name" maxLength={20} value={newBatch} onChange={(e) => setNewBatch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void makeBatch(); if (e.key === "Escape") { setAddingBatch(false); setNewBatch(""); } }} />
+                <Button disabled={busy || !newBatch.trim()} onClick={() => void makeBatch()} className="whitespace-nowrap">Add Batch</Button>
+                <Button type="button" variant="outline" size="icon" aria-label="Cancel" title="Cancel" onClick={() => { setAddingBatch(false); setNewBatch(""); }}><X className="h-4 w-4" /></Button>
+              </div>
+            ) : (
+              <Button type="button" variant="outline" size="icon" aria-label="Add batch" title="Add batch" onClick={() => setAddingBatch(true)}><Plus className="h-4 w-4" /></Button>
+            )}
           </div>
           {batchNames.length > 0 ? (
             <div className="flex flex-wrap gap-2">
@@ -188,7 +189,7 @@ export function OpenElectiveSubjectStudents() {
                 </button>
               ) : null}
             </div>
-          ) : <p className="text-xs text-muted-foreground">No batches yet. Add one to split this subject between faculty.</p>}
+          ) : <p className="text-xs text-muted-foreground">No batches.</p>}
         </CardContent>
       </Card>
 

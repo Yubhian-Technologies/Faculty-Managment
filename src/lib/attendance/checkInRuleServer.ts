@@ -144,7 +144,7 @@ export async function checkOutClasses(
   const [sessions, sectionSnaps, presence, leavePart, permSnap, days, labModes] = await Promise.all([
     db.getAll(...periods.map((p, i) => {
       const s = p.slot as { programme?: string; electiveGroupId?: string; academicYear?: string; semester?: number };
-      if (isProgramme(s)) return college.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(s.electiveGroupId!, s.academicYear!, s.semester!, today, p.slot.periodNumber));
+      if (isProgramme(s)) return college.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(s.electiveGroupId!, s.academicYear!, s.semester!, today, p.slot.periodNumber, (s as { electiveBatch?: string }).electiveBatch));
       return college.collection(isOverlaySlot(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(sessionIds[i]);
     })),
     sectionIds.length ? db.getAll(...sectionIds.map((id) => college.collection("sections").doc(id))) : Promise.resolve([]),

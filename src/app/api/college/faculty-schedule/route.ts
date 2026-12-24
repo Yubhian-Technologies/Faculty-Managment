@@ -1,3 +1,4 @@
+import { isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
 export const dynamic = "force-dynamic";
 
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
@@ -216,7 +217,7 @@ export async function GET(request: Request) {
       // No timings at all (or no slots yet): fall back to the widest period
       // the faculty actually appears in, so their booked periods are never
       // hidden by a grid that stops short.
-      const maxPeriod = slots.reduce((m, s) => Math.max(m, s.periodNumber), 0);
+      const maxPeriod = slots.reduce((m, s) => (isAfterCollegePeriod(s.periodNumber) ? m : Math.max(m, s.periodNumber)), 0);
       if (periods.length < maxPeriod) {
         periods = Array.from({ length: maxPeriod }, (_, i) => ({ period: i + 1, startTime: "", endTime: "" }));
       }

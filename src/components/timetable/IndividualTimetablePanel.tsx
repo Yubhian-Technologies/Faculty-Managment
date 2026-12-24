@@ -24,6 +24,8 @@ import { filterFacultyTimetableSlots } from "@/lib/timetable/facultyTimetableSlo
 import { fetchUpcomingSheetData, fetchUpcomingSheetHtmls, semesterSheetKeys, type UpcomingSheetData } from "@/lib/timetable/upcomingSheets";
 import { IncludeUpcomingDialog } from "@/components/timetable/IncludeUpcomingDialog";
 import type { Course, CourseYearTiming, DayOfWeek, Department, FacultyMember, PeriodTiming, TeachingAssignment, TimetableSlot } from "@/types";
+import { isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
+import { afterTimingFor, facultyGridPeriods, fetchAfterCollegeByYear } from "@/lib/timetable/afterCollegeClient";
 
 const DAYS: DayOfWeek[] = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
@@ -222,8 +224,9 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
 
     const collegePeriods = allTimings.reduce((m, t) => Math.max(m, t.periods?.length || t.numberOfPeriods || 0), 0);
     const timingPeriods = timings.reduce((m, t) => Math.max(m, t.periods?.length || t.numberOfPeriods || 0), 0);
-    const maxPeriod = shown.reduce((m, s) => Math.max(m, s.periodNumber), Math.max(timingPeriods, collegePeriods));
-    const periods = Array.from({ length: maxPeriod }, (_, i) => i + 1);
+    const maxPeriod = shown.reduce((m, s) => (isAfterCollegePeriod(s.periodNumber) ? m : Math.max(m, s.periodNumber)), Math.max(timingPeriods, collegePeriods));
+    const periods = facultyGridPeriods(maxPeriod, shown);
+    const afterByYear = shown.some((s) => isAfterCollegePeriod(s.periodNumber)) ? await fetchAfterCollegeByYear() : {};
 
     const periodsByCourseYear = new Map<string, PeriodTiming[]>(
       timings.map((t) => [`${t.courseId}_${t.year}`, t.periods && t.periods.length > 0 ? t.periods : defaultPeriodTimings(t)]),
@@ -248,7 +251,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
       periods,
       slots: shown,
       assignmentById: new Map(assignments.map((a) => [a.id, a])),
-      periodTimeFor: (courseId, year, period) => (courseId && year ? periodsByCourseYear.get(`${courseId}_${year}`)?.find((p) => p.period === period) : undefined),
+      periodTimeFor: (courseId, year, period) => (isAfterCollegePeriod(period) ? afterTimingFor(afterByYear, year, period) : courseId && year ? periodsByCourseYear.get(`${courseId}_${year}`)?.find((p) => p.period === period) : undefined),
       breakAfter,
       courseCodeById: new Map(courses.map((c) => [c.id, c.code || c.name])),
       departments,
