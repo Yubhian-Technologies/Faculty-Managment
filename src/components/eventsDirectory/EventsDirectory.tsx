@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { downloadTableXlsx } from "@/lib/attendance/tableExport";
+import { buildOverviewRows, matchesDateRange } from "@/lib/eventsDirectory/overview";
 import { cn, dmy } from "@/lib/utils";
 import type { DirectoryResponse, DirectoryRow } from "@/lib/eventsDirectory/types";
 
@@ -30,7 +31,7 @@ const tidy = (s: string) => (s && (s === s.toUpperCase() || s === s.toLowerCase(
 
 interface Item {
   r: DirectoryRow;
-  title: string; from: string; to: string; weeks: string; place: string; mode: string; level: string;
+  title: string; from: string; to: string; rawFrom: string; rawTo: string; weeks: string; place: string; mode: string; level: string;
   type: string; role: string; year: string; sort: string; get: (label: string) => string;
 }
 
@@ -41,8 +42,8 @@ const SECTIONS: { title: string; labels: string[] }[] = [
   { title: "Notes", labels: ["Certification Type", "Remark", "Other Details"] },
 ];
 
-type Filters = { q: string; dept: string; type: string; role: string; year: string; mode: string; level: string; source: string; person: string };
-const NO_FILTERS: Filters = { q: "", dept: "", type: "", role: "", year: "", mode: "", level: "", source: "", person: "" };
+type Filters = { q: string; dept: string; type: string; role: string; year: string; fromDate: string; toDate: string; mode: string; level: string; source: string; person: string };
+const NO_FILTERS: Filters = { q: "", dept: "", type: "", role: "", year: "", fromDate: "", toDate: "", mode: "", level: "", source: "", person: "" };
 
 // ── small pieces ─────────────────────────────────────────────────────────────
 
@@ -80,49 +81,6 @@ function Stat({ label, value, hint, icon }: { label: string; value: number; hint
         {hint && <p className="truncate text-xs text-muted-foreground/80">{hint}</p>}
       </div>
     </div>
-  );
-}
-
-interface BarLine { key: string; label: string; count: number; sub?: string }
-
-/** A ranked list with proportional bars. Rows can be clicked to filter by them. */
-function Ranked({ title, lines, active, onPick, limit = 8, empty = "Nothing to show." }:
-  { title: string; lines: BarLine[]; active?: string; onPick?: (key: string) => void; limit?: number; empty?: string }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? lines : lines.slice(0, limit);
-  const max = Math.max(1, ...lines.map((l) => l.count));
-  return (
-    <section className="rounded-xl border bg-card">
-      <div className="flex items-center justify-between border-b px-4 py-3">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        <span className="text-xs text-muted-foreground">{lines.length}</span>
-      </div>
-      <ul className="divide-y">
-        {shown.map((l) => (
-          <li key={l.key}>
-            <button type="button" disabled={!onPick} onClick={() => onPick?.(l.key)}
-              className={cn("group flex w-full items-center gap-3 px-4 py-2.5 text-left", onPick && "hover:bg-muted/50", active === l.key && "bg-primary/5")}>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className={cn("truncate text-sm", active === l.key && "font-semibold text-primary")}>{l.label}</span>
-                  <span className="shrink-0 text-sm font-semibold tabular-nums">{l.count}</span>
-                </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div className={cn("h-full rounded-full", active === l.key ? "bg-primary" : "bg-primary/60")} style={{ width: `${(l.count / max) * 100}%` }} />
-                </div>
-                {l.sub && <p className="mt-1 truncate text-xs text-muted-foreground">{l.sub}</p>}
-              </div>
-            </button>
-          </li>
-        ))}
-        {!lines.length && <li className="px-4 py-6 text-center text-sm text-muted-foreground">{empty}</li>}
-      </ul>
-      {lines.length > limit && (
-        <button type="button" onClick={() => setAll(!all)} className="w-full border-t px-4 py-2 text-center text-sm font-medium text-primary hover:bg-muted/40">
-          {all ? "Show Less" : `Show All ${lines.length}`}
-        </button>
-      )}
-    </section>
   );
 }
 
@@ -182,8 +140,9 @@ export function EventsDirectory() {
     const get = (label: string) => dmy(r.cells[columns.indexOf(label)] ?? "");
     const raw = (label: string) => r.cells[columns.indexOf(label)] ?? "";
     const from = raw("From Date");
+    const to = raw("To Date");
     return {
-      r, get, title: get("Title of the Program"), from: dmy(from), to: dmy(raw("To Date")), weeks: raw("Number of Weeks"),
+      r, get, title: get("Title of the Program"), from: dmy(from), to: dmy(to), rawFrom: from, rawTo: to, weeks: raw("Number of Weeks"),
       place: raw("Place"), mode: raw("Mode of the Program"), level: raw("National / International"),
       type: tidy(r.typeLabel), role: r.role, year: r.year ? String(r.year) : "", sort: from || "",
     };
@@ -202,6 +161,7 @@ export function EventsDirectory() {
     const q = f.q.trim().toLowerCase();
     return items.filter((i) =>
       (!f.dept || i.r.department === f.dept) && (!f.type || i.type === f.type) && (!f.role || i.role === f.role) && (!f.year || i.year === f.year)
+      && matchesDateRange(i.rawFrom, i.rawTo, f.fromDate, f.toDate)
       && (!f.mode || i.mode === f.mode) && (!f.level || i.level === f.level) && (!f.source || SOURCE_LABEL[i.r.source] === f.source)
       && (!f.person || `${i.r.employeeId}|${i.r.facultyName}` === f.person)
       && (!q || i.title.toLowerCase().includes(q) || i.r.facultyName.toLowerCase().includes(q) || i.r.employeeId.toLowerCase().includes(q) || i.place.toLowerCase().includes(q)));
@@ -210,35 +170,26 @@ export function EventsDirectory() {
   // Numbers follow the filters. An event shared by co-conductors is one event, listed under each person.
   const stats = useMemo(() => {
     const events = new Map<string, Item>();
-    for (const i of filtered) if (!events.has(i.r.eventKey)) events.set(i.r.eventKey, i);
-    const list = Array.from(events.values());
-    const tally = (pick: (i: Item) => string, src: Item[]) => {
-      const m = new Map<string, number>();
-      for (const i of src) { const k = pick(i); if (k) m.set(k, (m.get(k) ?? 0) + 1); }
-      return m;
-    };
-    const byType = Array.from(tally((i) => i.type, list), ([label, count]) => ({ key: label, label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-    const deptMap = new Map<string, { events: Map<string, Item>; people: Set<string> }>();
-    const peopleMap = new Map<string, { name: string; id: string; dept: string; n: number; types: Map<string, number> }>();
+    const peopleSet = new Set<string>();
     for (const i of filtered) {
-      const d = i.r.department || "-";
-      const e = deptMap.get(d) ?? { events: new Map(), people: new Set() };
-      e.events.set(i.r.eventKey, i); e.people.add(i.r.employeeId || i.r.facultyName); deptMap.set(d, e);
-      const pk = `${i.r.employeeId}|${i.r.facultyName}`;
-      const p = peopleMap.get(pk) ?? { name: i.r.facultyName, id: i.r.employeeId, dept: i.r.department, n: 0, types: new Map() };
-      p.n++; p.types.set(i.type, (p.types.get(i.type) ?? 0) + 1); peopleMap.set(pk, p);
+      if (!events.has(i.r.eventKey)) events.set(i.r.eventKey, i);
+      peopleSet.add(`${i.r.employeeId}|${i.r.facultyName}`);
     }
+    const list = Array.from(events.values());
     return {
-      total: list.length, entries: filtered.length, people: peopleMap.size,
+      total: list.length, entries: filtered.length, people: peopleSet.size,
       participated: list.filter((i) => i.role === "Participated").length, conducted: list.filter((i) => i.role === "Conducted").length,
-      byType,
-      byDept: Array.from(deptMap, ([d, v]) => ({ key: d, label: d, count: v.events.size, sub: `${v.people.size} faculty` })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
-      byPerson: Array.from(peopleMap, ([k, p]) => ({
-        key: k, label: p.name, count: p.n,
-        sub: [p.id, p.dept, Array.from(p.types, ([t, c]) => `${t} ${c}`).join(" · ")].filter(Boolean).join(" · "),
-      })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
     };
   }, [filtered]);
+
+  const overviewRows = useMemo(
+    () => buildOverviewRows(filtered.map((i) => ({ eventKey: i.r.eventKey, eventType: i.type, department: i.r.department, role: i.role }))),
+    [filtered],
+  );
+  const overviewTotals = useMemo(
+    () => overviewRows.reduce((acc, r) => ({ participated: acc.participated + r.participated, conducted: acc.conducted + r.conducted }), { participated: 0, conducted: 0 }),
+    [overviewRows],
+  );
 
   const ordered = useMemo(() => {
     const cmp: Record<typeof sort, (a: Item, b: Item) => number> = {
@@ -253,7 +204,10 @@ export function EventsDirectory() {
   const visible = ordered.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE);
 
   const showDept = data?.scope === "COLLEGE" || (data?.scope === "DEPARTMENT" && facets.depts.length > 1);
-  const activeChips = (Object.keys(f) as (keyof Filters)[]).filter((k) => f[k]).map((k) => ({ k, v: k === "person" ? f.person.split("|")[1] : f[k] }));
+  const activeChips = (Object.keys(f) as (keyof Filters)[]).filter((k) => f[k]).map((k) => ({
+    k,
+    v: k === "person" ? f.person.split("|")[1] : k === "fromDate" ? `From: ${dmy(f.fromDate)}` : k === "toDate" ? `To: ${dmy(f.toDate)}` : f[k],
+  }));
   const moreActive = !!(f.role || f.mode || f.level || f.source);
 
   const exportXlsx = () => {
@@ -264,8 +218,13 @@ export function EventsDirectory() {
       const k = `${r.employeeId}|${r.facultyName}`; const n = (seen.get(k) ?? 0) + 1; seen.set(k, n);
       return [r.employeeId, r.facultyName, r.department, n, ...r.cells, SOURCE_LABEL[r.source]];
     });
+    const dateRangeLabel = f.fromDate || f.toDate
+      ? `${f.fromDate ? dmy(f.fromDate) : "Start"} – ${f.toDate ? dmy(f.toDate) : "Present"}`
+      : "";
+    const subtitle = [f.dept, f.type, f.year, dateRangeLabel, f.role, f.mode, f.level, f.source, f.q.trim() ? `"${f.q.trim()}"` : ""]
+      .filter(Boolean).join(" · ") || undefined;
     return downloadTableXlsx(
-      { title: "FDPs, Workshops, MOOCs & Certifications", subtitle: [f.dept, f.type, f.year].filter(Boolean).join(" · ") || undefined,
+      { title: "FDPs, Workshops, MOOCs & Certifications", subtitle,
         headers: ["Employee ID", "Full Name (as per SSC)", "Department", "S.No", ...columns, "Source"], rows },
       `events_directory_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
@@ -297,6 +256,16 @@ export function EventsDirectory() {
               {showDept && <Select className="w-52" value={f.dept} onChange={set("dept")} label="All Departments" options={facets.depts} />}
               <Select className="w-44" value={f.type} onChange={set("type")} label="All Types" options={facets.types} />
               <Select className="w-32" value={f.year} onChange={set("year")} label="All Years" options={facets.years} />
+              <div className="flex items-center gap-1.5">
+                <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <span>From</span>
+                  <Input type="date" aria-label="From Date" className="h-9 w-36 text-sm" value={f.fromDate} max={f.toDate || undefined} onChange={(e) => set("fromDate")(e.target.value)} />
+                </label>
+                <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <span>To</span>
+                  <Input type="date" aria-label="To Date" className="h-9 w-36 text-sm" value={f.toDate} min={f.fromDate || undefined} onChange={(e) => set("toDate")(e.target.value)} />
+                </label>
+              </div>
               <Button type="button" variant={more || moreActive ? "secondary" : "outline"} size="sm" className="h-9" onClick={() => setMore(!more)}>
                 <SlidersHorizontal className="mr-1.5 h-4 w-4" />More Filters{moreActive ? " •" : ""}
               </Button>
@@ -336,17 +305,68 @@ export function EventsDirectory() {
           </div>
 
           {tab === "overview" && (
-            <div className="grid gap-4 lg:grid-cols-2">
-              <Ranked title="Events by Type" lines={stats.byType} active={f.type} onPick={(k) => toggle("type", k)} empty="No events match the filters." />
-              {showDept
-                ? <Ranked title="Events by Department" lines={stats.byDept} active={f.dept} onPick={(k) => toggle("dept", k)} empty="No events match the filters." />
-                : <Ranked title="Top Faculty" lines={stats.byPerson} onPick={(k) => { toggle("person", k); setTab("events"); }} />}
-              {showDept && (
-                <div className="lg:col-span-2">
-                  <Ranked title="Events per Faculty" lines={stats.byPerson} limit={10} onPick={(k) => { toggle("person", k); setTab("events"); }} empty="No events match the filters." />
-                </div>
-              )}
-            </div>
+            <section className="overflow-hidden rounded-xl border bg-card">
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead className="border-b bg-muted/40 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <tr>
+                      <th className="w-16 px-4 py-3">S.No</th>
+                      <th className="px-4 py-3">Events</th>
+                      <th className="px-4 py-3">Department</th>
+                      <th className="w-32 px-4 py-3 text-right">Participated</th>
+                      <th className="w-32 px-4 py-3 text-right">Conducted</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {overviewRows.map((row, idx) => (
+                      <tr key={`${row.eventType}\0${row.department}`} className="hover:bg-muted/30">
+                        <td className="px-4 py-2.5 tabular-nums text-muted-foreground">{idx + 1}</td>
+                        <td className="px-4 py-2.5">
+                          {row.eventType !== "-" ? (
+                            <button
+                              type="button"
+                              onClick={() => toggle("type", row.eventType)}
+                              className={cn("text-left hover:underline", f.type === row.eventType && "font-semibold text-primary")}
+                            >
+                              {row.eventType}
+                            </button>
+                          ) : "-"}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {showDept && row.department !== "-" ? (
+                            <button
+                              type="button"
+                              onClick={() => toggle("dept", row.department)}
+                              className={cn("text-left hover:underline", f.dept === row.department && "font-semibold text-primary")}
+                            >
+                              {row.department}
+                            </button>
+                          ) : row.department}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-medium tabular-nums">{row.participated}</td>
+                        <td className="px-4 py-2.5 text-right font-medium tabular-nums">{row.conducted}</td>
+                      </tr>
+                    ))}
+                    {!overviewRows.length && (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                          No events match the filters.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  {overviewRows.length > 0 && (
+                    <tfoot className="border-t bg-muted/30 font-semibold">
+                      <tr>
+                        <td className="px-4 py-2.5" colSpan={3}>Total</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{overviewTotals.participated}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">{overviewTotals.conducted}</td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </section>
           )}
 
           {tab === "events" && (
