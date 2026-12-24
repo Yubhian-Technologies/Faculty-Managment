@@ -38,11 +38,21 @@ export function yearSem(semester: number | null | undefined, year?: number | nul
   return `${roman(y)} Year${s ? ` / ${roman(s)} Sem` : ""}`;
 }
 
-/** "CAT-A (FR)", "CAT-A (NFR)", "CAT-B", "SPOT" (B and Spot pay their own fee, never FR); "-" when not known. */
+/** "CAT-A(FR)", "CAT-A(NFR)", "CAT-B(MGT)" (Management), "CAT-A(SPOT)" (Spot pays Category A's fee); "CAT-A" when
+ *  FR / NFR is not known yet (no fee raised); "-" when the category is not known. */
 export function categoryLabel(c: StudentProfile["student"]["feeCategory"]): string {
   if (!c) return "-";
-  if (c.category === "SPOT") return "SPOT";
-  return `CAT-${c.category}${c.category === "A" && c.funding ? ` (${c.funding})` : ""}`;
+  if (c.category === "SPOT") return "CAT-A(SPOT)";
+  if (c.category === "B") return "CAT-B(MGT)";
+  return c.funding ? `CAT-A(${c.funding})` : "CAT-A";
+}
+
+/** The Fee Balance box: what the student still owes, and for FR what the government has not released yet. */
+export function feeDues(accounts: StudentProfile["fees"]["accounts"]): { total: number; student: number; frPending: number; hasFr: boolean } | null {
+  if (!accounts.length) return null;
+  const student = accounts.reduce((n, a) => n + Math.max(0, a.balance), 0);
+  const frPending = accounts.reduce((n, a) => n + (a.fr?.pending ?? 0), 0);
+  return { total: student + frPending, student, frPending, hasFr: accounts.some((a) => !!a.fr) };
 }
 
 /** A whole percent, rounded DOWN so 74.6% never reads as 75% (the shortage line). */
@@ -82,17 +92,22 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     ["Year / Section", `${roman(s.year)} Year${s.section ? ` / ${esc(s.section)}` : ""}`], ["Batch", esc(s.batch || "-")],
     ["Regulation", esc(s.regulation || "-")], ["Counsellor", esc(s.mentorName ?? "Not assigned")],
   ]);
-  // At a glance: Category + Hostel (light red box) | Attendance | CGPA | Active Backlogs.
+  // At a glance: Category + Hosteller (red box) / Day Scholar (blue box) | Attendance | CGPA | Active Backlogs | Fee Balance.
   const cg = cgpaStanding(p);
-  const hostel = s.hosteller ? `<b class="yes">Yes</b>` : `<b class="no">No</b>`;
+  const dues = feeDues(p.fees.accounts);
+  const dueLine = (k: string, v: number) => `<div class="gd"><span>${esc(k)}</span><b${v > 0 ? ' class="bad"' : ""}>${esc(rupee(v))}</b></div>`;
   const box = (k: string, v: string, note = "") => `<div class="g"><div class="gk">${esc(k)}</div><div class="gv">${v}</div>${note ? `<div class="gn">${esc(note)}</div>` : ""}</div>`;
   const glance = [
-    `<div class="g gcat"><div class="gk">Category</div><div class="gv">${esc(categoryLabel(s.feeCategory))}</div><div class="gh">Hostel: ${hostel}</div></div>`,
+    `<div class="g ${s.hosteller ? "ghostel" : "gday"}"><div class="gk">Category</div><div class="gv">${esc(categoryLabel(s.feeCategory))}</div><div class="gh">${s.hosteller ? "Hosteller" : "Day Scholar"}</div></div>`,
     box("Attendance", cur?.total.held ? (cur.total.percent != null && cur.total.percent < 75 ? `<span class="bad">${wholePct(cur.total.percent)}</span>` : wholePct(cur.total.percent)) : "-",
       cur?.scope.label ? cur.scope.label.replace(/^Semester (\d+)/, (_, n) => yearSem(Number(n))) : ""),
     box("CGPA", cg.withheld ? `<span class="bad">Withheld</span>` : cg.cgpa != null ? num(cg.cgpa, decimals) : "-",
       cg.semester ? `${cg.withheld ? "Backlogs to clear · " : "After "}${yearSem(cg.semester, cg.year)}` : ""),
     box("Active Backlogs", active.length ? `<span class="bad">${active.length}</span>` : "0", active.length ? active.slice(0, 4).join(", ") + (active.length > 4 ? ` +${active.length - 4} more` : "") : ""),
+    dues
+      ? `<div class="g"><div class="gk">Fee Balance</div><div class="gv">${dues.total > 0 ? `<span class="bad">${esc(rupee(dues.total))}</span>` : esc(rupee(0))}</div>${
+        dues.hasFr ? dueLine("Student Due", dues.student) + dueLine("FR Not Released", dues.frPending) : ""}</div>`
+      : box("Fee Balance", "-", "No fee raised"),
   ].join("");
 
   // ---- 1 personal (dates as DD/MM/YYYY, the form's "(YYYY-MM-DD)" hint dropped)
@@ -178,11 +193,13 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     .gk { font-size: 9.5px; color: #4b5470; text-transform: uppercase; letter-spacing: .4px; }
     .gv { font-size: 15px; font-weight: bold; color: #1e3a8a; margin-top: 2px; }
     .gn { font-size: 9px; color: #6b7391; }
-    .g.gcat { background: #fdecec; border-color: #f5c2c0; }
-    .gh { font-size: 11px; font-weight: 600; color: #4b5470; margin-top: 3px; }
-    .gv .bad, .gh .bad { color: #b42318; }
-    .yes { color: #b42318; }
-    .no { color: #1d4ed8; }
+    .g.ghostel { background: #fdecec; border-color: #f5c2c0; }
+    .g.ghostel .gh { color: #b42318; }
+    .g.gday { background: #e8f0fe; border-color: #b9cdf6; }
+    .g.gday .gh { color: #1d4ed8; }
+    .gh { font-size: 11px; font-weight: bold; margin-top: 3px; }
+    .gd { display: flex; justify-content: space-between; gap: 6px; font-size: 9px; color: #4b5470; margin-top: 1px; }
+    .gv .bad, .gd .bad { color: #b42318; }
     h2 { font-size: 12.5px; margin: 16px 0 6px; padding: 5px 8px; background: #1e3a8a; color: #fff; border-radius: 3px; }
     h2 .no { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 50%; background: #fff; color: #1e3a8a; font-size: 11px; margin-right: 8px; }
     .sub { margin-bottom: 8px; }

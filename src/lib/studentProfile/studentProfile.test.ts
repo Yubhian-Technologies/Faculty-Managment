@@ -3,7 +3,7 @@ import { asFirestore, FakeFirestore } from "@/test-support/fakeFirestore";
 import { profileViewerOf } from "./access";
 import { loadStudentProfile } from "./assemble";
 import { createVerification, readVerification } from "./verify";
-import { categoryLabel, studentProfileHTML, wholePct, yearSem } from "@/lib/pdf/studentProfileTemplate";
+import { categoryLabel, feeDues, studentProfileHTML, wholePct, yearSem } from "@/lib/pdf/studentProfileTemplate";
 import { cgpaStanding } from "./standing";
 import type { StudentRecord } from "@/types";
 
@@ -78,23 +78,38 @@ describe("at a glance", () => {
   const html = (p: typeof base) => studentProfileHTML({ profile: p, college: { name: "C", logoUrl: null }, issuedBy: { name: "H", role: "HOD" }, verification: { code: "X", url: "https://x/v/X" } });
   const glance = (p: typeof base) => html(p).split('<div class="glance">')[1].split("</div></div>\n")[0];
 
-  it("category as CAT-A (FR) with the hostel in the same box (Yes red, No blue), then attendance, CGPA, backlogs", () => {
-    expect(categoryLabel({ category: "A", funding: "FR" })).toBe("CAT-A (FR)");
-    expect(categoryLabel({ category: "A", funding: "NFR" })).toBe("CAT-A (NFR)");
+  it("category as CAT-A(FR) / CAT-A(NFR) / CAT-B(MGT) / CAT-A(SPOT), in a red Hosteller or blue Day Scholar box, then attendance, CGPA, backlogs, fee", () => {
+    expect(categoryLabel({ category: "A", funding: "FR" })).toBe("CAT-A(FR)");
+    expect(categoryLabel({ category: "A", funding: "NFR" })).toBe("CAT-A(NFR)");
     expect(categoryLabel({ category: "A", funding: null })).toBe("CAT-A");
-    expect(categoryLabel({ category: "B", funding: "NFR" })).toBe("CAT-B");
-    expect(categoryLabel({ category: "SPOT", funding: "NFR" })).toBe("SPOT");
+    expect(categoryLabel({ category: "B", funding: "NFR" })).toBe("CAT-B(MGT)");
+    expect(categoryLabel({ category: "SPOT", funding: "NFR" })).toBe("CAT-A(SPOT)");
     expect(categoryLabel(null)).toBe("-");
     const g = glance(base);
-    expect(g).toContain("CAT-A (FR)");
-    expect(g).toContain('Hostel: <b class="yes">Yes</b>');
-    expect(glance({ ...base, student: { ...base.student, hosteller: false } })).toContain('Hostel: <b class="no">No</b>');
-    const order = ["Category", "Attendance", "CGPA", "Active Backlogs"].map((k) => g.indexOf(`<div class="gk">${k}</div>`));
+    expect(g).toContain("CAT-A(FR)");
+    expect(g).toContain('<div class="g ghostel">');
+    expect(g).toContain('<div class="gh">Hosteller</div>');
+    const day = glance({ ...base, student: { ...base.student, hosteller: false } });
+    expect(day).toContain('<div class="g gday">');
+    expect(day).toContain('<div class="gh">Day Scholar</div>');
+    const order = ["Category", "Attendance", "CGPA", "Active Backlogs", "Fee Balance"].map((k) => g.indexOf(`<div class="gk">${k}</div>`));
     expect(order.every((i, n) => i >= 0 && (n === 0 || i > order[n - 1]))).toBe(true);
-    expect(g).toContain('<div class="g gcat">');
-    expect(g).not.toContain("Fee Balance");
+    expect(g).toContain("No fee raised");
     expect(g).toContain("98%");
     expect(g).not.toContain("98.00%");
+  });
+
+  it("fee balance: the total still owed; for FR split into the student's due and what the government has not released", () => {
+    const acct = (balance: number, fr: { status: string; released: number; pending: number } | null) => ({ academicYear: "2026-27", category: "A", gross: 100000, concession: 0, government: fr ? 60000 : 0, studentShare: 40000, paid: 0, balance, status: "OPEN", funding: fr ? "FR" : "NFR", fr });
+    expect(feeDues([])).toBeNull();
+    expect(feeDues([acct(15000, { status: "PARTIALLY_RELEASED", released: 35000, pending: 25000 })] as never)).toEqual({ total: 40000, student: 15000, frPending: 25000, hasFr: true });
+    const fr = glance({ ...base, fees: { standing: "", accounts: [acct(15000, { status: "PARTIALLY_RELEASED", released: 35000, pending: 25000 })] } } as never);
+    expect(fr).toContain("Rs. 40,000");
+    expect(fr).toContain("<span>Student Due</span><b class=\"bad\">Rs. 15,000</b>");
+    expect(fr).toContain("<span>FR Not Released</span><b class=\"bad\">Rs. 25,000</b>");
+    const nfr = glance({ ...base, fees: { standing: "", accounts: [acct(8000, null)] } } as never);
+    expect(nfr).toContain("Rs. 8,000");
+    expect(nfr).not.toContain("FR Not Released");
   });
 
   it("attendance is a whole percent rounded down, so a shortage never reads as 75%", () => {
