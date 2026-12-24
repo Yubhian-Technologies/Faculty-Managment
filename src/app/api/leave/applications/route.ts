@@ -35,7 +35,8 @@ import { categoriesByUid } from "@/lib/leave/requesterCategory";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { validatePeriodSubstitutions, type PeriodSubstitutionInput } from "@/lib/leave/periodCoverage";
 import { buildAdjustmentRequests, notifyAdjustmentAssignees, notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
-import { approverStageToStatus, resolveApproverStageForHeldRoles } from "@/lib/leave/approvalRouting";
+import { approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
+import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
 import { handoverableRoles } from "@/lib/leave/roleDelegation";
 import { listDepartmentPeople } from "@/lib/leave/roleHandoverPool";
@@ -122,15 +123,14 @@ export async function GET(request: Request) {
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
         // Principal sees requests routed to either Principal or Vice
         // Principal (senior override); Vice Principal sees only the ones
-        // routed specifically to them - see PENDING_VICE_PRINCIPAL's comment
-        // in types/leave.ts.
-        const statuses = session.role === "PRINCIPAL"
-          ? ["PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL"]
-          : ["PENDING_VICE_PRINCIPAL"];
+        // routed to them. PENDING_HOD is read too: a request with several
+        // approvers carries the lowest one as its status.
+        const role = session.role;
         const snap = await REQUESTS_COL(session.collegeId, db)
-          .where("status", "in", statuses)
+          .where("status", "in", ["PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL"])
           .get();
-        let requests = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest).filter((r) => !isExpiredPending(r));
+        let requests = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
+          .filter((r) => canDecideStage(role, waitingStages(r)) && !isExpiredPending(r));
         // A Vice Principal's own leave request must go to the Principal, not
         // themselves - drop it from their own queue so there's nothing to
         // self-approve here (the PATCH handler below is the real guard).
@@ -756,29 +756,12 @@ export async function POST(request: Request) {
     // Which tier a request goes to first is now the college's own setting
     // (Settings > Leave Approval Routing) - the defaults are exactly the rule
     // described above. See lib/leave/approvalRouting.ts.
-    let approverStage = resolveApproverStageForHeldRoles(
-      settings.leaveApprovalRouting, session.roles ?? [session.role], session.role, await departmentHasHod(db, session.collegeId, identity.department)
-    );
-    // A type can force escalation past HOD - either a request that's simply
-    // too long, or (checked via a balance preview, since nothing's reserved
-    // at submission time - see splitLeaveDays) one whose Loss-of-Pay exposure
-    // is too high for an HOD to sign off alone. Only ever escalates HOD ->
-    // PRINCIPAL; a request already routed above HOD is left untouched.
-    if (approverStage === "HOD" && leaveType && !leaveType.rules.unlimited) {
-      const tooLong = leaveType.rules.escalateAfterDays !== undefined && totalDays > leaveType.rules.escalateAfterDays;
-      let tooMuchLop = false;
-      if (!tooLong && leaveType.rules.maxLopDaysBeforeEscalation !== undefined) {
-        const preview = await splitLeaveDays(db, session.collegeId, session.uid, leaveType, fromDate.getFullYear(), totalDays);
-        tooMuchLop = preview.lopDays > leaveType.rules.maxLopDaysBeforeEscalation;
-      }
-      if (tooLong || tooMuchLop) approverStage = "PRINCIPAL";
-    }
-    // A Functional Unit member (lib/functionalUnits/leaveRoute.ts): the request stays at the HOD tier but their unit head
-    // decides it (the HOD only views it). Wins over Office-Only; escalation to the Principal above is unchanged.
-    const unitRoute = approverStage === "HOD" ? await resolveUnitRoute(db, session.collegeId, session.uid) : null;
-    // Office-Only Faculty (lib/faculty/officeOnly.ts): their leave skips the HOD and goes to the Principal.
-    if (approverStage === "HOD" && !unitRoute && await officeOnlyBlock(db, session.collegeId, { uid: session.uid })) approverStage = "PRINCIPAL";
-    const postAcceptanceStatus = approverStageToStatus(approverStage);
+    // Several approvers may be set for a role; escalations past the HOD are applied too (lib/leave/leaveTarget.ts).
+    const { stages, unitRoute } = await resolveLeaveTarget(db, session.collegeId, {
+      uid: session.uid, routing: settings.leaveApprovalRouting, heldRoles: session.roles ?? [session.role],
+      fallbackRole: session.role, department: identity.department, leaveType, totalDays, year: fromDate.getFullYear(),
+    });
+    const postAcceptanceStatus = approverStageToStatus(stages[0]);
 
     // Every named substitute/handover person must accept before this can
     // reach postAcceptanceStatus's actual approver - see types/leave.ts's
@@ -829,6 +812,7 @@ export async function POST(request: Request) {
       // whenever this is absent (see LeaveReasonOption's own doc-comment).
       ...(proofRoutedTo === "EXAM_CELL" ? { proofRoutedTo } : {}),
       status: initialStatus,
+      ...(stages.length > 1 ? { approverStages: stages } : {}),
       ...(unitRoute ? { unitRoute } : {}),
       createdAt: now as unknown as LeaveRequest["createdAt"],
       updatedAt: now as unknown as LeaveRequest["updatedAt"],

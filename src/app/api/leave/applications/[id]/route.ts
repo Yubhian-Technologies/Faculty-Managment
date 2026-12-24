@@ -42,7 +42,8 @@ import {
 } from "@/lib/leave/adjustmentRequests";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
-import { resolveApproverStage, resolveApproverStageForHeldRoles, approverStageToStatus } from "@/lib/leave/approvalRouting";
+import { resolveApproverStages, approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
+import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
 import { isLeaveRequestEditable } from "@/lib/leave/editability";
 import { OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
@@ -250,23 +251,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // person's history.
       const message = `${req.employeeName} cancelled their ${wasApproved ? "approved" : "pending"} leave request (${req.totalDays} day(s)). Reason: ${cancelReason}`;
       const cancelSettings = await loadCollegeSettings(db, session.collegeId);
-      const approverStage = resolveApproverStage(cancelSettings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, req.department));
-      if (approverStage === "HOD" && req.department) {
+      const stages = resolveApproverStages(cancelSettings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, req.department));
+      if (stages.includes("HOD") && req.department) {
         const deptSnap = await db.collection("colleges").doc(session.collegeId).collection("departments")
           .where("name", "==", req.department).limit(1).get();
         const hodUid = (deptSnap.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
         if (hodUid) {
           for (const uid of new Set([hodUid, ...(await parentHeadUids(db, session.collegeId, req.department))])) await notify(db, session.collegeId, uid, "LEAVE_CANCELLED", "Leave Request Cancelled", message, `/hod/leave-history/${req.uid}`);
         }
-      } else if (approverStage === "MANAGEMENT") {
+      }
+      if (stages.includes("MANAGEMENT")) {
         await notifyRole(db, session.collegeId, "MANAGEMENT", "LEAVE_CANCELLED", "Leave Request Cancelled", message);
-      } else if (approverStage === "VICE_PRINCIPAL") {
-        // VP-routed - Principal can also decide these (senior override), so
-        // both are told, same as before this stage existed.
+      }
+      // VP-routed requests can also be decided by the Principal (senior override), so both are told.
+      if (stages.includes("VICE_PRINCIPAL")) {
         await notifyRole(db, session.collegeId, "VICE_PRINCIPAL", "LEAVE_CANCELLED", "Leave Request Cancelled", message, "/principal/leave-approvals");
-        await notifyRole(db, session.collegeId, "PRINCIPAL", "LEAVE_CANCELLED", "Leave Request Cancelled", message, "/principal/leave-approvals");
-      } else {
-        // PRINCIPAL stage - routed specifically to the Principal, not VP.
+      }
+      if (stages.includes("VICE_PRINCIPAL") || stages.includes("PRINCIPAL")) {
         await notifyRole(db, session.collegeId, "PRINCIPAL", "LEAVE_CANCELLED", "Leave Request Cancelled", message, "/principal/leave-approvals");
       }
 
@@ -608,23 +609,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // or an existing handover invitation would be silently dropped.
       const existingHandover = req.handoverToUid ? { uid: req.handoverToUid, name: req.handoverToName ?? "" } : null;
 
-      let approverStage = resolveApproverStageForHeldRoles(
-        settings.leaveApprovalRouting, session.roles ?? [session.role], session.role, await departmentHasHod(db, session.collegeId, identity.department)
-      );
-      if (approverStage === "HOD" && leaveType && !leaveType.rules.unlimited) {
-        const tooLong = leaveType.rules.escalateAfterDays !== undefined && totalDays > leaveType.rules.escalateAfterDays;
-        let tooMuchLop = false;
-        if (!tooLong && leaveType.rules.maxLopDaysBeforeEscalation !== undefined) {
-          const preview = await splitLeaveDays(db, session.collegeId, req.uid, leaveType, fromDate.getFullYear(), totalDays);
-          tooMuchLop = preview.lopDays > leaveType.rules.maxLopDaysBeforeEscalation;
-        }
-        if (tooLong || tooMuchLop) approverStage = "PRINCIPAL";
-      }
-      // A Functional Unit member: the HOD tier is their unit head's (wins over Office-Only). Re-worked out on every edit.
-      const unitRoute = approverStage === "HOD" ? await resolveUnitRoute(db, session.collegeId, req.uid) : null;
-      // Office-Only Faculty (lib/faculty/officeOnly.ts): their leave skips the HOD and goes to the Principal.
-      if (approverStage === "HOD" && !unitRoute && await officeOnlyBlock(db, session.collegeId, { uid: req.uid })) approverStage = "PRINCIPAL";
-      const postAcceptanceStatus = approverStageToStatus(approverStage);
+      const { stages, unitRoute } = await resolveLeaveTarget(db, session.collegeId, {
+        uid: req.uid, routing: settings.leaveApprovalRouting, heldRoles: session.roles ?? [session.role],
+        fallbackRole: session.role, department: identity.department, leaveType, totalDays, year: fromDate.getFullYear(),
+      });
+      const postAcceptanceStatus = approverStageToStatus(stages[0]);
 
       // Rebuilt from scratch rather than diffed against the old picks - since
       // nothing here has been decided yet (isLeaveRequestEditable above), a
@@ -654,6 +643,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         adjustmentRequests,
         ...(adjustmentRequests.length > 0 ? { postAcceptanceStatus } : {}),
         status: newStatus,
+        approverStages: (stages.length > 1 ? stages : FieldValue.delete()) as LeaveRequest["approverStages"],
         unitRoute: (unitRoute ?? FieldValue.delete()) as LeaveRequest["unitRoute"],
         updatedAt: now as unknown as LeaveRequest["updatedAt"],
       };
@@ -666,7 +656,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (adjustmentRequests.length > 0) {
         await notifyAdjustmentAssignees(db, session.collegeId, { ...req, ...updated, adjustmentRequests });
       } else {
-        await notifyPendingApprover(db, session.collegeId, newStatus, { ...req, ...updated, unitRoute: unitRoute ?? undefined });
+        await notifyPendingApprover(db, session.collegeId, newStatus, { ...req, ...updated, approverStages: stages, unitRoute: unitRoute ?? undefined });
       }
       // Same "tell Exam Cell directly" as a fresh submission - only when this
       // edit newly routes here (wasn't already EXAM_CELL before the edit).
@@ -1045,9 +1035,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     // PENDING_VICE_PRINCIPAL's comment in types/leave.ts.
     if (req.status === "PENDING_PRINCIPAL" || req.status === "PENDING_VICE_PRINCIPAL") {
       const isVPStage = req.status === "PENDING_VICE_PRINCIPAL";
-      const roleAllowed = isVPStage
-        ? session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL"
-        : session.role === "PRINCIPAL";
+      const roleAllowed = canDecideStage(session.role, waitingStages(req));
       if (!roleAllowed) {
         return NextResponse.json(
           { error: isVPStage ? "Forbidden" : "This request is routed to the Principal specifically" },

@@ -9,6 +9,8 @@ import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { notifyPermissionDecision } from "@/lib/leave/permissionNotify";
 import { withUnitHeadMessage } from "@/lib/functionalUnits/leaveRoute";
+import { canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
+import { LEAVE_APPROVER_STAGE_LABELS } from "@/types/leave";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequest } from "@/types/permission";
 
 const COL = "permissionRequests";
@@ -57,33 +59,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "You can't decide your own permission request" }, { status: 403 });
     }
 
-    // The tier it was routed to is what decides it - checked against the
-    // stored status or current stage.
-    if ((req.status === "PENDING_HOD" || req.approverStage === "HOD") && req.unitRoute) {
+    // Whoever it was routed to decides it - any one of them when there are several.
+    const stages = waitingStages(req);
+    const senior = session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL";
+    if (stages.includes("HOD") && req.unitRoute) {
       // A Functional Unit member's permission: the unit head decides (api/college/functional-units/permissions); the HOD views it.
-      if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
-        return NextResponse.json({ error: withUnitHeadMessage(req.unitRoute), code: "WITH_UNIT_HEAD" }, { status: 403 });
-      }
-    } else if (req.status === "PENDING_HOD" || req.approverStage === "HOD") {
-      if (session.role !== "HOD") {
-        return NextResponse.json({ error: "This request is waiting on the department's HOD" }, { status: 403 });
-      }
+      if (!senior) return NextResponse.json({ error: withUnitHeadMessage(req.unitRoute), code: "WITH_UNIT_HEAD" }, { status: 403 });
+    } else if (!canDecideStage(session.role, stages)) {
+      const names = stages.map((s) => (s === "HOD" ? "the department's HOD" : `the ${LEAVE_APPROVER_STAGE_LABELS[s]}`));
+      return NextResponse.json({ error: `This request is waiting on ${names.join(" or ")}` }, { status: 403 });
+    } else if (session.role === "HOD") {
       const mine = await resolveEmployeeIdentity(db, session.collegeId, session.uid);
       const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
       if (!req.department || (mine?.department !== req.department && !depts.includes(req.department))) {
         return NextResponse.json({ error: "That request belongs to another department" }, { status: 403 });
-      }
-    } else if (req.status === "PENDING_PRINCIPAL" || req.approverStage === "PRINCIPAL") {
-      if (session.role !== "PRINCIPAL") {
-        return NextResponse.json({ error: "This request is waiting on the Principal" }, { status: 403 });
-      }
-    } else if (req.status === "PENDING_VICE_PRINCIPAL" || req.approverStage === "VICE_PRINCIPAL") {
-      if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
-        return NextResponse.json({ error: "This request is waiting on the Vice Principal" }, { status: 403 });
-      }
-    } else if (req.status === "PENDING_MANAGEMENT" || req.approverStage === "MANAGEMENT") {
-      if (session.role !== "MANAGEMENT") {
-        return NextResponse.json({ error: "This request is waiting on Management" }, { status: 403 });
       }
     }
 
