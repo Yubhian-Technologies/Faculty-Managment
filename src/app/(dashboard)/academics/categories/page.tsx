@@ -30,7 +30,7 @@ function CategoriesPageInner() {
   const initialText = categoryPrefillText((searchParams.get("add") ?? "").split("|"));
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="w-full space-y-6">
       <PageHeader
         title="Subject Categories"
         description="Define each category with a short code and its full form. Course Structure files may use either in their Category column."
