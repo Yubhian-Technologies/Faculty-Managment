@@ -27,6 +27,10 @@ import { dmy } from "@/lib/utils";
 import { arrangeWithOrders, loadArrangedOrdersSafe } from "@/lib/faculty/facultyOrder";
 import { loadClassCalendar, noClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 import { isLabSubjectType } from "@/lib/students/labBatchMode";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
+
+/** A CRT overlay runs only between its dates when it has them (lib/crt); outside them it is not on the timetable. */
+const inCrtDates = (s: Pick<TimetableSlot, "activeFrom" | "activeTo">, date: string) => (!s.activeFrom || date >= s.activeFrom) && (!s.activeTo || date <= s.activeTo);
 
 // Resolves, for a batch of TimetableSlots spanning possibly many course-years,
 // which ones belong to the currently-live semester/session - the same "no
@@ -227,6 +231,9 @@ export interface SubstituteCandidate {
   /** They teach this very class with the requester in this period (a shared lab: same section + subject) - busy in
    *  the timetable only because they are already there, so they are offered (first). */
   coTeaching?: boolean;
+  /** The co-teaching is CRT: one of the two runs CRT in this class in this period (the CRT trainer for the subject
+   *  faculty, or the subject faculty for the trainer). Always with `coTeaching`. */
+  crtInClass?: boolean;
   /** Which list they belong to in the picker: 1 = teaches this section (free now), 2 = the requester's own department,
    *  3 = another department. The picker offers the lowest tier that has anyone, so the usual choice comes first and
    *  other departments appear only when nobody nearer is free. */
@@ -296,6 +303,7 @@ export async function resolveRequiredPeriods(
       if (sectionsOff.has(s.sectionId)) continue;
       // A period tied to one mid is not taught outside that mid's stretch (lib/timetable/slotScope.ts).
       if (!slotActiveOn(s, dateISO, midWindows(s))) continue;
+      if (!inCrtDates(s, dateISO)) continue;
       // The exam weeks after Class-Work End and the days between semesters have no period to cover.
       if (!classRunsOn(timingOf(s.courseId, s.year), dateISO, s.semester, s.academicYear)) continue;
       required.push({
@@ -540,15 +548,20 @@ export async function buildPeriodCoverage(
   return required.map((period) => {
     const mine = slotById.get(period.timetableSlotId);
     // What this person teaches that overlaps this period.
-    const teachingThen = (fid: string) => (daySlots.get(`${period.day}:${fid}`) ?? []).filter((x) => slotActiveOn(x.slot, period.date, midWindows(x.slot)) && (
+    const teachingThen = (fid: string) => (daySlots.get(`${period.day}:${fid}`) ?? []).filter((x) => slotActiveOn(x.slot, period.date, midWindows(x.slot)) && inCrtDates(x.slot, period.date) && (
       period.startTime && period.endTime && x.startTime && x.endTime
         ? overlaps({ startTime: period.startTime, endTime: period.endTime }, { startTime: x.startTime, endTime: x.endTime })
         : x.periodNumber === period.periodNumber));
     const isBusy = (fid: string) => teachingThen(fid).length > 0;
+    // Same class: same section and subject (a shared lab), or CRT running in this class in this period - the CRT
+    // trainer is already there for the subject faculty, and the subject faculty for the trainer.
+    const sameClassAs = (x: { slot: TimetableSlot; sectionId: string; subjectId: string }) => !!mine && x.sectionId === mine.sectionId
+      && (x.subjectId === mine.subjectId || isOverlaySlot(x.slot) || isOverlaySlot(mine));
     const coTeaches = (fid: string) => {
       const theirs = teachingThen(fid);
-      return !!mine && theirs.length > 0 && theirs.every((x) => x.sectionId === mine.sectionId && x.subjectId === mine.subjectId);
+      return !!mine && theirs.length > 0 && theirs.every(sameClassAs);
     };
+    const crtWith = (fid: string) => !!mine && (isOverlaySlot(mine) || teachingThen(fid).some((x) => isOverlaySlot(x.slot)));
     const candidates = eligibleFaculty
       .filter((f) => {
         const at = `${period.date}|${period.periodNumber}|${f.id}`;
@@ -566,7 +579,7 @@ export async function buildPeriodCoverage(
         const teachesSection = !period.programme && (!!co || (ownBySection.get(period.sectionId)?.get(f.id)?.length ?? 0) > 0);
         const tier: 1 | 2 | 3 = teachesSection ? 1 : (f.department ?? "") === department ? 2 : 3;
         const sameDepartment = (f.department ?? "") === department;
-        return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", tier, sameDepartment, ...(own?.subjectName ? { ownSubject: own.subjectName } : {}), ...(co ? { coTeaching: true } : {}) };
+        return { facultyId: f.id, facultyName: facultyDisplayName(f), facultyDepartment: f.department ?? "", tier, sameDepartment, ...(own?.subjectName ? { ownSubject: own.subjectName } : {}), ...(co ? { coTeaching: true, ...(crtWith(f.id) ? { crtInClass: true } : {}) } : {}) };
       })
       // People who teach the section first (they teach their own subject), then own department - the usual choice
       // stays at the top of a list that now spans the college - then by name within each group.
