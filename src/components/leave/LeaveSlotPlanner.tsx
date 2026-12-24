@@ -38,6 +38,7 @@ function sectionLabel(p: PeriodCoverageEntry): string {
 }
 
 function consequence(p: PeriodCoverageEntry, c: Candidate): string {
+  if (c.crtInClass) return "Already in this class (CRT runs in this period). Takes the whole class.";
   if (c.coTeaching) return "Already in this lab with you. Takes the whole class.";
   if (p.isCounselling) return "Takes your counselling students. Attendance only.";
   if (p.isLab) return "Takes this lab and its batch. Attendance only.";

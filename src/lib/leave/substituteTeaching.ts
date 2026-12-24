@@ -7,6 +7,7 @@ import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
 import { midEndedAssignmentIds } from "@/lib/timetable/slotScope";
 import { effectiveLabBatch, isLabSubjectType, loadLabBatchModes } from "@/lib/students/labBatchMode";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 
 // How a leave substitute takes each period they cover on a date:
 //  - LAB: the absent faculty's lab period is always taken AS IT IS - their lab subject and their batch only,
@@ -24,6 +25,9 @@ import { effectiveLabBatch, isLabSubjectType, loadLabBatchModes } from "@/lib/st
 //  - CO-TEACHER: they teach the SAME subject in that section in that very period (a lab two faculty share). Run for
 //    the whole section (or the same lab batch) they already have the class - nothing is added; split into batches
 //    (each takes their own), they also get the absent faculty's period for that batch (attendance only, like below).
+//  - CRT IN THE CLASS: CRT runs in that section in that very period and the substitute is already there for it (the CRT
+//    trainer covering the subject faculty, or the subject faculty covering the trainer) -> nothing is added; they already
+//    have the class.
 //  - ATTENDANCE ONLY: they don't teach that section (another department, no subject) -> they mark attendance under
 //    the absent faculty's subject, as before, with no Record of the Class Work needed (the session is flagged).
 
@@ -81,12 +85,23 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
   const sameClass = new Map<string, TimetableSlot & { id: string }>();
   // Counselling is never "the same class": each counsellor has their own students.
   const coSlots = slots.filter((sl) => !sl.counsellorUid && (bySection.get(sl.sectionId) ?? []).some((a) => a.subjectId === sl.subjectId));
-  if (coSlots.length) {
+  // CRT in the class: a covered CRT period, or a covered period in a section where the substitute runs CRT (their CRT
+  // assignment, whatever semester it reads as). Their own slots are read only then.
+  const crtSections = new Set(mineSnap.docs.filter((d) => d.id.startsWith("crt_") || d.get("crt") === true).map((d) => d.get("sectionId") as string));
+  const crtCheck = slots.filter((sl) => !sl.counsellorUid && (isOverlaySlot(sl) || crtSections.has(sl.sectionId)));
+  const crtInClass = new Set<string>();
+  if (coSlots.length || crtCheck.length) {
     const theirs = (await collegeRef.collection("timetableSlots").where("facultyId", "==", substituteFacultyId).get()).docs
       .map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string });
     for (const sl of coSlots) {
       const mine = theirs.find((t) => t.sectionId === sl.sectionId && t.subjectId === sl.subjectId && t.day === sl.day && t.periodNumber === sl.periodNumber);
       if (mine) sameClass.set(sl.id, mine);
+    }
+    for (const sl of crtCheck) {
+      if (sameClass.has(sl.id)) continue;
+      const there = theirs.some((t) => t.id !== sl.id && t.sectionId === sl.sectionId && t.day === sl.day && t.periodNumber === sl.periodNumber
+        && (isOverlaySlot(t) || isOverlaySlot(sl)) && (!t.activeFrom || dateISO >= t.activeFrom) && (!t.activeTo || dateISO <= t.activeTo));
+      if (there) crtInClass.add(sl.id);
     }
   }
   const modes = sameClass.size ? await loadLabBatchModes(db, collegeId, [...sameClass.keys()].map((id) => { const sl = slots.find((x) => x.id === id)!; return { sectionId: sl.sectionId, subjectId: sl.subjectId }; })) : null;
@@ -106,6 +121,7 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
     ? (await db.getAll(...takerIds.map((id) => collegeRef.collection("facultyMembers").doc(id)))).map((s) => [s.id, s.get("userUid") as string | undefined] as const)
     : []);
   for (const slot of slots) {
+    if (crtInClass.has(slot.id)) continue;
     const original = covering.get(slot.id)!;
     const mine = sameClass.get(slot.id);
     if (mine && modes) {
