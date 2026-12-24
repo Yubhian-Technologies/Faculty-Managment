@@ -27,6 +27,7 @@ import {
   type MatrixViewMode,
   type SubjectMatrixColumnKey,
   type SubjectMatrixRow,
+  formatCategory,
 } from "@/lib/subjects/report/subjectMatrixReport";
 import { exportSubjectsMatrixPdf } from "@/lib/subjects/report/exportSubjectsPdf";
 import { exportSubjectsMatrixDocx } from "@/lib/subjects/report/exportSubjectsDocx";
@@ -156,7 +157,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
       if (selectedSem !== ALL && r.semester !== Number(selectedSem)) return false;
       if (!includeNonTeaching && r.type === "NON_TEACHING") return false;
       if (q) {
-        const match = [r.code, r.name, r.shortCode ?? "", r.departmentName, r.category ?? "", r.type].some((v) =>
+        const match = [r.code, r.name, r.shortCode ?? "", r.departmentName, r.category ?? "", formatCategory(r), r.type].some((v) =>
           v.toLowerCase().includes(q),
         );
         if (!match) return false;
@@ -400,7 +401,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
                     {matrixBlocks(group.rows).map((block) => (
                       <Fragment key={block.label}>
                         <tr>
-                          <th colSpan={previewReport.columns.length} className="px-3 pt-6 pb-2 text-left text-sm font-semibold">{block.label}</th>
+                          <th colSpan={previewReport.columns.length} className="border-y bg-muted/40 px-3 py-2 text-left text-sm font-semibold">{block.label}</th>
                         </tr>
                         {block.rows.map((row, idx) => (
                         <tr key={row.id} className="hover:bg-muted/20">

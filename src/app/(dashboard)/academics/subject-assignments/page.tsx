@@ -1,5 +1,6 @@
 "use client";
 
+import { useCategoryLabels } from "@/hooks/useCategoryLabels";
 import { groupSubjectRows } from "@/lib/subjects/subjectOrder";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -9,10 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { semLabel } from "@/lib/academic/format";
 
-interface Row { subjectId: string; code: string; name: string; category: string; assignedCount: number; type?: string; isNonTeachingLoad?: boolean; assignedTo: { department: string; year: number; semester: number }[] }
+interface Row { subjectId: string; code: string; name: string; category: string; customCategory?: string; assignedCount: number; type?: string; isNonTeachingLoad?: boolean; assignedTo: { department: string; year: number; semester: number }[] }
 
 // Reached by URL only (no menu entry): /academics/subject-assignments
 export default function SubjectAssignmentsPage() {
+  const categoryName = useCategoryLabels();
   const [regulations, setRegulations] = useState<string[]>([]);
   const [regulation, setRegulation] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
@@ -74,7 +76,7 @@ export default function SubjectAssignmentsPage() {
                     <tr key={r.subjectId} className="border-t align-top hover:bg-muted">
                       <td className="p-3 font-medium">{r.name}</td>
                       <td className="p-3 whitespace-nowrap">{r.code}</td>
-                      <td className="p-3">{r.category}</td>
+                      <td className="p-3">{categoryName(r.category, r.customCategory)}</td>
                       <td className="p-3 text-right tabular-nums">{r.assignedCount}</td>
                       <td className="p-3"><ul className="space-y-0.5">{r.assignedTo.map((a, i) => <li key={i}>{a.department} - Year {a.year}, Semester {semLabel(a.semester, a.year)}</li>)}</ul></td>
                     </tr>

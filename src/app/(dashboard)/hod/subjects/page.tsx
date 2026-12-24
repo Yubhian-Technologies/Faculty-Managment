@@ -1,5 +1,6 @@
 "use client";
 
+import { useCategoryLabels } from "@/hooks/useCategoryLabels";
 import { groupSubjectRows } from "@/lib/subjects/subjectOrder";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Fragment, useEffect, useState, useCallback, useMemo } from "react";
@@ -50,6 +51,7 @@ function ordinalYear(year: number) {
 // semester) are managed by Academics.
 export default function HODSubjectsPage() {
   const myDepartments = useMyDepartments();
+  const categoryName = useCategoryLabels();
   const [courses, setCourses] = useState<Course[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -641,7 +643,7 @@ export default function HODSubjectsPage() {
                                     <td className="px-4 py-2.5">
                                       {(a.category ?? subject?.category) ? (
                                         <Badge variant="outline" className="text-xs">
-                                          {(a.category ?? subject?.category) === "OTHER" ? (a.customCategory || subject?.customCategory || "Other") : (a.category ?? subject?.category)}
+                                          {categoryName(a.category ?? subject?.category, a.customCategory || subject?.customCategory)}
                                         </Badge>
                                       ) : "—"}
                                     </td>

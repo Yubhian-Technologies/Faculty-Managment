@@ -1,5 +1,6 @@
 "use client";
 
+import { useCategoryLabels } from "@/hooks/useCategoryLabels";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -43,6 +44,7 @@ export function MasterSubjectImportDialog({ open, onOpenChange, courseId, course
   onImported: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const categoryName = useCategoryLabels();
   const [uploaded, setUploaded] = useState<{ fileName: string; records: { rowNumber: number; data: SubjectRowInput }[] } | null>(null);
   const [parseError, setParseError] = useState("");
   const [preview, setPreview] = useState<ImportResult | null>(null);
@@ -311,7 +313,7 @@ export function MasterSubjectImportDialog({ open, onOpenChange, courseId, course
                         <td className="p-2 text-muted-foreground tabular-nums">{rowNumber}</td>
                         <td className="p-2 font-mono">{data.code || "-"}</td>
                         <td className="p-2 min-w-40">{data.name || "-"}</td>
-                        <td className="p-2">{data.category || "-"}</td>
+                        <td className="p-2">{categoryName(data.category) || "-"}</td>
                         <td className="p-2 whitespace-nowrap tabular-nums">{data.lectureHours || "?"}-{data.tutorialHours || "?"}-{data.practicalHours || "?"}</td>
                         <td className="p-2 min-w-56">
                           {rowErrors ? (

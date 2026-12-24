@@ -1,5 +1,6 @@
 "use client";
 
+import { useCategoryLabels } from "@/hooks/useCategoryLabels";
 import { groupSubjectRows, sortSubjectRows } from "@/lib/subjects/subjectOrder";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Fragment, useEffect, useMemo, useState } from "react";
@@ -55,6 +56,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
   courseName: string;
   regulation: string;
 }) {
+  const categoryName = useCategoryLabels();
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [page, setPage] = useState(0);
@@ -155,10 +157,10 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
     const ordered = sortSubjectRows(subjects, (s) => s);
     if (!q) return ordered;
     return ordered.filter((s) => {
-      const category = s.category === "OTHER" ? (s.customCategory || "Other") : (s.category ?? "");
-      return [category, s.category ?? "", s.code, s.name].some((v) => String(v ?? "").toLowerCase().includes(q));
+      const category = categoryName(s.category, s.customCategory);
+      return [category, s.customCategory ?? "", s.category ?? "", s.code, s.name].some((v) => String(v ?? "").toLowerCase().includes(q));
     });
-  }, [subjects, search]);
+  }, [subjects, search, categoryName]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const pageRows = useMemo(() => filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE), [filtered, page]);
 
@@ -234,7 +236,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
       "Lecture Hours", "Tutorial Hours", "Practical Hours", "Credits", "Total Hours per Semester", "Regulation", "Subject Department",
     ];
     const rows = subjects.map((s) => [
-      s.category === "OTHER" ? (s.customCategory || "Other") : (s.category ?? ""),
+      categoryName(s.category, s.customCategory),
       s.name ?? "", s.code ?? "", s.shortCode ?? "", s.altShortCode ?? "", s.type ?? "",
       String(s.lectureHours ?? 0), String(s.tutorialHours ?? 0), String(s.practicalHours ?? 0), String(s.credits ?? 0),
       s.totalHoursPerSemester != null ? String(s.totalHoursPerSemester) : "",
@@ -343,7 +345,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
                             <Checkbox aria-label={`Select ${s.code}`} checked={selected.has(s.id)}
                               onCheckedChange={(v) => setSelected((cur) => { const next = new Set(cur); if (v === true) next.add(s.id); else next.delete(s.id); return next; })} />
                           </td>
-                          <td className="py-1.5 pr-3">{s.category === "OTHER" ? (s.customCategory || "Other") : (s.category ?? "-")}</td>
+                          <td className="py-1.5 pr-3">{categoryName(s.category, s.customCategory) || "-"}</td>
                           <td className="py-1.5 pr-3 font-medium">
                             <Link href={`/academics/subjects/${encodeURIComponent(s.id)}`} className="text-primary underline-offset-2 hover:underline">
                               {s.name}
