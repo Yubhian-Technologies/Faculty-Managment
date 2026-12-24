@@ -1,3 +1,4 @@
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { ceaRefs, loadAllCeaSettings } from "@/lib/cea/server";
 import { ceaMarksCol } from "@/lib/cea/marksServer";
@@ -39,5 +40,5 @@ export async function loadStudentCie(db: Firestore, collegeId: string, st: Stude
       subjectId: id, code: first.subjectCode, name: first.subjectName, unitMarks, units,
       total: done.reduce((n, u) => n + (u.marks ?? 0), 0), outOf: units.length * unitMarks, submittedUnits: done.length,
     };
-  }).sort((a, b) => a.code.localeCompare(b.code));
+  }).sort(compareSubjects);
 }

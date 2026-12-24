@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { hodSeesYear } from "@/lib/departments/hodYear";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
     }
     const subjects = [...bySubject.values()]
       .map((x) => ({ ...x, mids: x.mids.sort((a, b) => a.midNumber - b.midNumber) }))
-      .sort((a, b) => a.code.localeCompare(b.code) || a.name.localeCompare(b.name));
+      .sort(compareSubjects);
     return NextResponse.json({ subjects });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

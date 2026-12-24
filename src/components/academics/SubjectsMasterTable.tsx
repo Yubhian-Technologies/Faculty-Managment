@@ -1,7 +1,8 @@
 "use client";
 
+import { groupSubjectRows, sortSubjectRows } from "@/lib/subjects/subjectOrder";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -150,8 +151,10 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
   // Search by Category, Subject Code or Subject Name (case-insensitive substring) over the already-loaded list.
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return subjects;
-    return subjects.filter((s) => {
+    // Theory, Practical, Co-Curricular, A-Z inside each - ordered before paging so a block runs on across pages.
+    const ordered = sortSubjectRows(subjects, (s) => s);
+    if (!q) return ordered;
+    return ordered.filter((s) => {
       const category = s.category === "OTHER" ? (s.customCategory || "Other") : (s.category ?? "");
       return [category, s.category ?? "", s.code, s.name].some((v) => String(v ?? "").toLowerCase().includes(q));
     });
@@ -329,53 +332,60 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {pageRows.map((s) => (
-                    <tr key={s.id}>
-                      <td className="py-1.5 pr-2">
-                        <Checkbox aria-label={`Select ${s.code}`} checked={selected.has(s.id)}
-                          onCheckedChange={(v) => setSelected((cur) => { const next = new Set(cur); if (v === true) next.add(s.id); else next.delete(s.id); return next; })} />
-                      </td>
-                      <td className="py-1.5 pr-3">{s.category === "OTHER" ? (s.customCategory || "Other") : (s.category ?? "-")}</td>
-                      <td className="py-1.5 pr-3 font-medium">
-                        <Link href={`/academics/subjects/${encodeURIComponent(s.id)}`} className="text-primary underline-offset-2 hover:underline">
-                          {s.name}
-                        </Link>
-                      </td>
-                      <td className="py-1.5 pr-3 font-mono">
-                        <Link href={`/academics/subjects/${encodeURIComponent(s.id)}`} className="text-primary underline-offset-2 hover:underline">
-                          {s.code}
-                        </Link>
-                      </td>
-                      <td className="py-1.5 pr-3 tabular-nums whitespace-nowrap">{s.lectureHours}-{s.tutorialHours}-{s.practicalHours}</td>
-                      <td className="py-1.5 pr-3 tabular-nums">{s.credits}</td>
-                      <td className="py-1.5 pr-3">{s.regulation ?? "-"}</td>
-                      <td className="py-1.5 pr-3">
-                        {deptName(s) || <span className="text-xs text-muted-foreground">Each branch</span>}
-                        {deptName(s) && ownPaperNames(s).length > 0 && (
-                          <p className="text-xs text-muted-foreground" title="Chosen by the Subject Department's HOD: these branches prepare and approve their own Mid papers.">Own Mid papers: {ownPaperNames(s).join(", ")}</p>
-                        )}
-                        {partsOf(s) && <p className="text-xs text-muted-foreground">In parts: {partsOf(s)!.map(partLabel).join(" · ")}</p>}
-                        <button type="button" className="block text-xs text-primary underline-offset-2 hover:underline" onClick={() => setPartsFor(s.id)}>
-                          {partsOf(s) ? "Parts and Order" : "Taught in Parts"}
-                        </button>
-                      </td>
-                      <td className="py-1.5 pr-3 whitespace-nowrap">
-                        {s.syllabusUrl && (
-                          <>
-                            <a href={s.syllabusUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline" title={s.syllabusFileName ?? undefined}><FileText className="h-3.5 w-3.5" />View</a>
-                            <Button variant="ghost" size="icon" className="ml-1 h-7 w-7 text-destructive" aria-label={`Remove the syllabus of ${s.code}`} disabled={syllabusBusy === s.id} onClick={() => void removeSyllabus(s)}><X className="h-3.5 w-3.5" /></Button>
-                          </>
-                        )}
-                        <label className={`inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground ${syllabusBusy === s.id ? "pointer-events-none opacity-50" : ""}`}>
-                          <Upload className="h-3.5 w-3.5" />{syllabusBusy === s.id ? "Saving..." : s.syllabusUrl ? "Replace" : "Upload PDF"}
-                          <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadSyllabus(s, f); }} />
-                        </label>
-                      </td>
-                      <td className="py-1.5 whitespace-nowrap">
-                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setEditError(""); setEditForm(toEditForm(s)); }}><Pencil className="h-3.5 w-3.5" /></Button>
-                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleting(s)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                      </td>
-                    </tr>
+                  {groupSubjectRows(pageRows, (s) => s).map((block) => (
+                    <Fragment key={block.label}>
+                      <tr>
+                        <th colSpan={10} className="px-4 pt-6 pb-2 text-left text-sm font-semibold normal-case text-foreground">{block.label}</th>
+                      </tr>
+                      {block.rows.map((s) => (
+                        <tr key={s.id}>
+                          <td className="py-1.5 pr-2">
+                            <Checkbox aria-label={`Select ${s.code}`} checked={selected.has(s.id)}
+                              onCheckedChange={(v) => setSelected((cur) => { const next = new Set(cur); if (v === true) next.add(s.id); else next.delete(s.id); return next; })} />
+                          </td>
+                          <td className="py-1.5 pr-3">{s.category === "OTHER" ? (s.customCategory || "Other") : (s.category ?? "-")}</td>
+                          <td className="py-1.5 pr-3 font-medium">
+                            <Link href={`/academics/subjects/${encodeURIComponent(s.id)}`} className="text-primary underline-offset-2 hover:underline">
+                              {s.name}
+                            </Link>
+                          </td>
+                          <td className="py-1.5 pr-3 font-mono">
+                            <Link href={`/academics/subjects/${encodeURIComponent(s.id)}`} className="text-primary underline-offset-2 hover:underline">
+                              {s.code}
+                            </Link>
+                          </td>
+                          <td className="py-1.5 pr-3 tabular-nums whitespace-nowrap">{s.lectureHours}-{s.tutorialHours}-{s.practicalHours}</td>
+                          <td className="py-1.5 pr-3 tabular-nums">{s.credits}</td>
+                          <td className="py-1.5 pr-3">{s.regulation ?? "-"}</td>
+                          <td className="py-1.5 pr-3">
+                            {deptName(s) || <span className="text-xs text-muted-foreground">Each branch</span>}
+                            {deptName(s) && ownPaperNames(s).length > 0 && (
+                              <p className="text-xs text-muted-foreground" title="Chosen by the Subject Department's HOD: these branches prepare and approve their own Mid papers.">Own Mid papers: {ownPaperNames(s).join(", ")}</p>
+                            )}
+                            {partsOf(s) && <p className="text-xs text-muted-foreground">In parts: {partsOf(s)!.map(partLabel).join(" · ")}</p>}
+                            <button type="button" className="block text-xs text-primary underline-offset-2 hover:underline" onClick={() => setPartsFor(s.id)}>
+                              {partsOf(s) ? "Parts and Order" : "Taught in Parts"}
+                            </button>
+                          </td>
+                          <td className="py-1.5 pr-3 whitespace-nowrap">
+                            {s.syllabusUrl && (
+                              <>
+                                <a href={s.syllabusUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline" title={s.syllabusFileName ?? undefined}><FileText className="h-3.5 w-3.5" />View</a>
+                                <Button variant="ghost" size="icon" className="ml-1 h-7 w-7 text-destructive" aria-label={`Remove the syllabus of ${s.code}`} disabled={syllabusBusy === s.id} onClick={() => void removeSyllabus(s)}><X className="h-3.5 w-3.5" /></Button>
+                              </>
+                            )}
+                            <label className={`inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground ${syllabusBusy === s.id ? "pointer-events-none opacity-50" : ""}`}>
+                              <Upload className="h-3.5 w-3.5" />{syllabusBusy === s.id ? "Saving..." : s.syllabusUrl ? "Replace" : "Upload PDF"}
+                              <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadSyllabus(s, f); }} />
+                            </label>
+                          </td>
+                          <td className="py-1.5 whitespace-nowrap">
+                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setEditError(""); setEditForm(toEditForm(s)); }}><Pencil className="h-3.5 w-3.5" /></Button>
+                            <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleting(s)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>

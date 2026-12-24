@@ -1,5 +1,6 @@
 "use client";
 
+import { sortSubjectRows } from "@/lib/subjects/subjectOrder";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
 import { useEffect, useMemo, useState } from "react";
@@ -709,7 +710,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
                           : `No subjects are assigned to ${sections.find((s) => s.id === assignForm.sectionId)?.department ?? "this section's department"} for this semester yet, or all are already staffed - check Assign to Semester`}
                       </div>
                     )}
-                    {availableSubjectsForAssign.map((s) => (
+                    {sortSubjectRows(availableSubjectsForAssign, (x) => x).map((s) => (
                       <SelectItem key={s.id} value={s.id}>{s.name} ({s.shortCode || s.code}{s.regulation ? ` · ${s.regulation}` : ""})</SelectItem>
                     ))}
                   </SelectContent>

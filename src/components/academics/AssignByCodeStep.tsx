@@ -1,7 +1,8 @@
 "use client";
 
+import { groupSubjectRows } from "@/lib/subjects/subjectOrder";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -24,7 +25,7 @@ import type { AssignByCodeResult, AssignCodeResult } from "@/lib/subjects/servic
 import { semLabel } from "@/lib/academic/format";
 
 type CourseOption = { id: string; name: string; catalogId?: string; departmentId?: string; isActive?: boolean; durationYears?: number };
-type SlotRow = { id: string; subjectId: string; subjectCode: string; subjectName: string; serialNumber?: number; category?: string; credits?: number; lectureHours?: number; tutorialHours?: number; practicalHours?: number; departmentId: string; semester: number; secondaryDepartmentNames?: string[]; isNonTeachingLoad?: boolean };
+type SlotRow = { id: string; subjectId: string; subjectCode: string; subjectName: string; serialNumber?: number; category?: string; credits?: number; lectureHours?: number; tutorialHours?: number; practicalHours?: number; departmentId: string; semester: number; secondaryDepartmentNames?: string[]; isNonTeachingLoad?: boolean; type?: string };
 
 const SELECT_CLASS = "h-9 w-full rounded-md border bg-background px-2 text-sm";
 
@@ -164,7 +165,7 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
       setWrapIds(new Set());
       setSlot((body.assignments ?? [])
         .filter((a) => a.isActive !== false && a.departmentId === activeDeptId && (!a.regulation || a.regulation === regulation))
-        .sort((a, b) => (a.serialNumber ?? Infinity) - (b.serialNumber ?? Infinity) || a.subjectCode.localeCompare(b.subjectCode)));
+        );
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to load this semester's subjects" });
     } finally {
@@ -483,52 +484,59 @@ export function AssignByCodeStep({ catalogId, regulation, courseName, initialDep
                     <tr>{coreDepartments.length > 0 && <th className="py-1.5 pr-2 w-6" />}{hasElectives && <th className="py-1.5 pr-2 w-6" />}<th className="py-1.5 pr-3">#</th><th className="py-1.5 pr-3">Code</th><th className="py-1.5 pr-3">Subject</th><th className="py-1.5 pr-3">Category</th><th className="py-1.5 pr-3">L-T-P</th><th className="py-1.5 pr-3">Credits</th><th className="py-1.5" /></tr>
                   </thead>
                   <tbody className="divide-y">
-                    {slot.map((r, i) => (
-                      <tr key={r.id}>
-                        {coreDepartments.length > 0 && (
-                          <td className="py-1.5 pr-2">
-                            <Checkbox
-                              aria-label={`Select ${r.subjectCode}`}
-                              checked={selected.has(r.id)}
-                              onCheckedChange={(v) => setSelected((prev) => { const n = new Set(prev); if (v === true) n.add(r.id); else n.delete(r.id); return n; })}
-                            />
-                          </td>
-                        )}
-                        {hasElectives && (
-                          <td className="py-1.5 pr-2">
-                            {isElective(r) && !groupOfSubject.has(r.subjectId) && (
-                              <Checkbox
-                                aria-label={`Group ${r.subjectCode} as an elective`}
-                                checked={wrapIds.has(r.id)}
-                                onCheckedChange={(v) => setWrapIds((prev) => { const n = new Set(prev); if (v === true) n.add(r.id); else n.delete(r.id); return n; })}
-                              />
+                    {groupSubjectRows(slot, (r) => ({ type: r.type, isNonTeachingLoad: r.isNonTeachingLoad, name: r.subjectName, code: r.subjectCode })).map((block) => (
+                      <Fragment key={block.label}>
+                        <tr>
+                          <th colSpan={7 + (coreDepartments.length > 0 ? 1 : 0) + (hasElectives ? 1 : 0)} className="px-4 pt-6 pb-2 text-left text-sm font-semibold normal-case text-foreground">{block.label}</th>
+                        </tr>
+                        {block.rows.map((r, i) => (
+                          <tr key={r.id}>
+                            {coreDepartments.length > 0 && (
+                              <td className="py-1.5 pr-2">
+                                <Checkbox
+                                  aria-label={`Select ${r.subjectCode}`}
+                                  checked={selected.has(r.id)}
+                                  onCheckedChange={(v) => setSelected((prev) => { const n = new Set(prev); if (v === true) n.add(r.id); else n.delete(r.id); return n; })}
+                                />
+                              </td>
                             )}
-                          </td>
-                        )}
-                        <td className="py-1.5 pr-3 tabular-nums text-muted-foreground">{i + 1}</td>
-                        <td className="py-1.5 pr-3 font-mono">{r.subjectCode}</td>
-                        <td className="py-1.5 pr-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-medium">{r.subjectName}</span>
-                            {groupOfSubject.has(r.subjectId) && <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-xs font-semibold text-emerald-800">Elective: {groupOfSubject.get(r.subjectId)!.name}</span>}
-                            {r.isNonTeachingLoad && <span className="rounded border border-purple-200 bg-purple-50 px-1.5 py-0.5 text-xs font-semibold text-purple-800">Not in teaching load</span>}
-                            {(r.secondaryDepartmentNames ?? []).length > 0 && <span className="text-xs text-muted-foreground">Targets:</span>}
-                            {(r.secondaryDepartmentNames ?? []).map((name) => (
-                              <span key={name} className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-800">
-                                {name}
-                                <button type="button" aria-label={`Stop targeting ${name}`} onClick={() => void dropTarget(r, name)}><X className="h-3 w-3" /></button>
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="py-1.5 pr-3 whitespace-nowrap text-xs text-muted-foreground">{r.category || "-"}</td>
-                        <td className="py-1.5 pr-3 whitespace-nowrap tabular-nums">{r.lectureHours ?? 0}-{r.tutorialHours ?? 0}-{r.practicalHours ?? 0}</td>
-                        <td className="py-1.5 pr-3 tabular-nums">{r.credits ?? 0}</td>
-                        <td className="py-1.5 text-right whitespace-nowrap">
-                          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${r.subjectCode} for this department`} onClick={() => { setEditError(""); setEditing({ row: r, l: String(r.lectureHours ?? 0), t: String(r.tutorialHours ?? 0), p: String(r.practicalHours ?? 0), credits: String(r.credits ?? 0) }); }}><Pencil className="h-3.5 w-3.5" /></Button>
-                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" aria-label={`Remove ${r.subjectCode}`} onClick={() => setRemoving(r)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                        </td>
-                      </tr>
+                            {hasElectives && (
+                              <td className="py-1.5 pr-2">
+                                {isElective(r) && !groupOfSubject.has(r.subjectId) && (
+                                  <Checkbox
+                                    aria-label={`Group ${r.subjectCode} as an elective`}
+                                    checked={wrapIds.has(r.id)}
+                                    onCheckedChange={(v) => setWrapIds((prev) => { const n = new Set(prev); if (v === true) n.add(r.id); else n.delete(r.id); return n; })}
+                                  />
+                                )}
+                              </td>
+                            )}
+                            <td className="py-1.5 pr-3 tabular-nums text-muted-foreground">{i + 1}</td>
+                            <td className="py-1.5 pr-3 font-mono">{r.subjectCode}</td>
+                            <td className="py-1.5 pr-3">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium">{r.subjectName}</span>
+                                {groupOfSubject.has(r.subjectId) && <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-xs font-semibold text-emerald-800">Elective: {groupOfSubject.get(r.subjectId)!.name}</span>}
+                                {r.isNonTeachingLoad && <span className="rounded border border-purple-200 bg-purple-50 px-1.5 py-0.5 text-xs font-semibold text-purple-800">Not in teaching load</span>}
+                                {(r.secondaryDepartmentNames ?? []).length > 0 && <span className="text-xs text-muted-foreground">Targets:</span>}
+                                {(r.secondaryDepartmentNames ?? []).map((name) => (
+                                  <span key={name} className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-800">
+                                    {name}
+                                    <button type="button" aria-label={`Stop targeting ${name}`} onClick={() => void dropTarget(r, name)}><X className="h-3 w-3" /></button>
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="py-1.5 pr-3 whitespace-nowrap text-xs text-muted-foreground">{r.category || "-"}</td>
+                            <td className="py-1.5 pr-3 whitespace-nowrap tabular-nums">{r.lectureHours ?? 0}-{r.tutorialHours ?? 0}-{r.practicalHours ?? 0}</td>
+                            <td className="py-1.5 pr-3 tabular-nums">{r.credits ?? 0}</td>
+                            <td className="py-1.5 text-right whitespace-nowrap">
+                              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${r.subjectCode} for this department`} onClick={() => { setEditError(""); setEditing({ row: r, l: String(r.lectureHours ?? 0), t: String(r.tutorialHours ?? 0), p: String(r.practicalHours ?? 0), credits: String(r.credits ?? 0) }); }}><Pencil className="h-3.5 w-3.5" /></Button>
+                              <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" aria-label={`Remove ${r.subjectCode}`} onClick={() => setRemoving(r)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>

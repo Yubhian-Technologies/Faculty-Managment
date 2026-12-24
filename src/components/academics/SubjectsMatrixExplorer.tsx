@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileSpreadsheet, FileText, Layers, Search, SlidersHorizontal } from "lucide-react";
@@ -21,6 +21,7 @@ import {
   SUBJECT_MATRIX_COLUMNS,
   buildSubjectMatrixReport,
   cellValue,
+  matrixBlocks,
   totalCellValue,
   type ExportLayoutMode,
   type MatrixViewMode,
@@ -396,30 +397,37 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {group.rows.map((row, idx) => (
-                      <tr key={row.id} className="hover:bg-muted/20">
-                        {previewReport.columns.map((col) => (
-                          <td
-                            key={col.key}
-                            className={cn(
-                              "px-3 py-2",
-                              col.key === "code" && "font-mono text-xs",
-                              col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left",
-                            )}
-                          >
-                            {linkSubjects && (col.key === "code" || col.key === "name") ? (
-                              <Link
-                                href={`/academics/subjects/${encodeURIComponent(row.subjectId)}`}
-                                className="text-primary underline-offset-2 hover:underline"
-                              >
-                                {cellValue(row, idx, col.key)}
-                              </Link>
-                            ) : (
-                              cellValue(row, idx, col.key)
-                            )}
-                          </td>
+                    {matrixBlocks(group.rows).map((block) => (
+                      <Fragment key={block.label}>
+                        <tr>
+                          <th colSpan={previewReport.columns.length} className="px-3 pt-6 pb-2 text-left text-sm font-semibold">{block.label}</th>
+                        </tr>
+                        {block.rows.map((row, idx) => (
+                        <tr key={row.id} className="hover:bg-muted/20">
+                          {previewReport.columns.map((col) => (
+                            <td
+                              key={col.key}
+                              className={cn(
+                                "px-3 py-2",
+                                col.key === "code" && "font-mono text-xs",
+                                col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left",
+                              )}
+                            >
+                              {linkSubjects && (col.key === "code" || col.key === "name") ? (
+                                <Link
+                                  href={`/academics/subjects/${encodeURIComponent(row.subjectId)}`}
+                                  className="text-primary underline-offset-2 hover:underline"
+                                >
+                                  {cellValue(row, idx, col.key)}
+                                </Link>
+                              ) : (
+                                cellValue(row, idx, col.key)
+                              )}
+                            </td>
+                          ))}
+                        </tr>
                         ))}
-                      </tr>
+                      </Fragment>
                     ))}
                     <tr className="border-t-2 bg-muted/30 font-semibold">
                       {previewReport.columns.map((col, idx) => (

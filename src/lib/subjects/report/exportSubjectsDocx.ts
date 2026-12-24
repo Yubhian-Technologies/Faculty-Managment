@@ -15,6 +15,7 @@ import {
 import { logoSrc } from "@/lib/pdf/logo";
 import {
   cellValue,
+  matrixBlocks,
   totalCellValue,
   type SubjectMatrixColumnDef,
   type SubjectMatrixReport,
@@ -154,26 +155,40 @@ export async function exportSubjectsMatrixDocx(report: SubjectMatrixReport, file
       ),
     });
 
-    const dataRows = group.rows.map(
-      (row, idx) =>
-        new TableRow({
-          cantSplit: true,
-          children: report.columns.map(
-            (col) =>
-              new TableCell({
-                borders: CELL_BORDERS,
-                shading: idx % 2 === 1 ? { type: ShadingType.CLEAR, fill: "F9FAFB" } : undefined,
-                margins: { top: 50, bottom: 50, left: 80, right: 80 },
-                children: [
-                  new Paragraph({
-                    alignment: docxAlign(col.align),
-                    children: [new TextRun({ text: cellValue(row, idx, col.key), size: 17, font: "Arial" })],
+    // Theory, Practical and Co-Curricular each under their own spaced heading row, numbered from 1.
+    const dataRows = matrixBlocks(group.rows).flatMap((block) => [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          new TableCell({
+            borders: CELL_BORDERS,
+            columnSpan: report.columns.length,
+            margins: { top: 200, bottom: 60, left: 80, right: 80 },
+            children: [new Paragraph({ keepNext: true, children: [new TextRun({ text: block.label, bold: true, size: 18, font: "Arial" })] })],
+          }),
+        ],
+      }),
+      ...block.rows.map(
+          (row, idx) =>
+            new TableRow({
+              cantSplit: true,
+              children: report.columns.map(
+                (col) =>
+                  new TableCell({
+                    borders: CELL_BORDERS,
+                    shading: idx % 2 === 1 ? { type: ShadingType.CLEAR, fill: "F9FAFB" } : undefined,
+                    margins: { top: 50, bottom: 50, left: 80, right: 80 },
+                    children: [
+                      new Paragraph({
+                        alignment: docxAlign(col.align),
+                        children: [new TextRun({ text: cellValue(row, idx, col.key), size: 17, font: "Arial" })],
+                      }),
+                    ],
                   }),
-                ],
-              }),
-          ),
-        }),
-    );
+              ),
+            }),
+      ),
+    ]);
 
     const rows: TableRow[] = [headerRow, ...dataRows];
     if (report.includeTotals) {

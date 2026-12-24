@@ -1,3 +1,4 @@
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { cachedValue } from "@/lib/firestore/sharedReads";
 import { loadDashSlotData, type DashSlotMeta } from "@/lib/dashboard/studentDashSlots";
@@ -757,15 +758,14 @@ export async function loadStudentDashboard(
           { from, to: effectiveTo },
           { cacheMs: DASH_DEPARTMENT_TALLY_TTL_MS, joinedOn: effectiveJoiningDate(student), includeDaily: true, prefetchedBf }
         );
-        const rows: StudentSubjectAttendanceRow[] = subjects
+        const rows: StudentSubjectAttendanceRow[] = [...subjects].sort((x, y) => compareSubjects({ name: x.subjectName, code: x.subjectCode }, { name: y.subjectName, code: y.subjectCode }))
           .map((s) => ({
             subjectId: s.subjectId,
             code: s.shortCode || s.subjectCode,
             held: s.held,
             attended: s.attend,
             percent: calcPercent(s.attend, s.held),
-          }))
-          .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+          }));
         const held = rows.reduce((n, r) => n + r.held, 0);
         const attended = rows.reduce((n, r) => n + r.attended, 0);
         return {

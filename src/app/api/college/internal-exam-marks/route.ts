@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { hodYearViewer } from "@/lib/departments/hodYear";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -119,7 +120,7 @@ export async function GET(request: Request) {
     const batches = rawBatches
       .map((b) => (b.courseId ? b : { ...b, ...(legacyByAssignmentId.get(b.assignmentId) ?? { courseId: "", courseName: "" }) }))
       .filter((b) => courseIds.length === 0 || courseIds.includes(b.courseId ?? ""))
-      .sort((a, b) => (a.subjectName ?? "").localeCompare(b.subjectName ?? ""));
+      .sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode }));
 
     // meta=1: the list without the students' marks (the bulk of every batch) - open one via GET /[id].
     if (searchParams.get("meta") === "1") {

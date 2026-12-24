@@ -1,5 +1,6 @@
 "use client";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { studentStatusLabel } from "@/lib/students/statusLabel";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -75,7 +76,7 @@ export default function MySectionPage() {
   const subjectRows = useMemo(() => {
     const bySubject = new Map<string, TeachingAssignment>();
     for (const a of assignments) if (!bySubject.has(a.subjectId)) bySubject.set(a.subjectId, a);
-    return Array.from(bySubject.values()).sort((a, b) => a.subjectName.localeCompare(b.subjectName));
+    return Array.from(bySubject.values()).sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode }));
   }, [assignments]);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

@@ -3,6 +3,7 @@
 //                  (timetableSubjects.ts; electives narrowed to what the student takes, where known)
 //   Supplementary  the subjects the student has not passed, from published results
 //   Revaluation    the subjects of the student's published result in the exam being revalued
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { loadLiveSemesterSubjects } from "@/lib/mentoring/semesterSnapshot";
 import { loadPublishedSittings, finalSubjectsOfSemester } from "@/lib/examResults/studentSittings";
@@ -161,5 +162,5 @@ export async function notificationSubjects(
     };
   });
   for (const old of previous) if (paidIds.includes(old.subjectId) && !byId.has(old.subjectId)) out.push(old);
-  return out.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  return out.sort(compareSubjects);
 }
