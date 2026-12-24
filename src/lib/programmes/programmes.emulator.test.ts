@@ -98,35 +98,59 @@ describe.skipIf(!EMULATOR)("Honors / Minor class (real Firestore)", () => {
     expect((await studentSlotFilter(db(), C, "s3", 3))(slot)).toBe(false);
   });
 
-  it("marks one list and keeps it apart from regular attendance", async () => {
+  const regular = async () => ({
+    today: (await import("@/app/api/college/student-attendance/today-periods/route")).GET,
+    open: (await import("@/app/api/college/student-attendance/route")).POST,
+    submit: (await import("@/app/api/college/student-attendance/[id]/route")).PATCH,
+    missed: (await import("@/app/api/college/student-attendance/late-mark/route")).GET,
+  });
+  const params = (id: string) => ({ params: Promise.resolve({ id }) });
+  type Row = { assignmentId: string; sessionId: string; sectionName: string; periodNumber: number; sessionStatus: string | null; roster?: unknown[] };
+
+  it("marks it on the regular screen and keeps it apart from regular attendance", async () => {
     as("u-fac");
-    const { GET, POST } = await import("@/app/api/college/open-elective-attendance/route");
-    const q = `groupId=${CLASS}&batch=1&periodNumber=1&date=${DATE}`;
-    const roster = await read(await GET(get(q)));
-    expect(roster.body.students).toHaveLength(2);
-    const saved = await read(await POST(post({ groupId: CLASS, batch: "1", periodNumber: 1, date: DATE, marks: { s1: "PRESENT", s2: "ABSENT" }, classNotes: "Keys" })));
-    expect(saved.status).toBe(200);
+    const api = await regular();
+    const day = await read(await api.today(get("withRosters=1")));
+    const rows = day.body.periods as unknown as Row[];
+    expect(rows).toMatchObject([{ sectionName: "Minor", periodNumber: 1, sessionStatus: null }]);
+    expect(rows[0].roster).toHaveLength(2);
+    expect(day.body.electivePeriods).toEqual([]);
+
+    const opened = await read(await api.open(post({ assignmentId: rows[0].assignmentId, date: DATE, periodNumber: 1 })));
+    expect(opened.status).toBe(200);
+    const session = opened.body.session as unknown as { id: string; entries: unknown[] };
+    expect(session.id).toBe(rows[0].sessionId);
+    expect(session.entries).toHaveLength(2);
+    expect(await count("programmeAttendance")).toBe(0); // opening saves nothing
+
+    const entries = [{ studentId: "s1", status: "PRESENT" }, { studentId: "s2", status: "ABSENT" }];
+    const submit = (body: unknown) => api.submit(post(body), params(session.id));
+    expect((await submit({ entries: entries.slice(0, 1), classNotes: "Keys", submit: true })).status).toBe(400);
+    expect((await submit({ entries, classNotes: "Keys", submit: true })).status).toBe(200);
+    expect((await submit({ entries, classNotes: "Keys", submit: true })).status).toBe(409);
     expect(await count("studentAttendance")).toBe(0);
     expect(await count("programmeAttendance")).toBe(1);
+    expect((await read(await api.today(get("")))).body.periods).toMatchObject([{ sessionStatus: "SUBMITTED" }]);
 
     as("u-s1", "STUDENT");
     const mine = await read(await (await import("@/app/api/college/programme-attendance/route")).GET());
     expect(mine.body.classes).toMatchObject([{ kind: "Minor", held: 1, rows: [{ held: 1, attended: 1, percentage: 100 }] }]);
   });
 
-  it("lets the faculty post a missed period late, once, with a reason", async () => {
+  it("posts a missed period through the regular Missed Classes, once, with a reason", async () => {
     vi.setSystemTime(new Date("2026-12-24T03:45:00Z")); // Thursday: yesterday's period was never posted
     as("u-fac");
-    const late = await import("@/app/api/college/programme-attendance/late/route");
-    const missed = await read(await late.GET());
-    expect(missed.body.periods).toMatchObject([{ classId: CLASS, date: "2026-12-23", periodNumber: 1, blocked: null }]);
-
-    const { POST } = await import("@/app/api/college/open-elective-attendance/route");
-    const body = { groupId: CLASS, batch: "1", periodNumber: 1, date: "2026-12-23", marks: { s1: "PRESENT", s2: "PRESENT" }, classNotes: "Joins" };
-    expect((await POST(post(body))).status).toBe(400); // no reason: an earlier day is not open
-    expect((await POST(post({ ...body, lateMark: { reason: "Network down" } }))).status).toBe(200);
-    expect((await POST(post({ ...body, lateMark: { reason: "Again" } }))).status).toBe(409);
-    expect((await read(await late.GET())).body.periods).toEqual([]);
+    const api = await regular();
+    const missed = (await read(await api.missed())).body.periods as unknown as (Row & { date: string })[];
+    expect(missed).toMatchObject([{ date: "2026-12-23", periodNumber: 1, sectionName: "Minor" }]);
+    const open = { assignmentId: missed[0].assignmentId, date: "2026-12-23", periodNumber: 1 };
+    expect((await api.open(post(open))).status).toBe(403); // no reason: an earlier day is not open
+    const lateMark = { reason: "Network down" };
+    const session = (await read(await api.open(post({ ...open, lateMark })))).body.session as unknown as { id: string };
+    const entries = [{ studentId: "s1", status: "PRESENT" }, { studentId: "s2", status: "PRESENT" }];
+    expect((await api.submit(post({ entries, classNotes: "Joins", submit: true }), params(session.id))).status).toBe(403);
+    expect((await api.submit(post({ entries, classNotes: "Joins", submit: true, lateMark }), params(session.id))).status).toBe(200);
+    expect((await read(await api.missed())).body.periods).toEqual([]);
     expect(await count("studentAttendance")).toBe(0);
   });
 
@@ -145,6 +169,26 @@ describe.skipIf(!EMULATOR)("Honors / Minor class (real Firestore)", () => {
     expect((await route.POST(post({ ...body, reason: "Stale" }))).status).toBe(409);
     const doc = (await col("programmeAttendance").where("date", "==", "2026-12-23").get()).docs[0].data();
     expect(doc).toMatchObject({ presentCount: 1, correctionReason: "Wrong student marked", lateMark: { reason: "Network down" } });
+  });
+
+  it("runs a class after the college day, on the same screen", async () => {
+    vi.setSystemTime(new Date("2026-12-30T10:50:00Z")); // Wednesday 16:20 IST, after the day ends at 16:00
+    as("u-office", "COLLEGE_OFFICE");
+    const after = await import("@/app/api/college/after-college-periods/route");
+    const put = async (startTime: string, endTime: string) => read(await after.PUT(post({ periods: [{ startTime, endTime }] })));
+    expect((await put("15:00", "15:50")).status).toBe(400); // inside the college day
+    expect((await put("16:00", "16:50")).body).toMatchObject({ periods: [{ period: 3, startTime: "16:00", endTime: "16:50" }] });
+    expect((await col("courseYearTimings").doc("c-ece_year2").get()).get("afterPeriods")).toHaveLength(1);
+
+    expect((await setClass({ periods: [{ day: "WED", periodNumber: 3 }] })).status).toBe(200);
+    as("u-fac");
+    const api = await regular();
+    const rows = (await read(await api.today(get("")))).body.periods as unknown as Row[];
+    expect(rows).toMatchObject([{ sectionName: "Minor", periodNumber: 3 }]);
+    const { earlyCheckOutState } = await import("@/lib/attendance/earlyCheckOutServer");
+    expect(await earlyCheckOutState(db(), C, "u-fac", "PANEL_MEMBER")).toMatchObject({ early: true, closingTime: "16:50" });
+    const opened = await read(await api.open(post({ assignmentId: rows[0].assignmentId, date: "2026-12-30", periodNumber: 3 })));
+    expect(opened.status).toBe(200);
   });
 
   it("removes the section's period when its last student leaves, keeping the attendance", async () => {

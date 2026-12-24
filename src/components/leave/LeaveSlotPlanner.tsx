@@ -115,7 +115,7 @@ export function LeaveSlotPlanner({
   const scope = chosenScope;
   const departments = [...new Set(pool.map((c) => c.facultyDepartment).filter((d): d is string => !!d))].sort((a, b) => a.localeCompare(b));
   const scopes: { key: Scope; title: string; list: Candidate[] }[] = selectedPeriod ? [
-    { key: "SECTION", title: sectionLabel(selectedPeriod), list: inSection },
+    ...(selectedPeriod.programme ? [] : [{ key: "SECTION" as Scope, title: sectionLabel(selectedPeriod), list: inSection }]),
     { key: "DEPARTMENT", title: inDepartment[0]?.facultyDepartment || "Your Department", list: inDepartment },
     { key: "ALL", title: "All Departments", list: pool },
   ] : [];

@@ -14,7 +14,8 @@ export async function buildPeriodGrid(db: Firestore, collegeId: string, o: Offer
   ]);
   const rules: TimetableRules = { ...DEFAULT_TIMETABLE_RULES, ...(rulesSnap.data() as Partial<TimetableRules> | undefined) };
   const periods: { periodNumber: number; startTime: string; endTime: string }[] = [];
-  for (let p = 1; p <= MAX_PERIODS; p++) {
+  const after = lookup(o.courseId, o.year)?.afterPeriods ?? [];
+  for (const p of [...Array.from({ length: MAX_PERIODS }, (_, n) => n + 1), ...after.map((a) => a.period).filter((n) => n > MAX_PERIODS)]) {
     const i = periodInterval(lookup(o.courseId, o.year), p);
     if (!i) continue;
     const [startTime, endTime] = formatInterval(i).split("-");

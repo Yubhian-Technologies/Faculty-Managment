@@ -1,5 +1,6 @@
 "use client";
 
+import { AfterCollegePeriods } from "@/components/timetable/AfterCollegePeriods";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -88,6 +89,7 @@ export default function CollegeOfficeTimingsPage() {
         title="Class Timings"
         description="Set college hours, period timings, and break timings by course and year."
       />
+      <AfterCollegePeriods />
 
       <Card>
         <CardContent className="p-4">

@@ -58,9 +58,11 @@ export type TimetableColumn =
 export function buildTimetableColumns(
   timing: Pick<
     import("@/types").CourseYearTiming,
-    "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks"
+    "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks" | "afterPeriods"
   >,
   opts: {
+    /** Period numbers the view holds: an after-college period gets a column only when it is one of them. */
+    show?: Iterable<number>;
     shortBreakLabels?: Record<number, string>;
     lunchLabel?: string;
   } = {},
@@ -102,6 +104,10 @@ export function buildTimetableColumns(
     if (timing.lunchBreak?.afterPeriod === p) {
       pushBreak("lunch", opts.lunchLabel ?? "Lunch Break", timing.lunchBreak.durationMinutes);
     }
+  }
+  const show = new Set(opts.show ?? []);
+  for (const t of timing.afterPeriods ?? []) {
+    if (show.has(t.period)) cols.push({ kind: "period", id: `period_${t.period}`, periodNumber: t.period, startTime: t.startTime, endTime: t.endTime });
   }
   return cols;
 }

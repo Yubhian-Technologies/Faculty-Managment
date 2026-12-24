@@ -12,7 +12,7 @@ import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { formatDMY, currentWeekDates } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
-import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
+import { periodsOfTiming } from "@/lib/timetable/afterCollege";
 import { renderHtmlToPdf, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { fetchUpcomingSheetHtmls, semesterSheetKeys } from "@/lib/timetable/upcomingSheets";
 import { IncludeUpcomingDialog } from "@/components/timetable/IncludeUpcomingDialog";
@@ -147,7 +147,7 @@ export default function TeachingLoadPage() {
   const periodsByCourseYear = new Map<string, PeriodTiming[]>(
     timings.map((t) => [
       `${t.courseId}_${t.year}`,
-      t.periods && t.periods.length > 0 ? t.periods : defaultPeriodTimings(t),
+      periodsOfTiming(t),
     ]),
   );
   function periodTimeFor(courseId: string | undefined, year: number | undefined, period: number) {

@@ -2,7 +2,7 @@ import { isOverlaySlot } from "@/lib/timetable/overlay";
 import { loadFacultySlots } from "@/lib/timetable/facultySlots";
 import type { Firestore } from "firebase-admin/firestore";
 import type { CourseYearTiming, DayOfWeek, TimetableSlot } from "@/types";
-import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
+import { periodsOfTiming } from "@/lib/timetable/afterCollege";
 import { loadEffectiveTiming, resolveCurrentSemester, matchesCurrentSemester } from "@/lib/college/semester";
 import { attendancePostingCheck, classDaySemester, semesterState } from "@/lib/college/semesterPhase";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
@@ -160,8 +160,7 @@ export async function resolvePeriodWindow(
     otherSemester = !matchesCurrentSemester(slot.semester, resolveCurrentSemester(timing, now));
   }
   if (otherSemester && !lenient) return null;
-  const periods = timing.periods?.length ? timing.periods : defaultPeriodTimings(timing);
-  const period = periods.find((p) => p.period === slot.periodNumber);
+  const period = periodsOfTiming(timing).find((p) => p.period === slot.periodNumber);
   if (!period) return unavailable("NO_PERIOD");
   // Attendance for a period stays postable until the course-year's college end
   // time (never earlier than the period's own end) + the college's extra posting time. endTime itself is unchanged:

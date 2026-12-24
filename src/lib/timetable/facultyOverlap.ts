@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { Course, CourseYearTiming, Department } from "@/types";
-import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
+import { periodsOfTiming } from "@/lib/timetable/afterCollege";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
 import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 
@@ -43,8 +43,7 @@ export function periodInterval(timing: CourseYearTiming | null | undefined, peri
   if (!timing) return null;
   // Same source of truth buildGrid.buildRows uses to draw the grid: the HOD's
   // period-by-period breakdown when there is one, else the formula.
-  const source = timing.periods && timing.periods.length > 0 ? timing.periods : defaultPeriodTimings(timing);
-  const row = source.find((p) => Number(p.period) === Number(period));
+  const row = periodsOfTiming(timing).find((p) => Number(p.period) === Number(period));
   if (!row) return null;
   const start = toMinutes(row.startTime);
   const end = toMinutes(row.endTime);
