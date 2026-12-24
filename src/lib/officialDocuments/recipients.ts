@@ -33,12 +33,15 @@ export async function resolveRecipients(db: Firestore, collegeId: string, spec: 
   if (needUsers) {
     const snap = await college.collection("users").get();
     for (const d of snap.docs) {
-      const u = d.data() as { role?: string; department?: string; isActive?: boolean };
+      const u = d.data() as { role?: string; seatRoles?: string[]; department?: string; isActive?: boolean };
       if (!u.role || u.role === "STUDENT" || u.isActive === false) continue;
-      if (spec.roles.includes(u.role)) { if (!uids.has(d.id)) counts.roles++; uids.add(d.id); }
+      // A person is reached through every role they hold, a seat (HOD, Academics ...) as well as their login's own role -
+      // the same roles their inbox is matched with (personMatches), so the bell and the inbox agree.
+      const held = [u.role, ...(Array.isArray(u.seatRoles) ? u.seatRoles : [])];
+      if (spec.roles.some((r) => held.includes(r))) { if (!uids.has(d.id)) counts.roles++; uids.add(d.id); }
       if (spec.staff.kind === "ALL" || spec.staff.kind === "TEACHING") {
-        const roleOk = spec.staff.teachingRoles.length ? spec.staff.teachingRoles.includes(u.role) : TEACHING_ROLES.includes(u.role);
-        if (roleOk && deptOk(spec.staff.departments, u.role, u.department)) { if (!uids.has(d.id)) counts.teaching++; uids.add(d.id); }
+        const hit = held.find((r) => (spec.staff.teachingRoles.length ? spec.staff.teachingRoles.includes(r) : TEACHING_ROLES.includes(r)) && deptOk(spec.staff.departments, r, u.department));
+        if (hit) { if (!uids.has(d.id)) counts.teaching++; uids.add(d.id); }
       }
     }
   }

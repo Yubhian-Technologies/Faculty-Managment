@@ -4,7 +4,7 @@ import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { DOCUMENT_STYLE, getOfficialDocumentHTML } from "@/lib/pdf/officialDocumentTemplate";
 import type { OfficialDocument } from "@/types/officialDocument";
 
-type Previewable = Pick<OfficialDocument, "kind" | "title" | "refNo" | "date" | "blocks" | "letter" | "signatory" | "toLabels" | "copyToLabels"> & { to?: { layout?: "INLINE" | "STACKED"; joined?: string[] }; copyTo?: { layout?: "INLINE" | "STACKED"; joined?: string[] } };
+type Previewable = Pick<OfficialDocument, "kind" | "kindLabel" | "source" | "title" | "refNo" | "date" | "blocks" | "letter" | "signatory" | "toLabels" | "copyToLabels"> & { to?: { layout?: "INLINE" | "STACKED"; joined?: string[] }; copyTo?: { layout?: "INLINE" | "STACKED"; joined?: string[] } };
 
 /** The document exactly as it prints: the college's own letterhead from the system, the body from the editor. */
 export function DocumentPreview({ doc }: { doc: Previewable }) {

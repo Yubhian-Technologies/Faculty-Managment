@@ -3,14 +3,15 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ROLE_LABELS, ROLE_SCOPE, type UserRole } from "@/types/core";
-import { DOCUMENT_AUTHOR_ROLES } from "@/lib/officialDocuments/roles";
+import { DOCUMENT_EDITOR_ROLES, DOCUMENT_SENDER_ROLES } from "@/lib/officialDocuments/roles";
 import { TEACHING_ROLES } from "@/lib/officialDocuments/recipients";
 import { documentErrorResponse } from "@/lib/officialDocuments/http";
+import { senderHolders } from "@/lib/officialDocuments/server";
 
 // The choices the editor offers, all from this college's own data: its roles, departments, years and courses.
 export async function GET() {
   try {
-    const session = await requireCollegeMember(...DOCUMENT_AUTHOR_ROLES);
+    const session = await requireCollegeMember(...DOCUMENT_EDITOR_ROLES);
     const db = getAdminDb();
     const college = db.collection("colleges").doc(session.collegeId);
     const [depts, sections] = await Promise.all([college.collection("departments").get(), college.collection("sections").get()]);
@@ -35,8 +36,14 @@ export async function GET() {
       .map((r) => ({ value: r, label: ROLE_LABELS[r] }))
       .sort((a, b) => a.label.localeCompare(b.label));
     const teachingRoles = TEACHING_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r as UserRole] ?? r }));
+    // The College Leadership roles a document can be sent by, with whoever holds each now (name filled into the signature).
+    const senders = (await Promise.all(DOCUMENT_SENDER_ROLES.map(async (r) => {
+      let names: string[] = [];
+      try { names = await senderHolders(db, session.collegeId, r); } catch (err) { console.error("[official-documents options] senders", err); }
+      return { value: r, label: ROLE_LABELS[r as UserRole] ?? r, names };
+    }))).filter((s) => s.names.length > 0); // only roles somebody holds in this college
     return NextResponse.json({
-      roles, teachingRoles, departmentCodes,
+      senders, roles, teachingRoles, departmentCodes,
       departments: Array.from(departments).sort(), years: Array.from(years).sort((a, b) => a - b), courses: Array.from(courses).sort(),
     });
   } catch (err) {

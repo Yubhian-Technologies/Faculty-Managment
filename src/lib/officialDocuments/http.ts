@@ -20,8 +20,8 @@ export function documentErrorResponse(err: unknown, label: string): NextResponse
 }
 
 /** The signed-in person as saved in the document's history: their name from the college's user record. */
-export async function actorOf(db: Firestore, session: { uid: string; collegeId: string; email?: string; realRole?: string }) {
+export async function actorOf(db: Firestore, session: { uid: string; collegeId: string; email?: string; realRole?: string; role?: string; roles?: string[] }) {
   const snap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
   const name = String((snap.data() as { name?: string } | undefined)?.name ?? session.email ?? "");
-  return { uid: session.uid, name: actingName(session, name) };
+  return { uid: session.uid, name: actingName(session, name), held: [session.role, session.realRole, ...(session.roles ?? [])].filter((r): r is string => Boolean(r)) };
 }
