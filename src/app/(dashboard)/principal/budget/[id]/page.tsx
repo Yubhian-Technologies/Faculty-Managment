@@ -20,14 +20,15 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { BudgetCategorySection, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import {
   budgetRequestTotal,
-  BUDGET_REQUEST_STATUS_LABELS,
   NON_RECURRING_CATEGORIES,
   RECURRING_CATEGORIES,
+  subCategoriesForCategory,
   type BudgetCategoryGroup,
   type BudgetRequest,
 } from "@/types";
@@ -94,6 +95,13 @@ export default function PrincipalBudgetDetailPage() {
     }
     if ([...cleanedNonRecurring, ...cleanedRecurring].some((g) => !g.category.trim())) {
       toast({ variant: "destructive", title: "Every category with items needs a category selected" });
+      return;
+    }
+    const missingSub = [...cleanedNonRecurring, ...cleanedRecurring].find(
+      (g) => subCategoriesForCategory(g.category).length > 0 && !g.subCategory?.trim()
+    );
+    if (missingSub) {
+      toast({ variant: "destructive", title: `Select a sub-category for ${missingSub.category}` });
       return;
     }
 
@@ -195,7 +203,12 @@ export default function PrincipalBudgetDetailPage() {
       <PageHeader
         title={request.title}
         description={`${request.department} — submitted ${formatDate(request.createdAt)}`}
-        actions={<StatusBadge status={request.status} />}
+        actions={
+          <div className="flex items-center gap-2">
+            <BudgetHistoryButton request={request} />
+            <StatusBadge status={request.status} />
+          </div>
+        }
       />
 
       {request.status === "RETURNED_TO_HOD" && !request.isEmergency && (
@@ -399,26 +412,6 @@ export default function PrincipalBudgetDetailPage() {
               <Pencil className="h-4 w-4 mr-1" />
               Edit &amp; Resubmit
             </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {request.history?.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">History</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {request.history.map((h, i) => (
-              <div key={i} className="rounded-md border p-3 text-sm space-y-1">
-                <div className="flex justify-between font-medium">
-                  <span>{BUDGET_REQUEST_STATUS_LABELS[h.action] ?? h.action}</span>
-                  <span className="text-xs text-muted-foreground">{formatDate(h.at)}</span>
-                </div>
-                <p className="text-xs text-muted-foreground">by {h.byName} ({h.byRole})</p>
-                {h.remarks && <p className="text-muted-foreground">{h.remarks}</p>}
-              </div>
-            ))}
           </CardContent>
         </Card>
       )}

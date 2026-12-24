@@ -9,10 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { BudgetInchargeCard } from "@/components/shared/budget/BudgetInchargeCard";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
-import { budgetRequestTotal, BUDGET_REQUEST_STATUS_LABELS, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
+import { budgetRequestTotal, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
 import { BudgetForm } from "../BudgetForm";
 
 function ReadOnlyField({ label, value }: { label: string; value: string }) {
@@ -75,7 +76,12 @@ export default function HODBudgetDetailPage() {
       <PageHeader
         title={request.title}
         description={`${request.department} - submitted ${formatDate(request.createdAt)}`}
-        actions={<StatusBadge status={request.status} />}
+        actions={
+          <div className="flex items-center gap-2">
+            <BudgetHistoryButton request={request} />
+            <StatusBadge status={request.status} />
+          </div>
+        }
       />
 
       <Card>
@@ -132,26 +138,6 @@ export default function HODBudgetDetailPage() {
             onSaved={() => router.push("/hod/budget")}
           />
         </div>
-      )}
-
-      {request.history?.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">History</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {request.history.map((h, i) => (
-              <div key={i} className="rounded-md border p-3 text-sm space-y-1">
-                <div className="flex justify-between font-medium">
-                  <span>{BUDGET_REQUEST_STATUS_LABELS[h.action] ?? h.action}</span>
-                  <span className="text-xs text-muted-foreground">{formatDate(h.at)}</span>
-                </div>
-                <p className="text-xs text-muted-foreground">by {h.byName} ({h.byRole})</p>
-                {h.remarks && <p className="text-muted-foreground">{h.remarks}</p>}
-              </div>
-            ))}
-          </CardContent>
-        </Card>
       )}
     </div>
   );

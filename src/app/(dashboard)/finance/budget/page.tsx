@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, History, FileText, RefreshCw } from "lucide-react";
+import { Plus, History, FileText, RefreshCw, Eye, RotateCcw } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { BudgetCycleSummaryCards } from "./BudgetCycleSummaryCards";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
@@ -74,8 +82,34 @@ export default function FinanceBudgetPage() {
   const [selectedDeptName, setSelectedDeptName] = useState<string | null>(null);
   const [currentCycle, setCurrentCycle] = useState<BudgetCycle | null>(null);
   const [cycleRequests, setCycleRequests] = useState<BudgetRequest[]>([]);
+  const [fiscalYearFilter, setFiscalYearFilter] = useState<string>("AUTO");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
 
-  const groups = useMemo(() => groupByDepartment(budgets), [budgets]);
+  const fiscalYears = useMemo(
+    () =>
+      Array.from(new Set(budgets.map((b) => b.fiscalYear).filter(Boolean)))
+        .sort()
+        .reverse(),
+    [budgets]
+  );
+
+  const effectiveYear =
+    fiscalYearFilter === "AUTO"
+      ? (currentCycle?.financialYear && fiscalYears.includes(currentCycle.financialYear)
+          ? currentCycle.financialYear
+          : fiscalYears[0] ?? "ALL")
+      : fiscalYearFilter;
+
+  const filteredBudgets = useMemo(() => {
+    return budgets.filter((b) => {
+      if (effectiveYear !== "ALL" && b.fiscalYear !== effectiveYear) return false;
+      if (statusFilter === "OPEN" && b.status === "CLOSED") return false;
+      if (statusFilter !== "ALL" && statusFilter !== "OPEN" && b.status !== statusFilter) return false;
+      return true;
+    });
+  }, [budgets, effectiveYear, statusFilter]);
+
+  const groups = useMemo(() => groupByDepartment(filteredBudgets), [filteredBudgets]);
   // Derived by name (not a captured object) so the dialog reflects live totals
   // after a Revise/Close reload recomputes `groups`, instead of freezing on
   // whatever snapshot was selected at click time.
@@ -189,6 +223,25 @@ export default function FinanceBudgetPage() {
     { key: "totalUtilized", header: "Utilized", render: (g) => formatCurrency(g.totalUtilized) },
     { key: "totalRemaining", header: "Remaining", render: (g) => formatCurrency(g.totalRemaining) },
     { key: "statusSummary", header: "Status", hideOnMobile: true },
+    {
+      key: "actions",
+      header: "",
+      excludeFromCsv: true,
+      className: "text-right",
+      render: (g) => (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedDeptName(g.department);
+          }}
+        >
+          <Eye className="h-3.5 w-3.5 mr-1" />
+          Details
+        </Button>
+      ),
+    },
   ];
 
   return (
@@ -223,17 +276,68 @@ export default function FinanceBudgetPage() {
         isLoading={isLoading}
         searchPlaceholder="Search by department..."
         searchKeys={["department"]}
-        csvFilename="finance-budgets-by-department"
-        emptyTitle="No budgets yet"
-        emptyDescription="Create a budget to start tracking allocations and utilization."
+        csvFilename={effectiveYear !== "ALL" ? `finance-budgets-${effectiveYear}` : "finance-budgets-by-department"}
+        emptyTitle="No budgets found"
+        emptyDescription={
+          effectiveYear !== "ALL" || statusFilter !== "ALL"
+            ? "No department budgets match the selected financial year or status filter."
+            : "Create a budget to start tracking allocations and utilization."
+        }
         keyExtractor={(g) => g.department}
         onRowClick={(g) => setSelectedDeptName(g.department)}
+        filterComponent={
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={effectiveYear} onValueChange={setFiscalYearFilter}>
+              <SelectTrigger className="w-[170px] h-9 text-xs">
+                <SelectValue placeholder="Financial Year" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Financial Years</SelectItem>
+                {fiscalYears.map((fy) => (
+                  <SelectItem key={fy} value={fy}>FY {fy}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-[165px] h-9 text-xs">
+                <SelectValue placeholder="All Statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Statuses</SelectItem>
+                <SelectItem value="OPEN">Active &amp; Revised</SelectItem>
+                <SelectItem value="ACTIVE">Active Only</SelectItem>
+                <SelectItem value="REVISED">Revised Only</SelectItem>
+                <SelectItem value="CLOSED">Closed Only</SelectItem>
+              </SelectContent>
+            </Select>
+            {(fiscalYearFilter !== "AUTO" || statusFilter !== "ALL") && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-9 text-xs"
+                onClick={() => {
+                  setFiscalYearFilter("AUTO");
+                  setStatusFilter("ALL");
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                Reset
+              </Button>
+            )}
+          </div>
+        }
       />
 
       {/* Department budget overview dialog */}
       <Dialog open={!!selectedDeptName} onOpenChange={(o) => { if (!o) setSelectedDeptName(null); }}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto" aria-describedby={undefined}>
-          <DialogHeader><DialogTitle>Budget Overview - {selectedDept?.department}</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>
+              Budget Overview - {selectedDept?.department}
+              {effectiveYear !== "ALL" ? ` (FY ${effectiveYear})` : ""}
+            </DialogTitle>
+          </DialogHeader>
           {selectedDept && (
             <div className="space-y-4">
               <div className="grid grid-cols-3 gap-3">
@@ -289,10 +393,13 @@ export default function FinanceBudgetPage() {
           <DialogHeader><DialogTitle>Original Request - {sourceRequest?.title}</DialogTitle></DialogHeader>
           {sourceRequest && (
             <div className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                Submitted by {sourceRequest.hodName} ({sourceRequest.department}), academic year {sourceRequest.academicYear}
-                {sourceRequest.requestDate ? `, requested on ${formatDateTime(new Date(sourceRequest.requestDate))}` : ""}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-muted-foreground">
+                  Submitted by {sourceRequest.hodName} ({sourceRequest.department}), academic year {sourceRequest.academicYear}
+                  {sourceRequest.requestDate ? `, requested on ${formatDateTime(new Date(sourceRequest.requestDate))}` : ""}
+                </p>
+                <BudgetHistoryButton request={sourceRequest} />
+              </div>
               <BudgetCategorySection label="Non Recurring" categories={NON_RECURRING_CATEGORIES} groups={sourceRequest.nonRecurring} readOnly />
               <BudgetCategorySection label="Recurring" categories={RECURRING_CATEGORIES} groups={sourceRequest.recurring} readOnly />
             </div>
