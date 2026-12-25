@@ -11,7 +11,7 @@ import { notify } from "@/lib/notify";
 import { allDepartmentNames, ownDepartmentsOf } from "@/lib/departments/yearOwnership";
 import { approversOf, eventSummary, FACULTY_LINK, STAGE_LINK } from "./notifications";
 import {
-  closureBlockedReason, closureInputSchema, eventChainFor, eventInputSchema, isDeletable, isEditable, isOwnUploadUrl, isReRequestable, type EventInput, reportBlockedReason, reportInputSchema, startDateBlockedReason,
+  budgetIsNeeded, closureBlockedReason, closureInputSchema, eventChainFor, eventInputSchema, isDeletable, isEditable, isOwnUploadUrl, isReRequestable, type EventInput, reportBlockedReason, reportInputSchema, startDateBlockedReason,
 } from "./rules";
 import {
   CLOSURE_PENDING_KEY, EVENT_REQUEST_KIND, MAX_PHOTOS,
@@ -44,12 +44,27 @@ const seesAll = (roles: readonly string[]) => OFFICE_ROLES.some((r) => roles.inc
 // ── raising ──────────────────────────────────────────────────────────────────
 
 /** The fields of a request as the form sends them. */
-function kindFields(input: EventInput): Omit<EventRequestPayload, "facultyName" | "department" | "plan" | "report"> {
+function kindFields(input: EventInput, advanceFacts: { designation: string; collegeName: string }): Omit<EventRequestPayload, "facultyName" | "department" | "plan" | "report"> {
+  const needed = budgetIsNeeded(input);
   return {
     eventType: input.eventType, title: input.title, startDate: input.startDate, endDate: input.endDate, venue: input.venue,
     eventScope: input.eventScope, training: input.training, addToProfile: input.addToProfile !== false,
     ...(input.brochureUrl ? { brochureUrl: input.brochureUrl } : {}),
-    ...(input.eventType === "INTERNAL" ? { budgetItems: input.budgetItems } : {}),
+    budgetNeeded: needed,
+    ...(needed && input.eventType === "INTERNAL" ? { budgetItems: input.budgetItems } : {}),
+    ...(needed && input.eventType === "EXTERNAL" ? { estimatedBudget: input.estimatedBudget } : {}),
+    ...(needed && input.advance ? { advance: { ...input.advance, ...advanceFacts } } : {}),
+  };
+}
+
+/** Designation and college for the printed advance form (only read when an advance is asked for). */
+async function advanceFactsOf(db: Firestore, user: ActingUser, input: EventInput) {
+  if (!input.advance) return { designation: "", collegeName: "" };
+  const college = db.collection("colleges").doc(user.collegeId);
+  const [c, f] = await Promise.all([college.get(), college.collection("facultyMembers").where("userUid", "==", user.uid).limit(1).get()]);
+  return {
+    designation: String((f.docs[0]?.data() as { designation?: string } | undefined)?.designation ?? ""),
+    collegeName: String((c.data() as { name?: string } | undefined)?.name ?? ""),
   };
 }
 
@@ -63,7 +78,7 @@ export async function createEvent(db: Firestore, user: ActingUser, raw: unknown)
   if (!identity?.department) throw invalid("Your department isn't recorded yet. Contact the College Office.");
 
   const payload: EventRequestPayload = {
-    ...kindFields(input),
+    ...kindFields(input, await advanceFactsOf(db, user, input)),
     facultyName: identity.name || user.name, department: identity.department,
   };
   const req = await engine(db).submit(ctxOf(db, user), {
@@ -90,6 +105,7 @@ export async function editRequest(db: Firestore, user: ActingUser, id: string, r
   const ref = requestDoc(db, user.collegeId, id);
   let reRequested = false;
   const route = await routeFor(db, user, true);
+  const advanceFacts = await advanceFactsOf(db, user, input);
   const updated = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const cur = snap.data() as EventRequest | undefined;
@@ -99,7 +115,7 @@ export async function editRequest(db: Firestore, user: ActingUser, id: string, r
     // The kind can't change once raised (an older request, from before there were two kinds, is External).
     if (input.eventType !== (cur.payload.eventType ?? "EXTERNAL")) throw invalid("The type of an event request can't be changed. Delete it and raise a new one.");
     const at = new Date().toISOString();
-    const fields = { ...kindFields(input), facultyName: cur.payload.facultyName, department: cur.payload.department };
+    const fields = { ...kindFields(input, advanceFacts), facultyName: cur.payload.facultyName, department: cur.payload.department };
     const base: EventRequest = { ...cur, version: cur.version + 1, updatedAt: at, payload: fields };
     const next: EventRequest = !reRequested ? base : {
       ...base,

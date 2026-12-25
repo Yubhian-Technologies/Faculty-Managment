@@ -59,15 +59,39 @@ const requestShape = {
   training: trainingSchema,
   /** Whether the event is added to the faculty profile once its closure is verified. Missing = yes. */
   addToProfile: z.boolean().optional(),
+  /** Does the event need a budget? Missing = Internal yes (it always had one), External no. */
+  budgetNeeded: z.boolean().optional(),
+  /** External events: the estimated budget, in rupees. (An Internal event's is the total of its items.) */
+  estimatedBudget: z.number().positive("Enter the estimated budget").max(100_000_000).optional(),
+  /** The Sundry / Salary Advance Requisition: only when a budget is needed in advance. */
+  advance: z.object({ amount: z.number().positive("Enter the advance required").max(100_000_000), purpose: text(500) }).optional(),
 };
 
 export const eventInputSchema = z.discriminatedUnion("eventType", [
   z.object({
     ...requestShape, eventType: z.literal("INTERNAL"),
-    budgetItems: z.array(z.object({ particulars: text(300), amount: z.number().min(0).max(100_000_000) })).min(1, "Add at least one budget item").max(50),
+    budgetItems: z.array(z.object({ particulars: text(300), amount: z.number().min(0).max(100_000_000) })).max(50).optional(),
   }),
   z.object({ ...requestShape, eventType: z.literal("EXTERNAL") }),
-]).refine((v) => v.endDate >= v.startDate, { message: "The end date can't be before the start date", path: ["endDate"] });
+])
+  .refine((v) => v.endDate >= v.startDate, { message: "The end date can't be before the start date", path: ["endDate"] })
+  .superRefine((v, ctx) => {
+    const issue = (message: string, path: string) => ctx.addIssue({ code: "custom", message, path: [path] });
+    const total = estimatedTotal(v);
+    if (!budgetIsNeeded(v)) { if (v.advance) issue("An advance needs a budget", "advance"); return; }
+    if (v.eventType === "INTERNAL" && !v.budgetItems?.length) issue("Add at least one budget item", "budgetItems");
+    if (v.eventType === "EXTERNAL" && !v.estimatedBudget) issue("Enter the estimated budget", "estimatedBudget");
+    if (v.advance && total !== undefined && v.advance.amount > total) issue("The advance can't be more than the estimated budget", "advance");
+  });
+
+type BudgetFields = { eventType: EventInput["eventType"]; budgetNeeded?: boolean; budgetItems?: { amount: number }[]; estimatedBudget?: number };
+
+/** Older requests have no answer: an Internal event always carried a budget, an External one never did. */
+export const budgetIsNeeded = (v: Pick<BudgetFields, "eventType" | "budgetNeeded">) => v.budgetNeeded ?? v.eventType === "INTERNAL";
+
+/** The estimated budget in rupees: the items' total (Internal) or the amount entered (External). */
+export const estimatedTotal = (v: BudgetFields): number | undefined =>
+  v.eventType === "INTERNAL" ? (v.budgetItems?.length ? v.budgetItems.reduce((n, b) => n + b.amount, 0) : undefined) : v.estimatedBudget;
 
 export type EventInput = z.infer<typeof eventInputSchema>;
 
