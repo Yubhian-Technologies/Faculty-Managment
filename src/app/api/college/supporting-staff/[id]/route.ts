@@ -9,7 +9,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
-import { canRoleAccessStaff, canRoleEditStaff, canRoleMoveStaffGroup } from "@/lib/supportingStaff/roleCategory";
+import { canRoleViewStaff, canRoleEditStaff, canRoleMoveStaffGroup } from "@/lib/supportingStaff/roleCategory";
 import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { resolveDesignation } from "@/lib/designations/validate";
@@ -61,7 +61,7 @@ export async function GET(
     const staffData = snap.data() as { staffCategory?: SupportingStaffCategory; department?: string };
 
     // View access: same group rule as the list GET (roleCategory.ts).
-    if (!canRoleAccessStaff(session.role, staffData)) {
+    if (!canRoleViewStaff(session.role, staffData)) {
       return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     }
     if (session.role === "HOD" && !(await hodCanAccessStaff(db, session.collegeId, session.uid, staffData.department))) {
