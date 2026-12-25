@@ -13,7 +13,7 @@ import { toRoman } from "@/lib/academic/format";
 import { semesterOfYear } from "@/lib/students/principalView";
 import { pickOwnAssignment } from "@/lib/classAdjustments/rules";
 import type { LeaveApplicationReport } from "@/lib/pdf/leaveApplicationTemplate";
-import type { LeaveBalance, LeaveRequest } from "@/types/leave";
+import { LEAVE_TYPE_LABELS, type LeaveBalance, type LeaveRequest } from "@/types/leave";
 
 type Stamp = { toDate(): Date; toMillis(): number };
 const millis = (t: unknown) => (t as Stamp | undefined)?.toMillis?.() ?? 0;
@@ -154,6 +154,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       to: dateOf(req.toDate),
       days: req.totalDays,
       purpose: req.reason ?? "",
+      leaveCategory: req.leaveTypeCode ? LEAVE_TYPE_LABELS[req.leaveTypeCode] ?? req.leaveTypeCode : "Other",
+      leaveAddress: req.placeOfVisit ?? "",
       adjustments,
       credit,
       balance,
