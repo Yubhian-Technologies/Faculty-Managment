@@ -20,6 +20,7 @@ import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { parseNewStaff, type NewStaffBody } from "@/lib/supportingStaff/newStaffSchema";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { staffOrderRef, stampStaffOrderRanks } from "@/lib/supportingStaff/staffOrder";
 import { isStaffMobileTaken, releaseStaffMobile, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
 import { staffLoginEmailFor } from "@/lib/supportingStaff/staffLoginIdentity";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, ROLE_LABELS, STAFF_GROUP_LABELS } from "@/types";
@@ -98,6 +99,14 @@ export async function GET(request: Request) {
         const t = b as { legalName?: string; nameAsPerPan?: string };
         return supportingStaffDisplayName(s).localeCompare(supportingStaffDisplayName(t));
       });
+
+    // Arrange Order: `orderRank` on the people of an arranged department; the Supporting Staff page sorts by it.
+    try {
+      const saved = await staffOrderRef(db, session.collegeId).get();
+      stampStaffOrderRanks(staff, saved.data()?.departments as Record<string, string[]> | undefined);
+    } catch (err) {
+      console.error("[supporting-staff GET] order", err);
+    }
 
     return NextResponse.json({ staff });
   } catch (err) {

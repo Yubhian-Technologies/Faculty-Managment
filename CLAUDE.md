@@ -105,6 +105,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Export Faculty Details (structured Excel) -> `.claude/rules/export-faculty-details.md`
 - Upload student photos (College Office > Students > Import > "Upload photos") -> `.claude/rules/upload-student-photos.md`
 - Faculty Monthly Report (HOD, Principal / VP) -> `.claude/rules/faculty-monthly-report.md`
+- Supporting Staff: Arrange Order (College Office list) -> `.claude/rules/supporting-staff-arrange-order.md`
 - Hosteller List (College Office > Students > Import > "Hosteller List") -> `.claude/rules/hosteller-list.md`
 - Export Students (College Office, Principal / VP, HOD) -> `.claude/rules/export-students.md`
 - Detained & Discontinued students -> `.claude/rules/detained-discontinued-students.md`
