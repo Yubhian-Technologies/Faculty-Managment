@@ -9,6 +9,7 @@ import { dmy, formatDateTime } from "@/lib/utils";
 import { isDeletable, isEditable, isReRequestable } from "@/lib/eventRequests/rules";
 import { budgetTotal, EVENT_SCOPE_LABELS, EVENT_TYPE_LABELS, type EventRequest } from "@/lib/eventRequests/types";
 import { programTypeText, resourcePersons } from "@/lib/eventRequests/report";
+import { printAdvanceForm } from "@/lib/eventRequests/advanceForm";
 import { roleOf } from "@/lib/eventRequests/role";
 import {
   CERTIFICATION_TYPE_LABELS, TRAINING_BENEFICIARY_TYPE_LABELS, TRAINING_PARTICIPATION_ROLE_LABELS, TRAINING_PROGRAM_MODE_LABELS,
@@ -121,6 +122,17 @@ export function RequestCard({ request, viewerUid, canDecide, collegeId, onDecide
           {/* Requests raised before the profile fields replaced these. */}
           {p.targetAudience && <Fact label="Target Audience">{p.targetAudience}</Fact>}
           {!!p.budgetItems?.length && <Fact label="Total Budget">Rs. {budgetTotal(p.budgetItems).toLocaleString("en-IN")} ({p.budgetItems.map((b) => `${b.particulars}: Rs. ${b.amount.toLocaleString("en-IN")}`).join("; ")})</Fact>}
+          {p.budgetNeeded === false && <Fact label="Budget">Not needed</Fact>}
+          {p.estimatedBudget !== undefined && <Fact label="Estimated Budget">Rs. {p.estimatedBudget.toLocaleString("en-IN")}</Fact>}
+          {p.advance && (
+            <Fact label="Budget in Advance">
+              Rs. {p.advance.amount.toLocaleString("en-IN")} · {p.advance.purpose}{" "}
+              <button type="button" className="text-primary hover:underline"
+                onClick={() => { if (!printAdvanceForm(request)) toast({ variant: "destructive", title: "Unable to open the form. Allow pop-ups for this site and try again." }); }}>
+                Print Advance Form
+              </button>
+            </Fact>
+          )}
           {p.budget !== undefined && <Fact label="Budget">Rs. {p.budget.toLocaleString("en-IN")}</Fact>}
           {p.addToProfile === false && <Fact label="Faculty Profile">Not added (requester&apos;s choice)</Fact>}
           {p.purpose && <Fact label="Purpose">{p.purpose}</Fact>}
