@@ -104,6 +104,8 @@ interface CourseYearTimingFormProps {
   // picker), rather than this shared form hardcoding a redirect.
   onSaved: () => void;
   onCancel: () => void;
+  // The department that sets a shared year's timings, when the caller knows the names.
+  departmentName?: (departmentId: string) => string | undefined;
   // Opens the timings a shared year follows, where the caller has a page for them.
   onOpenSource?: (departmentId: string, courseId: string) => void;
 }
@@ -115,7 +117,7 @@ interface CourseYearTimingFormProps {
 // exists once. The HOD-only period-by-period clock-time breakdown (PATCH,
 // filled in on top of these bounds) is a separate, finer-grained privilege
 // not part of this form - see hod/timetable's own editor for that.
-export function CourseYearTimingForm({ departmentId, courseId, year, courseName, onSaved, onCancel, onOpenSource }: CourseYearTimingFormProps) {
+export function CourseYearTimingForm({ departmentId, courseId, year, courseName, onSaved, onCancel, onOpenSource, departmentName }: CourseYearTimingFormProps) {
   // Semester dates are set by the Principal / College Admin (normalized to PRINCIPAL); the College Office sees them
   // read-only and still saves the day's timings (the server refuses a changed date from anyone else).
   const canEditDates = canSetSemesterDates(useAuthStore((st) => st.user));
@@ -363,7 +365,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} className="@container space-y-6">
       {/* Which year this is, kept in view for the whole form. Every field below
           writes to this one course-year, so editing the wrong one silently
           overwrites a year you weren't looking at - and the page header naming
@@ -382,7 +384,9 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
       {sharedFrom && (
         <div className="space-y-2 rounded-lg border border-primary/20 bg-primary/10 px-4 py-3 text-sm">
           <p>
-            This year follows shared timings.
+            {saved && departmentName?.(saved.departmentId)
+              ? `This year has no timings of its own. It follows ${departmentName(saved.departmentId)}, so a change there changes it too.`
+              : "This year follows another department's timings."}
             {separate ? " Saving creates separate timings for this year; later changes to the shared ones will not reach it." : ""}
             {!separate && !canSeparate ? " Edit them where they are set, or ask the Principal or the College Admin to set separate timings." : ""}
           </p>
@@ -399,7 +403,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
         </div>
       )}
 
-      <fieldset disabled={locked} className="space-y-6">
+      <fieldset disabled={locked} className="grid min-w-0 grid-cols-1 items-start gap-6 @4xl:grid-cols-2">
         <div className="space-y-6">
           <Card className="rounded-xl border shadow-xs">
             <CardHeader className="pb-4">
