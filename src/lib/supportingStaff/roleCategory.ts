@@ -4,12 +4,17 @@ import { staffGroupOf, type StaffGroupFields } from "@/lib/supportingStaff/staff
 
 // Who owns which Supporting Staff record, by Staff Group (lib/supportingStaff/staffGroup.ts):
 //   HOD            - Department staff of their own department(s), Technical and Non-Technical.
-//   College Office - College and Admin staff, Technical and Non-Technical.
+//   College Office - College and Admin staff, Technical and Non-Technical; Department staff to view only.
 //   Library        - its own unit's Non-Technical staff (the department check is in the routes).
 //   Principal / VP - see everyone; edit Non-Technical only; add nobody.
 // The HOD's own-department check is in the routes too; these are only about the group and category.
 
-/** View a record, and create its login. */
+/** See a record. Wider than acting on it: the College Office also sees Department staff (the HOD still owns them). */
+export function canRoleViewStaff(role: string, rec: StaffGroupFields): boolean {
+  return role === "COLLEGE_OFFICE" || canRoleAccessStaff(role, rec);
+}
+
+/** Create a record's login, and the base rule for editing it. */
 export function canRoleAccessStaff(role: string, rec: StaffGroupFields): boolean {
   if (role === "HOD") return staffGroupOf(rec) === "DEPT";
   if (role === "COLLEGE_OFFICE") return staffGroupOf(rec) !== "DEPT";
