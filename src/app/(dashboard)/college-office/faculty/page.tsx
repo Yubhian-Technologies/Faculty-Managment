@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Wallet, Share2, Mail, Upload, Briefcase, CalendarCheck, ArrowRightLeft, Pencil, UserPlus } from "lucide-react";
+import { Wallet, Share2, Mail, Upload, CalendarCheck, ArrowRightLeft, Pencil, UserPlus } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -83,7 +83,8 @@ export default function CollegeOfficeFacultyPage() {
         <div className="space-y-0.5">
           <p className="text-sm">{DESIGNATION_LABELS[row.designation as Designation] ?? (row.designation as string)}</p>
           <SeatBadges row={row} />
-          <OfficeOnlyBadge row={row} />
+          {/* No Faculty - College / Admin tag here: the Faculty Group filter covers it. */}
+          {(row.officeOnly as { reason?: string } | undefined)?.reason && <OfficeOnlyBadge row={row} />}
           <ResearchMatchChips row={row} />
         </div>
       ),
@@ -136,9 +137,6 @@ export default function CollegeOfficeFacultyPage() {
               <Link href="/college-office/faculty/import"><Upload className="mr-2 h-4 w-4" />Import Faculty</Link>
             </Button>
             <Button variant="outline" asChild>
-              <Link href="/college-office/faculty/office-only"><Briefcase className="mr-2 h-4 w-4" />Office-Only Faculty</Link>
-            </Button>
-            <Button variant="outline" asChild>
               <Link href="/college-office/faculty-monthly-attendance"><CalendarCheck className="mr-2 h-4 w-4" />Monthly Attendance</Link>
             </Button>
             <Button variant="outline" asChild>
@@ -157,7 +155,19 @@ export default function CollegeOfficeFacultyPage() {
           <div className="flex flex-wrap items-center gap-2">
             <ResearchAreaFilter faculty={faculty} value={researchFilter} onChange={setResearchFilter} />
             <FilterSelect label="Status" allLabel="Active & Retainership" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} />
-            <FilterSelect label="Faculty Group" allLabel="All Groups" value={groupFilter} options={GROUP_OPTIONS} onChange={setGroupFilter} />
+            <div role="group" aria-label="Faculty Group" className="flex flex-wrap items-center gap-1 rounded-full border border-border bg-background p-1">
+              {[{ key: "", label: "All Groups" }, ...GROUP_OPTIONS].map((o) => (
+                <button
+                  key={o.key || "all"}
+                  type="button"
+                  aria-pressed={groupFilter === o.key}
+                  onClick={() => setGroupFilter(o.key)}
+                  className={`rounded-full px-3 py-1 text-sm transition-colors ${groupFilter === o.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
           </div>
         }
         columns={columns}
