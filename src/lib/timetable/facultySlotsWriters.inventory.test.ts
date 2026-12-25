@@ -47,7 +47,6 @@ const DELEGATES: Record<string, string> = {
 /** Reads timetableSlots (or only mentions it); never writes a slot. */
 const READ_ONLY = [
   "src/app/(dashboard)/principal/timetable/page.tsx",
-  "src/app/api/college/after-college-periods/route.ts", // only checks a period has no classes before removing it
   "src/app/api/college/class-leader/timetable/route.ts",
   "src/app/api/college/class-work-records/route.ts",
   "src/app/api/college/faculty/[id]/route.ts", // in-use probe; the name cascade is cascadeDisplayName
