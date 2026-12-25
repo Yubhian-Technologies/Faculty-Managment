@@ -7,7 +7,7 @@ import { ROLE_LABELS, ROLE_LEVEL } from "@/types/core";
 import type { UserRole } from "@/types/core";
 import type { OutgoingHolderAction, RoleSeat, RoleSeatHistoryEntry } from "@/types/roleSeats";
 import {
-  PRIMARY_ROLE_CHOICES, SEAT_ROLES, canHoldSeat, isSeatRole, isSingletonSeatRole, normalizeStoredRole, roleMatchesSeat, seatNeedsDepartment,
+  PRIMARY_ROLE_CHOICES, SEAT_ROLES, canHoldSeat, isSeatRole, isSingletonSeatRole, normalizeStoredRole, roleMatchesSeat, seatNeedsDepartment, vicePrincipalHolderTitle, vicePrincipalTitle,
 } from "@/lib/roles/seatRoles";
 import { seatBlockReason } from "@/lib/roles/seatEligibility";
 
@@ -84,6 +84,11 @@ export async function createSeat(
       throw new SeatError(`${departmentName} already has a ${ROLE_LABELS[role]} seat`);
     }
     label = `${ROLE_LABELS[role]} - ${departmentName}`;
+  } else if (role === "VICE_PRINCIPAL") {
+    const title = vicePrincipalTitle(input.label);
+    if (!title) throw new SeatError("Select Vice Principal, Vice Chancellor, Pro Vice Chancellor or Registrar.");
+    if (existing.some((s) => s.role === role && vicePrincipalTitle(s.label) === title)) throw new SeatError(`There is already a ${title} seat`);
+    label = title;
   } else if (isSingletonSeatRole(role)) {
     if (existing.some((s) => s.role === role)) throw new SeatError(`There is already a ${ROLE_LABELS[role]} seat`);
   } else if (existing.some((s) => s.role === role && s.label.toLowerCase() === label.toLowerCase())) {
@@ -129,7 +134,15 @@ export async function updateSeat(
   }
   // A department seat (HOD, R&D Coordinator) is always named after the department.
   if (input.label !== undefined && !seatNeedsDepartment(seat.role) && input.label.trim()) {
-    updates.label = input.label.trim();
+    let next = input.label.trim();
+    if (seat.role === "VICE_PRINCIPAL") {
+      const title = vicePrincipalTitle(next);
+      if (!title) throw new SeatError("Select Vice Principal, Vice Chancellor, Pro Vice Chancellor or Registrar.");
+      const others = await listSeats(db, collegeId);
+      if (others.some((s) => s.id !== seatId && s.role === seat.role && vicePrincipalTitle(s.label) === title)) throw new SeatError(`There is already a ${title} seat`);
+      next = title;
+    }
+    updates.label = next;
   }
   await ref.update(updates);
   await auditSeat(db, collegeId, "ROLE_SEAT_UPDATED", actor, seatId, { label: seat.label, changed: Object.keys(updates).filter((k) => k !== "updatedAt") });
@@ -156,6 +169,9 @@ export async function syncHolderAccess(db: Firestore, collegeId: string, uid: st
     seatRoles: Array.from(new Set(seats.map((s) => s.role))),
     updatedAt: new Date(),
   };
+  // What the "Working as" switcher calls their Vice Principal access (Registrar, Vice Chancellor ...).
+  const vpTitle = vicePrincipalHolderTitle(seats.filter((s) => s.role === "VICE_PRINCIPAL").map((s) => s.label));
+  updates.seatTitle = vpTitle && vpTitle !== ROLE_LABELS.VICE_PRINCIPAL ? vpTitle : FieldValue.delete();
   if (hodNames.length > 0) {
     updates.departments = hodNames;
     // Legacy fields expect the HOD's own department here; never overwrite a
@@ -347,7 +363,8 @@ export async function reactivateSeat(db: Firestore, collegeId: string, seatId: s
   // reactivating into a slot something else already fills would silently
   // create the exact duplicate createSeat exists to prevent.
   const active = await listSeats(db, collegeId);
-  if (isSingletonSeatRole(seat.role) && active.some((s) => s.role === seat.role)) {
+  const sameSlot = (s: RoleSeat) => s.role === seat.role && (seat.role !== "VICE_PRINCIPAL" || vicePrincipalTitle(s.label) === vicePrincipalTitle(seat.label));
+  if (isSingletonSeatRole(seat.role) && active.some(sameSlot)) {
     throw new SeatError(`${ROLE_LABELS[seat.role as UserRole] ?? seat.role} already has an active seat`);
   }
   if (seat.departmentId && active.some((s) => s.role === seat.role && s.departmentId === seat.departmentId)) {
@@ -407,7 +424,7 @@ export async function convertLegacyAccounts(
       if (already) continue;
       const clash = w.departmentId
         ? seats.find((s) => s.role === "HOD" && s.departmentId === w.departmentId)
-        : isSingletonSeatRole(role) ? seats.find((s) => s.role === role) : undefined;
+        : isSingletonSeatRole(role) ? seats.find((s) => s.role === role && (role !== "VICE_PRINCIPAL" || vicePrincipalTitle(s.label) === w.label)) : undefined;
       if (clash) { skipped.push(`${name} (${w.label}) - seat already exists`); continue; }
 
       const seatRef = seatsCol(db, collegeId).doc();
