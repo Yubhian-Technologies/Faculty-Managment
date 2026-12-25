@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Avatar } from "@/components/shared/Avatar";
 import { toast } from "@/hooks/useToast";
@@ -36,6 +37,8 @@ const STATUS_VARIANTS: Record<FacultyStatus, "default" | "secondary" | "outline"
   RETAINERSHIP: "default",
 };
 
+const ALL = "__all__"; // Radix Select rejects "" as a value
+
 function designationLabel(designation: SupportingStaffDesignation): string {
   return (NON_TECHNICAL_STAFF_DESIGNATION_LABELS as Record<string, string>)[designation] ?? designation;
 }
@@ -44,6 +47,9 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
   const router = useRouter();
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  const [group, setGroup] = useState(ALL);
+  const visible = group === ALL ? staff : staff.filter((s) => staffGroupOf(s) === group);
 
   const [deleteTarget, setDeleteTarget] = useState<StaffRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -174,8 +180,8 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
           <div className="flex gap-2">
             <Button
               variant="outline"
-              onClick={() => exportSupportingStaffCsv(staff, "non_technical_staff")}
-              disabled={staff.length === 0}
+              onClick={() => exportSupportingStaffCsv(visible, "non_technical_staff")}
+              disabled={visible.length === 0}
             >
               <Download className="h-4 w-4 mr-2" />Export
             </Button>
@@ -189,8 +195,17 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
         }
       />
 
+      <Select value={group} onValueChange={setGroup}>
+        <SelectTrigger className="h-9 w-auto min-w-[160px] rounded-full text-sm" aria-label="Staff Group"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL}>All Staff Groups</SelectItem>
+          {/* The College Office is not given Department staff (roleCategory.ts). */}
+          {(["COLLEGE", "ADMIN"] as const).map((g) => <SelectItem key={g} value={g}>{STAFF_GROUP_LABELS[g]}</SelectItem>)}
+        </SelectContent>
+      </Select>
+
       <DataTable
-        data={staff}
+        data={visible}
         columns={columns}
         isLoading={isLoading}
         keyExtractor={(r) => r.id}
