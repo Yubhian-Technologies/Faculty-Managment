@@ -84,6 +84,7 @@ import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
 import { employeeCategoriesFor } from "@/lib/faculty/facultyGroup";
+import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
 import { facultyDepartmentOptions, isFacultyDestination, type FacultyDepartmentLike } from "@/lib/departments/facultyDepartmentOptions";
 import type { FacultyProfileFields } from "@/types";
 
@@ -178,8 +179,9 @@ export default function NewFacultyPage() {
       .catch(() => {});
   }, []);
 
+  const isLeadershipPicker = isOffice || user?.role === "PRINCIPAL" || user?.role === "VICE_PRINCIPAL";
   const myDepartments = isCollegeLevel
-    ? allDepartments.filter((d) => isFacultyDestination(d, allDepartments)).map((d) => d.name)
+    ? [...allDepartments.filter((d) => isFacultyDestination(d, allDepartments)).map((d) => d.name), ...(isLeadershipPicker ? [UNIVERSITY_ADMINISTRATION.name] : [])]
     : facultyDepartmentOptions(allDepartments, ownDepartments).map((d) => d.name);
   const listPath = isOffice ? "/college-office/faculty" : isCollegeLevel ? "/principal/faculty" : "/hod/faculty";
 

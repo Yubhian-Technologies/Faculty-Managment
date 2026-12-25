@@ -24,6 +24,7 @@ import { ResumeSectionsDialog } from "@/components/faculty/ResumeSectionsDialog"
 import { ArrangeHandle } from "@/components/faculty/ArrangeHandle";
 import { moveToPosition } from "@/lib/faculty/arrangeMove";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
+import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
 import { PeopleNotOnRoster } from "@/components/roles/PeopleNotOnRoster";
 import {
   FacultyDesignationCell,
@@ -135,6 +136,7 @@ function PrincipalFacultyContent() {
     for (const orphan of orphans) {
       options.push({ value: orphan.name, label: `${orphan.name} (${orphan.code})` });
     }
+    options.push({ value: UNIVERSITY_ADMINISTRATION.name, label: UNIVERSITY_ADMINISTRATION.name });
 
     return options;
   }, [departments]);
