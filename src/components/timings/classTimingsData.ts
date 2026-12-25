@@ -13,9 +13,12 @@ export type TimingRow = {
   departmentName: string;
   courseId: string;
   year: number;
+  courseName: string;
   label: string;
   status: "SET" | "SHARED" | "NOT_SET";
   timing?: StoredTiming;
+  /** The department whose timings a SHARED year follows. */
+  sharedFrom?: string;
 };
 
 async function getJson<T>(url: string, res?: Response): Promise<T> {
@@ -38,6 +41,7 @@ export async function loadTimingRows(): Promise<{ rows: TimingRow[]; withoutYear
   );
   const byKey = new Map(lists.flatMap((l) => l.timings).map((t) => [`${t.courseId}_${Number(t.year)}`, t]));
 
+  const names = new Map(departments.map((d) => [d.id, d.name]));
   const rows: TimingRow[] = [];
   const withoutYears: string[] = [];
   const top = departments.filter((d) => !d.parentDepartmentId).sort((a, b) => a.name.localeCompare(b.name));
@@ -56,9 +60,11 @@ export async function loadTimingRows(): Promise<{ rows: TimingRow[]; withoutYear
           departmentName: dept.name,
           courseId: course.id,
           year,
+          courseName: course.name,
           label: classYearLabel(year, course.name),
           status: !timing ? "NOT_SET" : timing.inheritedFromCourseId ? "SHARED" : "SET",
           timing,
+          sharedFrom: timing?.inheritedFromCourseId ? names.get(timing.departmentId) : undefined,
         });
       }
     }
